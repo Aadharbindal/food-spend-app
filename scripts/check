@@ -18,8 +18,8 @@ section "2/5 pyright (strict)"
 uv run pyright
 
 section "3/5 pytest + coverage"
-# TODO(Task 2): once app.parsers has code, append --cov-fail-under=95 here (branch floor).
-uv run pytest --cov=app.parsers --cov-branch
+# Branch-coverage floor for the parsers package (global constraint: >= 95%).
+uv run pytest --cov=app.parsers --cov-branch --cov-fail-under=95
 
 section "4/5 parser accuracy scorecard"
 # TODO(Task 11): enable once app.tools.scorecard exists:

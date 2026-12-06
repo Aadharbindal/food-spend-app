@@ -7,6 +7,7 @@ dependencies = [
     "pdfplumber>=0.11.11",
     "pydantic>=2.14.4",
     "typer>=0.29.3",
+    "tzdata>=2025.2",
 ]
 
 [project.scripts]
