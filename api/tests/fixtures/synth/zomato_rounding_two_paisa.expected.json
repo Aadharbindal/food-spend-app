@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "platform": "zomato",
+  "doc_kind": "combined",
+  "external_order_id": "8000000006",
+  "ordered_at": "2026-10-01T00:00:00+05:30",
+  "ordered_at_precision": "date",
+  "merchant": {
+    "name_raw": "Test Kitchen",
+    "gstin": "08ABCDE1234F1Z5",
+    "fssai": "12345678901234",
+    "city": null,
+    "state": null
+  },
+  "items": [
+    {
+      "line_no": 1,
+      "line_kind": "item",
+      "parent_line_no": null,
+      "raw_name": "Veg Thali",
+      "variant_raw": null,
+      "is_veg": null,
+      "quantity": "1",
+      "quantity_unit": null,
+      "unit_price": 21000,
+      "line_total": 21000
+    },
+    {
+      "line_no": 2,
+      "line_kind": "item",
+      "parent_line_no": null,
+      "raw_name": "Masala Chaas",
+      "variant_raw": null,
+      "is_veg": null,
+      "quantity": "2",
+      "quantity_unit": null,
+      "unit_price": 4500,
+      "line_total": 9000
+    }
+  ],
+  "charges": [
+    {
+      "kind": "discount",
+      "label_raw": "Discount",
+      "amount": -3000,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": "unknown"
+    },
+    {
+      "kind": "tax",
+      "label_raw": "CGST (INR)",
+      "amount": 674,
+      "tax_component": "cgst",
+      "tax_rate_bp": 250,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "tax",
+      "label_raw": "SGST (INR)",
+      "amount": 674,
+      "tax_component": "sgst",
+      "tax_rate_bp": 250,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "platform",
+      "label_raw": "Platform fee",
+      "amount": 1200,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "tax",
+      "label_raw": "CGST",
+      "amount": 108,
+      "tax_component": "cgst",
+      "tax_rate_bp": null,
+      "taxed_charge_kind": "platform",
+      "discount_funder": null
+    },
+    {
+      "kind": "tax",
+      "label_raw": "SGST",
+      "amount": 108,
+      "tax_component": "sgst",
+      "tax_rate_bp": null,
+      "taxed_charge_kind": "platform",
+      "discount_funder": null
+    }
+  ],
+  "grand_total": 29767,
+  "currency": "INR",
+  "review_reasons": [
+    "arithmetic_mismatch"
+  ]
+}

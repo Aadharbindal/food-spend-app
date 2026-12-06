@@ -1,179 +1,173 @@
 # Zomato invoice layout
 
-> **PROVISIONAL — derived from public descriptions and GST invoice rules, NOT validated
-> against real Zomato invoices. Expect the first real invoice to be flagged
-> `new_fingerprint` → `needs_review`.**
+Based on **5 real Zomato invoices** from one city and one month (Oct–Nov 2026), studied locally
+(`samples/invoices/zomato/`, gitignored). No real name, address, number or restaurant appears in
+this document; values below are placeholders. Each fact is marked with how many samples show it
+(`5/5` = every sample). Anything seen in fewer samples, or not at all, is listed as a variation or
+an open question, and the parser fails closed on it (status `needs_review`).
 
-Ruling R8: the owner has no real Zomato invoices, so this study uses public descriptions
-only. No real invoice was downloaded or stored, and nothing personal is recorded here.
-Each fact is marked **sourced** (with a link) or **assumed**. The code that encodes this
-document is `api/src/app/parsers/zomato/labels.py`; change both together.
+The parser is `app.parsers.zomato.invoice.ZomatoInvoiceParser`; every printed label it relies on
+lives in `app.parsers.zomato.labels`. Synthetic fixtures in `api/tests/fixtures/synth/` mirror
+this layout with fake data (CI has no real samples).
 
-## Sources consulted
+## The document (5/5)
 
-Search-result descriptions only (the pages are user uploads of real invoices, so they were
-deliberately not opened or saved):
+- One PDF = **one order**, two GST tax invoices, one per page (5/5):
+  1. page 1: the **merchant invoice**, issued by Eternal Limited (formerly Zomato Limited) as the
+     e-commerce operator **on behalf of the restaurant** (GST Section 9(5));
+  2. page 2: Eternal's own **platform-fee invoice** (platform fee and similar fees).
+- Pages are US Letter (612 × 792 pt), producer `GPL Ghostscript 9.55.0`, text is extractable
+  (5/5). Page 1 uses 7.5 pt text, page 2 uses 9 pt text (5/5).
+- Both pages print `ETERNAL LIMITED (FORMERLY KNOWN AS ZOMATO LIMITED)` (5/5): these words are the
+  Zomato markers used by detection (`ZOMATO_MARKERS`).
+- Parsed as one `ParsedInvoice` with `doc_kind = combined`. Grand total = what the user paid =
+  merchant `Total Value` + platform `Total`.
 
-1. Scribd listings of Zomato tax invoices, e.g. <https://www.scribd.com/document/791173842/Invoice-6318954358>
-   and <https://www.scribd.com/document/862981749/Invoice-6800743838>.
-2. Platform-fee invoice listings: <https://www.scribd.com/document/686624920/Invoice-5338439515>,
-   <https://www.scribd.com/document/884349925/544>.
-3. Zomato Care post: <https://x.com/zomatocare/status/1875980241497096338> (restaurant invoice
-   excludes delivery charge, platform fee and GST on the platform fee; full invoice is in Order History).
-4. GST on food delivery via Zomato/Swiggy (Section 9(5) CGST Act, 5% = 2.5% CGST + 2.5% SGST):
-   <https://taxguru.in/goods-and-service-tax/gst-reporting-restaurants-food-liquor-swiggy-zomato-orders.html>,
-   <https://www.pkcindia.com/blog/gst-on-restaurant-food-2026-dine-in-zomato-takeaway-cloud-kitchen-rates-compared/>.
-5. GST invoice requirements for restaurants: <https://www.taxvio.in/serviceslist/gst/gst-for-restaurants/>.
-6. Order-summary wording (date format): <https://www.coursehero.com/file/153730716/Zomato-Billpdf/>.
+## Page 1: merchant invoice
 
-## Document kinds
+Top to bottom (5/5, same positions in every sample):
 
-| Kind | Status | Basis |
+| Line | Content | Use |
 |---|---|---|
-| Merchant tax invoice ("Tax Invoice on behalf of" the restaurant) | Parsed in Task 9 | sourced (1, 3) |
-| Platform-fee invoice issued by Zomato Limited | **Deferred to SP2**; recognised, then `unsupported_invoice_type` | sourced (2, 3) |
-| Order summary / receipt (non-tax document with customer name) | Not supported | sourced (6) |
-| Delivery-charge invoice (from 22 Sep 2025 for unregistered delivery partners) | Not supported, may appear | sourced (search summary, weak) |
+| `Tax Invoice` / `ORIGINAL FOR RECIPIENT` | titles | – |
+| `Tax Invoice on behalf of -` | literally a dash, no name (5/5) | anchor |
+| `Legal Entity Name: <owner's personal name>` | the restaurant proprietor | **dropped** (data minimisation) |
+| `Restaurant Name: <name>` | | merchant name |
+| `Restaurant Address: <free text, one line>` | ends in the city in 5/5, but free text | not parsed (city/state stay `None`) |
+| `Restaurant GSTIN: <GSTIN>` or `UNREGISTERED` | UNREGISTERED in 3/5 | GSTIN, `None` when unregistered |
+| `Restaurant FSSAI: <14 digits>` | | FSSAI |
+| `Invoice No.: <alphanumeric>` | | not used |
+| `Invoice Date: DD/MM/YYYY` | date only | fallback order date |
+| `Customer Name: <name>` | customer block start | **redacted** |
+| `Delivery Address: <free text>` | may wrap onto more lines | **redacted** |
+| `State name and Place of Supply: <state> (<code>)` | customer block end | – |
+| `HSN Code: 996331` / `Service Description: Restaurant Service` | | – |
 
-One order can therefore produce several PDFs; the merchant invoice alone does not contain
-delivery or platform fees (source 3), so grand-total reconciliation must expect that.
+### Merchant table
 
-## Header and anchors
+Header (5/5), word for word:
+`Particulars Gross value Discount Net value CGST (Rate) CGST (INR) SGST (Rate) SGST (INR) Total`
 
-| Fact | Basis |
-|---|---|
-| Heading "Tax Invoice", with "ORIGINAL For Recipient" and "Tax Invoice on behalf of" restaurant | sourced (1) |
-| Zomato CIN, GSTIN and FSSAI lines appear above an "Authorised Signatory" line | sourced (search summary) |
-| Restaurant name, address, GSTIN (15 chars), FSSAI licence number | sourced (4, 5: GST/FSSAI rules) |
-| Invoice number, invoice date, order ID | sourced (5) |
-| HSN/SAC "996331" with description "Restaurant Service" (a 2025 sample shows 999799) | sourced, varies |
-| Anchor set used for the fingerprint: `Tax Invoice`, `Invoice Number`, `Invoice Date`, `Order ID`, `Restaurant Service` | assumed |
-| Platform-fee anchors: `Platform Fee`, `Zomato Limited` | assumed |
-| A document is a platform-fee invoice when both platform-fee anchors are present and no `Tax Invoice on behalf of` line names a restaurant; it is then refused with `unsupported_invoice_type` (Task 10 deferred to SP2) | assumed |
+Words left of the `Gross` header word are text; words from there on are numbers. Rows:
 
-## Item table
+- **Item rows** start with `<qty> x <name>` (5/5; 7 item rows in total). The numbers are
+  `gross discount net cgst-rate cgst sgst-rate sgst total`, e.g. `<g> <d> <n> 2.50% <c> 2.50% <s> <t>`.
+  - The item gross is printed **without decimals** when it is whole rupees (7/7 items), every other
+    amount with two decimals.
+  - Gross is the line value (quantity × unit price); it divided exactly by the quantity in 7/7.
+  - A long name **wraps**: the name continues on the next line(s) at the same left edge, and the
+    numbers sit at the vertical middle of the cell: on the same line (1-line name, 5/7), on a line
+    of their own **between** two name lines (2/7), or on the middle line of three (the packaging
+    label, 2/2). So continuation lines can come **before or after** the numbers.
+  - A trailing `(…)` is the variant, e.g. `(1 Pc)` (2/7), once on its own continuation line.
+    Brackets elsewhere in a name are part of the name (1/7).
+  - All rates were 2.50% CGST + 2.50% SGST (5/5). No IGST, add-ons or combo components were seen.
+  - Every item had a non-zero discount (7/7).
+- **`Item(s) Total`** (5/5): `gross discount net cgst sgst total` (no rates).
+- **Restaurant charges** between `Item(s) Total` and `Total Value`: only
+  `Restaurant Packaging Charge (This is decided & charged by the restaurant)` (2/5), its label
+  wrapped over three lines around the number line (the number line also carries the middle part
+  of the label). Same 8 numbers as an item row, discount 0.00.
+- **`Total Value`** (5/5): `net cgst sgst total` over items and charges.
 
-| Fact | Basis |
-|---|---|
-| Columns: description, quantity, gross amount, discount, net amount, CGST, SGST | sourced (search summary: "gross, discount, net, CGST, SGST"); fixtures deviate, see assumed table below |
-| Exact header wording and column order | assumed |
-| Item names may wrap onto a second line (long names) | assumed |
-| Variants and add-ons printed inside or under the item name (e.g. "(Half)", "Add: Extra cheese") | assumed |
-| Packaging charge appears as its own row taxed at 2.5% per head | sourced (search summary) |
-| Typical page count: 1, at most 2 for large orders | assumed |
-| PDF producer string | unknown (not observable without a real file) |
+Below the table (5/5): `Amount (in words): …`, then
+`Amount of INR <total value> settled digitally against Order ID <order id> dated YYYY-MM-DD.`,
+`Supply attracts reverse charge : No`, a Section 9(5) note, and an operator footer (PAN, CIN,
+GST, FSSAI of the operator, food-safety note).
 
-### Layout choices made by the synthetic fixtures (all assumed)
+## Page 2: platform-fee invoice
 
-The fixtures in `api/tests/fixtures/synth/` fix these details, so the parser and fixtures change together:
-
-| Choice | Basis |
-|---|---|
-| Table header `Description`, `Qty`, `Rate`, `Amount` (Amount = gross line amount); discounts, fees, taxes are summary rows below the table, not columns | assumed |
-| `City:` and `State:` lines under the restaurant address | assumed |
-| Combo components as free-text rows `Includes: <name>` with a quantity and no price | assumed |
-| Add-ons as `Add: <name>` rows with their own rate and amount | assumed |
-| Summary ends with `Grand Total`, then `Authorised Signatory` | assumed |
-| Amounts printed with the rupee sign, Indian digit grouping (`₹1,23,456.50`); `Rs.` still parses | assumed |
-| Variants inline in brackets after the name, e.g. `Chicken Biryani (Half)` | assumed |
-| Wrapped names keep their numbers on the first line; continuation lines use tighter leading (12 pt) than rows (16 pt) | assumed |
-| Last line names the operator: `Supplied through Zomato (e-commerce operator)` | assumed |
-
-### How the Task 9 parser reads this layout
-
-`app/parsers/zomato/merchant_invoice.py`; every label it reads is in `labels.py`
-(`PARSER_FIELD_LABELS`, all outside the redacted lines, ruling R6a).
-
-- **Detection** needs a Zomato marker (`ZOMATO_MARKERS`, provisional: `Zomato`, any case);
-  without one the score is 0, so another platform's GST invoice is never claimed. Anchors
-  match case-insensitively. Both platform-fee anchors and no `Tax Invoice on behalf of` line
-  (any case) = platform-fee invoice, refused with `unsupported_invoice_type`.
-- **Only the redacted document is parsed** (the same one stored as the snapshot), so customer
-  data cannot reach the invoice and a snapshot re-parses identically. Redaction leaves a
-  label-only stub (e.g. `Customer Name`) per removed block, which keeps redaction idempotent.
-  No customer-block label at all: redaction is unverified, the invoice gets `missing_field`.
-- **Header** (lines before the first table header): `Order ID:`, `Invoice Date:`,
-  `Tax Invoice on behalf of <name>`, `City:`, `State:`, `GSTIN:`, `FSSAI:`. Field labels need
-  their `:` (or `#`), so `State Bank Colony` is not a state. The order ID must be exactly one
-  token of letters, digits or hyphens (else `missing_field`); GSTIN and FSSAI take the first
-  token. Zomato's own GSTIN below the table is never read.
-- **Missing merchant details** (GSTIN, FSSAI, City, State) are `None` and NOT flagged; a missing
-  merchant name, order ID, date or grand total is flagged `missing_field` (date and total are
-  then `None`, and without a total the sums are not checked).
-- **Columns** come from the header words' positions. Numbers are right-aligned, so a word goes to
-  the column whose band holds its right edge: description up to `Qty.x0 - width(Qty)`, then
-  bands split halfway between the `Qty`/`Rate` and `Rate`/`Amount` headers. The header must be
-  exactly `Description Qty Rate Amount`: a variant such as `Qty.` or `Amount (₹)` finds no
-  table, which fails closed (`missing_field`, no items).
-- **Pages**: lines above a repeated table header on a later page (page titles) are skipped.
-- **Rows**: Qty+Rate+Amount = item (`Add:` = add-on, any case); Qty-only `Includes:` = combo
-  component priced 0. A text-only line continues the name above only if it is left-aligned
-  with the description column, carries no add-on/component/charge/tax/total label, and sits on
-  the same page strictly closer to the row above than to the row below. Anything else (footers,
-  notes, a text-only `Add:`, a row that lost its amount) is not read and flags `missing_field`.
-- **Summary**: the first amount-only row starts it; `CGST/SGST/IGST/CESS @ r%` (exact label) are
-  taxes, other labels go through `CHARGE_LABELS`, up to `Grand Total`.
-- `known_fingerprints` holds only the synthetic fixtures' fingerprints, so the first real
-  invoice is flagged `new_fingerprint`.
-
-## Charges, discounts and taxes
-
-| Printed label (normalised) | Kind | Basis |
+| Line | Content | Use |
 |---|---|---|
-| delivery charge(s), delivery fee | delivery | assumed wording |
-| platform fee, convenience fee | platform | sourced (2: "Platform fee"); "convenience fee" assumed |
-| packaging charge(s), restaurant packaging charges, packing charges | packaging | sourced (search summary), variants assumed |
-| small cart fee, small order fee | small_cart | assumed |
-| surge fee, surge charge | surge | assumed |
-| tip, delivery partner tip | tip | assumed |
-| donation, feeding india donation | donation | assumed |
-| restaurant discount / offer | discount (merchant) | assumed |
-| zomato discount, promo | discount (platform) | assumed |
-| discount | discount (unknown funder) | assumed |
-| round off, rounding off | round_off | assumed |
-| `CGST @ 2.5%`, `SGST @ 2.5%` on food (`IGST` inter-state, `CESS`) | tax (component and rate captured) | sourced (4); layout of the label assumed |
-| Platform fee tax: 9% CGST + 9% SGST (18% total) on the platform-fee invoice | tax | sourced (2) |
+| `ORIGINAL FOR RECIPIENT`, `Tax Invoice`, operator name and address, PAN, CIN | | – |
+| `State: …` + `GSTIN: <operator GSTIN>` | | – |
+| `Email ID: <operator email>` + `Invoice Date: YYYY-MM-DD` (one line) | dropped by the email rule; harmless | – |
+| `Invoice No: <alphanumeric>` | | – |
+| `Customer Details` | customer block start | **redacted** |
+| `Name: <name>` + `GSTIN: UNREGISTERED` (one line) | | **redacted** |
+| `Delivery Address: <free text>` + `Place of Supply: <state>(<code>)` | | **redacted** |
+| `Service Details` | customer block end | anchor |
+| `HSN Code: 999799` + `Supply Description: Other Services N.E.C` | | – |
 
-Any label not in this table is **not** guessed: the parser flags `unknown_charge_label`.
+Table header (5/5): `Sr.No Particulars Taxable Amount CGST SGST Total` (column x positions shift
+between samples, so columns are always taken from the header words). Rows: `<serial> <label>`
+then `taxable cgst sgst total`, **no rate printed** (5/5). Labels seen: `Platform fee` (5/5),
+`Pay on delivery fee` (1/5, row 2). Then `Total taxable cgst sgst total` (5/5).
 
-## Dates
+Below: `Amount of <₹?><total> settled through digital mode/payment received against Order id
+<order id> dated YYYY-MM-DD.` (5/5; the ₹ sign is inline in 1/5 and extracted as a separate line
+in 4/5). Then reverse-charge note and footer.
 
-Formats in `labels.DATETIME_FORMATS` (all interpreted as IST):
+## Order ID and dates
 
-| Example | Basis |
-|---|---|
-| `20 April 2022 01:15 PM` | sourced (6, order summary; may differ on the tax invoice) |
-| `20 Apr 2022, 01:15 PM`, `20/04/2022 13:15`, `20/04/2022`, `20-04-2022`, `20 April 2022` | assumed |
+- The order ID is printed **only** in the two "settled" sentences (5/5): page 1 `Order ID`, page 2
+  `Order id`. It is 10 digits starting with 8 (5/5), exactly the shape of an Indian mobile number,
+  so the mobile-number redaction rule exempts digits that follow these labels.
+- Both sentences must agree on the order ID and the date; otherwise the field is missing.
+- Order date = the `dated YYYY-MM-DD` of the settled sentences (5/5, equal to the page-1
+  `Invoice Date`). Only when no sentence can be read is `Invoice Date: DD/MM/YYYY` used.
+  Precision is `date`; no time of day is printed anywhere.
 
-The GST invoice date is likely date-only (`precision=date`); the order time may be absent.
-This is assumed.
+## Arithmetic (rulings R16, R17)
 
-## Customer block and instructions
+- Each printed tax amount is the exact tax (net × rate) rounded to the paisa, half to even
+  (`x.xx5` rounds to the even paisa; 5/5).
+- A row's `Total` and a summary row's tax are computed from the **unrounded** tax, so:
+  - row `Total` − (net + printed taxes) is 0 or ±1 paisa (1-paisa differences in 4/5 samples);
+  - a summary tax can differ from the sum of the printed row taxes (1/5: three rows, 1 paisa).
+- Everything else adds up exactly (5/5): net = gross − discount; summary gross, discount, net
+  and Total columns are plain sums; settled amounts equal their part's total.
+- The parser's checks (`app/parsers/zomato/checks.py`): printed tax within half a paisa of
+  net × rate; row Total within 1 paisa of net + printed taxes; summary taxes within
+  `(n + 1) // 2` paise of the n printed row taxes (exact for one row); all else exact. The final
+  items + charges vs grand total check allows 1 paisa per taxed row. A difference beyond that
+  (e.g. a row Total 2 paisa off) is `arithmetic_mismatch`.
 
-| Fact | Basis |
-|---|---|
-| The invoice carries the customer's name, delivery address and (for B2B) customer GSTIN | sourced (5, GST rules); phone presence assumed |
-| Block start labels: `Customer Name`, `Customer Details`, `Bill To`, `Delivery Address` | assumed |
-| Block end labels: `Order ID`, `Invoice Number`, `Description` | assumed |
-| A line starting with an optional `special`/`order`/`delivery`/`cooking` qualifier plus `instruction(s)`, `note(s)` or `request(s)` is dropped, bare or followed by `:`, `-` or free text (case-insensitive); so is any line starting `Customer GSTIN`. No tax, total or charge line starts with those words | assumed |
+## How it maps to `ParsedInvoice`
 
-Matching of block labels is case-insensitive (`BILL TO` = `Bill To`). Lines starting with
-`Phone`, `Mobile`, `Contact`, `Tel`, `Email` or `E-mail`, and any line containing an email
-address or an Indian mobile number are dropped (assumed). Mobile numbers may be written `98765 43210`, `98765-43210`, `+91 ...`
-or `0...`. Only the digits right after an `Order ID/No/Number/#` or `Invoice No/Number` label
-are exempt (Zomato order IDs look like mobile numbers); any other number on that line still counts.
+- Items: `line_total` = gross, `unit_price` = gross / quantity (a quantity that does not divide
+  the gross keeps the truncated price and fails the exact line check: never rounded silently).
+- One `discount` charge per invoice part with a discount: the discount column summed, negative,
+  `discount_funder = unknown` (the invoice does not say who funds it). Omitted when zero.
+- Restaurant charges and platform rows: kind from `CHARGE_LABELS` (exact, case-insensitive,
+  wrapped label joined); `Pay on delivery fee` is `payment_fee`. An unknown label is `other` +
+  `unknown_charge_label`.
+- `tax` charges summed per (column, rate, taxed charge): food tax has `taxed_charge_kind = None`,
+  packaging tax `packaging`, platform taxes `platform` / `payment_fee` with `tax_rate_bp = None`
+  (no rate printed). `label_raw` is the printed column header (`CGST (INR)`, `CGST`, …).
+- Merchant city and state are `None`: the address is free text and the place of supply belongs
+  to the customer side, so neither is guessed.
 
-**Known limitation:** a wrapped continuation line of an instruction has no label of its own
-and survives unless it contains a phone number or email address.
+## Document variants
 
-Redaction fails closed: if no start label is found, no snapshot is stored (pipeline rule).
-Anchors sit outside the block, so the fingerprint is identical before and after redaction
-(ruling R6a; covered by `tests/parsers/zomato/test_labels.py`).
+- **Merchant page only**: parsed as `merchant_tax_invoice`, grand total = `Total Value`.
+- **Platform page only**: refused as `unsupported_invoice_type`; it has no food items, so it is
+  not an order on its own (the user is asked for the full invoice).
+- **Multi-page tables**: not seen. A table whose summary rows are not on the header's page is
+  unreadable (`missing_field`), never stitched across pages.
 
-## Open questions for the first real invoice
+## Redaction (customer data never parsed or stored)
 
-1. Do start/end labels match? If not, the snapshot is dropped, the invoice is flagged.
-2. Is the order ID on the tax invoice, or only on the platform-fee invoice?
-3. Are delivery fees on the merchant invoice at all (source 3 says no)?
-4. Exact table headers, wrapping behaviour, date format, producer string, page count.
-5. Is a separate platform-fee sample available? This decides how much work Task 10 needs.
+- Blocks: `Customer Name` / `Customer Details` / `Delivery Address` / `Name:` up to
+  `State name and Place of Supply` / `HSN Code` / `Service Details`. Each removed block leaves a
+  stub line holding only its start label.
+- Lines dropped anywhere: `Legal Entity Name`, instructions/notes, customer GSTIN, phone/email
+  lines, any mobile number outside an order/invoice-ID label, any email address.
+- Checked on all 5 real samples: the order ID survives on both pages, no word of the customer
+  name, delivery address or legal entity name survives, and the layout fingerprint of the
+  redacted document equals that of the original.
+
+## Layout fingerprint
+
+`sha256` over the anchors present (`LAYOUT_ANCHORS`: fixed labels only), the PDF producer and the
+page sizes: no personal data by construction. All 5 samples share one fingerprint, which is in
+`KNOWN_FINGERPRINTS` along with the two synthetic layouts. Any other layout (new producer, page
+size or missing anchor) is `new_fingerprint` → `needs_review`.
+
+## Open questions (fail closed until a sample shows them)
+
+- Delivery fee, tip, donation, small-cart or surge rows, and on which page they appear.
+- IGST (inter-state) or other tax rates; add-ons and combo components; quantities that are not
+  whole numbers.
+- Wrapped platform-fee labels (a wrapped line not aligned with the table is flagged).
+- Other cities, other months, other producers or page sizes.

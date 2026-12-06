@@ -1,4 +1,4 @@
-"""Consistency checks for the provisional Zomato label map, plus redaction and date formats."""
+"""Consistency checks for the Zomato label map, plus redaction and date formats."""
 
 import pytest
 from tests.fixtures.synth.generate import build_simple_pdf
@@ -10,33 +10,46 @@ from app.parsers.redaction import has_block_start, redact_document
 from app.parsers.timeutil import Precision, parse_ist_datetime
 from app.parsers.zomato import labels
 
-CUSTOMER_LINES = [
-    "Customer Name: Test Person",
-    "Delivery Address: 1 Example Road, Sample City",
-    "Phone: 9000000000",
-    "Customer GSTIN: 00TESTX0000X0Z0",
-]
+# The real merchant-page order: owner name, restaurant, customer block, place of supply.
 INVOICE_LINES = [
-    "Tax Invoice",
-    *CUSTOMER_LINES,
-    "Order ID: 1234567890",
-    "Invoice Number: ABC/1",
+    "Tax Invoice on behalf of -",
+    "Legal Entity Name: Test Person",
+    "Restaurant Name: Sample Diner",
     "Invoice Date: 05/12/2026",
+    "Customer Name: Test Guest",
+    "Delivery Address: 1 Example Road,",
+    "Sample City, near Gate 2",
+    "Customer GSTIN: 00TESTX0000X0Z0",
+    "State name and Place of Supply: Rajasthan (8)",
+    "HSN Code: 996331",
     "Instructions: no onions please",
-    "Dum Biryani 1 250.00",
+    "1 x Dum Biryani 250 0.00 250.00",
+    "Item(s) Total 250.00",
+    "Amount of INR 262.50 settled digitally against Order ID 8123456789 dated 2026-12-05.",
+]
+# The real platform-page order: the block runs from "Customer Details" to "Service Details".
+PLATFORM_LINES = [
+    "Customer Details",
+    "Name: Test Guest",
+    "Delivery Address: 1 Example Road,",
+    "Sample City",
+    "Service Details",
+    "Sr.No Particulars Taxable Amount CGST SGST Total",
+    "Amount of 14.16 settled through digital mode against Order id 8123456789 dated 2026-12-05.",
 ]
 
 
 def test_anchor_sets_are_non_empty_and_free_of_blanks() -> None:
-    for anchors in (labels.MERCHANT_INVOICE_ANCHORS, labels.PLATFORM_FEE_ANCHORS):
+    for anchors in (labels.MERCHANT_ANCHORS, labels.PLATFORM_ANCHORS, labels.ZOMATO_MARKERS):
         assert anchors
         assert all(anchor.strip() == anchor and anchor for anchor in anchors)
 
 
-def test_merchant_anchors_are_outside_the_customer_block() -> None:
+@pytest.mark.parametrize("anchor", labels.LAYOUT_ANCHORS)
+def test_anchors_are_outside_the_customer_block(anchor: str) -> None:
     """Anchors inside the block would vanish on redaction and change the fingerprint."""
-    for anchor in labels.MERCHANT_INVOICE_ANCHORS:
-        assert not any(anchor.startswith(start) for start in labels.CUSTOMER_BLOCK_START)
+    assert not any(anchor.startswith(start) for start in labels.CUSTOMER_BLOCK_START)
+    assert not any(pattern.search(anchor) for pattern in labels.INSTRUCTION_PATTERNS)
 
 
 @pytest.mark.parametrize("label", labels.PARSER_FIELD_LABELS)
@@ -61,36 +74,52 @@ def test_charge_labels_are_lower_case_and_valid() -> None:
         assert (kind is ChargeKind.DISCOUNT) == (funder is not None)
 
 
-def test_taxes_are_not_in_the_charge_map() -> None:
-    """Tax rows are recognised by TAX_LABEL_PATTERN, never by an exact label."""
-    assert all(kind is not ChargeKind.TAX for kind, _ in labels.CHARGE_LABELS.values())
+def test_taxes_and_discounts_are_not_in_the_charge_map() -> None:
+    """Taxes and the discount come from their own table columns, never from a row label."""
+    kinds = {kind for kind, _ in labels.CHARGE_LABELS.values()}
+    assert ChargeKind.TAX not in kinds
+    assert ChargeKind.DISCOUNT not in kinds
 
 
 @pytest.mark.parametrize(
-    ("text", "component", "rate"),
-    [("CGST @ 2.5%", "CGST", "2.5"), ("sgst 9 %", "sgst", "9"), ("IGST@18%", "IGST", "18")],
+    ("text", "quantity", "name"),
+    [("1 x Kulfi (Large)", "1", "Kulfi (Large)"), ("12 x Naan", "12", "Naan")],
 )
-def test_tax_label_pattern_captures_component_and_rate(
-    text: str, component: str, rate: str
-) -> None:
-    match = labels.TAX_LABEL_PATTERN.search(text)
+def test_item_line_pattern(text: str, quantity: str, name: str) -> None:
+    match = labels.ITEM_LINE_PATTERN.fullmatch(text)
     assert match is not None
-    assert (match["component"], match["rate"]) == (component, rate)
+    assert (match["quantity"], match["name"]) == (quantity, name)
 
 
-def test_tax_label_pattern_ignores_other_text() -> None:
-    assert labels.TAX_LABEL_PATTERN.search("Delivery charge 20.00") is None
+@pytest.mark.parametrize("text", ["Item(s) Total", "x Naan", "2x Naan", "Only special"])
+def test_item_line_pattern_needs_quantity_x_name(text: str) -> None:
+    assert labels.ITEM_LINE_PATTERN.fullmatch(text) is None
+
+
+@pytest.mark.parametrize(
+    ("line", "amount", "order_id"),
+    [
+        (INVOICE_LINES[-1], "262.50", "8123456789"),
+        (PLATFORM_LINES[-1], "14.16", "8123456789"),
+        (
+            "Amount of ₹17.70 settled through digital mode/payment received against Order id "
+            "8123456789 dated 2026-12-05.",
+            "₹17.70",
+            "8123456789",
+        ),
+    ],
+)
+def test_settled_pattern(line: str, amount: str, order_id: str) -> None:
+    match = labels.SETTLED_PATTERN.fullmatch(line)
+    assert match is not None
+    assert (match["amount"], match["order_id"], match["date"]) == (amount, order_id, "2026-12-05")
 
 
 @pytest.mark.parametrize(
     ("text", "expected", "precision"),
     [
-        ("20 April 2022 01:15 PM", "2022-04-20T13:15:00+05:30", Precision.MINUTE),
-        ("20 Apr 2022, 01:15 PM", "2022-04-20T13:15:00+05:30", Precision.MINUTE),
-        ("20/04/2022 13:15", "2022-04-20T13:15:00+05:30", Precision.MINUTE),
-        ("20/04/2022", "2022-04-20T00:00:00+05:30", Precision.DATE),
-        ("20-04-2022", "2022-04-20T00:00:00+05:30", Precision.DATE),
-        ("20 April 2022", "2022-04-20T00:00:00+05:30", Precision.DATE),
+        ("2026-12-05", "2026-12-05T00:00:00+05:30", Precision.DATE),
+        ("05/12/2026", "2026-12-05T00:00:00+05:30", Precision.DATE),
     ],
 )
 def test_datetime_formats(text: str, expected: str, precision: Precision) -> None:
@@ -98,20 +127,24 @@ def test_datetime_formats(text: str, expected: str, precision: Precision) -> Non
     assert (parsed.isoformat(), found) == (expected, precision)
 
 
-def test_redaction_drops_customer_block_and_instructions_only() -> None:
-    doc = load_document(build_simple_pdf(INVOICE_LINES))
+@pytest.mark.parametrize("lines", [INVOICE_LINES, PLATFORM_LINES], ids=["merchant", "platform"])
+def test_redaction_drops_customer_block_and_instructions_only(lines: list[str]) -> None:
+    doc = load_document(build_simple_pdf(lines))
     assert has_block_start(doc, labels.REDACTION_LABELS)
     kept = redact_document(doc, labels.REDACTION_LABELS).text
-    for personal in ("Test Person", "Example Road", "9000000000", "00TESTX", "no onions"):
+    for personal in ("Test Person", "Test Guest", "Example Road", "Sample City", "00TESTX"):
         assert personal not in kept
-    for business in ("Order ID: 1234567890", "Invoice Number: ABC/1", "Dum Biryani"):
-        assert business in kept
+    assert "no onions" not in kept
+    # The order ID (10 digits starting with 8, like a mobile number) must survive.
+    assert "Order ID 8123456789" in kept or "Order id 8123456789" in kept
+    for business in ("State name", "Service Details", "Restaurant Name", "Dum Biryani"):
+        assert business in kept or business not in "\n".join(lines)
 
 
 def test_fingerprint_survives_redaction() -> None:
-    doc = load_document(build_simple_pdf(INVOICE_LINES))
+    doc = load_document(build_simple_pdf([*INVOICE_LINES, *PLATFORM_LINES]))
     redacted = redact_document(doc, labels.REDACTION_LABELS)
-    anchors = labels.MERCHANT_INVOICE_ANCHORS
+    anchors = labels.LAYOUT_ANCHORS
     assert layout_fingerprint(doc, anchors) == layout_fingerprint(redacted, anchors)
 
 
@@ -120,13 +153,13 @@ def redact_lines(lines: list[str]) -> str:
 
 
 @pytest.mark.parametrize(
-    "start", ["BILL TO", "bill to", "Bill To: Ravi K", "CUSTOMER NAME: Ravi K"]
+    "start", ["CUSTOMER NAME: Ravi K", "customer name: Ravi K", "CUSTOMER DETAILS", "NAME: Ravi K"]
 )
 def test_customer_block_labels_are_case_insensitive(start: str) -> None:
-    kept = redact_lines(["Tax Invoice", start, "Ravi K", "Flat 4 Sample Road", "Order ID: 1"])
+    kept = redact_lines(["Tax Invoice", start, "Ravi K", "Flat 4 Sample Road", "HSN Code: 1"])
     assert "Ravi" not in kept
     assert "Sample Road" not in kept
-    assert "Order ID: 1" in kept
+    assert "HSN Code: 1" in kept
 
 
 @pytest.mark.parametrize(
@@ -157,6 +190,8 @@ def test_customer_block_labels_are_case_insensitive(start: str) -> None:
         "Call +91 98765 43210",
         "Call 98765-43210",
         "Call 09876543210",
+        "Legal Entity Name: Ravi K",
+        "LEGAL ENTITY NAME: Ravi K",
     ],
 )
 def test_contact_and_instruction_lines_are_dropped_outside_the_block(line: str) -> None:
@@ -182,6 +217,11 @@ def test_contact_and_instruction_lines_are_dropped_outside_the_block(line: str) 
         "Invoice No 9876543210",
         "CGST @ 2.5% 12.50",
         "Delivery charge 20.00",
+        "Restaurant FSSAI: 81234567890123",
+        "Amount of INR 151.20 settled digitally against Order ID 8123456789 dated 2026-12-05.",
+        "Amount of 14.16 settled through digital mode/payment received against Order id "
+        "8123456789 dated 2026-12-05.",
+        "1 x Kulfi 240 96.00 144.00 2.50% 3.60 2.50% 3.60 151.20",
     ],
 )
 def test_business_lines_are_not_dropped(line: str) -> None:

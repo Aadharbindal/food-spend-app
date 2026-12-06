@@ -1,20 +1,20 @@
-"""Synthetic invoice PDFs for tests. No real invoice data ever goes here.
+"""Synthetic Zomato invoice PDFs for tests. No real invoice data ever goes here.
 
-``build_zomato_merchant_invoice`` reproduces the PROVISIONAL layout in
-``docs/parsers/zomato-layout.md``. Where that document leaves a detail open (exact table
-headers, summary labels) the choices are made here and listed in ``build_zomato_merchant_invoice``'s
-docstring, so the Task 9 parser and these fixtures change together.
+``build_zomato_invoice`` mirrors the REAL layout described in ``docs/parsers/zomato-layout.md``
+(page 1: the merchant invoice issued on the restaurant's behalf; page 2: the platform-fee
+invoice), with made-up names, numbers and IDs. Column positions are chosen for the vendored
+font, not copied: the parser reads columns from the header words, so only the structure matters.
+The rounding follows the real invoices: each tax amount is rounded to the paisa, while row
+totals and summary taxes are computed from the unrounded tax.
 """
 
 import io
-import math
-import textwrap
 from dataclasses import dataclass, field
 from datetime import datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_EVEN, Decimal
 from pathlib import Path
 
-from reportlab.lib.pagesizes import A4
+from reportlab.lib.pagesizes import A4, LETTER
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
@@ -31,7 +31,7 @@ from app.parsers.models import (
     ReviewReason,
     TaxComponent,
 )
-from app.parsers.timeutil import Precision, parse_ist_datetime
+from app.parsers.timeutil import IST, Precision
 from app.parsers.zomato import labels
 from app.tools.expected import ExpectedInvoice
 
@@ -42,56 +42,56 @@ _FONT_DIR = Path(__file__).parent.parent / "fonts"
 _FONT_NAME = "DejaVuSans"
 _DEVANAGARI_FONT_NAME = "NotoSansDevanagari"
 _DEVANAGARI_RANGE = range(0x0900, 0x0980)
-_FONT_SIZE = 10
-_LINE_HEIGHT = 16
-_WRAP_LINE_HEIGHT = 12  # between the wrapped lines of one name: closer than between rows
-_MARGIN = 50
 _PRODUCER = "synthetic-generator"
+_MARGIN = 50  # build_simple_pdf only
+_SIMPLE_LINE_HEIGHT = 16
+_SIMPLE_FONT_SIZE = 10
 
 pdfmetrics.registerFont(TTFont(_FONT_NAME, str(_FONT_DIR / "DejaVuSans.ttf")))
 pdfmetrics.registerFont(
     TTFont(_DEVANAGARI_FONT_NAME, str(_FONT_DIR / "NotoSansDevanagari-Regular.ttf"))
 )
 
-# Fake customer: every fixture carries these, so PII-absence tests can search for them.
+# Fake personal data: every fixture carries these, so PII-absence tests can search for them.
 CUSTOMER_NAME = "Test Customer"
-CUSTOMER_PHONE = "9000000000"
 CUSTOMER_ADDRESS = "1 Test Lane"
-CUSTOMER_INSTRUCTION = "Test instruction leave at door"
-FAKE_PII_MARKERS = (CUSTOMER_NAME, CUSTOMER_PHONE, CUSTOMER_ADDRESS, CUSTOMER_INSTRUCTION)
+CUSTOMER_INSTRUCTION = "Test instruction leave at door"  # users type landmarks into addresses
+CUSTOMER_PHONE = "9000000000"
+LEGAL_ENTITY_NAME = "Test Proprietor"  # the restaurant owner's personal name
+FAKE_PII_MARKERS = (
+    CUSTOMER_NAME,
+    CUSTOMER_ADDRESS,
+    CUSTOMER_INSTRUCTION,
+    CUSTOMER_PHONE,
+    LEGAL_ENTITY_NAME,
+)
 
-# Table columns: the description is left-aligned at the margin, numbers right-aligned.
-_QTY_RIGHT_X = 340
-_RATE_RIGHT_X = 450
-_AMOUNT_RIGHT_X = 545
-_WRAP_WIDTH_CHARS = 28
-# Footer naming the e-commerce operator (GST Section 9(5)); provisional wording.
-_OPERATOR_FOOTER = "Supplied through Zomato (e-commerce operator)"
-_TAX_COMPONENTS = ((TaxComponent.CGST, "CGST"), (TaxComponent.SGST, "SGST"))
 _PAISE_PER_RUPEE = 100
 _BASIS_POINTS = 10_000
+_TAX_COMPONENTS = (TaxComponent.CGST, TaxComponent.SGST)
+_OPERATOR = "ETERNAL LIMITED (FORMERLY KNOWN AS ZOMATO LIMITED)"
 
 
-def _new_canvas(buffer: io.BytesIO) -> Canvas:
+def _new_canvas(buffer: io.BytesIO, pagesize: tuple[float, float]) -> Canvas:
     """A canvas whose output bytes depend only on what is drawn.
 
     ``invariant`` fixes the creation date and document ID; compression is off so the bytes do
     not depend on the zlib build of the machine.
     """
-    canvas = Canvas(buffer, pagesize=A4, invariant=1, pageCompression=0)
+    canvas = Canvas(buffer, pagesize=pagesize, invariant=1, pageCompression=0)
     canvas.setProducer(_PRODUCER)
-    canvas.setFont(_FONT_NAME, _FONT_SIZE)
     return canvas
 
 
 def build_simple_pdf(lines: list[str], producer: str = _PRODUCER) -> bytes:
     """One A4 page with each string drawn on its own row, top to bottom."""
     buffer = io.BytesIO()
-    canvas = _new_canvas(buffer)
+    canvas = _new_canvas(buffer, A4)
     canvas.setProducer(producer)
+    canvas.setFont(_FONT_NAME, _SIMPLE_FONT_SIZE)
     _, page_height = A4
     for row, text in enumerate(lines):
-        canvas.drawString(_MARGIN, page_height - _MARGIN - row * _LINE_HEIGHT, text)
+        canvas.drawString(_MARGIN, page_height - _MARGIN - row * _SIMPLE_LINE_HEIGHT, text)
     canvas.save()
     return buffer.getvalue()
 
@@ -100,46 +100,58 @@ def build_simple_pdf(lines: list[str], producer: str = _PRODUCER) -> bytes:
 
 
 @dataclass(frozen=True)
-class SynthAddon:
-    name: str
-    unit_price: int  # paise; quantity equals the parent line's quantity
-
-
-@dataclass(frozen=True)
-class SynthComponent:
-    """One dish inside a combo. Informational: it has no price of its own."""
-
-    name: str
-    quantity: int
-
-
-@dataclass(frozen=True)
 class SynthItem:
-    name: str
+    """One item row. ``printed_lines`` is the name as wrapped on the invoice; joined with
+    spaces it must read ``raw_name`` plus `` (variant)`` when there is a variant."""
+
+    raw_name: str
     quantity: int
-    unit_price: int  # paise
+    gross: int  # paise, quantity x unit price
+    discount: int = 0
     variant: str | None = None
-    addons: tuple[SynthAddon, ...] = ()
-    combo_components: tuple[SynthComponent, ...] = ()
+    printed_lines: tuple[str, ...] = ()  # default: the whole name on one line
+
+    def lines(self) -> tuple[str, ...]:
+        printed = f"{self.raw_name} ({self.variant})" if self.variant else self.raw_name
+        return self.printed_lines or (printed,)
 
 
 @dataclass(frozen=True)
 class SynthCharge:
-    """A fee, tip or discount line. ``amount`` is signed paise, so discounts are negative."""
+    """A restaurant charge row between "Item(s) Total" and "Total Value" (taxed like food)."""
+
+    printed_lines: tuple[str, ...]
+    gross: int
+    kind: ChargeKind
+    discount: int = 0
+
+    @property
+    def label(self) -> str:
+        return " ".join(self.printed_lines)
+
+
+@dataclass(frozen=True)
+class SynthFee:
+    """A row of the platform-fee table."""
 
     label: str
-    amount: int
+    taxable: int
     kind: ChargeKind
-    funder: DiscountFunder | None = None
+
+
+PACKAGING = SynthCharge(
+    ("Restaurant Packaging Charge", "(This is decided & charged by", "the restaurant)"),
+    3000,
+    ChargeKind.PACKAGING,
+)
+PLATFORM_FEE = SynthFee("Platform fee", 1200, ChargeKind.PLATFORM)
 
 
 @dataclass(frozen=True)
 class SynthMerchant:
     name: str = "Test Kitchen"
-    address: str = "10 Sample Road"
-    city: str = "Jaipur"
-    state: str = "Rajasthan"
-    gstin: str = "08ABCDE1234F1Z5"
+    address: str = "10 Sample Road, Test Nagar, Jaipur"
+    gstin: str | None = "08ABCDE1234F1Z5"  # None prints "UNREGISTERED"
     fssai: str = "12345678901234"
 
 
@@ -147,299 +159,294 @@ class SynthMerchant:
 class SynthInvoice:
     """Everything needed to print one invoice and to derive its golden ``expected.json``."""
 
-    order_id: str  # "" prints the "Order ID:" label with no value
-    invoice_number: str
-    printed_date: str  # exactly as printed; must parse with ``labels.DATETIME_FORMATS``
-    ordered_at: datetime
-    ordered_at_precision: Precision
+    order_id: str  # "" prints the settled sentences without an order ID (damaged)
+    ordered_on: datetime  # midnight IST; printed as DD/MM/YYYY and YYYY-MM-DD
     items: tuple[SynthItem, ...]
     charges: tuple[SynthCharge, ...] = ()
+    fees: tuple[SynthFee, ...] = (PLATFORM_FEE,)
     merchant: SynthMerchant = field(default_factory=SynthMerchant)
-    tax_rate_bp: int = 250  # per component (CGST and SGST), on items and packaging minus discounts
-    round_to_rupee: bool = False
-    wrap_item_names: bool = False
-    pages: int = 1
+    with_platform_page: bool = True
+    food_rate_bp: int = 250  # per component, merchant table
+    fee_rate_bp: int = 900  # per component, platform table (the rate is not printed there)
+    # Paise added to the first item's printed Total (and so to every total above it), to build
+    # an invoice whose row Total is off by more than rounding can explain.
+    first_row_total_skew: int = 0
     review_reasons: tuple[ReviewReason, ...] = ()  # intrinsic to the document, see expected
-
-
-def parse_printed_date(spec: SynthInvoice) -> tuple[datetime, Precision]:
-    """Parse the printed date the way the parser will (used to keep specs honest)."""
-    return parse_ist_datetime(spec.printed_date, formats=labels.DATETIME_FORMATS)
 
 
 # --- Arithmetic, derived from the description only -----------------------------------------
 
 
-def _line_total(item: SynthItem) -> int:
-    return item.quantity * item.unit_price
+def _round(value: Decimal) -> int:
+    """To the paisa, half to even (0.125 -> 0.12, as on real invoices)."""
+    return int(value.quantize(Decimal(1), rounding=ROUND_HALF_EVEN))
 
 
-def _priced_lines_total(spec: SynthInvoice) -> int:
-    """Items plus their add-ons (combo components carry no price)."""
-    return sum(
-        _line_total(item) + sum(addon.unit_price * item.quantity for addon in item.addons)
-        for item in spec.items
+@dataclass(frozen=True)
+class _PrintedRow:
+    """One taxed row with every number as it is printed."""
+
+    gross: int
+    discount: int
+    net: int
+    exact_tax: Decimal  # per component, unrounded
+    tax: int  # per component, rounded
+    total: int
+
+
+def _printed_row(gross: int, discount: int, rate_bp: int, skew: int = 0) -> _PrintedRow:
+    net = gross - discount
+    exact = Decimal(net * rate_bp) / _BASIS_POINTS
+    total = _round(net + exact * len(_TAX_COMPONENTS)) + skew
+    return _PrintedRow(gross, discount, net, exact, _round(exact), total)
+
+
+def _item_rows(spec: SynthInvoice) -> list[_PrintedRow]:
+    return [
+        _printed_row(
+            item.gross,
+            item.discount,
+            spec.food_rate_bp,
+            spec.first_row_total_skew if index == 0 else 0,
+        )
+        for index, item in enumerate(spec.items)
+    ]
+
+
+def _charge_rows(spec: SynthInvoice) -> list[_PrintedRow]:
+    return [_printed_row(c.gross, c.discount, spec.food_rate_bp) for c in spec.charges]
+
+
+def _fee_rows(spec: SynthInvoice) -> list[_PrintedRow]:
+    return [_printed_row(fee.taxable, 0, spec.fee_rate_bp) for fee in spec.fees]
+
+
+@dataclass(frozen=True)
+class _PrintedTotals:
+    gross: int
+    discount: int
+    net: int
+    tax: int  # per component, rounded from the unrounded sum
+    total: int
+
+
+def _totals(rows: list[_PrintedRow]) -> _PrintedTotals:
+    return _PrintedTotals(
+        gross=sum(row.gross for row in rows),
+        discount=sum(row.discount for row in rows),
+        net=sum(row.net for row in rows),
+        tax=_round(sum((row.exact_tax for row in rows), Decimal(0))),
+        total=sum(row.total for row in rows),
     )
 
 
-def _taxable_base(spec: SynthInvoice) -> int:
-    """Items and packaging (taxed like food, per the layout doc) minus discounts."""
-    taxed_kinds = (ChargeKind.DISCOUNT, ChargeKind.PACKAGING)
-    taxed_charges = sum(c.amount for c in spec.charges if c.kind in taxed_kinds)
-    return _priced_lines_total(spec) + taxed_charges
+def merchant_total(spec: SynthInvoice) -> int:
+    return _totals([*_item_rows(spec), *_charge_rows(spec)]).total
 
 
-def _tax_amount(spec: SynthInvoice) -> int:
-    """Tax per component in paise, rounded half up with integers only."""
-    return (_taxable_base(spec) * spec.tax_rate_bp + _BASIS_POINTS // 2) // _BASIS_POINTS
-
-
-def _total_before_round_off(spec: SynthInvoice) -> int:
-    charges = sum(c.amount for c in spec.charges)
-    return _priced_lines_total(spec) + charges + _tax_amount(spec) * len(_TAX_COMPONENTS)
-
-
-def _round_off(spec: SynthInvoice) -> int:
-    """Signed paise needed to reach the nearest whole rupee (half up); 0 when not rounding."""
-    if not spec.round_to_rupee:
-        return 0
-    total = _total_before_round_off(spec)
-    nearest = (total + _PAISE_PER_RUPEE // 2) // _PAISE_PER_RUPEE * _PAISE_PER_RUPEE
-    return nearest - total
+def platform_total(spec: SynthInvoice) -> int:
+    return _totals(_fee_rows(spec)).total
 
 
 def grand_total(spec: SynthInvoice) -> int:
-    return _total_before_round_off(spec) + _round_off(spec)
-
-
-def _tax_label(name: str, spec: SynthInvoice) -> str:
-    rate = Decimal(spec.tax_rate_bp) / 100
-    return f"{name} @ {rate.normalize():f}%"
+    paid = merchant_total(spec)
+    return paid + platform_total(spec) if spec.with_platform_page else paid
 
 
 # --- Golden expected.json, written from the description and never from parser output -------
 
 
 def expected_invoice(spec: SynthInvoice) -> ExpectedInvoice:
-    """What a correct parse of ``build_zomato_merchant_invoice(spec)`` looks like.
+    """What a correct parse of ``build_zomato_invoice(spec)`` looks like (ruling R17).
 
-    Conventions the parser must follow: ``raw_name`` excludes the printed "(variant)" and
-    ``variant_raw`` holds it; combo components are ``COMBO_COMPONENT`` lines priced 0; discounts
-    are negative; food tax charges have ``taxed_charge_kind=None``. ``review_reasons`` lists only
-    what is intrinsic to the document, not ``new_fingerprint`` (that depends on the registry).
+    Items keep their gross value (unit price = gross / quantity); the discount column becomes one
+    negative DISCOUNT charge with an unknown funder; restaurant charges follow; taxes are summed
+    per column, rate and taxed charge (food tax has ``taxed_charge_kind=None``); then the platform
+    fees and their taxes (no printed rate). ``review_reasons`` never lists ``new_fingerprint``.
     """
     return ExpectedInvoice(
         platform=Platform.ZOMATO,
-        doc_kind=DocKind.MERCHANT_TAX_INVOICE,
+        doc_kind=DocKind.COMBINED if spec.with_platform_page else DocKind.MERCHANT_TAX_INVOICE,
         external_order_id=spec.order_id,
-        ordered_at=spec.ordered_at,
-        ordered_at_precision=spec.ordered_at_precision,
+        ordered_at=spec.ordered_on,
+        ordered_at_precision=Precision.DATE,
         merchant=Merchant(
             name_raw=spec.merchant.name,
             gstin=spec.merchant.gstin,
             fssai=spec.merchant.fssai,
-            city=spec.merchant.city,
-            state=spec.merchant.state,
+            city=None,
+            state=None,
         ),
-        items=_expected_items(spec),
+        items=[
+            ParsedItem(
+                line_no=line_no,
+                line_kind=LineKind.ITEM,
+                parent_line_no=None,
+                raw_name=item.raw_name,
+                variant_raw=item.variant,
+                is_veg=None,
+                quantity=Decimal(item.quantity),
+                quantity_unit=None,
+                unit_price=item.gross // item.quantity,
+                line_total=item.gross,
+            )
+            for line_no, item in enumerate(spec.items, start=1)
+        ],
         charges=_expected_charges(spec),
         grand_total=grand_total(spec),
         review_reasons=list(spec.review_reasons),
     )
 
 
-def _expected_items(spec: SynthInvoice) -> list[ParsedItem]:
-    parsed: list[ParsedItem] = []
+def _charge(kind: ChargeKind, label: str, amount: int, **extra: object) -> ParsedCharge:
+    fields: dict[str, object] = {
+        "tax_component": None,
+        "tax_rate_bp": None,
+        "taxed_charge_kind": None,
+        "discount_funder": None,
+    }
+    return ParsedCharge.model_validate(
+        {"kind": kind, "label_raw": label, "amount": amount, **fields, **extra}
+    )
 
-    def add(
-        kind: LineKind,
-        parent: int | None,
-        name: str,
-        variant: str | None,
-        quantity: int,
-        unit_price: int,
-    ) -> int:
-        line_no = len(parsed) + 1
-        parsed.append(
-            ParsedItem(
-                line_no=line_no,
-                line_kind=kind,
-                parent_line_no=parent,
-                raw_name=name,
-                variant_raw=variant,
-                is_veg=None,
-                quantity=Decimal(quantity),
-                quantity_unit=None,
-                unit_price=unit_price,
-                line_total=quantity * unit_price,
+
+def _expected_taxes(
+    groups: list[tuple[ChargeKind | None, list[_PrintedRow]]],
+    tax_labels: tuple[str, str],
+    rate_bp: int | None,
+) -> list[ParsedCharge]:
+    taxes: list[ParsedCharge] = []
+    for taxed_kind, rows in groups:
+        if not rows:
+            continue
+        for component, label in zip(_TAX_COMPONENTS, tax_labels, strict=True):
+            taxes.append(
+                _charge(
+                    ChargeKind.TAX,
+                    label,
+                    sum(row.tax for row in rows),
+                    tax_component=component,
+                    tax_rate_bp=rate_bp,
+                    taxed_charge_kind=taxed_kind,
+                )
             )
-        )
-        return line_no
+    return taxes
 
-    for item in spec.items:
-        parent = add(LineKind.ITEM, None, item.name, item.variant, item.quantity, item.unit_price)
-        for addon in item.addons:
-            add(LineKind.ADDON, parent, addon.name, None, item.quantity, addon.unit_price)
-        for component in item.combo_components:
-            add(LineKind.COMBO_COMPONENT, parent, component.name, None, component.quantity, 0)
-    return parsed
+
+def _by_kind(
+    kinds: list[ChargeKind], rows: list[_PrintedRow]
+) -> list[tuple[ChargeKind, list[_PrintedRow]]]:
+    """Rows grouped by charge kind, in first-seen order."""
+    grouped: dict[ChargeKind, list[_PrintedRow]] = {}
+    for kind, row in zip(kinds, rows, strict=True):
+        grouped.setdefault(kind, []).append(row)
+    return list(grouped.items())
 
 
 def _expected_charges(spec: SynthInvoice) -> list[ParsedCharge]:
-    charges = [
-        ParsedCharge(
-            kind=charge.kind,
-            label_raw=charge.label,
-            amount=charge.amount,
-            tax_component=None,
-            tax_rate_bp=None,
-            taxed_charge_kind=None,
-            discount_funder=charge.funder,
-        )
-        for charge in spec.charges
-    ]
-    charges.extend(
-        ParsedCharge(
-            kind=ChargeKind.TAX,
-            label_raw=_tax_label(name, spec),
-            amount=_tax_amount(spec),
-            tax_component=component,
-            tax_rate_bp=spec.tax_rate_bp,
-            taxed_charge_kind=None,
-            discount_funder=None,
-        )
-        for component, name in _TAX_COMPONENTS
-    )
-    round_off = _round_off(spec)
-    if round_off:
+    item_rows, charge_rows = _item_rows(spec), _charge_rows(spec)
+    charges = [_charge(c.kind, c.label, c.gross) for c in spec.charges]
+    discount = sum(row.discount for row in (*item_rows, *charge_rows))
+    if discount:
         charges.append(
-            ParsedCharge(
-                kind=ChargeKind.ROUND_OFF,
-                label_raw="Round Off",
-                amount=round_off,
-                tax_component=None,
-                tax_rate_bp=None,
-                taxed_charge_kind=None,
-                discount_funder=None,
+            _charge(
+                ChargeKind.DISCOUNT,
+                labels.DISCOUNT_LABEL,
+                -discount,
+                discount_funder=DiscountFunder.UNKNOWN,
             )
         )
+    food: list[tuple[ChargeKind | None, list[_PrintedRow]]] = [(None, item_rows)]
+    charge_groups = _by_kind([c.kind for c in spec.charges], charge_rows)
+    charges += _expected_taxes(
+        [*food, *charge_groups], labels.MERCHANT_TAX_LABELS, spec.food_rate_bp
+    )
+    if spec.with_platform_page:
+        charges += [_charge(fee.kind, fee.label, fee.taxable) for fee in spec.fees]
+        fee_groups = _by_kind([fee.kind for fee in spec.fees], _fee_rows(spec))
+        charges += _expected_taxes(list(fee_groups), labels.PLATFORM_TAX_LABELS, None)
     return charges
 
 
 # --- Printing -------------------------------------------------------------------------------
 
-
-@dataclass(frozen=True)
-class _Row:
-    """One printed row: free text, or a table row with right-aligned number columns."""
-
-    description: str = ""
-    quantity: str = ""
-    rate: str = ""
-    amount: str = ""
-    wrapped: bool = False  # a wrapped continuation of the name above: tighter leading
-
-
-def format_rupees(paise: int) -> str:
-    """``-12345650`` -> ``-₹1,23,456.50`` (Indian digit grouping)."""
-    rupees, fraction = divmod(abs(paise), _PAISE_PER_RUPEE)
-    digits = str(rupees)
-    head, tail = digits[:-3], digits[-3:]
-    pairs = [head[max(i - 2, 0) : i] for i in range(len(head), 0, -2)][::-1]
-    grouped = ",".join([*pairs, tail])
-    sign = "-" if paise < 0 else ""
-    return f"{sign}₹{grouped}.{fraction:02d}"
-
-
-def _header_rows(spec: SynthInvoice) -> list[_Row]:
-    merchant = spec.merchant
-    texts = [
-        "Tax Invoice",
-        "ORIGINAL For Recipient",
-        f"Tax Invoice on behalf of {merchant.name}",
-        merchant.address,
-        f"City: {merchant.city}",
-        f"State: {merchant.state}",
-        f"GSTIN: {merchant.gstin}",
-        f"FSSAI: {merchant.fssai}",
-        "",
-        # Customer block: runs up to the first "Order ID" / "Invoice Number" / "Description".
-        f"Customer Name: {CUSTOMER_NAME}",
-        f"Delivery Address: {CUSTOMER_ADDRESS}",
-        f"Phone: {CUSTOMER_PHONE}",
-        f"Special Instructions: {CUSTOMER_INSTRUCTION}",
-        "",
-        f"Invoice Number: {spec.invoice_number}",
-        f"Invoice Date: {spec.printed_date}",
-        f"Order ID: {spec.order_id}".rstrip(),
-        "",
-        "Restaurant Service (HSN/SAC 996331)",
-    ]
-    return [_Row(text) for text in texts]
+_PAGE_HEIGHT = LETTER[1]
+# Merchant page (page 1): 7 pt text, rows 10.5 pt apart, wrapped lines 8.3 pt apart (as real).
+_M_FONT = 7
+_M_TEXT_X = 48
+_M_FIELD_X = 43
+_M_FIELD_TOPS = (105, 121.5, 129.8, 138, 146.3, 154.5, 162.8, 171)
+_M_ROW_PITCH = 10.5
+_M_WRAP_PITCH = 8.3
+# Column title -> x0 (each title is drawn as one string, so its space splits the words);
+# numbers are right-aligned to the right edge of their column title.
+_M_HEADER = (
+    ("Particulars", 81),
+    ("Gross value", 175),
+    ("Discount", 232),
+    ("Net value", 280),
+    ("CGST (Rate)", 325),
+    ("CGST (INR)", 375),
+    ("SGST (Rate)", 421),
+    ("SGST (INR)", 471),
+    ("Total", 540),
+)
+_M_GROSS, _M_DISCOUNT, _M_NET = 216, 263, 314
+_M_CGST_RATE, _M_CGST, _M_SGST_RATE, _M_SGST, _M_TOTAL = 368, 414, 464, 509, 560
+# Platform page (page 2): 9 pt text.
+_P_FONT = 9
+_P_X = 48
+_P_RIGHT_X = 358
+_P_HEADER = (
+    ("Sr.No", 68),
+    ("Particulars", 144),
+    ("Taxable Amount", 262),
+    ("CGST", 392),
+    ("SGST", 458),
+    ("Total", 522),
+)
+_P_SERIAL_X, _P_LABEL_X = 78, 116
+_P_TAXABLE, _P_CGST, _P_SGST, _P_TOTAL = 320, 416, 482, 544
+_P_ROW_PITCH = 20.3
 
 
-_TABLE_HEADER = _Row("Description", "Qty", "Rate", "Amount")
+def format_amount(paise: int) -> str:
+    """``15120`` -> ``151.20`` (no currency sign or grouping, as in the tables)."""
+    rupees, fraction = divmod(paise, _PAISE_PER_RUPEE)
+    return f"{rupees}.{fraction:02d}"
 
 
-def _item_groups(spec: SynthInvoice) -> list[list[_Row]]:
-    """One group of rows per item (its wrapped lines, add-ons and combo components)."""
-    groups: list[list[_Row]] = []
-    for item in spec.items:
-        printed = f"{item.name} ({item.variant})" if item.variant else item.name
-        rows = _wrapped_rows(printed, item.quantity, item.unit_price, spec.wrap_item_names)
-        rows.extend(
-            _priced_row(f"Add: {addon.name}", item.quantity, addon.unit_price)
-            for addon in item.addons
-        )
-        rows.extend(
-            _Row(f"Includes: {part.name}", str(part.quantity)) for part in item.combo_components
-        )
-        groups.append(rows)
-    return groups
+def _item_gross(paise: int) -> str:
+    """An item's gross value is printed without decimals when it is whole rupees ("189")."""
+    rupees, fraction = divmod(paise, _PAISE_PER_RUPEE)
+    return str(rupees) if fraction == 0 else format_amount(paise)
 
 
-def _priced_row(description: str, quantity: int, unit_price: int) -> _Row:
-    return _Row(
-        description,
-        str(quantity),
-        format_rupees(unit_price),
-        format_rupees(quantity * unit_price),
-    )
+def _rate(rate_bp: int) -> str:
+    return f"{Decimal(rate_bp) / 100:.2f}%"
 
 
-def _wrapped_rows(name: str, quantity: int, unit_price: int, wrap: bool) -> list[_Row]:
-    """The first row carries the numbers; wrapped continuation lines carry only text."""
-    pieces = textwrap.wrap(name, _WRAP_WIDTH_CHARS) if wrap else [name]
-    first = _priced_row(pieces[0], quantity, unit_price)
-    return [first, *(_Row(piece, wrapped=True) for piece in pieces[1:])]
+class _Page:
+    """Draws on one page with y measured from the TOP, like the extracted ``top`` values."""
 
+    def __init__(self, canvas: Canvas, font_size: float) -> None:
+        self._canvas = canvas
+        self._size = font_size
 
-def _summary_rows(spec: SynthInvoice) -> list[_Row]:
-    rows = [_Row(charge.label, amount=format_rupees(charge.amount)) for charge in spec.charges]
-    rows.extend(
-        _Row(_tax_label(name, spec), amount=format_rupees(_tax_amount(spec)))
-        for _, name in _TAX_COMPONENTS
-    )
-    if round_off := _round_off(spec):
-        rows.append(_Row("Round Off", amount=format_rupees(round_off)))
-    rows.append(_Row("Grand Total", amount=format_rupees(grand_total(spec))))
-    rows.extend([_Row(), _Row("Authorised Signatory"), _Row(_OPERATOR_FOOTER)])
-    return rows
+    def text(self, x: float, top: float, text: str) -> None:
+        y = _PAGE_HEIGHT - top - self._size
+        for font, run in _script_runs(text):
+            self._canvas.setFont(font, self._size)
+            self._canvas.drawString(x, y, run)
+            x += pdfmetrics.stringWidth(run, font, self._size)
 
+    def right(self, x_right: float, top: float, text: str) -> None:
+        self._canvas.setFont(_FONT_NAME, self._size)
+        self._canvas.drawRightString(x_right, _PAGE_HEIGHT - top - self._size, text)
 
-def _pages(spec: SynthInvoice) -> list[list[_Row]]:
-    """Rows per page. Items are split across pages (never mid-item) and every page after the
-    first repeats the table header; the header block is on page 1, the summary on the last."""
-    groups = _item_groups(spec)
-    per_page = math.ceil(len(groups) / spec.pages)
-    chunks = [groups[start : start + per_page] for start in range(0, len(groups), per_page)]
-    pages = [[_TABLE_HEADER, *(row for group in chunk for row in group)] for chunk in chunks]
-    pages[0] = [*_header_rows(spec), *pages[0]]
-    pages[-1] = [*pages[-1], *_summary_rows(spec)]
-    capacity = (A4[1] - 2 * _MARGIN) // _LINE_HEIGHT
-    if len(pages) != spec.pages or any(len(page) > capacity for page in pages):
-        raise ValueError(f"invoice does not fit on exactly {spec.pages} page(s)")
-    return pages
+    def words(self, top: float, placed: tuple[tuple[str, float], ...]) -> None:
+        for word, x in placed:
+            self.text(x, top, word)
 
 
 def _script_runs(text: str) -> list[tuple[str, str]]:
@@ -454,48 +461,195 @@ def _script_runs(text: str) -> list[tuple[str, str]]:
     return runs
 
 
-def _draw_mixed_script(canvas: Canvas, x: float, y: float, text: str) -> None:
-    """Draw left-aligned text, switching font per script run."""
-    for font, run in _script_runs(text):
-        canvas.setFont(font, _FONT_SIZE)
-        canvas.drawString(x, y, run)
-        x += pdfmetrics.stringWidth(run, font, _FONT_SIZE)
-    canvas.setFont(_FONT_NAME, _FONT_SIZE)
+def _dmy(spec: SynthInvoice) -> str:
+    return spec.ordered_on.strftime("%d/%m/%Y")
 
 
-def _draw_row(canvas: Canvas, row: _Row, y: float) -> None:
-    _draw_mixed_script(canvas, _MARGIN, y, row.description)
-    canvas.drawRightString(_QTY_RIGHT_X, y, row.quantity)
-    canvas.drawRightString(_RATE_RIGHT_X, y, row.rate)
-    canvas.drawRightString(_AMOUNT_RIGHT_X, y, row.amount)
+def _ymd(spec: SynthInvoice) -> str:
+    return spec.ordered_on.strftime("%Y-%m-%d")
 
 
-def build_zomato_merchant_invoice(spec: SynthInvoice) -> bytes:
-    """Render ``spec`` as a Zomato merchant tax invoice PDF; identical bytes on every run.
+def _order_ref(spec: SynthInvoice, label: str) -> str:
+    """ "against Order ID 8000000001 dated 2026-12-05." (the ID is left out when empty)."""
+    order = f"{label} {spec.order_id}" if spec.order_id else label
+    return f"against {order} dated {_ymd(spec)}."
 
-    Choices this generator makes where the layout document leaves the wording open (ASSUMED,
-    like the document itself): table header ``Description / Qty / Rate / Amount`` (Amount is the
-    gross line amount; discounts, fees, taxes and ``Grand Total`` are summary rows under the
-    table), ``City:`` / ``State:`` lines under the restaurant address, and a free-text
-    ``Includes:`` row per combo component. Amounts carry the rupee sign. A wrapped name keeps
-    its numbers on the first line, and its continuation lines use tighter leading than the gap
-    between rows (as table cells do). The page ends with a line naming Zomato as the operator.
 
-    Hindi limitation: reportlab does no Devanagari shaping, so the page shows unshaped glyphs
-    (matras and conjuncts may look wrong). Text extraction still returns the logical code points
-    for the strings in ``specs.py``, which is all the parser needs; those strings are asserted
-    in the tests and must be re-checked if changed.
+def _draw_merchant_page(page: _Page, spec: SynthInvoice) -> None:
+    merchant = spec.merchant
+    page.text(282, 56, "Tax Invoice")
+    page.text(248, 75.5, "ORIGINAL FOR RECIPIENT")
+    fields = [
+        "Tax Invoice on behalf of -",
+        f"Legal Entity Name: {LEGAL_ENTITY_NAME}",
+        f"Restaurant Name: {merchant.name}",
+        f"Restaurant Address: {merchant.address}",
+        f"Restaurant GSTIN: {merchant.gstin or labels.UNREGISTERED_GSTIN}",
+        f"Restaurant FSSAI: {merchant.fssai}",
+        "Invoice No.: 26SYNTH0000001",
+        f"Invoice Date: {_dmy(spec)}",
+    ]
+    for top, text in zip(_M_FIELD_TOPS, fields, strict=True):
+        page.text(_M_FIELD_X, top, text)
+    # The customer block, with a wrapped address line (free text typed by the user).
+    page.text(_M_FIELD_X, 187.5, f"Customer Name: {CUSTOMER_NAME}")
+    page.text(_M_FIELD_X, 195.8, f"Delivery Address: {CUSTOMER_ADDRESS}, Sample Nagar,")
+    page.text(_M_FIELD_X, 204.1, f"{CUSTOMER_INSTRUCTION}, {CUSTOMER_PHONE}, 302000")
+    page.text(_M_FIELD_X, 212.4, "State name and Place of Supply: Rajasthan (8)")
+    page.text(_M_FIELD_X, 228.9, "HSN Code: 996331")
+    page.text(_M_FIELD_X, 237.2, "Service Description: Restaurant Service")
+    page.words(258.9, _M_HEADER)
+    top = _draw_merchant_rows(page, spec, 269.4)
+    paid = format_amount(merchant_total(spec))
+    sentences = [
+        "Amount (in words): as above, synthetic invoice",
+        f"Amount of INR {paid} settled digitally {_order_ref(spec, 'Order ID')}",
+        "Supply attracts reverse charge : No",
+        "Synthetic invoice for tests; every name and number on it is made up.",
+    ]
+    for index, text in enumerate(sentences):
+        page.text(_M_FIELD_X, top + 7.5 + 16.5 * index, text)
+    page.text(45, 695.3, f"For {_OPERATOR}")
+    page.text(45, 711.8, "Operator PAN: AAAAA0000A")
+    page.text(423, 751.5, "Authorised Signatory")
+
+
+def _draw_merchant_rows(page: _Page, spec: SynthInvoice, top: float) -> float:
+    """Item rows, Item(s) Total, charge rows and Total Value; returns the top after them."""
+    item_rows, charge_rows = _item_rows(spec), _charge_rows(spec)
+    for item, row in zip(spec.items, item_rows, strict=True):
+        lines = list(item.lines())
+        lines[0] = f"{item.quantity} x {lines[0]}"
+        top = _draw_taxed_row(page, spec, top, lines, row, _item_gross(row.gross))
+    items = _totals(item_rows)
+    page.text(_M_TEXT_X, top, labels.ITEMS_TOTAL_LABEL)
+    _draw_numbers(
+        page,
+        top,
+        [
+            (_M_GROSS, format_amount(items.gross)),
+            (_M_DISCOUNT, format_amount(items.discount)),
+            (_M_NET, format_amount(items.net)),
+            (_M_CGST, format_amount(items.tax)),
+            (_M_SGST, format_amount(items.tax)),
+            (_M_TOTAL, format_amount(items.total)),
+        ],
+    )
+    top += _M_ROW_PITCH
+    for charge, row in zip(spec.charges, charge_rows, strict=True):
+        top = _draw_taxed_row(
+            page, spec, top, list(charge.printed_lines), row, format_amount(row.gross)
+        )
+    every = _totals([*item_rows, *charge_rows])
+    page.text(_M_TEXT_X, top, labels.MERCHANT_TOTAL_LABEL)
+    _draw_numbers(
+        page,
+        top,
+        [
+            (_M_NET, format_amount(every.net)),
+            (_M_CGST, format_amount(every.tax)),
+            (_M_SGST, format_amount(every.tax)),
+            (_M_TOTAL, format_amount(every.total)),
+        ],
+    )
+    return top + _M_ROW_PITCH
+
+
+def _draw_taxed_row(
+    page: _Page, spec: SynthInvoice, top: float, lines: list[str], row: _PrintedRow, gross: str
+) -> float:
+    """Text lines 8.3 pt apart with the numbers level with their vertical middle (so: on the
+    line itself for 1 line, between the lines for 2, on the middle line for 3, as real)."""
+    for index, text in enumerate(lines):
+        page.text(_M_TEXT_X, top + index * _M_WRAP_PITCH, text)
+    middle = top + (len(lines) - 1) * _M_WRAP_PITCH / 2
+    rate = _rate(spec.food_rate_bp)
+    _draw_numbers(
+        page,
+        middle,
+        [
+            (_M_GROSS, gross),
+            (_M_DISCOUNT, format_amount(row.discount)),
+            (_M_NET, format_amount(row.net)),
+            (_M_CGST_RATE, rate),
+            (_M_CGST, format_amount(row.tax)),
+            (_M_SGST_RATE, rate),
+            (_M_SGST, format_amount(row.tax)),
+            (_M_TOTAL, format_amount(row.total)),
+        ],
+    )
+    return top + (len(lines) - 1) * _M_WRAP_PITCH + _M_ROW_PITCH
+
+
+def _draw_numbers(page: _Page, top: float, cells: list[tuple[float, str]]) -> None:
+    for x_right, text in cells:
+        page.right(x_right, top, text)
+
+
+def _draw_platform_page(page: _Page, spec: SynthInvoice) -> None:
+    page.text(238, 60.9, "ORIGINAL FOR RECIPIENT")
+    page.text(_P_X, 104.9, "Tax Invoice")
+    page.text(56, 137, _OPERATOR)
+    page.text(_P_X, 158.7, "Address: 1 Operator Street, Sample City, 100001")
+    page.text(_P_RIGHT_X, 158.7, "PAN: AAAAA0000A")
+    page.text(_P_X, 190.2, "State: Rajasthan")
+    page.text(_P_RIGHT_X, 190.2, "GSTIN: 08AAAAA0000A1Z0")
+    page.text(_P_X, 200.7, "Email ID: help@example.com")
+    page.text(_P_RIGHT_X, 200.7, f"Invoice Date: {_ymd(spec)}")
+    page.text(_P_X, 211.2, "Invoice No: ZSYNTH000000001")
+    page.text(56, 242.7, "Customer Details")
+    page.text(_P_X, 264.5, f"Name: {CUSTOMER_NAME}")
+    page.text(_P_RIGHT_X, 264.5, "GSTIN: UNREGISTERED")
+    page.text(_P_X, 275, f"Delivery Address: {CUSTOMER_ADDRESS}, Sample Nagar,")
+    page.text(_P_RIGHT_X, 275, "Place of Supply: Rajasthan(8)")
+    page.text(_P_X, 285.5, f"{CUSTOMER_INSTRUCTION}, {CUSTOMER_PHONE}")
+    page.text(56, 306.5, "Service Details")
+    page.text(_P_X, 328.2, "HSN Code: 999799")
+    page.text(_P_RIGHT_X, 328.2, "Supply Description: Other Services N.E.C")
+    page.words(360.5, _P_HEADER)
+    top = 380.7
+    for serial, (fee, row) in enumerate(zip(spec.fees, _fee_rows(spec), strict=True), start=1):
+        page.text(_P_SERIAL_X, top, str(serial))
+        page.text(_P_LABEL_X, top, fee.label)
+        _draw_platform_numbers(page, top, row.net, row.tax, row.tax, row.total)
+        top += _P_ROW_PITCH
+    totals = _totals(_fee_rows(spec))
+    page.text(53, top, labels.PLATFORM_TOTAL_LABEL)
+    _draw_platform_numbers(page, top, totals.net, totals.tax, totals.tax, totals.total)
+    paid = format_amount(platform_total(spec))
+    page.text(
+        _P_X,
+        top + 36.7,
+        f"Amount of ₹{paid} settled through digital mode/payment received "
+        + _order_ref(spec, "Order id"),
+    )
+    page.text(_P_X, top + 47.2, "Tax is not payable on reverse charge basis")
+    page.text(254, 611, f"For {_OPERATOR}")
+    page.text(439, 698.7, "Authorized Signatory")
+
+
+def _draw_platform_numbers(page: _Page, top: float, *amounts: int) -> None:
+    for x_right, amount in zip((_P_TAXABLE, _P_CGST, _P_SGST, _P_TOTAL), amounts, strict=True):
+        page.right(x_right, top, format_amount(amount))
+
+
+def build_zomato_invoice(spec: SynthInvoice) -> bytes:
+    """Render ``spec`` as a Zomato invoice PDF (Letter pages); identical bytes on every run.
+
+    Hindi limitation: reportlab does no Devanagari shaping, so the page shows unshaped glyphs.
+    Text extraction still returns the logical code points for the strings in ``specs.py``, which
+    is all the parser needs; those strings are asserted in the tests.
     """
     buffer = io.BytesIO()
-    canvas = _new_canvas(buffer)
-    page_height = A4[1]
-    for page_rows in _pages(spec):
-        canvas.setFont(_FONT_NAME, _FONT_SIZE)  # showPage resets the graphics state
-        y = page_height - _MARGIN
-        for index, row in enumerate(page_rows):
-            if index:
-                y -= _WRAP_LINE_HEIGHT if row.wrapped else _LINE_HEIGHT
-            _draw_row(canvas, row, y)
+    canvas = _new_canvas(buffer, LETTER)
+    _draw_merchant_page(_Page(canvas, _M_FONT), spec)
+    canvas.showPage()
+    if spec.with_platform_page:
+        _draw_platform_page(_Page(canvas, _P_FONT), spec)
         canvas.showPage()
     canvas.save()
     return buffer.getvalue()
+
+
+def ist_date(year: int, month: int, day: int) -> datetime:
+    return datetime(year, month, day, tzinfo=IST)

@@ -50,6 +50,7 @@ class LineKind(StrEnum):
 class ChargeKind(StrEnum):
     DELIVERY = "delivery"
     PLATFORM = "platform"
+    PAYMENT_FEE = "payment_fee"  # e.g. "Pay on delivery fee"
     PACKAGING = "packaging"
     SMALL_CART = "small_cart"
     SURGE = "surge"

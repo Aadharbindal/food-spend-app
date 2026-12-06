@@ -1,0 +1,615 @@
+"""Tests for the Zomato invoice parser (merchant + platform-fee parts), on synthetic fixtures.
+
+Bulk checks run in-process on the extracted document (``parse_document``), because the
+sandbox child is invisible to coverage and costs about a second per spawn. The real sandbox
+path is still exercised once per fixture: ``test_sandboxed_outcome_equals_in_process`` proves
+it returns exactly the same outcome. Damaged documents are built by editing the extracted lines
+of a fixture, so every rule is tested against the real geometry of the layout.
+"""
+
+from collections.abc import Callable
+from dataclasses import replace
+from functools import cache
+from pathlib import Path
+
+import pytest
+from tests.fixtures.synth.build_all import FIXTURE_DIR, SPECS
+from tests.fixtures.synth.generate import CUSTOMER_NAME, FAKE_PII_MARKERS, build_simple_pdf
+from tests.golden import comparable, load_expected
+
+from app.parsers.base import UnsupportedDocKind
+from app.parsers.document import ExtractedDocument, Line, Word, load_document
+from app.parsers.fingerprint import layout_fingerprint
+from app.parsers.models import (
+    ChargeKind,
+    DiscountFunder,
+    DocKind,
+    ParsedInvoice,
+    ReviewReason,
+    TaxComponent,
+)
+from app.parsers.pipeline import ErrorCode, ParseOutcome, parse_document
+from app.parsers.registry import default_registry
+from app.parsers.sandbox import parse_pdf_sandboxed
+from app.parsers.validation import compute_confidence
+from app.parsers.zomato import labels
+from app.parsers.zomato.invoice import PARSER_VERSION, ZomatoInvoiceParser
+
+FIXTURES = sorted(SPECS)
+PARSER = ZomatoInvoiceParser()
+MISSING = [ReviewReason.MISSING_FIELD]
+MISMATCH = [ReviewReason.ARITHMETIC_MISMATCH]
+
+
+def pdf_path(name: str) -> Path:
+    return FIXTURE_DIR / f"{name}.pdf"
+
+
+@cache
+def extracted(name: str) -> ExtractedDocument:
+    return load_document(pdf_path(name).read_bytes())
+
+
+@cache
+def outcome_of(name: str) -> ParseOutcome:
+    return parse_document(extracted(name), default_registry())
+
+
+def invoice_of(name: str) -> ParsedInvoice:
+    invoice = outcome_of(name).invoice
+    assert invoice is not None
+    return invoice
+
+
+# --- Golden comparison and the real sandbox path -------------------------------------------
+
+
+@pytest.mark.parametrize("name", FIXTURES)
+def test_parse_matches_golden(name: str) -> None:
+    assert comparable(invoice_of(name)) == load_expected(pdf_path(name))
+
+
+@pytest.mark.parametrize("name", FIXTURES)
+def test_status_follows_review_reasons(name: str) -> None:
+    outcome = outcome_of(name)
+    expected = "needs_review" if SPECS[name].review_reasons else "parsed"
+    assert outcome.status == expected
+
+
+@pytest.mark.parametrize("name", FIXTURES)
+def test_fixture_fingerprints_are_known(name: str) -> None:
+    assert invoice_of(name).layout_fingerprint in PARSER.known_fingerprints
+    assert ReviewReason.NEW_FINGERPRINT not in invoice_of(name).review_reasons
+
+
+@pytest.mark.parametrize("name", FIXTURES)
+def test_sandboxed_outcome_equals_in_process(name: str) -> None:
+    assert parse_pdf_sandboxed(pdf_path(name).read_bytes()) == outcome_of(name)
+
+
+@pytest.mark.parametrize("name", FIXTURES)
+def test_parser_metadata(name: str) -> None:
+    invoice = invoice_of(name)
+    assert invoice.parser_version == PARSER_VERSION
+    assert invoice.confidence == compute_confidence(invoice.review_reasons)
+
+
+# --- Safety: personal data and snapshots ----------------------------------------------------
+
+
+@pytest.mark.parametrize("name", FIXTURES)
+def test_no_customer_pii_anywhere(name: str) -> None:
+    outcome = outcome_of(name)
+    assert outcome.snapshot is not None
+    dumped = outcome.model_dump_json()
+    for marker in FAKE_PII_MARKERS:
+        assert marker not in dumped
+
+
+@pytest.mark.parametrize("name", FIXTURES)
+def test_snapshot_reparse_identical(name: str) -> None:
+    outcome = outcome_of(name)
+    assert outcome.snapshot is not None
+    snapshot = ExtractedDocument.from_json(outcome.snapshot.to_json())
+    assert parse_document(snapshot, default_registry()).invoice == outcome.invoice
+
+
+# --- What the fixtures exercise ---------------------------------------------------------------
+
+
+def item_names(invoice: ParsedInvoice) -> list[tuple[str, str | None]]:
+    return [(item.raw_name, item.variant_raw) for item in invoice.items]
+
+
+def test_combined_document_is_one_invoice() -> None:
+    invoice = invoice_of("zomato_single_item")
+    assert invoice.doc_kind is DocKind.COMBINED
+    # Total Value 151.20 + platform Total 14.16 (both printed): what the user paid.
+    assert invoice.grand_total == 15120 + 1416
+
+
+def test_wrapped_names_joined_around_their_numbers() -> None:
+    assert item_names(invoice_of("zomato_wrapped_names")) == [
+        ("Hyderabadi Chicken Dum Biryani Family Pack", None),
+        ("Paneer Butter Masala With Naan And Raita Combo", None),
+        ("Veg Club Sandwich", "Half"),
+    ]
+
+
+def test_unicode_names_preserved() -> None:
+    names = [name for name, _ in item_names(invoice_of("zomato_unicode_names"))]
+    assert names == ["पनीर टिक्का", "दाल मखनी", "Vanilla Shake ★"]
+
+
+def test_items_keep_gross_value_and_unit_price() -> None:
+    invoice = invoice_of("zomato_packaging_charge")
+    assert [(i.quantity, i.unit_price, i.line_total) for i in invoice.items] == [
+        (4, 2000, 8000),
+        (1, 14000, 14000),
+        (1, 12000, 12000),
+    ]
+
+
+def test_discount_is_one_aggregated_charge_with_unknown_funder() -> None:
+    discounts = [
+        c for c in invoice_of("zomato_packaging_charge").charges if c.kind is ChargeKind.DISCOUNT
+    ]
+    assert len(discounts) == 1
+    assert discounts[0].amount == -(800 + 1400)
+    assert discounts[0].discount_funder is DiscountFunder.UNKNOWN
+
+
+def test_no_discount_charge_without_a_discount() -> None:
+    kinds = [c.kind for c in invoice_of("zomato_pay_on_delivery").charges]
+    assert ChargeKind.DISCOUNT not in kinds
+
+
+def test_tax_components() -> None:
+    taxes = [
+        (c.label_raw, c.tax_component, c.tax_rate_bp, c.taxed_charge_kind)
+        for c in invoice_of("zomato_packaging_charge").charges
+        if c.kind is ChargeKind.TAX
+    ]
+    assert taxes == [
+        ("CGST (INR)", TaxComponent.CGST, 250, None),
+        ("SGST (INR)", TaxComponent.SGST, 250, None),
+        ("CGST (INR)", TaxComponent.CGST, 250, ChargeKind.PACKAGING),
+        ("SGST (INR)", TaxComponent.SGST, 250, ChargeKind.PACKAGING),
+        ("CGST", TaxComponent.CGST, None, ChargeKind.PLATFORM),
+        ("SGST", TaxComponent.SGST, None, ChargeKind.PLATFORM),
+    ]
+
+
+def test_pay_on_delivery_fee_is_a_payment_fee() -> None:
+    charges = invoice_of("zomato_pay_on_delivery").charges
+    fee = next(c for c in charges if c.label_raw == "Pay on delivery fee")
+    assert (fee.kind, fee.amount) == (ChargeKind.PAYMENT_FEE, 300)
+    taxed = {c.taxed_charge_kind for c in charges if c.kind is ChargeKind.TAX}
+    assert ChargeKind.PAYMENT_FEE in taxed
+
+
+def test_unknown_charge_label_needs_review() -> None:
+    invoice = invoice_of("zomato_unknown_charge_label")
+    assert invoice.review_reasons == [ReviewReason.UNKNOWN_CHARGE_LABEL]
+    other = [(c.label_raw, c.amount) for c in invoice.charges if c.kind is ChargeKind.OTHER]
+    assert other == [("Restaurant Handling Charge", 2000)]
+
+
+def test_one_paisa_rounding_is_accepted_and_two_paisa_is_not() -> None:
+    assert invoice_of("zomato_rounding_one_paisa").review_reasons == []
+    assert invoice_of("zomato_rounding_two_paisa").review_reasons == MISMATCH
+
+
+def test_missing_order_id_needs_review_and_date_falls_back_to_invoice_date() -> None:
+    invoice = invoice_of("zomato_missing_order_id")
+    assert invoice.external_order_id == ""
+    assert invoice.review_reasons == MISSING
+    assert invoice.ordered_at == SPECS["zomato_missing_order_id"].ordered_on
+
+
+def test_merchant_only_document() -> None:
+    invoice = invoice_of("zomato_merchant_only")
+    assert invoice.doc_kind is DocKind.MERCHANT_TAX_INVOICE
+    assert not [c for c in invoice.charges if c.kind is ChargeKind.PLATFORM]
+
+
+def test_unregistered_restaurant_has_no_gstin() -> None:
+    merchant = invoice_of("zomato_single_item").merchant
+    assert merchant is not None
+    assert (merchant.gstin, merchant.city, merchant.state) == (None, None, None)
+
+
+# --- Detection and wiring ---------------------------------------------------------------------
+
+
+def test_detect_scores() -> None:
+    combined = PARSER.detect(extracted("zomato_single_item"))
+    assert (combined.score, combined.doc_kind) == (1.0, DocKind.COMBINED)
+    merchant = PARSER.detect(extracted("zomato_merchant_only"))
+    assert (merchant.score, merchant.doc_kind) == (1.0, DocKind.MERCHANT_TAX_INVOICE)
+    plain = load_document(build_simple_pdf(["Hello, this is not an invoice"]))
+    assert PARSER.detect(plain).score < 0.6
+
+
+def platform_page_only(name: str = "zomato_single_item") -> ExtractedDocument:
+    doc = extracted(name)
+    return replace(doc, pages=doc.pages[1:])
+
+
+def test_platform_fee_only_document_is_unsupported() -> None:
+    doc = platform_page_only()
+    detection = PARSER.detect(doc)
+    assert (detection.score, detection.doc_kind) == (1.0, DocKind.PLATFORM_FEE_INVOICE)
+    with pytest.raises(UnsupportedDocKind):
+        PARSER.parse(doc)
+    outcome = parse_document(doc, default_registry())
+    assert outcome == ParseOutcome.failed(ErrorCode.UNSUPPORTED_INVOICE_TYPE)
+
+
+def test_other_platforms_gst_invoice_is_not_claimed() -> None:
+    swiggy_like = [
+        "Tax Invoice",
+        "Swiggy Limited",
+        "Restaurant Name: Sample Diner",
+        "Particulars Gross value Discount Net value Total",
+        "Item(s) Total 100.00 0.00 100.00 105.00",
+        "Total Value 100.00 105.00",
+    ]
+    assert PARSER.detect(load_document(build_simple_pdf(swiggy_like))).score == 0.0
+    outcome = parse_pdf_sandboxed(build_simple_pdf(swiggy_like))
+    assert outcome == ParseOutcome.failed(ErrorCode.NOT_SUPPORTED_INVOICE)
+
+
+def test_redaction_labels_are_the_zomato_labels() -> None:
+    assert PARSER.redaction_labels() is labels.REDACTION_LABELS
+
+
+def test_default_registry_selects_the_zomato_parser() -> None:
+    selected = default_registry().select(extracted("zomato_single_item"))
+    assert selected is not None
+    assert isinstance(selected[0], ZomatoInvoiceParser)
+
+
+def test_fingerprint_is_the_layout_fingerprint() -> None:
+    doc = extracted("zomato_single_item")
+    assert invoice_of("zomato_single_item").layout_fingerprint == layout_fingerprint(
+        doc, labels.LAYOUT_ANCHORS
+    )
+
+
+# --- Damaged documents: editing the extracted lines of a fixture ------------------------------
+
+LineEdit = Callable[[int, list[Line]], list[Line]]
+TABLE_X0 = 48.0  # left edge of the merchant table text in every fixture
+CHAR_WIDTH_PT = 3.9
+
+
+def make_line(text: str, top: float, x0: float = TABLE_X0) -> Line:
+    """A line of left-aligned words, all left of the number columns."""
+    words: list[Word] = []
+    x = x0
+    for piece in text.split():
+        words.append(Word(piece, x, top, x + CHAR_WIDTH_PT * len(piece), top + 7))
+        x = words[-1].x1 + 2
+    return Line(text, tuple(words), top, top + 7)
+
+
+def edit_lines(name: str, edit: LineEdit) -> ExtractedDocument:
+    doc = extracted(name)
+    pages = tuple(replace(p, lines=tuple(edit(p.number, list(p.lines)))) for p in doc.pages)
+    return replace(doc, pages=pages)
+
+
+def chain(*edits: LineEdit) -> LineEdit:
+    def edit(page: int, lines: list[Line]) -> list[Line]:
+        for step in edits:
+            lines = step(page, lines)
+        return lines
+
+    return edit
+
+
+def drop(prefix: str, page: int | None = None) -> LineEdit:
+    """Remove the lines starting with ``prefix`` (on ``page``, or on every page)."""
+
+    def edit(number: int, lines: list[Line]) -> list[Line]:
+        if page is not None and number != page:
+            return lines
+        return [line for line in lines if not line.text.startswith(prefix)]
+
+    return edit
+
+
+def retext(prefix: str, old: str, new: str, page: int | None = None) -> LineEdit:
+    """On lines starting with ``prefix``, rewrite every word ``old`` as ``new`` (same place)."""
+
+    def rewrite(line: Line) -> Line:
+        words = tuple(replace(w, text=new) if w.text == old else w for w in line.words)
+        return replace(line, text=" ".join(w.text for w in words), words=words)
+
+    def edit(number: int, lines: list[Line]) -> list[Line]:
+        if page is not None and number != page:
+            return lines
+        return [rewrite(line) if line.text.startswith(prefix) else line for line in lines]
+
+    return edit
+
+
+def drop_word(prefix: str, word: str) -> LineEdit:
+    """On lines starting with ``prefix``, remove every word ``word``."""
+
+    def edit(_page: int, lines: list[Line]) -> list[Line]:
+        out: list[Line] = []
+        for line in lines:
+            if line.text.startswith(prefix):
+                words = tuple(w for w in line.words if w.text != word)
+                line = replace(line, text=" ".join(w.text for w in words), words=words)
+            out.append(line)
+        return out
+
+    return edit
+
+
+def shifted(line: Line, dx: float = 0, dy: float = 0) -> Line:
+    words = tuple(
+        replace(w, x0=w.x0 + dx, x1=w.x1 + dx, top=w.top + dy, bottom=w.bottom + dy)
+        for w in line.words
+    )
+    return replace(line, words=words, top=line.top + dy, bottom=line.bottom + dy)
+
+
+def move(prefix: str, dx: float = 0, dy: float = 0) -> LineEdit:
+    def edit(_page: int, lines: list[Line]) -> list[Line]:
+        return [shifted(ln, dx, dy) if ln.text.startswith(prefix) else ln for ln in lines]
+
+    return edit
+
+
+def insert_after(
+    prefix: str, text: str, dy: float, x0: float = TABLE_X0, page: int = 1
+) -> LineEdit:
+    """Insert a text line ``dy`` points below the first line starting with ``prefix``."""
+
+    def edit(number: int, lines: list[Line]) -> list[Line]:
+        if number != page:
+            return lines
+        at = next(i for i, line in enumerate(lines) if line.text.startswith(prefix))
+        new = make_line(text, lines[at].top + dy, x0)
+        return sorted([*lines, new], key=lambda line: line.top)
+
+    return edit
+
+
+def outcome_after(name: str, edit: LineEdit) -> ParseOutcome:
+    return parse_document(edit_lines(name, edit), default_registry())
+
+
+def invoice_after(name: str, edit: LineEdit) -> ParsedInvoice:
+    """The parser's own result: edits that remove an anchor also change the fingerprint, and
+    ``new_fingerprint`` (added by the pipeline) is not what these tests are about."""
+    return PARSER.parse(edit_lines(name, edit))
+
+
+SINGLE = "zomato_single_item"
+PACKAGING = "zomato_packaging_charge"
+SETTLED = "Amount of"
+
+
+@pytest.mark.parametrize(
+    ("name", "edit", "reasons"),
+    [
+        pytest.param(
+            SINGLE, retext(SETTLED, "151.20", "151.21", page=1), MISMATCH, id="settled-amount"
+        ),
+        pytest.param(
+            SINGLE,
+            retext(SETTLED, "8000000001", "8000000002", page=2),
+            MISSING,
+            id="order-ids-disagree",
+        ),
+        pytest.param(
+            SINGLE,
+            retext(SETTLED, "2026-10-01.", "2026-10-02.", page=2),
+            MISSING,
+            id="order-dates-disagree",
+        ),
+        pytest.param(
+            SINGLE,
+            retext(SETTLED, "2026-10-01.", "2026-13-01.", page=1),
+            MISSING,
+            id="order-date-unreadable",
+        ),
+        pytest.param(SINGLE, drop(SETTLED, page=1), MISSING, id="no-merchant-settled-line"),
+        pytest.param(SINGLE, drop("Restaurant Name"), MISSING, id="no-restaurant-name"),
+        pytest.param(SINGLE, drop("Item(s) Total"), MISSING, id="no-items-total"),
+        pytest.param(SINGLE, drop("Total Value"), MISSING, id="no-total-value"),
+        pytest.param(SINGLE, drop("Total ", page=2), MISSING, id="no-platform-total"),
+        pytest.param(SINGLE, drop("Particulars"), MISSING, id="no-merchant-table-header"),
+        pytest.param(
+            SINGLE, retext("1 x", "144.00", "144.01"), MISMATCH, id="net-not-gross-minus-discount"
+        ),
+        pytest.param(SINGLE, retext("1 x", "3.60", "3.61"), MISMATCH, id="tax-off-rate"),
+        pytest.param(
+            SINGLE, retext("Item(s) Total", "3.60", "3.61"), MISMATCH, id="items-total-tax"
+        ),
+        pytest.param(
+            SINGLE, retext("Total Value", "151.20", "151.21"), MISMATCH, id="total-value-total"
+        ),
+        pytest.param(
+            SINGLE, retext("1 Platform", "14.16", "14.18"), MISMATCH, id="platform-row-total"
+        ),
+        pytest.param(
+            SINGLE, retext("Total ", "1.08", "1.09", page=2), MISMATCH, id="platform-total-tax"
+        ),
+        pytest.param(SINGLE, retext("1 x", "1", "7"), MISMATCH, id="gross-not-divisible-by-qty"),
+        pytest.param(
+            SINGLE, retext("1 x", "2.50%", "2.505%"), [*MISSING, *MISMATCH], id="rate-not-whole-bp"
+        ),
+        pytest.param(
+            SINGLE, retext("1 x", "144.00", "144.0x"), [*MISSING, *MISMATCH], id="unreadable-number"
+        ),
+        pytest.param(
+            SINGLE,
+            retext("1 Platform", "1", "2", page=2),
+            [*MISSING, *MISMATCH],
+            id="platform-serial",
+        ),
+        pytest.param(
+            SINGLE, retext("Total Value", "151.20", "x"), MISSING, id="unreadable-total-value"
+        ),
+        pytest.param(
+            SINGLE, retext(SETTLED, "151.20", "15x.20", page=1), MISSING, id="unreadable-settled"
+        ),
+        pytest.param(
+            SINGLE, retext("Total ", "14.16", "x", page=2), MISSING, id="unreadable-platform-total"
+        ),
+        pytest.param(
+            SINGLE, retext("1 x", "2.50%", "2.50"), [*MISSING, *MISMATCH], id="rate-without-percent"
+        ),
+        pytest.param(SINGLE, drop_word("Item(s) Total", "96.00"), MISSING, id="items-total-short"),
+        pytest.param(
+            SINGLE,
+            retext("Sr.No", "Particulars", "PARTICULARS", page=2),
+            MISSING,
+            id="platform-header-variant",
+        ),
+    ],
+)
+def test_damaged_document_needs_review(
+    name: str, edit: LineEdit, reasons: list[ReviewReason]
+) -> None:
+    assert invoice_after(name, edit).review_reasons == reasons
+
+
+def test_missing_values_are_none_not_stand_ins() -> None:
+    no_total = invoice_after(SINGLE, drop("Total Value"))
+    assert no_total.grand_total is None
+    no_dates = invoice_after(SINGLE, chain(drop(SETTLED), drop("Invoice Date")))
+    assert (no_dates.ordered_at, no_dates.ordered_at_precision, no_dates.external_order_id) == (
+        None,
+        None,
+        "",
+    )
+    assert invoice_after(SINGLE, drop("Restaurant Name")).merchant is None
+
+
+def test_missing_gstin_and_fssai_are_none_and_not_flagged() -> None:
+    invoice = invoice_after(SINGLE, chain(drop("Restaurant GSTIN"), drop("Restaurant FSSAI")))
+    assert invoice.merchant is not None
+    assert (invoice.merchant.gstin, invoice.merchant.fssai) == (None, None)
+    assert invoice.review_reasons == []
+
+
+def test_stray_line_above_the_first_item_is_flagged_not_glued() -> None:
+    invoice = invoice_after(SINGLE, insert_after("Particulars", "Chef special", dy=5))
+    assert item_names(invoice) == [("Masala Dosa", "Large")]
+    assert invoice.review_reasons == MISSING
+
+
+def test_misaligned_continuation_is_flagged_not_glued() -> None:
+    invoice = invoice_after(SINGLE, insert_after("1 x", "Footer note", dy=4, x0=TABLE_X0 + 10))
+    assert item_names(invoice) == [("Masala Dosa", "Large")]
+    assert invoice.review_reasons == MISSING
+
+
+def test_item_with_two_number_lines_is_not_read() -> None:
+    def duplicate_numbers(page: int, lines: list[Line]) -> list[Line]:
+        if page != 1:
+            return lines
+        row = next(line for line in lines if line.text.startswith("1 x"))
+        numbers = tuple(w for w in row.words if w.x0 > 150)
+        extra = replace(row, words=numbers, text=" ".join(w.text for w in numbers))
+        return sorted([*lines, shifted(extra, dy=4)], key=lambda line: line.top)
+
+    invoice = invoice_after(SINGLE, duplicate_numbers)
+    assert invoice.items == []
+    assert ReviewReason.MISSING_FIELD in invoice.review_reasons
+
+
+def test_charge_label_wrapped_around_its_numbers_is_joined() -> None:
+    packaging = next(c for c in invoice_of(PACKAGING).charges if c.kind is ChargeKind.PACKAGING)
+    assert packaging.label_raw == (
+        "Restaurant Packaging Charge (This is decided & charged by the restaurant)"
+    )
+
+
+def test_charge_text_exactly_between_two_rows_is_flagged() -> None:
+    """A second charge row below the packaging one; a text line half-way is not guessed."""
+
+    def second_charge(page: int, lines: list[Line]) -> list[Line]:
+        if page != 1:
+            return lines
+        row = next(line for line in lines if line.text.startswith("(This is"))
+        numbers = tuple(w for w in row.words if w.x0 > 150)
+        copy = shifted(replace(row, words=numbers, text=" ".join(w.text for w in numbers)), dy=30)
+        total_at = next(i for i, line in enumerate(lines) if line.text.startswith("Total Value"))
+        moved = [shifted(line, dy=40) for line in lines[total_at:]]
+        between = make_line("Ambiguous", row.top + 15)
+        return [*lines[:total_at], copy, between, *moved]
+
+    invoice = invoice_after(PACKAGING, second_charge)
+    assert ReviewReason.MISSING_FIELD in invoice.review_reasons
+
+
+def test_charge_text_without_numbers_is_flagged() -> None:
+    edit = chain(
+        drop("(This is"),
+        drop("the restaurant)"),
+    )
+    invoice = invoice_after(PACKAGING, edit)
+    assert ReviewReason.MISSING_FIELD in invoice.review_reasons
+    assert not [c for c in invoice.charges if c.kind is ChargeKind.PACKAGING]
+
+
+def test_merchant_table_continuing_on_the_next_page_fails_closed() -> None:
+    """No sample has a multi-page merchant table, so one is never stitched together."""
+    doc = extracted(SINGLE)
+    first, second = doc.pages
+    split_at = next(i for i, line in enumerate(first.lines) if line.text.startswith("Item(s)"))
+    moved = replace(second, lines=(*first.lines[split_at:], *second.lines))
+    damaged = replace(doc, pages=(replace(first, lines=first.lines[:split_at]), moved))
+    outcome = parse_document(damaged, default_registry())
+    assert outcome.invoice is not None
+    assert ReviewReason.MISSING_FIELD in outcome.invoice.review_reasons
+
+
+def test_customer_block_placed_first_never_reaches_the_invoice() -> None:
+    """A customer block above the restaurant lines swallows them up to its end label: the
+    invoice loses its merchant (flagged), but no customer data reaches it."""
+    edit = chain(
+        insert_after("Tax Invoice on behalf of", f"Customer Name: {CUSTOMER_NAME}", dy=3, x0=43),
+        insert_after("Tax Invoice on behalf of", "Delivery Address: 1 Test Lane", dy=6, x0=43),
+    )
+    outcome = outcome_after(SINGLE, edit)
+    assert outcome.invoice is not None
+    assert outcome.invoice.merchant is None
+    assert ReviewReason.MISSING_FIELD in outcome.invoice.review_reasons
+    assert CUSTOMER_NAME not in outcome.model_dump_json()
+    assert outcome.snapshot is not None
+    reparsed = parse_document(outcome.snapshot, default_registry())
+    assert reparsed.invoice == outcome.invoice
+
+
+def test_document_without_customer_block_label_is_flagged() -> None:
+    edit = chain(*(drop(start) for start in labels.CUSTOMER_BLOCK_START))
+    outcome = outcome_after(SINGLE, edit)
+    assert outcome.invoice is not None
+    assert ReviewReason.MISSING_FIELD in outcome.invoice.review_reasons
+    assert outcome.snapshot is None
+    for marker in FAKE_PII_MARKERS:
+        assert marker not in outcome.model_dump_json()
+
+
+def test_platform_text_line_needs_alignment_with_the_table() -> None:
+    edit = insert_after("1 Platform", "wrapped words", dy=6, x0=116, page=2)
+    invoice = invoice_after(SINGLE, edit)
+    assert ReviewReason.MISSING_FIELD in invoice.review_reasons
+
+
+def test_platform_text_line_aligned_with_the_table_joins_the_nearest_row() -> None:
+    """Wrapped platform labels are not in any sample; one aligned with the table's left edge
+    joins the nearest row and so becomes an unknown label (flagged, never guessed)."""
+    total = next(ln for ln in extracted(SINGLE).pages[1].lines if ln.text.startswith("Total"))
+    edit = insert_after("1 Platform", "extra", dy=6, x0=total.words[0].x0, page=2)
+    invoice = invoice_after(SINGLE, edit)
+    assert invoice.review_reasons == [ReviewReason.UNKNOWN_CHARGE_LABEL]

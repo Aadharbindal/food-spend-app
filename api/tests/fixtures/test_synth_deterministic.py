@@ -5,13 +5,14 @@ from pathlib import Path
 import pytest
 from tests.fixtures.synth import generate
 from tests.fixtures.synth.build_all import FIXTURE_DIR, SPECS, build_expected_json
-from tests.fixtures.synth.generate import build_zomato_merchant_invoice as build_pdf
+from tests.fixtures.synth.generate import build_zomato_invoice as build_pdf
 
 from app.parsers.document import ExtractedDocument, load_document
 from app.parsers.money import parse_money
 from app.parsers.redaction import redact_document
 from app.parsers.validation import validate_arithmetic
 from app.parsers.zomato import labels
+from app.parsers.zomato.checks import ROW_TOTAL_SLACK
 from app.tools.expected import ExpectedInvoice
 
 MAX_FIXTURE_BYTES = 60_000
@@ -26,10 +27,10 @@ def _extract(name: str) -> ExtractedDocument:
 
 
 def test_synth_build_is_deterministic() -> None:
-    spec = SPECS["zomato_basic"]
+    spec = SPECS["zomato_single_item"]
     first = build_pdf(spec)
     assert first == build_pdf(spec)
-    assert first == _pdf_path("zomato_basic").read_bytes()
+    assert first == _pdf_path("zomato_single_item").read_bytes()
 
 
 @pytest.mark.parametrize("name", sorted(SPECS))
@@ -55,7 +56,8 @@ def test_extracted_text_carries_every_fake_pii_marker(name: str) -> None:
 @pytest.mark.parametrize("name", sorted(SPECS))
 def test_extracted_text_contains_the_template_anchors(name: str) -> None:
     text = _extract(name).text
-    for anchor in labels.MERCHANT_INVOICE_ANCHORS:
+    anchors = labels.LAYOUT_ANCHORS if SPECS[name].with_platform_page else labels.MERCHANT_ANCHORS
+    for anchor in anchors:
         assert anchor in text
 
 
@@ -64,69 +66,85 @@ def test_expected_json_is_valid_and_adds_up(name: str) -> None:
     expected = ExpectedInvoice.model_validate_json(
         _pdf_path(name).with_suffix(".expected.json").read_text(encoding="utf-8")
     )
-    assert validate_arithmetic(expected.items, expected.charges, expected.grand_total) == []
-
-
-@pytest.mark.parametrize("name", sorted(SPECS))
-def test_printed_date_parses_to_the_expected_datetime(name: str) -> None:
-    spec = SPECS[name]
-    parsed, precision = generate.parse_printed_date(spec)
-    assert (parsed, precision) == (spec.ordered_at, spec.ordered_at_precision)
+    assert expected.grand_total is not None
+    taxed_rows = len(expected.items) + len(SPECS[name].charges) + len(SPECS[name].fees)
+    tolerance = taxed_rows * ROW_TOTAL_SLACK
+    assert (
+        validate_arithmetic(
+            expected.items, expected.charges, expected.grand_total, tolerance=tolerance
+        )
+        == []
+    )
 
 
 def test_every_planned_fixture_exists() -> None:
     assert sorted(SPECS) == sorted(
         [
-            "zomato_basic",
-            "zomato_qty_variants",
-            "zomato_addons_combo",
-            "zomato_coupon_discount",
-            "zomato_gold_zero_delivery",
-            "zomato_tip_donation",
-            "zomato_round_off",
-            "zomato_multipage",
+            "zomato_single_item",
             "zomato_wrapped_names",
+            "zomato_packaging_charge",
+            "zomato_pay_on_delivery",
+            "zomato_rounding_one_paisa",
+            "zomato_rounding_two_paisa",
             "zomato_missing_order_id",
             "zomato_unknown_charge_label",
             "zomato_unicode_names",
+            "zomato_merchant_only",
         ]
     )
 
 
-def test_multipage_fixture_splits_items_across_two_pages() -> None:
-    pages = _extract("zomato_multipage").pages
-    assert len(pages) == 2
-    for page in pages:
-        texts = [line.text for line in page.lines]
-        assert any(text.startswith("Test Dish") for text in texts)
-        assert any(text.startswith("Description") for text in texts)
+def _page_texts(name: str, page: int = 0) -> list[str]:
+    return [line.text for line in _extract(name).pages[page].lines]
 
 
-def test_wrapped_names_really_wrap() -> None:
-    spec = SPECS["zomato_wrapped_names"]
-    lines = [line.text for line in _extract("zomato_wrapped_names").pages[0].lines]
-    for item in spec.items:
-        assert not any(item.name in line for line in lines)
-        first_word, last_word = item.name.split()[0], item.name.split()[-1]
-        assert any(first_word in line for line in lines)
-        assert any(last_word in line for line in lines)
+def test_wrapped_names_really_wrap_around_their_numbers() -> None:
+    """Two-line name: numbers on a line of their own between the two text lines. Three-line
+    name: numbers on the middle line. Variant alone on the continuation line."""
+    texts = _page_texts("zomato_wrapped_names")
+    first = texts.index("1 x Hyderabadi Chicken Dum")
+    assert texts[first + 1].startswith("450")  # the number line, between the name lines
+    assert texts[first + 2] == "Biryani Family Pack"
+    second = texts.index("2 x Paneer Butter Masala")
+    assert texts[second + 1].startswith("With Naan And Raita 598")
+    assert texts[second + 2] == "Combo"
+    assert "(Half)" in texts
 
 
-def test_amounts_carry_the_rupee_sign_and_parse_to_paise() -> None:
-    text = _extract("zomato_basic").text
-    assert "₹357.00" in text
-    assert parse_money("₹357.00") == 35700
+def test_packaging_label_wraps_around_its_numbers() -> None:
+    texts = _page_texts("zomato_packaging_charge")
+    at = texts.index("Restaurant Packaging Charge")
+    assert texts[at + 1].startswith("(This is decided & charged by 30.00")
+    assert texts[at + 2] == "the restaurant)"
 
 
-def test_legacy_rs_prefix_still_parses() -> None:
-    assert parse_money("Rs. 357.00") == 35700
+def test_rounding_fixtures_print_one_and_two_paisa_differences() -> None:
+    """The first item row: Total minus (net + both printed taxes)."""
+    for name, difference in (("zomato_rounding_one_paisa", 1), ("zomato_rounding_two_paisa", 2)):
+        row = next(t for t in _page_texts(name) if t.startswith("1 x Veg Thali")).split()
+        net, cgst, sgst, total = (parse_money(row[i]) for i in (-6, -4, -2, -1))
+        assert total - (net + cgst + sgst) == difference
+
+
+def test_combined_fixtures_have_the_platform_page() -> None:
+    for name, spec in SPECS.items():
+        pages = _extract(name).pages
+        assert len(pages) == (2 if spec.with_platform_page else 1)
+        assert all((page.width, page.height) == (612, 792) for page in pages)
 
 
 def test_unicode_names_survive_extraction() -> None:
     # Pinned from what pdfplumber really returns for the Noto-rendered Hindi (no shaping).
     text = _extract("zomato_unicode_names").text
-    for printed in ("पनीर टिक्का", "दाल मखनी", "Chocolate Shake ★"):
+    for printed in ("पनीर टिक्का", "दाल मखनी", "Vanilla Shake ★"):
         assert printed in text
+
+
+@pytest.mark.parametrize("name", sorted(SPECS))
+def test_printed_item_lines_spell_the_expected_names(name: str) -> None:
+    for item in SPECS[name].items:
+        variant = f" ({item.variant})" if item.variant else ""
+        assert " ".join(item.lines()) == item.raw_name + variant
 
 
 @pytest.mark.parametrize("name", sorted(SPECS))
@@ -140,8 +158,9 @@ def test_redaction_removes_every_fake_pii_marker(name: str) -> None:
 def test_redaction_keeps_the_business_lines(name: str) -> None:
     spec = SPECS[name]
     redacted = redact_document(_extract(name), labels.REDACTION_LABELS).text
-    assert f"Invoice Number: {spec.invoice_number}" in redacted
-    assert f"Order ID: {spec.order_id}".rstrip() in redacted
+    if spec.order_id:
+        assert f"Order ID {spec.order_id}" in redacted
+    assert f"Restaurant Name: {spec.merchant.name}" in redacted
     for item in spec.items:
-        assert item.name.split()[0] in redacted
-    assert "Grand Total" in redacted
+        assert item.lines()[0] in redacted
+    assert labels.MERCHANT_TOTAL_LABEL in redacted

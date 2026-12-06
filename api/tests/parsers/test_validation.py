@@ -65,6 +65,33 @@ def test_one_paisa_off_is_a_mismatch() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("grand_total", "reasons"),
+    [
+        (32502, []),
+        (32498, []),
+        (32503, [ReviewReason.ARITHMETIC_MISMATCH]),
+        (32497, [ReviewReason.ARITHMETIC_MISMATCH]),
+    ],
+)
+def test_total_tolerance_is_inclusive_and_symmetric(
+    grand_total: int, reasons: list[ReviewReason]
+) -> None:
+    items = [make_item()]
+    charges = [make_charge(ChargeKind.DELIVERY, 2500)]
+
+    assert validate_arithmetic(items, charges, grand_total, tolerance=2) == reasons
+
+
+def test_tolerance_does_not_relax_item_lines() -> None:
+    item = make_item()
+    broken = item.model_copy(update={"line_total": item.line_total + 1})
+
+    assert validate_arithmetic([broken], [], broken.line_total, tolerance=5) == [
+        ReviewReason.ARITHMETIC_MISMATCH
+    ]
+
+
 def test_negative_discount_balances_the_total() -> None:
     items = [make_item()]
     charges = [

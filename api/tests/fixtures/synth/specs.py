@@ -1,146 +1,136 @@
 """The synthetic Zomato invoices, described as data. ``build_all`` turns them into files.
 
-All names, numbers and IDs are made up. Amounts are integer paise.
+They mirror the variations seen in the real invoices (see docs/parsers/zomato-layout.md). All
+names, numbers and IDs are made up. Amounts are integer paise.
 """
 
 from dataclasses import replace
-from datetime import datetime
 
 from tests.fixtures.synth.generate import (
-    SynthAddon,
+    PACKAGING,
+    PLATFORM_FEE,
     SynthCharge,
-    SynthComponent,
+    SynthFee,
     SynthInvoice,
     SynthItem,
+    SynthMerchant,
+    ist_date,
 )
 
-from app.parsers.models import ChargeKind, DiscountFunder, ReviewReason
-from app.parsers.timeutil import IST, Precision
+from app.parsers.models import ChargeKind, ReviewReason
 
-_BASIC = SynthInvoice(
-    order_id="7000000001",
-    invoice_number="ZINV2204200001",
-    printed_date="20 April 2022 01:15 PM",
-    ordered_at=datetime(2022, 4, 20, 13, 15, tzinfo=IST),
-    ordered_at_precision=Precision.MINUTE,
-    items=(
-        SynthItem("Chicken Dum Biryani", 1, 25000),
-        SynthItem("Butter Naan", 2, 4500),
-    ),
+_SINGLE = SynthInvoice(
+    order_id="8000000001",
+    ordered_on=ist_date(2026, 10, 1),
+    items=(SynthItem("Masala Dosa", 1, 24000, discount=9600, variant="Large"),),
+    merchant=SynthMerchant(gstin=None),
 )
 
-_LONG_NAMES = (
-    "Paneer Butter Masala With Butter Naan And Raita Combo Meal",
-    "Hyderabadi Chicken Dum Biryani Special Family Pack",
+# Net 189.00 and 81.00 at 2.5% give an exact tax of x.xx5: each printed tax rounds down half a
+# paisa, so each row Total is 1 paisa above net + printed taxes, and the Item(s) Total tax is 1
+# paisa above the sum of the printed row taxes. Both are within the rounding slack.
+_ROUNDING_ITEMS = (
+    SynthItem("Veg Thali", 1, 21000, discount=2100),
+    SynthItem("Masala Chaas", 2, 9000, discount=900),
 )
-
-_TIP = SynthCharge("Delivery Partner Tip", 3000, ChargeKind.TIP)
-_DONATION = SynthCharge("Feeding India Donation", 100, ChargeKind.DONATION)
-
-
-def _discount(label: str, paise: int, funder: DiscountFunder) -> SynthCharge:
-    return SynthCharge(label, -paise, ChargeKind.DISCOUNT, funder)
-
 
 SPECS: dict[str, SynthInvoice] = {
-    "zomato_basic": _BASIC,
-    "zomato_qty_variants": replace(
-        _BASIC,
-        order_id="7000000002",
-        invoice_number="ZINV2204200002",
+    # One item, name and numbers on one line, restaurant without GST registration.
+    "zomato_single_item": _SINGLE,
+    # Wrapped names: numbers between two lines (continuation after the numbers), numbers on the
+    # middle of three lines, and the variant alone on the continuation line.
+    "zomato_wrapped_names": replace(
+        _SINGLE,
+        order_id="8000000002",
+        merchant=SynthMerchant(),
         items=(
-            SynthItem("Chicken Biryani", 3, 18000, variant="Half"),
-            SynthItem("Chicken Biryani", 1, 31000, variant="Full"),
-        ),
-        charges=(SynthCharge("Packaging Charges", 1500, ChargeKind.PACKAGING),),
-    ),
-    "zomato_addons_combo": replace(
-        _BASIC,
-        order_id="7000000003",
-        invoice_number="ZINV2204200003",
-        items=(
-            SynthItem("Paneer Pizza", 2, 29900, addons=(SynthAddon("Extra Cheese", 4900),)),
             SynthItem(
-                "Family Meal Combo",
+                "Hyderabadi Chicken Dum Biryani Family Pack",
                 1,
-                34900,
-                combo_components=(
-                    SynthComponent("Butter Naan", 2),
-                    SynthComponent("Dal Makhani", 1),
-                ),
+                45000,
+                discount=4500,
+                printed_lines=("Hyderabadi Chicken Dum", "Biryani Family Pack"),
+            ),
+            SynthItem(
+                "Paneer Butter Masala With Naan And Raita Combo",
+                2,
+                59800,
+                discount=5980,
+                printed_lines=("Paneer Butter Masala", "With Naan And Raita", "Combo"),
+            ),
+            SynthItem(
+                "Veg Club Sandwich",
+                1,
+                21000,
+                discount=8400,
+                variant="Half",
+                printed_lines=("Veg Club Sandwich", "(Half)"),
             ),
         ),
     ),
-    "zomato_coupon_discount": replace(
-        _BASIC,
-        order_id="7000000004",
-        invoice_number="ZINV2204200004",
-        charges=(
-            _discount("Restaurant Discount", 5000, DiscountFunder.MERCHANT),
-            _discount("Zomato Discount", 2000, DiscountFunder.PLATFORM),
+    # Several items, plus the packaging charge whose label wraps around its numbers.
+    "zomato_packaging_charge": replace(
+        _SINGLE,
+        order_id="8000000003",
+        merchant=SynthMerchant(),
+        items=(
+            SynthItem("Plain Naan", 4, 8000, discount=800),
+            SynthItem("Dal Fry", 1, 14000, discount=1400),
+            SynthItem("Jeera Rice", 1, 12000),
         ),
+        charges=(PACKAGING,),
     ),
-    "zomato_gold_zero_delivery": replace(
-        _BASIC,
-        order_id="7000000005",
-        invoice_number="ZINV2204200005",
-        charges=(SynthCharge("Delivery Charges", 0, ChargeKind.DELIVERY),),
+    # A second platform-fee row ("Pay on delivery fee") and no discount anywhere.
+    "zomato_pay_on_delivery": replace(
+        _SINGLE,
+        order_id="8000000004",
+        merchant=SynthMerchant(),
+        items=(SynthItem("Mango Lassi", 2, 26000),),
+        fees=(PLATFORM_FEE, SynthFee("Pay on delivery fee", 300, ChargeKind.PAYMENT_FEE)),
     ),
-    "zomato_tip_donation": replace(
-        _BASIC,
-        order_id="7000000006",
-        invoice_number="ZINV2204200006",
-        charges=(_TIP, _DONATION),
+    "zomato_rounding_one_paisa": replace(
+        _SINGLE, order_id="8000000005", merchant=SynthMerchant(), items=_ROUNDING_ITEMS
     ),
-    # Odd prices so the total is not a whole rupee and "Round Off" is non-zero (-37 paise).
-    "zomato_round_off": replace(
-        _BASIC,
-        order_id="7000000007",
-        invoice_number="ZINV2204200007",
-        items=(SynthItem("Masala Dosa", 3, 12050), SynthItem("Filter Coffee", 1, 6075)),
-        round_to_rupee=True,
+    # The first row Total is 2 paisa above net + printed taxes: more than rounding explains.
+    "zomato_rounding_two_paisa": replace(
+        _SINGLE,
+        order_id="8000000006",
+        merchant=SynthMerchant(),
+        items=_ROUNDING_ITEMS,
+        first_row_total_skew=1,
+        review_reasons=(ReviewReason.ARITHMETIC_MISMATCH,),
     ),
-    "zomato_multipage": replace(
-        _BASIC,
-        order_id="7000000008",
-        invoice_number="ZINV2204200008",
-        items=tuple(
-            SynthItem(f"Test Dish {number:02d}", 1, 10000 + number) for number in range(1, 15)
-        ),
-        pages=2,
+    # The settled sentences lack the order ID: the only place it is printed.
+    "zomato_missing_order_id": replace(
+        _SINGLE,
+        order_id="",
+        review_reasons=(ReviewReason.MISSING_FIELD,),
     ),
-    "zomato_wrapped_names": replace(
-        _BASIC,
-        order_id="7000000009",
-        invoice_number="ZINV2204200009",
-        items=tuple(SynthItem(name, 1, 40000) for name in _LONG_NAMES),
-        wrap_item_names=True,
+    # "Restaurant Handling Charge" is not in labels.CHARGE_LABELS: flagged, never guessed.
+    "zomato_unknown_charge_label": replace(
+        _SINGLE,
+        order_id="8000000008",
+        charges=(SynthCharge(("Restaurant Handling Charge",), 2000, ChargeKind.OTHER),),
+        review_reasons=(ReviewReason.UNKNOWN_CHARGE_LABEL,),
     ),
     # Hindi names (Noto Sans Devanagari) and a star standing in for an emoji: no vendored font
     # has emoji glyphs, so U+2605 (BLACK STAR, in DejaVu Sans) is used instead.
     "zomato_unicode_names": replace(
-        _BASIC,
-        order_id="7000000012",
-        invoice_number="ZINV2204200012",
+        _SINGLE,
+        order_id="8000000009",
+        merchant=SynthMerchant(),
         items=(
-            SynthItem("पनीर टिक्का", 1, 22000),
-            SynthItem("दाल मखनी", 2, 18000),
-            SynthItem("Chocolate Shake ★", 1, 15000),
+            SynthItem("पनीर टिक्का", 1, 22000, discount=2200),
+            SynthItem("दाल मखनी", 2, 36000),
+            SynthItem("Vanilla Shake ★", 1, 15000),
         ),
     ),
-    # The "Order ID:" label is printed with no value: the anchor exists, the field is missing.
-    "zomato_missing_order_id": replace(
-        _BASIC,
-        order_id="",
-        invoice_number="ZINV2204200010",
-        review_reasons=(ReviewReason.MISSING_FIELD,),
-    ),
-    # "Handling Fee" is not in labels.CHARGE_LABELS, so it must be flagged, never guessed.
-    "zomato_unknown_charge_label": replace(
-        _BASIC,
-        order_id="7000000011",
-        invoice_number="ZINV2204200011",
-        charges=(SynthCharge("Handling Fee", 2500, ChargeKind.OTHER),),
-        review_reasons=(ReviewReason.UNKNOWN_CHARGE_LABEL,),
+    # Only the merchant invoice (page 1): parsed as MERCHANT_TAX_INVOICE.
+    "zomato_merchant_only": replace(
+        _SINGLE,
+        order_id="8000000010",
+        merchant=SynthMerchant(),
+        charges=(PACKAGING,),
+        with_platform_page=False,
     ),
 }
