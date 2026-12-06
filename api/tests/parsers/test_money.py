@@ -16,6 +16,10 @@ from app.parsers.money import MoneyParseError, parse_money
         ("₹1,23,456.50", 12345650),
         ("` 45.00", 4500),  # font renders the rupee sign as a stray glyph
         ("0", 0),
+        ("−20.00", -2000),  # U+2212 minus
+        ("−₹20.00", -2000),
+        ("–₹5", -500),  # en dash
+        ("—₹5", -500),  # em dash
         ("  ₹ 7  ", 700),
     ],
 )
@@ -24,7 +28,8 @@ def test_parse_money_valid(text: str, paise: int) -> None:
 
 
 @pytest.mark.parametrize(
-    "text", ["", "abc", "12.345", "1.2.3", "₹", "--5", "(-5)", "(5", "5)", "₹₹5", "1,2,3"]
+    "text",
+    ["", "abc", "12.345", "1.2.3", "₹", "--5", "(-5)", "(5", "5)", "−-5", "–−5", "₹₹5", "1,2,3"],
 )
 def test_parse_money_rejects(text: str) -> None:
     with pytest.raises(MoneyParseError):

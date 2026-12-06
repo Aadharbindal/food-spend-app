@@ -12,6 +12,10 @@ class MoneyParseError(ValueError):
     """Raised when text is not a recognisable rupee amount."""
 
 
+# PDF text extraction often emits these in place of an ASCII hyphen-minus:
+# U+2212 MINUS SIGN, U+2013 EN DASH, U+2014 EM DASH. They must mean "negative".
+_UNICODE_MINUS = str.maketrans({"−": "-", "–": "-", "—": "-"})
+
 _CURRENCY_MARKER = r"(?:₹|Rs\.?|INR)"
 # Some PDF fonts render the rupee sign as an arbitrary glyph (e.g. a backtick).
 # Accept exactly one such non-alphanumeric glyph in front of the digits.
@@ -39,7 +43,7 @@ def parse_money(text: str) -> int:
     Parentheses mean a negative amount, as in accounting notation.
     Raises ``MoneyParseError`` for anything that is not exactly one amount.
     """
-    match = _AMOUNT.match(text.strip())
+    match = _AMOUNT.match(text.translate(_UNICODE_MINUS).strip())
     if match is None:
         raise MoneyParseError("not a recognisable money amount")
 
