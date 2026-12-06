@@ -7,6 +7,8 @@ Security intent:
 - The memory cap is applied to this process *before* the PDF is read (``RLIMIT_AS`` on
   POSIX, a Job Object with a per-process memory limit on Windows). If the cap cannot be
   applied the worker crashes instead of parsing without it (fail closed).
+- On Windows the same Job Object forbids starting child processes. On POSIX the parent
+  starts the worker in its own session and kills the whole process group instead.
 - Decompression bombs hit that memory cap; the parent's wall-clock timeout bounds CPU.
   ``MAX_EXTRACTED_CHARS`` additionally bounds how much text can come back.
 - No networking module is imported here or by the parsing code; the parent also gives
@@ -97,7 +99,16 @@ if sys.platform == "win32":  # pragma: skip-on-posix
     import ctypes
     from ctypes import wintypes
 
+    JOB_OBJECT_LIMIT_ACTIVE_PROCESS = 0x8
     JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x100
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+    # Memory cap; the worker may not start any process (it is the job's only one); and
+    # when the worker dies its job handle closes, which kills anything left in the job.
+    WORKER_JOB_LIMIT_FLAGS = (
+        JOB_OBJECT_LIMIT_PROCESS_MEMORY
+        | JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+        | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    )
     _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS = 9
 
     class _BasicLimitInformation(ctypes.Structure):
@@ -163,17 +174,20 @@ if sys.platform == "win32":  # pragma: skip-on-posix
             raise ctypes.WinError(ctypes.get_last_error())
 
     def limit_memory(max_bytes: int) -> None:
-        """Put this process in a new Job Object that caps its committed memory.
+        """Put this process in a new Job Object that caps memory and forbids child processes.
 
         Allocations beyond the cap fail, which surfaces as ``MemoryError`` (or a crash):
-        either way the worker exits non-zero. A process cannot leave its job, and the job
-        handle is deliberately left open until the process exits.
+        either way the worker exits non-zero. With an active-process limit of one, any
+        attempt to spawn a process fails, so nothing can outlive the parent's timeout kill
+        while holding the stdout pipe open. A process cannot leave its job; the job handle
+        is deliberately left open until the process exits (closing it kills the job).
         """
         kernel32 = _kernel32()
         job = kernel32.CreateJobObjectW(None, None)
         _succeeded(job)
         limits = _ExtendedLimitInformation()
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY
+        limits.BasicLimitInformation.LimitFlags = WORKER_JOB_LIMIT_FLAGS
+        limits.BasicLimitInformation.ActiveProcessLimit = 1
         limits.ProcessMemoryLimit = max_bytes
         _succeeded(
             kernel32.SetInformationJobObject(

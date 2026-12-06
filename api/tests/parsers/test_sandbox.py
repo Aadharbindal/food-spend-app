@@ -6,6 +6,7 @@ Most tests spawn the real worker process, because the limits only mean something
 import io
 import os
 import subprocess
+import sys
 import time
 from collections.abc import Mapping
 from typing import Any
@@ -35,8 +36,17 @@ class StdinThatHungUp(io.BytesIO):
         raise BrokenPipeError
 
 
-def fake_worker(returncode: int = 0, stdout: bytes = b"", stdin_broken: bool = False) -> Any:
-    """A stand-in for ``subprocess.Popen``; ``calls`` records each spawn's keyword arguments."""
+def install_fake_worker(
+    monkeypatch: pytest.MonkeyPatch,
+    returncode: int = 0,
+    stdout: bytes = b"",
+    stdin_broken: bool = False,
+) -> Any:
+    """Replace ``subprocess.Popen`` with a fake; its ``calls`` records each spawn's kwargs.
+
+    The process-tree kill is stubbed too: a fake process has no real pid, and ``killpg``
+    on a made-up pid could hit a real process group.
+    """
 
     class FakeProcess:
         calls: list[dict[str, Any]] = []
@@ -58,6 +68,8 @@ def fake_worker(returncode: int = 0, stdout: bytes = b"", stdin_broken: bool = F
         def kill(self) -> None:
             pass
 
+    monkeypatch.setattr(subprocess, "Popen", FakeProcess)
+    monkeypatch.setattr(sandbox, "_kill_process_tree", lambda process: None)
     return FakeProcess
 
 
@@ -74,10 +86,10 @@ def test_rejects_oversized_before_spawn(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_accepts_file_of_exactly_max_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
-    worker = fake_worker(
-        stdout=ParseOutcome.failed(ErrorCode.NOT_SUPPORTED_INVOICE).model_dump_json().encode()
+    worker = install_fake_worker(
+        monkeypatch,
+        stdout=ParseOutcome.failed(ErrorCode.NOT_SUPPORTED_INVOICE).model_dump_json().encode(),
     )
-    monkeypatch.setattr(subprocess, "Popen", worker)
     assert error_code_of(build.oversized(5 * 1024 * 1024)) == ErrorCode.NOT_SUPPORTED_INVOICE
     assert len(worker.calls) == 1
 
@@ -127,6 +139,54 @@ def test_flate_bomb_is_contained() -> None:
     assert elapsed < DEFAULT_LIMITS.timeout_s, f"bomb took {elapsed:.1f}s: memory cap not hit"
 
 
+# A worker gone rogue: it applies the real limits, tries to leave a sleeping grandchild
+# holding the stdout pipe (blocked on Windows by the Job Object), then hangs itself.
+ROGUE_WORKER = """
+import subprocess, sys, time
+from app.parsers.worker import limit_memory
+limit_memory(512 * 1024 * 1024)
+try:
+    subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+except OSError:
+    pass
+time.sleep(120)
+"""
+
+
+@pytest.mark.timeout(60)
+def test_grandchild_does_not_stretch_wall_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        sandbox, "_worker_command", lambda limits: [sys.executable, "-c", ROGUE_WORKER]
+    )
+    limits = SandboxLimits(timeout_s=3)
+    started = time.monotonic()
+    assert error_code_of(build.pages(1), limits) == ErrorCode.PDF_UNPROCESSABLE
+    elapsed = time.monotonic() - started
+    assert elapsed < limits.timeout_s + 5, f"took {elapsed:.1f}s: something outlived the kill"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX-only")
+@pytest.mark.parametrize("group_gone", [False, True])
+def test_posix_kill_targets_the_whole_process_group(
+    monkeypatch: pytest.MonkeyPatch, group_gone: bool
+) -> None:
+    import signal
+
+    calls: list[tuple[int, int]] = []
+
+    def fake_killpg(pgid: int, sig: int) -> None:
+        calls.append((pgid, sig))
+        if group_gone:
+            raise ProcessLookupError
+
+    class Process:
+        pid = 4321
+
+    monkeypatch.setattr(os, "killpg", fake_killpg)
+    sandbox._kill_process_tree(Process())  # type: ignore[arg-type]
+    assert calls == [(4321, signal.SIGKILL)]
+
+
 def test_timeout_is_unprocessable() -> None:
     limits = SandboxLimits(timeout_s=0.01)
     assert error_code_of(build_simple_pdf(["Order ID: 1"]), limits) == ErrorCode.PDF_UNPROCESSABLE
@@ -137,13 +197,13 @@ def test_timeout_is_unprocessable() -> None:
 
 def test_nonzero_exit_is_unprocessable(monkeypatch: pytest.MonkeyPatch) -> None:
     valid_json = ParseOutcome.failed(ErrorCode.TOO_MANY_PAGES).model_dump_json().encode()
-    monkeypatch.setattr(subprocess, "Popen", fake_worker(returncode=1, stdout=valid_json))
+    install_fake_worker(monkeypatch, returncode=1, stdout=valid_json)
     assert error_code_of(build.pages(1)) == ErrorCode.PDF_UNPROCESSABLE
 
 
 @pytest.mark.parametrize("stdout", [b"", b"not json", b'{"status": "parsed"}'])
 def test_bad_worker_output_is_unprocessable(monkeypatch: pytest.MonkeyPatch, stdout: bytes) -> None:
-    monkeypatch.setattr(subprocess, "Popen", fake_worker(stdout=stdout))
+    install_fake_worker(monkeypatch, stdout=stdout)
     assert error_code_of(build.pages(1)) == ErrorCode.PDF_UNPROCESSABLE
 
 
@@ -151,7 +211,7 @@ def test_worker_that_hangs_up_on_its_input_is_unprocessable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     valid_json = ParseOutcome.failed(ErrorCode.TOO_MANY_PAGES).model_dump_json().encode()
-    monkeypatch.setattr(subprocess, "Popen", fake_worker(stdout=valid_json, stdin_broken=True))
+    install_fake_worker(monkeypatch, stdout=valid_json, stdin_broken=True)
     assert error_code_of(build.pages(1)) == ErrorCode.PDF_UNPROCESSABLE
 
 
@@ -163,7 +223,7 @@ def test_output_beyond_cap_is_unprocessable() -> None:
 
 def test_output_at_cap_is_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
     reply = ParseOutcome.failed(ErrorCode.TOO_MANY_PAGES).model_dump_json().encode()
-    monkeypatch.setattr(subprocess, "Popen", fake_worker(stdout=reply))
+    install_fake_worker(monkeypatch, stdout=reply)
     limits = SandboxLimits(max_output_bytes=len(reply))
     assert error_code_of(build.pages(1), limits) == ErrorCode.TOO_MANY_PAGES
 
@@ -174,10 +234,10 @@ def test_output_at_cap_is_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_worker_gets_exactly_the_allow_listed_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in SECRET_NAMES:
         monkeypatch.setenv(name, "secret")
-    worker = fake_worker(
-        stdout=ParseOutcome.failed(ErrorCode.TOO_MANY_PAGES).model_dump_json().encode()
+    worker = install_fake_worker(
+        monkeypatch,
+        stdout=ParseOutcome.failed(ErrorCode.TOO_MANY_PAGES).model_dump_json().encode(),
     )
-    monkeypatch.setattr(subprocess, "Popen", worker)
     parse_pdf_sandboxed(build.pages(1))
     (kwargs,) = worker.calls
     assert kwargs["env"] == build_child_env(os.environ)

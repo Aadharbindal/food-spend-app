@@ -18,7 +18,9 @@ Residual risks (accepted for M1):
 
 from __future__ import annotations
 
+import contextlib
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -120,9 +122,10 @@ def _worker_command(limits: SandboxLimits) -> list[str]:
 def _run_worker(pdf_bytes: bytes, limits: SandboxLimits) -> bytes | None:
     """The worker's stdout, or ``None`` if it timed out, exited non-zero or said too much.
 
-    A watchdog timer kills the child at ``timeout_s``; killing closes its pipes, which also
-    unblocks any read or write below. At most ``max_output_bytes + 1`` bytes are read, so
-    a misbehaving child cannot make the parent buffer unbounded output.
+    A watchdog timer kills the worker's process tree at ``timeout_s``; that closes every
+    copy of its pipes, which unblocks any read or write below. At most
+    ``max_output_bytes + 1`` bytes are read, so a misbehaving child cannot make the parent
+    buffer unbounded output.
     """
     timed_out = threading.Event()
     with subprocess.Popen(  # noqa: S603 - fixed argv, no shell, PDF goes via stdin
@@ -131,11 +134,14 @@ def _run_worker(pdf_bytes: bytes, limits: SandboxLimits) -> bytes | None:
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         env=build_child_env(os.environ),
+        # POSIX: own session and process group, so _kill_process_tree reaches grandchildren.
+        # Ignored on Windows, where the worker's Job Object does that job.
+        start_new_session=True,
     ) as process:
 
         def kill_on_timeout() -> None:
             timed_out.set()
-            process.kill()
+            _kill_process_tree(process)
 
         watchdog = threading.Timer(limits.timeout_s, kill_on_timeout)
         watchdog.start()
@@ -144,10 +150,25 @@ def _run_worker(pdf_bytes: bytes, limits: SandboxLimits) -> bytes | None:
             returncode = process.wait()
         finally:
             watchdog.cancel()
-            process.kill()  # no-op if it already exited; ensures nothing outlives us
+            _kill_process_tree(process)  # harmless if it already exited; nothing outlives us
     if timed_out.is_set() or returncode != 0:
         return None
     return stdout
+
+
+if sys.platform == "win32":  # pragma: skip-on-posix
+
+    def _kill_process_tree(process: subprocess.Popen[bytes]) -> None:
+        """Kill the worker. It cannot have children: its Job Object forbids them and kills
+        the whole job when the worker's handle closes (see ``worker.limit_memory``)."""
+        process.kill()
+
+else:  # pragma: skip-on-Windows_NT
+
+    def _kill_process_tree(process: subprocess.Popen[bytes]) -> None:
+        """Kill the worker's whole process group (it leads its own session)."""
+        with contextlib.suppress(ProcessLookupError):  # the group is already gone
+            os.killpg(process.pid, signal.SIGKILL)
 
 
 def _exchange(

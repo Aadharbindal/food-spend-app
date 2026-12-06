@@ -6,6 +6,7 @@ pytest process itself would be irreversible on Windows.
 """
 
 import io
+import subprocess
 import sys
 from typing import Any
 
@@ -88,6 +89,7 @@ class FakeKernel32:
         self.calls: list[str] = []
         self.memory_limit: int | None = None
         self.limit_flags: int | None = None
+        self.active_process_limit: int | None = None
 
     def _result(self, name: str, value: int) -> int:
         self.calls.append(name)
@@ -100,6 +102,7 @@ class FakeKernel32:
         limits = info._obj  # the structure behind ctypes.byref
         self.memory_limit = limits.ProcessMemoryLimit
         self.limit_flags = limits.BasicLimitInformation.LimitFlags
+        self.active_process_limit = limits.BasicLimitInformation.ActiveProcessLimit
         return self._result("SetInformationJobObject", 1)
 
     def GetCurrentProcess(self) -> int:  # noqa: N802
@@ -123,7 +126,38 @@ def test_windows_memory_limit_assigns_self_to_a_job(monkeypatch: pytest.MonkeyPa
         "AssignProcessToJobObject",
     ]
     assert kernel32.memory_limit == 1234
-    assert kernel32.limit_flags == worker.JOB_OBJECT_LIMIT_PROCESS_MEMORY  # type: ignore[attr-defined]
+    assert kernel32.limit_flags == (
+        worker.JOB_OBJECT_LIMIT_PROCESS_MEMORY  # type: ignore[attr-defined]
+        | worker.JOB_OBJECT_LIMIT_ACTIVE_PROCESS  # type: ignore[attr-defined]
+        | worker.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE  # type: ignore[attr-defined]
+    )
+    assert kernel32.active_process_limit == 1
+
+
+# Runs in a fresh interpreter: the real Job Object cannot be undone, so never in pytest.
+TRY_TO_SPAWN_UNDER_LIMIT = """
+import subprocess, sys
+from app.parsers.worker import limit_memory
+limit_memory(512 * 1024 * 1024)
+try:
+    subprocess.run([sys.executable, "-c", "pass"], check=False)
+except OSError:
+    print("blocked")
+else:
+    print("spawned")
+"""
+
+
+@windows_only
+def test_windows_worker_cannot_start_child_processes() -> None:
+    completed = subprocess.run(  # noqa: S603 - fixed argv, our own script
+        [sys.executable, "-c", TRY_TO_SPAWN_UNDER_LIMIT],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    assert completed.stdout.strip() == "blocked"
 
 
 @windows_only
