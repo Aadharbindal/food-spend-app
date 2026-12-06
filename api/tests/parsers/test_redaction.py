@@ -3,7 +3,7 @@
 import re
 
 from app.parsers.document import ExtractedDocument, Line, Page
-from app.parsers.redaction import RedactionLabels, redact_document
+from app.parsers.redaction import RedactionLabels, has_block_start, redact_document
 
 
 def make_document(*pages: list[str]) -> ExtractedDocument:
@@ -78,3 +78,13 @@ def test_redact_keeps_page_geometry_and_producer() -> None:
     redacted = redact_document(doc, CUSTOMER_LABELS)
     assert redacted.producer == "synthetic"
     assert (redacted.pages[0].width, redacted.pages[0].height) == (595.0, 842.0)
+
+
+def test_has_block_start_finds_label_on_any_page() -> None:
+    doc = make_document(["Order ID: 1"], ["  Customer Details", "Ravi K"])
+    assert has_block_start(doc, CUSTOMER_LABELS)
+
+
+def test_has_block_start_is_false_when_layout_drifted() -> None:
+    doc = make_document(["Order ID: 1", "Deliver To", "Ravi K"])
+    assert not has_block_start(doc, CUSTOMER_LABELS)

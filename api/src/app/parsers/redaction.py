@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 
 from app.parsers.document import ExtractedDocument, Line, Page
 
-__all__ = ["RedactionLabels", "redact_document"]
+__all__ = ["RedactionLabels", "has_block_start", "redact_document"]
 
 
 @dataclass(frozen=True)
@@ -31,6 +31,19 @@ def redact_document(doc: ExtractedDocument, labels: RedactionLabels) -> Extracte
                 kept.append(line)
         pages.append(replace(page, lines=tuple(kept)))
     return replace(doc, pages=tuple(pages))
+
+
+def has_block_start(doc: ExtractedDocument, labels: RedactionLabels) -> bool:
+    """Whether any line opens a redaction block, using the same rule as ``redact_document``.
+
+    Callers use this to fail closed: if no block start is found the layout may have drifted,
+    and the customer block would survive redaction unnoticed.
+    """
+    return any(
+        _starts_with_any(line, labels.block_start_labels)
+        for page in doc.pages
+        for line in page.lines
+    )
 
 
 def _is_inside_block(line: Line, labels: RedactionLabels, was_inside: bool) -> bool:
