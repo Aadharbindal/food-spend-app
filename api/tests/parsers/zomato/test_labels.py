@@ -1,0 +1,102 @@
+"""Consistency checks for the provisional Zomato label map, plus redaction and date formats."""
+
+import pytest
+from tests.fixtures.synth.generate import build_simple_pdf
+
+from app.parsers.document import load_document
+from app.parsers.fingerprint import layout_fingerprint
+from app.parsers.models import ChargeKind, DiscountFunder
+from app.parsers.redaction import has_block_start, redact_document
+from app.parsers.timeutil import Precision, parse_ist_datetime
+from app.parsers.zomato import labels
+
+CUSTOMER_LINES = [
+    "Customer Name: Test Person",
+    "Delivery Address: 1 Example Road, Sample City",
+    "Phone: 9000000000",
+    "Customer GSTIN: 00TESTX0000X0Z0",
+]
+INVOICE_LINES = [
+    "Tax Invoice",
+    *CUSTOMER_LINES,
+    "Order ID: 1234567890",
+    "Invoice Number: ABC/1",
+    "Invoice Date: 05/12/2026",
+    "Instructions: no onions please",
+    "Dum Biryani 1 250.00",
+]
+
+
+def test_anchor_sets_are_non_empty_and_free_of_blanks() -> None:
+    for anchors in (labels.MERCHANT_INVOICE_ANCHORS, labels.PLATFORM_FEE_ANCHORS):
+        assert anchors
+        assert all(anchor.strip() == anchor and anchor for anchor in anchors)
+
+
+def test_merchant_anchors_are_outside_the_customer_block() -> None:
+    """Anchors inside the block would vanish on redaction and change the fingerprint."""
+    for anchor in labels.MERCHANT_INVOICE_ANCHORS:
+        assert not any(anchor.startswith(start) for start in labels.CUSTOMER_BLOCK_START)
+
+
+def test_charge_labels_are_lower_case_and_valid() -> None:
+    for label, (kind, funder) in labels.CHARGE_LABELS.items():
+        assert label == label.strip().lower()
+        assert isinstance(kind, ChargeKind)
+        assert funder is None or isinstance(funder, DiscountFunder)
+        # Discounts always name a funder; nothing else may.
+        assert (kind is ChargeKind.DISCOUNT) == (funder is not None)
+
+
+def test_taxes_are_not_in_the_charge_map() -> None:
+    """Tax rows are recognised by TAX_LABEL_PATTERN, never by an exact label."""
+    assert all(kind is not ChargeKind.TAX for kind, _ in labels.CHARGE_LABELS.values())
+
+
+@pytest.mark.parametrize(
+    ("text", "component", "rate"),
+    [("CGST @ 2.5%", "CGST", "2.5"), ("sgst 9 %", "sgst", "9"), ("IGST@18%", "IGST", "18")],
+)
+def test_tax_label_pattern_captures_component_and_rate(
+    text: str, component: str, rate: str
+) -> None:
+    match = labels.TAX_LABEL_PATTERN.search(text)
+    assert match is not None
+    assert (match["component"], match["rate"]) == (component, rate)
+
+
+def test_tax_label_pattern_ignores_other_text() -> None:
+    assert labels.TAX_LABEL_PATTERN.search("Delivery charge 20.00") is None
+
+
+@pytest.mark.parametrize(
+    ("text", "expected", "precision"),
+    [
+        ("20 April 2022 01:15 PM", "2022-04-20T13:15:00+05:30", Precision.MINUTE),
+        ("20 Apr 2022, 01:15 PM", "2022-04-20T13:15:00+05:30", Precision.MINUTE),
+        ("20/04/2022 13:15", "2022-04-20T13:15:00+05:30", Precision.MINUTE),
+        ("20/04/2022", "2022-04-20T00:00:00+05:30", Precision.DATE),
+        ("20-04-2022", "2022-04-20T00:00:00+05:30", Precision.DATE),
+        ("20 April 2022", "2022-04-20T00:00:00+05:30", Precision.DATE),
+    ],
+)
+def test_datetime_formats(text: str, expected: str, precision: Precision) -> None:
+    parsed, found = parse_ist_datetime(text, formats=labels.DATETIME_FORMATS)
+    assert (parsed.isoformat(), found) == (expected, precision)
+
+
+def test_redaction_drops_customer_block_and_instructions_only() -> None:
+    doc = load_document(build_simple_pdf(INVOICE_LINES))
+    assert has_block_start(doc, labels.REDACTION_LABELS)
+    kept = redact_document(doc, labels.REDACTION_LABELS).text
+    for personal in ("Test Person", "Example Road", "9000000000", "00TESTX", "no onions"):
+        assert personal not in kept
+    for business in ("Order ID: 1234567890", "Invoice Number: ABC/1", "Dum Biryani"):
+        assert business in kept
+
+
+def test_fingerprint_survives_redaction() -> None:
+    doc = load_document(build_simple_pdf(INVOICE_LINES))
+    redacted = redact_document(doc, labels.REDACTION_LABELS)
+    anchors = labels.MERCHANT_INVOICE_ANCHORS
+    assert layout_fingerprint(doc, anchors) == layout_fingerprint(redacted, anchors)

@@ -1,0 +1,112 @@
+"""Printed labels of Zomato invoices, in one place so a layout change touches one file.
+
+PROVISIONAL: derived from public descriptions and GST invoice rules, not validated against
+real invoices (see ``docs/parsers/zomato-layout.md``). The first real invoice is expected to
+be flagged ``new_fingerprint`` and sent to review.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+
+from app.parsers.models import ChargeKind, DiscountFunder
+from app.parsers.redaction import RedactionLabels
+from app.parsers.timeutil import DatetimeFormat, Precision
+
+__all__ = [
+    "CHARGE_LABELS",
+    "CUSTOMER_BLOCK_END",
+    "CUSTOMER_BLOCK_START",
+    "DATETIME_FORMATS",
+    "INSTRUCTION_PATTERNS",
+    "MERCHANT_INVOICE_ANCHORS",
+    "PLATFORM_FEE_ANCHORS",
+    "REDACTION_LABELS",
+    "TAX_LABEL_PATTERN",
+]
+
+# Fixed labels that identify the template. They must sit OUTSIDE the customer block, so the
+# layout fingerprint of the original PDF equals the fingerprint of its redacted snapshot.
+MERCHANT_INVOICE_ANCHORS: tuple[str, ...] = (
+    "Tax Invoice",
+    "Invoice Number",
+    "Invoice Date",
+    "Order ID",
+    "Restaurant Service",
+)
+
+# The platform-fee invoice is issued by Zomato itself; parsing it is deferred to SP2.
+PLATFORM_FEE_ANCHORS: tuple[str, ...] = ("Platform Fee", "Zomato Limited")
+
+# A customer block runs from a line starting with a start label up to (not including) the
+# first line starting with an end label. Everything in between is personal data.
+CUSTOMER_BLOCK_START: tuple[str, ...] = (
+    "Customer Name",
+    "Customer Details",
+    "Bill To",
+    "Delivery Address",
+)
+CUSTOMER_BLOCK_END: tuple[str, ...] = ("Order ID", "Invoice Number", "Description")
+
+# Whole lines dropped wherever they appear: free-text instructions and the customer GSTIN.
+INSTRUCTION_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"^\s*(special |cooking |delivery )?instructions?\b", re.IGNORECASE),
+    re.compile(r"^\s*note to (the )?restaurant\b", re.IGNORECASE),
+    re.compile(r"^\s*customer\s+gstin\b", re.IGNORECASE),
+)
+
+REDACTION_LABELS = RedactionLabels(
+    block_start_labels=CUSTOMER_BLOCK_START,
+    block_end_labels=CUSTOMER_BLOCK_END,
+    line_drop_patterns=INSTRUCTION_PATTERNS,
+)
+
+# Normalised (lower-case, trimmed) printed label -> charge kind and, for discounts, who pays.
+# An unknown label is never guessed: the parser flags the invoice for review instead.
+_MERCHANT, _PLATFORM, _UNKNOWN = (
+    DiscountFunder.MERCHANT,
+    DiscountFunder.PLATFORM,
+    DiscountFunder.UNKNOWN,
+)
+CHARGE_LABELS: Mapping[str, tuple[ChargeKind, DiscountFunder | None]] = {
+    "delivery charge": (ChargeKind.DELIVERY, None),
+    "delivery charges": (ChargeKind.DELIVERY, None),
+    "delivery fee": (ChargeKind.DELIVERY, None),
+    "platform fee": (ChargeKind.PLATFORM, None),
+    "convenience fee": (ChargeKind.PLATFORM, None),
+    "packaging charge": (ChargeKind.PACKAGING, None),
+    "packaging charges": (ChargeKind.PACKAGING, None),
+    "restaurant packaging charges": (ChargeKind.PACKAGING, None),
+    "packing charges": (ChargeKind.PACKAGING, None),
+    "small cart fee": (ChargeKind.SMALL_CART, None),
+    "small order fee": (ChargeKind.SMALL_CART, None),
+    "surge fee": (ChargeKind.SURGE, None),
+    "surge charge": (ChargeKind.SURGE, None),
+    "tip": (ChargeKind.TIP, None),
+    "delivery partner tip": (ChargeKind.TIP, None),
+    "donation": (ChargeKind.DONATION, None),
+    "feeding india donation": (ChargeKind.DONATION, None),
+    "restaurant discount": (ChargeKind.DISCOUNT, _MERCHANT),
+    "restaurant offer": (ChargeKind.DISCOUNT, _MERCHANT),
+    "zomato discount": (ChargeKind.DISCOUNT, _PLATFORM),
+    "promo": (ChargeKind.DISCOUNT, _PLATFORM),
+    "discount": (ChargeKind.DISCOUNT, _UNKNOWN),
+    "round off": (ChargeKind.ROUND_OFF, None),
+    "rounding off": (ChargeKind.ROUND_OFF, None),
+}
+
+# "CGST @ 2.5%", "SGST 9 %", "IGST@18%": captures the component and the printed rate.
+TAX_LABEL_PATTERN = re.compile(
+    r"(?P<component>CGST|SGST|IGST|CESS)\s*@?\s*(?P<rate>\d+(?:\.\d+)?)\s*%", re.IGNORECASE
+)
+
+# Tried in order; the first match decides the precision. Month names are English.
+DATETIME_FORMATS: tuple[DatetimeFormat, ...] = (
+    DatetimeFormat("%d %B %Y %I:%M %p", Precision.MINUTE),
+    DatetimeFormat("%d %b %Y, %I:%M %p", Precision.MINUTE),
+    DatetimeFormat("%d/%m/%Y %H:%M", Precision.MINUTE),
+    DatetimeFormat("%d/%m/%Y", Precision.DATE),
+    DatetimeFormat("%d-%m-%Y", Precision.DATE),
+    DatetimeFormat("%d %B %Y", Precision.DATE),
+)
