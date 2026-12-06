@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from app.parsers.zomato.merchant_invoice import ZomatoMerchantInvoiceParser
+
 if TYPE_CHECKING:
     from app.parsers.base import Detection, InvoiceParser
     from app.parsers.document import ExtractedDocument
@@ -33,5 +35,7 @@ class ParserRegistry:
 
 
 def default_registry() -> ParserRegistry:
-    """A registry holding every built-in parser (none yet; platforms register here)."""
-    return ParserRegistry()
+    """A fresh registry holding every built-in parser; new platforms register here."""
+    registry = ParserRegistry()
+    registry.register(ZomatoMerchantInvoiceParser())
+    return registry

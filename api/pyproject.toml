@@ -24,6 +24,8 @@ packages = ["src/app"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "."]
+# -rs: print every skip reason, so "SKIPPED: no real samples" is never silent.
+addopts = "-rs"
 
 [tool.coverage.run]
 branch = true

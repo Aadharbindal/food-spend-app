@@ -8,7 +8,13 @@ from collections.abc import Sequence
 
 from app.parsers.document import ExtractedDocument
 
-__all__ = ["layout_fingerprint"]
+__all__ = ["layout_fingerprint", "present_anchors"]
+
+
+def present_anchors(doc: ExtractedDocument, anchors: Sequence[str]) -> set[str]:
+    """The anchors that appear somewhere inside a line of the document."""
+    lines = [line.text for page in doc.pages for line in page.lines]
+    return {anchor for anchor in anchors if any(anchor in line for line in lines)}
 
 
 def layout_fingerprint(doc: ExtractedDocument, anchors: Sequence[str]) -> str:
@@ -16,8 +22,7 @@ def layout_fingerprint(doc: ExtractedDocument, anchors: Sequence[str]) -> str:
 
     Line order does not matter, so a harmless reflow keeps the same fingerprint.
     """
-    lines = [line.text for page in doc.pages for line in page.lines]
-    present = sorted({anchor for anchor in anchors if any(anchor in line for line in lines)})
+    present = sorted(present_anchors(doc, anchors))
     page_sizes = [[round(page.width), round(page.height)] for page in doc.pages]
     payload = json.dumps({"anchors": present, "producer": doc.producer, "pages": page_sizes})
     return hashlib.sha256(payload.encode()).hexdigest()

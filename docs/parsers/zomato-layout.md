@@ -49,6 +49,7 @@ delivery or platform fees (source 3), so grand-total reconciliation must expect 
 | HSN/SAC "996331" with description "Restaurant Service" (a 2025 sample shows 999799) | sourced, varies |
 | Anchor set used for the fingerprint: `Tax Invoice`, `Invoice Number`, `Invoice Date`, `Order ID`, `Restaurant Service` | assumed |
 | Platform-fee anchors: `Platform Fee`, `Zomato Limited` | assumed |
+| A document is a platform-fee invoice when both platform-fee anchors are present and no `Tax Invoice on behalf of` line names a restaurant; it is then refused with `unsupported_invoice_type` (Task 10 deferred to SP2) | assumed |
 
 ## Item table
 
@@ -73,6 +74,25 @@ The fixtures in `api/tests/fixtures/synth/` fix these details, so the parser and
 | Combo components as free-text rows `Includes: <name>` with a quantity and no price | assumed |
 | Add-ons as `Add: <name>` rows with their own rate and amount | assumed |
 | Summary ends with `Grand Total`, then `Authorised Signatory` | assumed |
+
+### How the Task 9 parser reads this layout
+
+`app/parsers/zomato/merchant_invoice.py`; every label it reads is in `labels.py`
+(`PARSER_FIELD_LABELS`, all outside the redacted lines, ruling R6a).
+
+- Header (lines before the first table header): `Order ID`, `Invoice Date`,
+  `Tax Invoice on behalf of <name>`, `City:`, `State:`, `GSTIN:`, `FSSAI:`. Zomato's own GSTIN
+  below the table is never read.
+- Columns come from the header words' positions. Numbers are right-aligned, so a word goes to
+  the column whose band holds its right edge: description up to `Qty.x0 - width(Qty)`, then
+  bands split halfway between the `Qty`/`Rate` and `Rate`/`Amount` headers. A repeated header on
+  a later page refreshes the columns and is never an item.
+- Rows with Qty+Rate+Amount are items (`Add:` = add-on); Qty-only `Includes:` rows are combo
+  components priced 0; a row with no numbers continues the name above. The first amount-only
+  row starts the summary; `CGST/SGST/IGST/CESS @ r%` (exact label) are taxes, other labels go
+  through `CHARGE_LABELS`, up to `Grand Total`.
+- `known_fingerprints` holds only the synthetic fixtures' fingerprints, so the first real
+  invoice is flagged `new_fingerprint`.
 | Amounts printed with the rupee sign, Indian digit grouping (`₹1,23,456.50`); `Rs.` still parses | assumed |
 | Variants inline in brackets after the name, e.g. `Chicken Biryani (Half)` | assumed |
 

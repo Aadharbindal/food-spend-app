@@ -39,6 +39,13 @@ def test_merchant_anchors_are_outside_the_customer_block() -> None:
         assert not any(anchor.startswith(start) for start in labels.CUSTOMER_BLOCK_START)
 
 
+@pytest.mark.parametrize("label", labels.PARSER_FIELD_LABELS)
+def test_parser_field_labels_survive_redaction(label: str) -> None:
+    """Ruling R6a: every label the parser reads must be outside the redacted lines."""
+    assert not any(label.casefold().startswith(s.casefold()) for s in labels.CUSTOMER_BLOCK_START)
+    assert not any(pattern.search(label) for pattern in labels.INSTRUCTION_PATTERNS)
+
+
 def test_charge_labels_are_lower_case_and_valid() -> None:
     for label, (kind, funder) in labels.CHARGE_LABELS.items():
         assert label == label.strip().lower()

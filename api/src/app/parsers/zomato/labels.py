@@ -15,14 +15,26 @@ from app.parsers.redaction import RedactionLabels
 from app.parsers.timeutil import DatetimeFormat, Precision
 
 __all__ = [
+    "ADDON_PREFIX",
     "CHARGE_LABELS",
+    "COMBO_COMPONENT_PREFIX",
     "CUSTOMER_BLOCK_END",
     "CUSTOMER_BLOCK_START",
     "DATETIME_FORMATS",
+    "GRAND_TOTAL_LABEL",
     "INSTRUCTION_PATTERNS",
+    "INVOICE_DATE_LABEL",
+    "MERCHANT_CITY_LABEL",
+    "MERCHANT_FSSAI_LABEL",
+    "MERCHANT_GSTIN_LABEL",
     "MERCHANT_INVOICE_ANCHORS",
+    "MERCHANT_NAME_LABEL",
+    "MERCHANT_STATE_LABEL",
+    "ORDER_ID_LABEL",
+    "PARSER_FIELD_LABELS",
     "PLATFORM_FEE_ANCHORS",
     "REDACTION_LABELS",
+    "TABLE_HEADER",
     "TAX_LABEL_PATTERN",
 ]
 
@@ -38,6 +50,39 @@ MERCHANT_INVOICE_ANCHORS: tuple[str, ...] = (
 
 # The platform-fee invoice is issued by Zomato itself; parsing it is deferred to SP2.
 PLATFORM_FEE_ANCHORS: tuple[str, ...] = ("Platform Fee", "Zomato Limited")
+
+# --- Labels the merchant-invoice parser reads ----------------------------------------------
+# All sit OUTSIDE the customer block and match no drop pattern (ruling R6a), so the redacted
+# snapshot still re-parses to the same invoice.
+
+# "Tax Invoice on behalf of <restaurant>": names the merchant, and only the merchant invoice
+# carries it, so it also tells a merchant invoice apart from a platform-fee invoice.
+MERCHANT_NAME_LABEL = "Tax Invoice on behalf of"
+ORDER_ID_LABEL = "Order ID"
+INVOICE_DATE_LABEL = "Invoice Date"
+MERCHANT_CITY_LABEL = "City"
+MERCHANT_STATE_LABEL = "State"
+MERCHANT_GSTIN_LABEL = "GSTIN"
+MERCHANT_FSSAI_LABEL = "FSSAI"
+# The item table header, word for word. It is repeated at the top of every later page.
+TABLE_HEADER: tuple[str, str, str, str] = ("Description", "Qty", "Rate", "Amount")
+ADDON_PREFIX = "Add:"
+COMBO_COMPONENT_PREFIX = "Includes:"
+GRAND_TOTAL_LABEL = "Grand Total"
+
+PARSER_FIELD_LABELS: tuple[str, ...] = (
+    MERCHANT_NAME_LABEL,
+    ORDER_ID_LABEL,
+    INVOICE_DATE_LABEL,
+    MERCHANT_CITY_LABEL,
+    MERCHANT_STATE_LABEL,
+    MERCHANT_GSTIN_LABEL,
+    MERCHANT_FSSAI_LABEL,
+    *TABLE_HEADER,
+    ADDON_PREFIX,
+    COMBO_COMPONENT_PREFIX,
+    GRAND_TOTAL_LABEL,
+)
 
 # A customer block runs from a line starting with a start label up to (not including) the
 # first line starting with an end label. Everything in between is personal data.
