@@ -74,27 +74,47 @@ The fixtures in `api/tests/fixtures/synth/` fix these details, so the parser and
 | Combo components as free-text rows `Includes: <name>` with a quantity and no price | assumed |
 | Add-ons as `Add: <name>` rows with their own rate and amount | assumed |
 | Summary ends with `Grand Total`, then `Authorised Signatory` | assumed |
+| Amounts printed with the rupee sign, Indian digit grouping (`₹1,23,456.50`); `Rs.` still parses | assumed |
+| Variants inline in brackets after the name, e.g. `Chicken Biryani (Half)` | assumed |
+| Wrapped names keep their numbers on the first line; continuation lines use tighter leading (12 pt) than rows (16 pt) | assumed |
+| Last line names the operator: `Supplied through Zomato (e-commerce operator)` | assumed |
 
 ### How the Task 9 parser reads this layout
 
 `app/parsers/zomato/merchant_invoice.py`; every label it reads is in `labels.py`
 (`PARSER_FIELD_LABELS`, all outside the redacted lines, ruling R6a).
 
-- Header (lines before the first table header): `Order ID`, `Invoice Date`,
-  `Tax Invoice on behalf of <name>`, `City:`, `State:`, `GSTIN:`, `FSSAI:`. Zomato's own GSTIN
-  below the table is never read.
-- Columns come from the header words' positions. Numbers are right-aligned, so a word goes to
+- **Detection** needs a Zomato marker (`ZOMATO_MARKERS`, provisional: `Zomato`, any case);
+  without one the score is 0, so another platform's GST invoice is never claimed. Anchors
+  match case-insensitively. Both platform-fee anchors and no `Tax Invoice on behalf of` line
+  (any case) = platform-fee invoice, refused with `unsupported_invoice_type`.
+- **Only the redacted document is parsed** (the same one stored as the snapshot), so customer
+  data cannot reach the invoice and a snapshot re-parses identically. Redaction leaves a
+  label-only stub (e.g. `Customer Name`) per removed block, which keeps redaction idempotent.
+  No customer-block label at all: redaction is unverified, the invoice gets `missing_field`.
+- **Header** (lines before the first table header): `Order ID:`, `Invoice Date:`,
+  `Tax Invoice on behalf of <name>`, `City:`, `State:`, `GSTIN:`, `FSSAI:`. Field labels need
+  their `:` (or `#`), so `State Bank Colony` is not a state. The order ID must be exactly one
+  token of letters, digits or hyphens (else `missing_field`); GSTIN and FSSAI take the first
+  token. Zomato's own GSTIN below the table is never read.
+- **Missing merchant details** (GSTIN, FSSAI, City, State) are `None` and NOT flagged; a missing
+  merchant name, order ID, date or grand total is flagged `missing_field` (date and total are
+  then `None`, and without a total the sums are not checked).
+- **Columns** come from the header words' positions. Numbers are right-aligned, so a word goes to
   the column whose band holds its right edge: description up to `Qty.x0 - width(Qty)`, then
-  bands split halfway between the `Qty`/`Rate` and `Rate`/`Amount` headers. A repeated header on
-  a later page refreshes the columns and is never an item.
-- Rows with Qty+Rate+Amount are items (`Add:` = add-on); Qty-only `Includes:` rows are combo
-  components priced 0; a row with no numbers continues the name above. The first amount-only
-  row starts the summary; `CGST/SGST/IGST/CESS @ r%` (exact label) are taxes, other labels go
-  through `CHARGE_LABELS`, up to `Grand Total`.
+  bands split halfway between the `Qty`/`Rate` and `Rate`/`Amount` headers. The header must be
+  exactly `Description Qty Rate Amount`: a variant such as `Qty.` or `Amount (₹)` finds no
+  table, which fails closed (`missing_field`, no items).
+- **Pages**: lines above a repeated table header on a later page (page titles) are skipped.
+- **Rows**: Qty+Rate+Amount = item (`Add:` = add-on, any case); Qty-only `Includes:` = combo
+  component priced 0. A text-only line continues the name above only if it is left-aligned
+  with the description column, carries no add-on/component/charge/tax/total label, and sits on
+  the same page strictly closer to the row above than to the row below. Anything else (footers,
+  notes, a text-only `Add:`, a row that lost its amount) is not read and flags `missing_field`.
+- **Summary**: the first amount-only row starts it; `CGST/SGST/IGST/CESS @ r%` (exact label) are
+  taxes, other labels go through `CHARGE_LABELS`, up to `Grand Total`.
 - `known_fingerprints` holds only the synthetic fixtures' fingerprints, so the first real
   invoice is flagged `new_fingerprint`.
-| Amounts printed with the rupee sign, Indian digit grouping (`₹1,23,456.50`); `Rs.` still parses | assumed |
-| Variants inline in brackets after the name, e.g. `Chicken Biryani (Half)` | assumed |
 
 ## Charges, discounts and taxes
 

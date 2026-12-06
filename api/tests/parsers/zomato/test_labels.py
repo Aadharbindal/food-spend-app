@@ -46,6 +46,12 @@ def test_parser_field_labels_survive_redaction(label: str) -> None:
     assert not any(pattern.search(label) for pattern in labels.INSTRUCTION_PATTERNS)
 
 
+@pytest.mark.parametrize("label", labels.CUSTOMER_BLOCK_START)
+def test_block_start_labels_match_no_drop_pattern(label: str) -> None:
+    """The label-only stub left by redaction must itself survive redaction."""
+    assert not any(pattern.search(label) for pattern in labels.INSTRUCTION_PATTERNS)
+
+
 def test_charge_labels_are_lower_case_and_valid() -> None:
     for label, (kind, funder) in labels.CHARGE_LABELS.items():
         assert label == label.strip().lower()

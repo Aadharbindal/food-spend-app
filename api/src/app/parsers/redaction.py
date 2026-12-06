@@ -1,11 +1,11 @@
-"""Removes personal data from an extracted document before it is stored."""
+"""Removes personal data from an extracted document before it is stored or parsed."""
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
 
-from app.parsers.document import ExtractedDocument, Line, Page
+from app.parsers.document import ExtractedDocument, Line, Page, Word
 
 __all__ = ["RedactionLabels", "has_block_start", "redact_document"]
 
@@ -20,14 +20,22 @@ class RedactionLabels:
 
 
 def redact_document(doc: ExtractedDocument, labels: RedactionLabels) -> ExtractedDocument:
-    """Drop customer blocks and instruction lines; the block state carries across pages."""
+    """Drop customer blocks and instruction lines; the block state carries across pages.
+
+    Each removed block leaves one *stub* line holding only its start label as configured
+    (e.g. ``Customer Name``), never the printed text. So a redacted document still shows that
+    a block was found (``has_block_start`` stays true), and redacting it again changes nothing.
+    """
     inside_block = False
     pages: list[Page] = []
     for page in doc.pages:
         kept: list[Line] = []
         for line in page.lines:
+            opened_by = None if inside_block else _matching_prefix(line, labels.block_start_labels)
             inside_block = _is_inside_block(line, labels, inside_block)
-            if not inside_block and not _matches_drop_pattern(line, labels):
+            if opened_by is not None:
+                kept.append(_stub_line(line, opened_by))
+            elif not inside_block and not _matches_drop_pattern(line, labels):
                 kept.append(line)
         pages.append(replace(page, lines=tuple(kept)))
     return replace(doc, pages=tuple(pages))
@@ -40,7 +48,7 @@ def has_block_start(doc: ExtractedDocument, labels: RedactionLabels) -> bool:
     and the customer block would survive redaction unnoticed.
     """
     return any(
-        _starts_with_any(line, labels.block_start_labels)
+        _matching_prefix(line, labels.block_start_labels) is not None
         for page in doc.pages
         for line in page.lines
     )
@@ -49,14 +57,21 @@ def has_block_start(doc: ExtractedDocument, labels: RedactionLabels) -> bool:
 def _is_inside_block(line: Line, labels: RedactionLabels, was_inside: bool) -> bool:
     """Whether this line is part of a block (the end-label line itself is not)."""
     if was_inside:
-        return not _starts_with_any(line, labels.block_end_labels)
-    return _starts_with_any(line, labels.block_start_labels)
+        return _matching_prefix(line, labels.block_end_labels) is None
+    return _matching_prefix(line, labels.block_start_labels) is not None
 
 
-def _starts_with_any(line: Line, prefixes: tuple[str, ...]) -> bool:
-    """Case-insensitive: GST invoices print the same label as ``Bill To`` or ``BILL TO``."""
+def _matching_prefix(line: Line, prefixes: tuple[str, ...]) -> str | None:
+    """The first prefix the line starts with. Case-insensitive: GST invoices print the same
+    label as ``Bill To`` or ``BILL TO``."""
     text = line.text.strip().casefold()
-    return any(text.startswith(prefix.casefold()) for prefix in prefixes)
+    return next((prefix for prefix in prefixes if text.startswith(prefix.casefold())), None)
+
+
+def _stub_line(line: Line, label: str) -> Line:
+    """A line with only ``label``, where the block's first line was."""
+    x0 = line.words[0].x0 if line.words else 0.0
+    return Line(label, (Word(label, x0, line.top, x0, line.bottom),), line.top, line.bottom)
 
 
 def _matches_drop_pattern(line: Line, labels: RedactionLabels) -> bool:

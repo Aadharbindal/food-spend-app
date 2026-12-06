@@ -36,12 +36,12 @@ class ExpectedInvoice(BaseModel):
     platform: Platform
     doc_kind: DocKind
     external_order_id: str
-    ordered_at: datetime
-    ordered_at_precision: Precision
+    ordered_at: datetime | None
+    ordered_at_precision: Precision | None
     merchant: Merchant | None
     items: list[ParsedItem]
     charges: list[ParsedCharge]
-    grand_total: int
+    grand_total: int | None
     currency: str = "INR"
     review_reasons: list[ReviewReason]
 

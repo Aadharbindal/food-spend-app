@@ -110,7 +110,9 @@ def test_unsupported_doc_kind_is_unsupported_invoice_type() -> None:
 def test_snapshot_is_the_redacted_document() -> None:
     outcome = run(FakeParser(clean_invoice()))
     assert outcome.snapshot is not None
-    assert outcome.snapshot.text == "Order ID: 1\nItem Qty Price\nPaneer Roll 2 300.00"
+    assert outcome.snapshot.text == (
+        "Order ID: 1\nCustomer Details\nItem Qty Price\nPaneer Roll 2 300.00"
+    )
     assert "Ravi" not in outcome.snapshot.text
 
 

@@ -44,6 +44,7 @@ _DEVANAGARI_FONT_NAME = "NotoSansDevanagari"
 _DEVANAGARI_RANGE = range(0x0900, 0x0980)
 _FONT_SIZE = 10
 _LINE_HEIGHT = 16
+_WRAP_LINE_HEIGHT = 12  # between the wrapped lines of one name: closer than between rows
 _MARGIN = 50
 _PRODUCER = "synthetic-generator"
 
@@ -64,6 +65,8 @@ _QTY_RIGHT_X = 340
 _RATE_RIGHT_X = 450
 _AMOUNT_RIGHT_X = 545
 _WRAP_WIDTH_CHARS = 28
+# Footer naming the e-commerce operator (GST Section 9(5)); provisional wording.
+_OPERATOR_FOOTER = "Supplied through Zomato (e-commerce operator)"
 _TAX_COMPONENTS = ((TaxComponent.CGST, "CGST"), (TaxComponent.SGST, "SGST"))
 _PAISE_PER_RUPEE = 100
 _BASIS_POINTS = 10_000
@@ -334,6 +337,7 @@ class _Row:
     quantity: str = ""
     rate: str = ""
     amount: str = ""
+    wrapped: bool = False  # a wrapped continuation of the name above: tighter leading
 
 
 def format_rupees(paise: int) -> str:
@@ -407,7 +411,7 @@ def _wrapped_rows(name: str, quantity: int, unit_price: int, wrap: bool) -> list
     """The first row carries the numbers; wrapped continuation lines carry only text."""
     pieces = textwrap.wrap(name, _WRAP_WIDTH_CHARS) if wrap else [name]
     first = _priced_row(pieces[0], quantity, unit_price)
-    return [first, *(_Row(piece) for piece in pieces[1:])]
+    return [first, *(_Row(piece, wrapped=True) for piece in pieces[1:])]
 
 
 def _summary_rows(spec: SynthInvoice) -> list[_Row]:
@@ -419,7 +423,7 @@ def _summary_rows(spec: SynthInvoice) -> list[_Row]:
     if round_off := _round_off(spec):
         rows.append(_Row("Round Off", amount=format_rupees(round_off)))
     rows.append(_Row("Grand Total", amount=format_rupees(grand_total(spec))))
-    rows.extend([_Row(), _Row("Authorised Signatory")])
+    rows.extend([_Row(), _Row("Authorised Signatory"), _Row(_OPERATOR_FOOTER)])
     return rows
 
 
@@ -473,7 +477,9 @@ def build_zomato_merchant_invoice(spec: SynthInvoice) -> bytes:
     like the document itself): table header ``Description / Qty / Rate / Amount`` (Amount is the
     gross line amount; discounts, fees, taxes and ``Grand Total`` are summary rows under the
     table), ``City:`` / ``State:`` lines under the restaurant address, and a free-text
-    ``Includes:`` row per combo component. Amounts carry the rupee sign.
+    ``Includes:`` row per combo component. Amounts carry the rupee sign. A wrapped name keeps
+    its numbers on the first line, and its continuation lines use tighter leading than the gap
+    between rows (as table cells do). The page ends with a line naming Zomato as the operator.
 
     Hindi limitation: reportlab does no Devanagari shaping, so the page shows unshaped glyphs
     (matras and conjuncts may look wrong). Text extraction still returns the logical code points
@@ -485,8 +491,11 @@ def build_zomato_merchant_invoice(spec: SynthInvoice) -> bytes:
     page_height = A4[1]
     for page_rows in _pages(spec):
         canvas.setFont(_FONT_NAME, _FONT_SIZE)  # showPage resets the graphics state
+        y = page_height - _MARGIN
         for index, row in enumerate(page_rows):
-            _draw_row(canvas, row, page_height - _MARGIN - index * _LINE_HEIGHT)
+            if index:
+                y -= _WRAP_LINE_HEIGHT if row.wrapped else _LINE_HEIGHT
+            _draw_row(canvas, row, y)
         canvas.showPage()
     canvas.save()
     return buffer.getvalue()

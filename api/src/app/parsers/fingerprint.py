@@ -12,9 +12,10 @@ __all__ = ["layout_fingerprint", "present_anchors"]
 
 
 def present_anchors(doc: ExtractedDocument, anchors: Sequence[str]) -> set[str]:
-    """The anchors that appear somewhere inside a line of the document."""
-    lines = [line.text for page in doc.pages for line in page.lines]
-    return {anchor for anchor in anchors if any(anchor in line for line in lines)}
+    """The anchors that appear somewhere inside a line of the document, ignoring case
+    (``TAX INVOICE`` counts as ``Tax Invoice``, as in redaction and field extraction)."""
+    lines = [line.text.casefold() for page in doc.pages for line in page.lines]
+    return {anchor for anchor in anchors if any(anchor.casefold() in line for line in lines)}
 
 
 def layout_fingerprint(doc: ExtractedDocument, anchors: Sequence[str]) -> str:

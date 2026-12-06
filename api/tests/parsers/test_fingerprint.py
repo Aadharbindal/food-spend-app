@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 from app.parsers.document import ExtractedDocument, Line, Page
-from app.parsers.fingerprint import layout_fingerprint
+from app.parsers.fingerprint import layout_fingerprint, present_anchors
 
 ANCHORS = ("Tax Invoice", "Order ID", "Grand Total")
 
@@ -55,3 +55,9 @@ def test_fingerprint_rounds_page_size_to_whole_points() -> None:
 def test_fingerprint_changes_with_page_size() -> None:
     letter = make_document(["Tax Invoice", "Order ID: 1", "Grand Total 10.00"], size=(612, 792))
     assert layout_fingerprint(letter, ANCHORS) != layout_fingerprint(DOC, ANCHORS)
+
+
+def test_anchors_match_case_insensitively() -> None:
+    upper = make_document(["TAX INVOICE", "ORDER ID: 1", "GRAND TOTAL 10.00"])
+    assert present_anchors(upper, ANCHORS) == set(ANCHORS)
+    assert layout_fingerprint(upper, ANCHORS) == layout_fingerprint(DOC, ANCHORS)

@@ -2,7 +2,7 @@
 
 import re
 
-from app.parsers.document import ExtractedDocument, Line, Page
+from app.parsers.document import ExtractedDocument, Line, Page, Word
 from app.parsers.redaction import RedactionLabels, has_block_start, redact_document
 
 
@@ -40,7 +40,7 @@ def test_redact_removes_customer_block() -> None:
         ]
     )
     redacted = redact_document(doc, CUSTOMER_LABELS)
-    assert redacted.text == "Order ID: 1\nItem Qty Price\nPaneer Tikka 1 250.00"
+    assert redacted.text == "Order ID: 1\nCustomer Details\nItem Qty Price\nPaneer Tikka 1 250.00"
     for secret in ("Ravi", "MG Road", "9876543210"):
         assert secret not in redacted.text
 
@@ -53,14 +53,14 @@ def test_redact_drops_instruction_lines() -> None:
 
 def test_redact_block_without_end_label_runs_to_the_end() -> None:
     doc = make_document(["Order ID: 1", "Customer Details", "Ravi K"])
-    assert redact_document(doc, CUSTOMER_LABELS).text == "Order ID: 1"
+    assert redact_document(doc, CUSTOMER_LABELS).text == "Order ID: 1\nCustomer Details"
 
 
 def test_redact_block_continues_across_pages() -> None:
     doc = make_document(["Customer Details", "Ravi K"], ["Flat 4", "Item Qty Price", "Paneer"])
     redacted = redact_document(doc, CUSTOMER_LABELS)
-    assert redacted.text == "Item Qty Price\nPaneer"
-    assert [len(page.lines) for page in redacted.pages] == [0, 2]
+    assert redacted.text == "Customer Details\nItem Qty Price\nPaneer"
+    assert [len(page.lines) for page in redacted.pages] == [1, 2]
 
 
 def test_redact_ignores_end_label_outside_a_block() -> None:
@@ -88,3 +88,28 @@ def test_has_block_start_finds_label_on_any_page() -> None:
 def test_has_block_start_is_false_when_layout_drifted() -> None:
     doc = make_document(["Order ID: 1", "Deliver To", "Ravi K"])
     assert not has_block_start(doc, CUSTOMER_LABELS)
+
+
+def test_block_leaves_a_label_only_stub() -> None:
+    """The stub carries the configured label, never the printed line (which may hold PII)."""
+    doc = make_document(["CUSTOMER DETAILS: Ravi K", "Flat 4", "Item Qty Price"])
+    redacted = redact_document(doc, CUSTOMER_LABELS)
+    assert redacted.text == "Customer Details\nItem Qty Price"
+    assert "Ravi" not in redacted.to_json()
+
+
+def test_stub_sits_where_the_block_started() -> None:
+    word = Word("Customer", 42.0, 100.0, 90.0, 110.0)
+    line = Line("Customer Details", (word,), 100.0, 110.0)
+    doc = ExtractedDocument(pages=(Page(1, 595.0, 842.0, (line,)),), producer=None)
+    stub = redact_document(doc, CUSTOMER_LABELS).pages[0].lines[0]
+    assert stub.words == (Word("Customer Details", 42.0, 100.0, 42.0, 110.0),)
+    assert (stub.top, stub.bottom) == (100.0, 110.0)
+
+
+def test_redaction_is_idempotent_and_keeps_the_block_start() -> None:
+    """So a stored snapshot still proves redaction ran, and re-redacting it is a no-op."""
+    doc = make_document(["Order ID: 1", "Customer Details", "Ravi K", "Item Qty Price", "x"])
+    once = redact_document(doc, CUSTOMER_LABELS)
+    assert has_block_start(once, CUSTOMER_LABELS)
+    assert redact_document(once, CUSTOMER_LABELS) == once

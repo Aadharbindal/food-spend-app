@@ -36,6 +36,7 @@ __all__ = [
     "REDACTION_LABELS",
     "TABLE_HEADER",
     "TAX_LABEL_PATTERN",
+    "ZOMATO_MARKERS",
 ]
 
 # Fixed labels that identify the template. They must sit OUTSIDE the customer block, so the
@@ -50,6 +51,11 @@ MERCHANT_INVOICE_ANCHORS: tuple[str, ...] = (
 
 # The platform-fee invoice is issued by Zomato itself; parsing it is deferred to SP2.
 PLATFORM_FEE_ANCHORS: tuple[str, ...] = ("Platform Fee", "Zomato Limited")
+
+# At least one must appear (any case) before a document is claimed as Zomato's: the generic GST
+# anchors above also fit other platforms' invoices. PROVISIONAL: assumed from the e-commerce
+# operator lines (Zomato name, CIN, GSTIN) said to be printed on the merchant invoice.
+ZOMATO_MARKERS: tuple[str, ...] = ("Zomato",)
 
 # --- Labels the merchant-invoice parser reads ----------------------------------------------
 # All sit OUTSIDE the customer block and match no drop pattern (ruling R6a), so the redacted
@@ -82,6 +88,7 @@ PARSER_FIELD_LABELS: tuple[str, ...] = (
     ADDON_PREFIX,
     COMBO_COMPONENT_PREFIX,
     GRAND_TOTAL_LABEL,
+    *ZOMATO_MARKERS,
 )
 
 # A customer block runs from a line starting with a start label up to (not including) the

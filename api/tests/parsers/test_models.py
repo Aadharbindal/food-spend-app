@@ -79,3 +79,29 @@ def test_parsed_invoice_defaults_currency_to_inr() -> None:
 def test_parsed_invoice_is_frozen() -> None:
     with pytest.raises(ValidationError):
         make_invoice().grand_total = 1  # pyright: ignore[reportAttributeAccessIssue]
+
+
+def test_missing_values_are_none_and_flagged() -> None:
+    invoice = make_invoice(
+        ordered_at=None,
+        ordered_at_precision=None,
+        grand_total=None,
+        review_reasons=[ReviewReason.MISSING_FIELD],
+    )
+    assert (invoice.ordered_at, invoice.grand_total) == (None, None)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"ordered_at": None, "ordered_at_precision": None},
+        {"grand_total": None},
+        {"ordered_at": None, "review_reasons": [ReviewReason.MISSING_FIELD]},
+        {"ordered_at_precision": None, "review_reasons": [ReviewReason.MISSING_FIELD]},
+    ],
+    ids=["no-date-unflagged", "no-total-unflagged", "date-without-precision", "precision-only"],
+)
+def test_missing_values_must_be_consistent_and_flagged(overrides: dict[str, object]) -> None:
+    """The sandbox parent loads invoices from untrusted JSON, so the rule is in the model."""
+    with pytest.raises(ValidationError):
+        make_invoice(**overrides)

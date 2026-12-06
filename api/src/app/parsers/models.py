@@ -7,8 +7,9 @@ extras, so personal data cannot slip into a parsed invoice by accident.
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
+from typing import Self
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from app.parsers.timeutil import Precision
 
@@ -118,17 +119,29 @@ class ParsedCharge(_ParsedModel):
 
 
 class ParsedInvoice(_ParsedModel):
+    """One parsed invoice. A value the document does not give is ``None`` (never a stand-in),
+    and the validator demands ``MISSING_FIELD`` for it, so it can only be ``needs_review``."""
+
     platform: Platform
     doc_kind: DocKind
     external_order_id: str
-    ordered_at: datetime
-    ordered_at_precision: Precision
+    ordered_at: datetime | None
+    ordered_at_precision: Precision | None
     merchant: Merchant | None
     items: list[ParsedItem]
     charges: list[ParsedCharge]
-    grand_total: int
+    grand_total: int | None
     currency: str = "INR"
     layout_fingerprint: str
     confidence: float
     review_reasons: list[ReviewReason]
     parser_version: str
+
+    @model_validator(mode="after")
+    def _check_missing_values_are_flagged(self) -> Self:
+        if (self.ordered_at is None) != (self.ordered_at_precision is None):
+            raise ValueError("ordered_at and ordered_at_precision must both be set or both None")
+        missing = self.ordered_at is None or self.grand_total is None
+        if missing and ReviewReason.MISSING_FIELD not in self.review_reasons:
+            raise ValueError("a missing ordered_at or grand_total requires MISSING_FIELD")
+        return self
