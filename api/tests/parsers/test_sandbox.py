@@ -3,6 +3,7 @@
 Most tests spawn the real worker process, because the limits only mean something there.
 """
 
+import io
 import os
 import subprocess
 import time
@@ -29,15 +30,35 @@ def fail_if_spawned(*args: object, **kwargs: object) -> None:
     raise AssertionError("the worker must not be spawned")
 
 
-def fake_worker(returncode: int = 0, stdout: bytes = b"") -> Any:
-    """A stand-in for ``subprocess.run`` that records its keyword arguments."""
+class StdinThatHungUp(io.BytesIO):
+    def write(self, data: Any) -> int:
+        raise BrokenPipeError
 
-    def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
-        run.calls.append(kwargs)  # type: ignore[attr-defined]
-        return subprocess.CompletedProcess(command, returncode, stdout=stdout)
 
-    run.calls = []  # type: ignore[attr-defined]
-    return run
+def fake_worker(returncode: int = 0, stdout: bytes = b"", stdin_broken: bool = False) -> Any:
+    """A stand-in for ``subprocess.Popen``; ``calls`` records each spawn's keyword arguments."""
+
+    class FakeProcess:
+        calls: list[dict[str, Any]] = []
+
+        def __init__(self, command: list[str], **kwargs: Any) -> None:
+            self.calls.append(kwargs)
+            self.stdin = StdinThatHungUp() if stdin_broken else io.BytesIO()
+            self.stdout = io.BytesIO(stdout)
+
+        def __enter__(self) -> "FakeProcess":
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            pass
+
+        def wait(self) -> int:
+            return returncode
+
+        def kill(self) -> None:
+            pass
+
+    return FakeProcess
 
 
 def error_code_of(pdf_bytes: bytes, limits: SandboxLimits = DEFAULT_LIMITS) -> ErrorCode | None:
@@ -48,21 +69,21 @@ def error_code_of(pdf_bytes: bytes, limits: SandboxLimits = DEFAULT_LIMITS) -> E
 
 
 def test_rejects_oversized_before_spawn(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(subprocess, "run", fail_if_spawned)
+    monkeypatch.setattr(subprocess, "Popen", fail_if_spawned)
     assert error_code_of(build.oversized(5 * 1024 * 1024 + 1)) == ErrorCode.FILE_TOO_LARGE
 
 
 def test_accepts_file_of_exactly_max_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
-    run = fake_worker(
+    worker = fake_worker(
         stdout=ParseOutcome.failed(ErrorCode.NOT_SUPPORTED_INVOICE).model_dump_json().encode()
     )
-    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(subprocess, "Popen", worker)
     assert error_code_of(build.oversized(5 * 1024 * 1024)) == ErrorCode.NOT_SUPPORTED_INVOICE
-    assert len(run.calls) == 1
+    assert len(worker.calls) == 1
 
 
 def test_rejects_non_pdf_before_spawn(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(subprocess, "run", fail_if_spawned)
+    monkeypatch.setattr(subprocess, "Popen", fail_if_spawned)
     assert error_code_of(build.not_a_pdf()) == ErrorCode.NOT_SUPPORTED_INVOICE
 
 
@@ -116,14 +137,35 @@ def test_timeout_is_unprocessable() -> None:
 
 def test_nonzero_exit_is_unprocessable(monkeypatch: pytest.MonkeyPatch) -> None:
     valid_json = ParseOutcome.failed(ErrorCode.TOO_MANY_PAGES).model_dump_json().encode()
-    monkeypatch.setattr(subprocess, "run", fake_worker(returncode=1, stdout=valid_json))
+    monkeypatch.setattr(subprocess, "Popen", fake_worker(returncode=1, stdout=valid_json))
     assert error_code_of(build.pages(1)) == ErrorCode.PDF_UNPROCESSABLE
 
 
 @pytest.mark.parametrize("stdout", [b"", b"not json", b'{"status": "parsed"}'])
 def test_bad_worker_output_is_unprocessable(monkeypatch: pytest.MonkeyPatch, stdout: bytes) -> None:
-    monkeypatch.setattr(subprocess, "run", fake_worker(stdout=stdout))
+    monkeypatch.setattr(subprocess, "Popen", fake_worker(stdout=stdout))
     assert error_code_of(build.pages(1)) == ErrorCode.PDF_UNPROCESSABLE
+
+
+def test_worker_that_hangs_up_on_its_input_is_unprocessable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    valid_json = ParseOutcome.failed(ErrorCode.TOO_MANY_PAGES).model_dump_json().encode()
+    monkeypatch.setattr(subprocess, "Popen", fake_worker(stdout=valid_json, stdin_broken=True))
+    assert error_code_of(build.pages(1)) == ErrorCode.PDF_UNPROCESSABLE
+
+
+def test_output_beyond_cap_is_unprocessable() -> None:
+    """A real worker's reply is ~100 bytes; a 10-byte cap must reject it, not truncate it."""
+    limits = SandboxLimits(max_output_bytes=10)
+    assert error_code_of(build_simple_pdf(["Hello"]), limits) == ErrorCode.PDF_UNPROCESSABLE
+
+
+def test_output_at_cap_is_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
+    reply = ParseOutcome.failed(ErrorCode.TOO_MANY_PAGES).model_dump_json().encode()
+    monkeypatch.setattr(subprocess, "Popen", fake_worker(stdout=reply))
+    limits = SandboxLimits(max_output_bytes=len(reply))
+    assert error_code_of(build.pages(1), limits) == ErrorCode.TOO_MANY_PAGES
 
 
 # --- the child environment -----------------------------------------------------------------
@@ -132,12 +174,12 @@ def test_bad_worker_output_is_unprocessable(monkeypatch: pytest.MonkeyPatch, std
 def test_worker_gets_exactly_the_allow_listed_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in SECRET_NAMES:
         monkeypatch.setenv(name, "secret")
-    run = fake_worker(
+    worker = fake_worker(
         stdout=ParseOutcome.failed(ErrorCode.TOO_MANY_PAGES).model_dump_json().encode()
     )
-    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(subprocess, "Popen", worker)
     parse_pdf_sandboxed(build.pages(1))
-    (kwargs,) = run.calls
+    (kwargs,) = worker.calls
     assert kwargs["env"] == build_child_env(os.environ)
     assert not set(SECRET_NAMES) & set(kwargs["env"])
 

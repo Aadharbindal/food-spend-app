@@ -5,16 +5,15 @@ hands the bytes to a fresh worker process that:
 - gets an allow-listed environment, so no secret (keys, tokens, DB URLs) is inherited;
 - caps its own memory before reading the PDF, and is killed after ``timeout_s``;
 - answers with one JSON ``ParseOutcome`` on stdout, which the parent validates.
-Any timeout, crash, non-zero exit or invalid JSON becomes ``pdf_unprocessable``. The
-worker's stderr is discarded, never logged, so PDF content cannot leak through it.
+Any timeout, crash, non-zero exit, oversized or invalid output becomes
+``pdf_unprocessable``. The worker's stderr is discarded, never logged, so PDF content
+cannot leak through it.
 
 Residual risks (accepted for M1):
 - "No network" is enforced by code only: the worker imports no networking module. There
   is no OS-level network isolation, so code execution inside the worker (e.g. through a
   pdfminer bug) could still open sockets, though with no credentials to use.
 - The child runs with the parent's user rights and file-system access.
-- stdout is buffered in the parent without its own cap; only a compromised worker could
-  write more than one bounded JSON document, and only until the timeout.
 """
 
 from __future__ import annotations
@@ -22,6 +21,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -61,6 +61,8 @@ class SandboxLimits:
     max_pages: int = 10
     max_memory_mb: int = 512
     timeout_s: float = 15
+    # The reply is one small JSON outcome; anything larger means the child misbehaved.
+    max_output_bytes: int = 5 * 1024 * 1024
 
 
 DEFAULT_LIMITS = SandboxLimits()
@@ -116,20 +118,47 @@ def _worker_command(limits: SandboxLimits) -> list[str]:
 
 
 def _run_worker(pdf_bytes: bytes, limits: SandboxLimits) -> bytes | None:
-    """The worker's stdout, or ``None`` if it timed out or exited non-zero.
+    """The worker's stdout, or ``None`` if it timed out, exited non-zero or said too much.
 
-    ``subprocess.run`` kills the child when the timeout expires.
+    A watchdog timer kills the child at ``timeout_s``; killing closes its pipes, which also
+    unblocks any read or write below. At most ``max_output_bytes + 1`` bytes are read, so
+    a misbehaving child cannot make the parent buffer unbounded output.
     """
-    try:
-        completed = subprocess.run(  # noqa: S603 - fixed argv, no shell, PDF goes via stdin
-            _worker_command(limits),
-            input=pdf_bytes,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            env=build_child_env(os.environ),
-            timeout=limits.timeout_s,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
+    timed_out = threading.Event()
+    with subprocess.Popen(  # noqa: S603 - fixed argv, no shell, PDF goes via stdin
+        _worker_command(limits),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env=build_child_env(os.environ),
+    ) as process:
+
+        def kill_on_timeout() -> None:
+            timed_out.set()
+            process.kill()
+
+        watchdog = threading.Timer(limits.timeout_s, kill_on_timeout)
+        watchdog.start()
+        try:
+            stdout = _exchange(process, pdf_bytes, limits.max_output_bytes)
+            returncode = process.wait()
+        finally:
+            watchdog.cancel()
+            process.kill()  # no-op if it already exited; ensures nothing outlives us
+    if timed_out.is_set() or returncode != 0:
         return None
-    return completed.stdout if completed.returncode == 0 else None
+    return stdout
+
+
+def _exchange(
+    process: subprocess.Popen[bytes], pdf_bytes: bytes, max_output_bytes: int
+) -> bytes | None:
+    """Send the PDF, then read the reply; ``None`` if the child hung up or overflowed."""
+    assert process.stdin is not None and process.stdout is not None  # noqa: S101 - PIPEs
+    try:
+        process.stdin.write(pdf_bytes)
+        process.stdin.close()
+    except OSError:  # the child died early (BrokenPipeError; EINVAL on Windows)
+        return None
+    stdout = process.stdout.read(max_output_bytes + 1)
+    return stdout if len(stdout) <= max_output_bytes else None
