@@ -5,6 +5,7 @@ from tests.fixtures.synth import generate
 from tests.fixtures.synth.build_all import FIXTURE_DIR, SPECS, build_expected_json, build_pdf
 
 from app.parsers.document import ExtractedDocument, load_document
+from app.parsers.money import parse_money
 from app.parsers.redaction import redact_document
 from app.parsers.validation import validate_arithmetic
 from app.parsers.zomato import labels
@@ -71,7 +72,6 @@ def test_printed_date_parses_to_the_expected_datetime(name: str) -> None:
 
 
 def test_every_planned_fixture_exists() -> None:
-    # zomato_unicode_names is missing on purpose until an OFL Devanagari font is vendored.
     assert sorted(SPECS) == sorted(
         [
             "zomato_basic",
@@ -85,6 +85,7 @@ def test_every_planned_fixture_exists() -> None:
             "zomato_wrapped_names",
             "zomato_missing_order_id",
             "zomato_unknown_charge_label",
+            "zomato_unicode_names",
         ]
     )
 
@@ -103,9 +104,21 @@ def test_wrapped_names_really_wrap() -> None:
         assert any(last_word in line for line in lines)
 
 
-def test_rupee_amounts_use_the_rs_prefix() -> None:
-    # No rupee-capable font is vendored yet, so amounts print as "Rs." (parse_money accepts it).
-    assert "Rs. 357.00" in _extract("zomato_basic").text
+def test_amounts_carry_the_rupee_sign_and_parse_to_paise() -> None:
+    text = _extract("zomato_basic").text
+    assert "₹357.00" in text
+    assert parse_money("₹357.00") == 35700
+
+
+def test_legacy_rs_prefix_still_parses() -> None:
+    assert parse_money("Rs. 357.00") == 35700
+
+
+def test_unicode_names_survive_extraction() -> None:
+    # Pinned from what pdfplumber really returns for the Noto-rendered Hindi (no shaping).
+    text = _extract("zomato_unicode_names").text
+    for printed in ("पनीर टिक्का", "दाल मखनी", "Chocolate Shake ★"):
+        assert printed in text
 
 
 @pytest.mark.parametrize("name", sorted(SPECS))

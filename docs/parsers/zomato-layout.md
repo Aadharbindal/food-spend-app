@@ -62,6 +62,20 @@ delivery or platform fees (source 3), so grand-total reconciliation must expect 
 | Typical page count: 1, at most 2 for large orders | assumed |
 | PDF producer string | unknown (not observable without a real file) |
 
+### Layout choices made by the synthetic fixtures (all assumed)
+
+The fixtures in `api/tests/fixtures/synth/` fix these details, so the parser and fixtures change together:
+
+| Choice | Basis |
+|---|---|
+| Table header `Description`, `Qty`, `Rate`, `Amount` (Amount = gross line amount); discounts, fees, taxes are summary rows below the table, not columns | assumed |
+| `City:` and `State:` lines under the restaurant address | assumed |
+| Combo components as free-text rows `Includes: <name>` with a quantity and no price | assumed |
+| Add-ons as `Add: <name>` rows with their own rate and amount | assumed |
+| Summary ends with `Grand Total`, then `Authorised Signatory` | assumed |
+| Amounts printed with the rupee sign, Indian digit grouping (`₹1,23,456.50`); `Rs.` still parses | assumed |
+| Variants inline in brackets after the name, e.g. `Chicken Biryani (Half)` | assumed |
+
 ## Charges, discounts and taxes
 
 | Printed label (normalised) | Kind | Basis |

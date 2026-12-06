@@ -14,7 +14,6 @@ from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
-import reportlab
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
@@ -36,16 +35,21 @@ from app.parsers.timeutil import Precision, parse_ist_datetime
 from app.parsers.zomato import labels
 from app.tools.expected import ExpectedInvoice
 
-# Bitstream Vera ships inside reportlab, so fixtures render the same on every machine.
-# It has no rupee or Devanagari glyph, so amounts print as "Rs." (``parse_money`` accepts it).
-_FONT_NAME = "Vera"
+# Fonts are vendored (see fonts/README.md) and loaded by repo-relative path, so fixtures render
+# identically on every machine. DejaVu Sans draws Latin text and the rupee sign; Noto Sans
+# Devanagari draws Hindi, because DejaVu has no Devanagari glyphs and Noto has no Latin ones.
+_FONT_DIR = Path(__file__).parent.parent / "fonts"
+_FONT_NAME = "DejaVuSans"
+_DEVANAGARI_FONT_NAME = "NotoSansDevanagari"
+_DEVANAGARI_RANGE = range(0x0900, 0x0980)
 _FONT_SIZE = 10
 _LINE_HEIGHT = 16
 _MARGIN = 50
 _PRODUCER = "synthetic-generator"
 
+pdfmetrics.registerFont(TTFont(_FONT_NAME, str(_FONT_DIR / "DejaVuSans.ttf")))
 pdfmetrics.registerFont(
-    TTFont(_FONT_NAME, str(Path(reportlab.__file__).parent / "fonts" / "Vera.ttf"))
+    TTFont(_DEVANAGARI_FONT_NAME, str(_FONT_DIR / "NotoSansDevanagari-Regular.ttf"))
 )
 
 # Fake customer: every fixture carries these, so PII-absence tests can search for them.
@@ -331,14 +335,14 @@ class _Row:
 
 
 def format_rupees(paise: int) -> str:
-    """``-12345650`` -> ``-Rs. 1,23,456.50`` (Indian digit grouping)."""
+    """``-12345650`` -> ``-₹1,23,456.50`` (Indian digit grouping)."""
     rupees, fraction = divmod(abs(paise), _PAISE_PER_RUPEE)
     digits = str(rupees)
     head, tail = digits[:-3], digits[-3:]
     pairs = [head[max(i - 2, 0) : i] for i in range(len(head), 0, -2)][::-1]
     grouped = ",".join([*pairs, tail])
     sign = "-" if paise < 0 else ""
-    return f"{sign}Rs. {grouped}.{fraction:02d}"
+    return f"{sign}₹{grouped}.{fraction:02d}"
 
 
 def _header_rows(spec: SynthInvoice) -> list[_Row]:
@@ -417,8 +421,29 @@ def _paginate(rows: list[_Row], pages: int) -> list[list[_Row]]:
     return [rows[start : start + per_page] for start in range(0, len(rows), per_page)]
 
 
+def _script_runs(text: str) -> list[tuple[str, str]]:
+    """Split ``text`` into (font name, run) pieces: Devanagari runs use the Noto font."""
+    runs: list[tuple[str, str]] = []
+    for char in text:
+        font = _DEVANAGARI_FONT_NAME if ord(char) in _DEVANAGARI_RANGE else _FONT_NAME
+        if runs and runs[-1][0] == font:
+            runs[-1] = (font, runs[-1][1] + char)
+        else:
+            runs.append((font, char))
+    return runs
+
+
+def _draw_mixed_script(canvas: Canvas, x: float, y: float, text: str) -> None:
+    """Draw left-aligned text, switching font per script run."""
+    for font, run in _script_runs(text):
+        canvas.setFont(font, _FONT_SIZE)
+        canvas.drawString(x, y, run)
+        x += pdfmetrics.stringWidth(run, font, _FONT_SIZE)
+    canvas.setFont(_FONT_NAME, _FONT_SIZE)
+
+
 def _draw_row(canvas: Canvas, row: _Row, y: float) -> None:
-    canvas.drawString(_MARGIN, y, row.description)
+    _draw_mixed_script(canvas, _MARGIN, y, row.description)
     canvas.drawRightString(_QTY_RIGHT_X, y, row.quantity)
     canvas.drawRightString(_RATE_RIGHT_X, y, row.rate)
     canvas.drawRightString(_AMOUNT_RIGHT_X, y, row.amount)
@@ -431,7 +456,12 @@ def build_zomato_merchant_invoice(spec: SynthInvoice) -> bytes:
     like the document itself): table header ``Description / Qty / Rate / Amount`` (Amount is the
     gross line amount; discounts, fees, taxes and ``Grand Total`` are summary rows under the
     table), ``City:`` / ``State:`` lines under the restaurant address, and a free-text
-    ``Includes:`` row per combo component.
+    ``Includes:`` row per combo component. Amounts carry the rupee sign.
+
+    Hindi limitation: reportlab does no Devanagari shaping, so the page shows unshaped glyphs
+    (matras and conjuncts may look wrong). Text extraction still returns the logical code points
+    for the strings in ``specs.py``, which is all the parser needs; those strings are asserted
+    in the tests and must be re-checked if changed.
     """
     rows = [*_header_rows(spec), *_item_rows(spec), *_summary_rows(spec)]
     buffer = io.BytesIO()

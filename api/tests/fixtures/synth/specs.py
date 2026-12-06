@@ -116,6 +116,18 @@ SPECS: dict[str, SynthInvoice] = {
         items=tuple(SynthItem(name, 1, 40000) for name in _LONG_NAMES),
         wrap_item_names=True,
     ),
+    # Hindi names (Noto Sans Devanagari) and a star standing in for an emoji: no vendored font
+    # has emoji glyphs, so U+2605 (BLACK STAR, in DejaVu Sans) is used instead.
+    "zomato_unicode_names": replace(
+        _BASIC,
+        order_id="7000000012",
+        invoice_number="ZINV2204200012",
+        items=(
+            SynthItem("पनीर टिक्का", 1, 22000),
+            SynthItem("दाल मखनी", 2, 18000),
+            SynthItem("Chocolate Shake ★", 1, 15000),
+        ),
+    ),
     # The "Order ID:" label is printed with no value: the anchor exists, the field is missing.
     "zomato_missing_order_id": replace(
         _BASIC,
