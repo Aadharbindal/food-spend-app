@@ -15,9 +15,11 @@ the full invoice instead of being given an order with no food.
 
 The parser only ever reads the REDACTED document, the same one the pipeline stores as the
 snapshot, so customer data cannot reach the invoice and re-parsing a snapshot gives the same
-invoice by construction. Above each table only allow-listed header lines survive redaction. An
-invoice part (page) without a customer-block label cannot prove redaction worked there; the
-document is parsed but flagged ``missing_field`` (and the pipeline keeps no snapshot).
+invoice by construction. Outside the tables only allow-listed lines survive redaction. A page
+without its table header or without a customer-block label above it cannot prove redaction
+worked there; the document is parsed but flagged ``missing_field`` (and the pipeline keeps no
+snapshot). So is a header field printed with a value that does not fit (e.g. a malformed
+GSTIN), which redaction reduces to its label.
 
 Nothing is guessed. A missing or unreadable value adds ``missing_field`` (the value is ``None``
 or the row is left out), an unmapped charge label is kept as ``other`` and adds
@@ -122,7 +124,8 @@ class ZomatoInvoiceParser:
         parts = _Parts.of(redacted, with_platform=kind is DocKind.COMBINED)
         reading = _read(parts)
         reasons = reading.reasons(
-            redaction_verified=redaction_verified(redacted, labels.REDACTION_LABELS)
+            redaction_verified=redaction_verified(redacted, labels.REDACTION_LABELS),
+            header_fields_readable=not _unreadable_header_field(redacted),
         )
         return ParsedInvoice(
             platform=Platform.ZOMATO,
@@ -238,9 +241,11 @@ class _Reading:
     missing_field: bool
     arithmetic_ok: bool
 
-    def reasons(self, *, redaction_verified: bool) -> list[ReviewReason]:
+    def reasons(
+        self, *, redaction_verified: bool, header_fields_readable: bool
+    ) -> list[ReviewReason]:
         reasons: list[ReviewReason] = []
-        if self.missing_field or not redaction_verified:
+        if self.missing_field or not redaction_verified or not header_fields_readable:
             reasons.append(ReviewReason.MISSING_FIELD)
         if any(charge.kind is ChargeKind.OTHER for charge in self.charges):
             reasons.append(ReviewReason.UNKNOWN_CHARGE_LABEL)
@@ -300,6 +305,13 @@ def _read(parts: _Parts) -> _Reading:
         ),
         arithmetic_ok=arithmetic_ok,
     )
+
+
+def _unreadable_header_field(doc: ExtractedDocument) -> bool:
+    """Whether redaction left a label-only stub of a header field: the field was printed (a
+    GSTIN, an FSSAI number, ...) but its value did not fit, so it was not kept or read."""
+    stubs = {field.label.casefold() for field in labels.HEADER_FIELDS}
+    return any(line.text.strip().casefold() in stubs for page in doc.pages for line in page.lines)
 
 
 def _merchant_table(part: _Part) -> MerchantTable:

@@ -6,7 +6,7 @@ import re
 from collections.abc import Mapping
 from typing import Final
 
-__all__ = ["GST_STATE_CODES", "state_from_gstin"]
+__all__ = ["GSTIN_PATTERN", "GST_STATE_CODES", "state_from_gstin"]
 
 # The official GST state codes (the first two digits of every GSTIN), 01-38 and 97, as listed
 # by the GST Network. Codes 25 and 28 belong to registrations made before the 2020 merger of
@@ -54,9 +54,10 @@ GST_STATE_CODES: Final[Mapping[str, str]] = {
     "97": "Other Territory",
 }
 
-# 2-digit state code, 10-character PAN (5 letters, 4 digits, 1 letter), entity number, "Z",
-# check character.
-_GSTIN = re.compile(r"(?P<state>\d{2})[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]")
+# A GSTIN as printed: 2-digit state code, 10-character PAN (5 letters, 4 digits, 1 letter),
+# entity number, "Z", check character. Upper case only, as issued; parsers use this same
+# pattern so a value they accept always has a derivable state code.
+GSTIN_PATTERN = re.compile(r"(?P<state>\d{2})[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]")
 
 
 def state_from_gstin(gstin: str | None) -> str | None:
@@ -64,5 +65,5 @@ def state_from_gstin(gstin: str | None) -> str | None:
     malformed one, or a code missing from the official table. Never guessed otherwise."""
     if gstin is None:
         return None
-    match = _GSTIN.fullmatch(gstin)
+    match = GSTIN_PATTERN.fullmatch(gstin)
     return None if match is None else GST_STATE_CODES.get(match["state"])

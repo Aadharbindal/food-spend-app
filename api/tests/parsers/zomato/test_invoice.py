@@ -14,8 +14,14 @@ from pathlib import Path
 
 import pytest
 from tests.fixtures.synth.build_all import FIXTURE_DIR, SPECS
-from tests.fixtures.synth.generate import CUSTOMER_NAME, FAKE_PII_MARKERS, build_simple_pdf
+from tests.fixtures.synth.generate import (
+    CUSTOMER_ADDRESS,
+    CUSTOMER_NAME,
+    FAKE_PII_MARKERS,
+    build_simple_pdf,
+)
 from tests.golden import comparable, load_expected
+from tests.zomato_regions import Region, allow_listed, regions
 
 from app.parsers.base import UnsupportedDocKind
 from app.parsers.document import ExtractedDocument, Line, Word, load_document
@@ -743,16 +749,14 @@ def test_customer_state_line_is_reduced_to_its_label() -> None:
     assert "State name and Place of Supply:" not in snapshot.text
 
 
-def test_snapshot_header_holds_only_allow_listed_lines() -> None:
-    snapshot = outcome_of(SINGLE).snapshot
+@pytest.mark.parametrize("name", FIXTURES)
+def test_snapshot_holds_only_allow_listed_lines_outside_the_tables(name: str) -> None:
+    snapshot = outcome_of(name).snapshot
     assert snapshot is not None
     for page in snapshot.pages:
-        for line in page.lines:
-            if line.text in (labels.MERCHANT_TABLE_HEADER, labels.PLATFORM_TABLE_HEADER):
-                break
-            assert line.text in (*labels.CUSTOMER_BLOCK_START, *labels.CUSTOMER_BLOCK_END) or any(
-                pattern.fullmatch(line.text) for pattern in labels.HEADER_LINE_PATTERNS
-            )
+        for line, region in zip(page.lines, regions(page), strict=True):
+            if region is not Region.TABLE:
+                assert allow_listed(line.text, region), line.text
 
 
 # --- Fix round 1: table reading -------------------------------------------------------------
@@ -852,3 +856,143 @@ def test_merchant_state_comes_from_the_gstin_state_code() -> None:
     merchant = invoice_of(PACKAGING).merchant
     assert merchant is not None
     assert (merchant.gstin, merchant.state, merchant.city) == ("08ABCDE1234F1Z5", "Rajasthan", None)
+
+
+# --- Fix round 2: same-line columns, rejected fields, drifted headers, footers ----------------
+
+KITCHEN = "Restaurant Name: Test Kitchen"
+
+
+def with_second_column(prefix: str, column: str, gap: float, page: int = 1) -> LineEdit:
+    """Append ``column`` to the line starting with ``prefix`` as real words ``gap`` points to
+    the right of its last word (a two-column line, as a PDF would extract it)."""
+
+    def edit(number: int, lines: list[Line]) -> list[Line]:
+        if number != page:
+            return lines
+        out: list[Line] = []
+        for line in lines:
+            if line.text.startswith(prefix):
+                extra = make_line(column, line.top, line.words[-1].x1 + gap).words
+                words = (*line.words, *extra)
+                line = replace(line, words=words, text=" ".join(w.text for w in words))
+            out.append(line)
+        return out
+
+    return edit
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        pytest.param(with_second_column(KITCHEN, CUSTOMER_NAME, gap=40), id="wide-gap-name"),
+        pytest.param(relabel(KITCHEN, f"{KITCHEN}      {CUSTOMER_NAME}", page=1), id="spaces"),
+        pytest.param(relabel(KITCHEN, f"{KITCHEN}  Ship To {CUSTOMER_NAME}", page=1), id="ship"),
+        pytest.param(relabel(KITCHEN, f"{KITCHEN}  Contact Person: {CUSTOMER_NAME}", page=1)),
+        pytest.param(relabel(KITCHEN, f"{KITCHEN}  Ordered by {CUSTOMER_NAME}", page=1)),
+        pytest.param(relabel(KITCHEN, f"{KITCHEN}  User: {CUSTOMER_NAME}", page=1), id="user"),
+        pytest.param(relabel(KITCHEN, f"{KITCHEN} User: {CUSTOMER_NAME}", page=1), id="colon"),
+    ],
+)
+def test_customer_data_beside_the_restaurant_name_is_never_kept(edit: LineEdit) -> None:
+    """Reviewer finding N1: merchant rows are shared across users, so a second column on the
+    name line must fail closed (no merchant, flagged), never become part of the name."""
+    outcome = outcome_after(SINGLE, edit)
+    assert outcome.invoice is not None
+    assert outcome.invoice.merchant is None
+    assert ReviewReason.MISSING_FIELD in outcome.invoice.review_reasons
+    assert_no_fake_pii(outcome)
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        pytest.param(
+            relabel(
+                "Restaurant Address:",
+                f"Restaurant Address: 10 Road  Delivery Location: {CUSTOMER_ADDRESS}",
+                page=1,
+            ),
+            id="delivery-location",
+        ),
+        pytest.param(
+            with_second_column("Restaurant Address:", CUSTOMER_ADDRESS, gap=40), id="wide-gap"
+        ),
+    ],
+)
+def test_restaurant_address_is_never_kept(edit: LineEdit) -> None:
+    outcome = outcome_after(SINGLE, edit)
+    assert outcome.status == "parsed"
+    assert outcome.snapshot is not None
+    assert "Restaurant Address" not in outcome.snapshot.text
+    assert_no_fake_pii(outcome)
+
+
+@pytest.mark.parametrize(
+    ("edit", "field"),
+    [
+        pytest.param(
+            retext("Restaurant GSTIN", "08ABCDE1234F1Z5", "08ABCDE1234F1Z5 (Regular)"),
+            "gstin",
+            id="gstin-trailing-text",
+        ),
+        pytest.param(
+            retext("Restaurant GSTIN", "08ABCDE1234F1Z5", "08abcde1234f1z5"),
+            "gstin",
+            id="gstin-lower-case",
+        ),
+        pytest.param(
+            retext("Restaurant FSSAI", "12345678901234", "1234567890123"), "fssai", id="fssai-13"
+        ),
+        pytest.param(retext("Restaurant FSSAI", "12345678901234", "NA"), "fssai", id="fssai-na"),
+    ],
+)
+def test_printed_but_unreadable_gstin_or_fssai_is_flagged(edit: LineEdit, field: str) -> None:
+    """Reviewer finding N2: a value that is printed but does not fit is never dropped quietly."""
+    invoice = invoice_after(PACKAGING, edit)
+    assert invoice.merchant is not None
+    assert getattr(invoice.merchant, field) is None
+    assert ReviewReason.MISSING_FIELD in invoice.review_reasons
+
+
+def test_lower_case_gstin_is_handled_alike_by_redaction_and_state_lookup() -> None:
+    invoice = invoice_after(
+        PACKAGING, retext("Restaurant GSTIN", "08ABCDE1234F1Z5", "08abcde1234f1z5")
+    )
+    assert invoice.merchant is not None
+    assert (invoice.merchant.gstin, invoice.merchant.state) == (None, None)
+
+
+def test_reworded_platform_header_is_flagged_and_not_stored() -> None:
+    """Reviewer finding N3: page 2 must not vanish quietly into a merchant-only reading."""
+    edit = retext("Sr.No", "SGST", "IGST", page=2)
+    outcome = outcome_after(SINGLE, edit)
+    assert outcome.invoice is not None
+    assert ReviewReason.MISSING_FIELD in outcome.invoice.review_reasons
+    assert outcome.snapshot is None
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        pytest.param(
+            insert_after("Total Value", f"Deliver to: {CUSTOMER_NAME}", dy=12, x0=FIELD_X0),
+            id="below-merchant-table",
+        ),
+        pytest.param(
+            insert_after(SETTLED, f"Billed to {CUSTOMER_NAME}", dy=30, x0=FIELD_X0, page=2),
+            id="below-platform-table",
+        ),
+        pytest.param(
+            with_second_column("Supply attracts reverse charge", CUSTOMER_NAME, gap=40),
+            id="second-column-in-footer",
+        ),
+    ],
+)
+def test_unknown_footer_lines_are_dropped(edit: LineEdit) -> None:
+    """Reviewer finding N4: below the tables only the known footer lines survive."""
+    outcome = outcome_after(SINGLE, edit)
+    assert outcome.status == "parsed"
+    assert outcome.snapshot is not None
+    assert_no_fake_pii(outcome)
+    assert outcome.snapshot.text.count(SETTLED) == 2  # the parser still reads both sentences

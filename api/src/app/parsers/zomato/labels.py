@@ -10,19 +10,24 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 
+from app.parsers.gst import GSTIN_PATTERN
 from app.parsers.models import ChargeKind
-from app.parsers.redaction import RedactionLabels
+from app.parsers.redaction import AllowList, HeaderField, RedactionLabels
 from app.parsers.timeutil import DatetimeFormat, Precision
 
 __all__ = [
+    "ALLOW_LIST",
     "CHARGE_LABELS",
     "CUSTOMER_BLOCK_END",
     "CUSTOMER_BLOCK_START",
     "DATETIME_FORMATS",
     "DISCOUNT_LABEL",
+    "FOOTER_LINE_PATTERNS",
+    "HEADER_FIELDS",
     "HEADER_LINE_PATTERNS",
     "INSTRUCTION_PATTERNS",
     "INVOICE_DATE_LABEL",
+    "INVOICE_NO_LABEL",
     "ITEMS_TOTAL_LABEL",
     "ITEM_LINE_PATTERN",
     "LAYOUT_ANCHORS",
@@ -69,15 +74,18 @@ RESTAURANT_NAME_LABEL = "Restaurant Name"
 RESTAURANT_GSTIN_LABEL = "Restaurant GSTIN"
 RESTAURANT_FSSAI_LABEL = "Restaurant FSSAI"
 INVOICE_DATE_LABEL = "Invoice Date"
+INVOICE_NO_LABEL = "Invoice No"  # printed "Invoice No.:" (merchant) and "Invoice No:" (platform)
 # What a restaurant without GST registration prints in place of its GSTIN.
 UNREGISTERED_GSTIN = "UNREGISTERED"
 # "Amount of INR 151.20 settled digitally against Order ID 8000000001 dated 2026-12-05." (merchant)
 # "Amount of 14.16 settled through digital mode/payment received against Order id 8000000001
 # dated 2026-12-05." (platform; the ₹ sign is usually extracted as a line of its own, sometimes
 # inline as "₹14.16"). The only place the order ID is printed.
+# The two printed wordings exactly (any case), so no free text can ride along in the footer.
 SETTLED_PATTERN = re.compile(
-    r"Amount of\s+(?:INR\s+)?(?P<amount>\S+)\s+settled\b.*?\bagainst Order ID\s+"
-    r"(?P<order_id>\d+)\s+dated\s+(?P<date>\d{4}-\d{2}-\d{2})\.?",
+    r"Amount of (?:INR )?(?P<amount>[^\s:]+) settled "
+    r"(?:digitally|through digital mode/payment received) against Order ID "
+    r"(?P<order_id>\d+) dated (?P<date>\d{4}-\d{2}-\d{2})\.",
     re.IGNORECASE,
 )
 
@@ -131,17 +139,14 @@ CUSTOMER_BLOCK_END: tuple[str, ...] = (
     "Service Details",
 )
 
-# The header allow-list: above each table only these lines survive (whole line, any case),
-# besides the block stubs. Everything else there is dropped unread: the restaurant owner's
-# "Legal Entity Name" and its wrapped lines, the operator's address and contact lines, and any
-# customer line whose label drifted. Values are constrained where the layout allows it, so a
-# customer label printed on the same line ("Invoice Date: .. Customer Name: ..") makes the line
-# fail and be dropped. The two free-text fields also refuse customer words; such a line is
-# dropped too, and a dropped restaurant name is flagged as a missing field by the parser.
-_NO_CUSTOMER_WORDS = (
-    r"(?!.*\b(?:customer|recipient|buyer|consignee|bill(?:ed)?\s+to|ship(?:ped)?\s+to"
-    r"|deliver(?:y|ed)?\s+(?:to|address)|name\s*:))"
-)
+# --- Allow-lists (see ``AllowList``): outside the tables only these lines survive ------------
+# Everything else there is dropped unread: the restaurant owner's "Legal Entity Name" and its
+# wrapped lines, the restaurant address (the parser never reads it), the operator's address and
+# contact lines, and any customer line whose label drifted, above or below a table. Values are
+# constrained as tightly as the samples allow, and a line that reads as two columns (a word gap
+# over 10 pt; the widest real gaps are 3.3 pt above and 7 pt below the tables) never survives.
+#
+# Header, fixed lines (whole line, any case):
 HEADER_LINE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     re.compile(pattern, re.IGNORECASE)
     for pattern in (
@@ -149,18 +154,77 @@ HEADER_LINE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         r"ORIGINAL FOR RECIPIENT",
         r"Tax Invoice on behalf of -",
         r"ETERNAL LIMITED \(FORMERLY KNOWN AS ZOMATO LIMITED\)",
-        rf"Restaurant Name:\s*{_NO_CUSTOMER_WORDS}\S.*",
-        rf"Restaurant Address:\s*{_NO_CUSTOMER_WORDS}\S.*",
-        r"Restaurant GSTIN:\s*(?:[0-9A-Z]{15}|UNREGISTERED)",
-        r"Restaurant FSSAI:\s*\d{14}",
-        r"Invoice No\.?:\s*[0-9A-Z/-]+",
-        r"Invoice Date:\s*(?:\d{2}/\d{2}/\d{4}|\d{4}-\d{2}-\d{2})",
     )
+)
+# The restaurant name is free text, so it is held to one cell: words joined by single spaces,
+# no colon (no second "Label:" on the line), and, as a last guard only, no customer words.
+_NO_CUSTOMER_WORDS = (
+    r"(?!.*\b(?:customer|recipient|buyer|consignee|bill(?:ed)?\s+to|ship(?:ped)?\s+to"
+    r"|deliver(?:y|ed)?\s+(?:to|address)|ordered\s+by|contact|user)\b)"
+)
+_ONE_CELL = r"[^\s:]+(?: [^\s:]+)*"
+# Header fields. A field printed with a value that does not fit (or on a two-column line) is
+# kept as a label-only stub, which the parser flags as a missing field. Formats are matched
+# case-sensitively where the format is (a GSTIN is upper case, exactly as ``app.parsers.gst``
+# reads it); labels match in any case.
+HEADER_FIELDS: tuple[HeaderField, ...] = (
+    HeaderField(RESTAURANT_NAME_LABEL, re.compile(_NO_CUSTOMER_WORDS + _ONE_CELL, re.IGNORECASE)),
+    HeaderField(
+        RESTAURANT_GSTIN_LABEL, re.compile(rf"{GSTIN_PATTERN.pattern}|{UNREGISTERED_GSTIN}")
+    ),
+    HeaderField(RESTAURANT_FSSAI_LABEL, re.compile(r"\d{14}")),
+    HeaderField(INVOICE_NO_LABEL, re.compile(r"[0-9A-Za-z/-]+")),
+    HeaderField(INVOICE_DATE_LABEL, re.compile(r"\d{2}/\d{2}/\d{4}|\d{4}-\d{2}-\d{2}")),
+)
+# Footer (below each table's totals row): the fixed lines of the real layout. Operator
+# identifiers are matched by shape, never by value; the operator's communication address is
+# not kept (free text the parser never reads, like the restaurant address).
+_AMOUNT_WORDS = (
+    r"(?:Zero|One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten|Eleven|Twelve|Thirteen|Fourteen"
+    r"|Fifteen|Sixteen|Seventeen|Eighteen|Nineteen|Twenty|Thirty|Forty|Fifty|Sixty|Seventy"
+    r"|Eighty|Ninety|Hundred|Thousand|Lakhs?|Crores?|Rupees?|And|Paisa)"
+)
+FOOTER_LINE_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(rf"Amount \(in words\): (?:{_AMOUNT_WORDS} )+Only"),
+    SETTLED_PATTERN,
+    re.compile(r"₹"),  # the platform settled line's rupee sign, extracted on a line of its own
+    re.compile(r"Supply attracts reverse charge : (?:No|Yes)"),
+    re.compile(r"Tax is not payable on reverse charge basis"),
+    re.compile(
+        r"This invoice covers only those items for which Eternal issues the tax invoice on "
+        r"behalf of the restaurant partner under Section 9\(5\) of the CGST Act, 2017\. For"
+    ),
+    re.compile(
+        r"all other items, the invoice shall be issued by the restaurant partner directly\."
+    ),
+    re.compile(r"For ETERNAL LIMITED \(FORMERLY KNOWN AS ZOMATO LIMITED\)"),
+    re.compile(r"Eternal PAN: [A-Z]{5}\d{4}[A-Z]"),
+    re.compile(r"Eternal CIN: [A-Z]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}"),
+    re.compile(rf"Eternal GST : {GSTIN_PATTERN.pattern}"),
+    re.compile(r"Eternal FSSAI : \d{14}"),
+    re.compile(r"Authori[sz]ed Signatory"),
+    re.compile(
+        r"For food safety complaints and grievances, click here to access the food safety "
+        r"connect app of FSSAI - IoS: Food Safety Connect App , Android:"
+    ),
+    re.compile(r"Food Safety Connect App"),
+    re.compile(
+        r"Please refer to https://www\.zomato\.com/conditions for current version of full "
+        r"terms and conditions which are incorporated in this invoice by reference\."
+    ),
+)
+ALLOW_LIST = AllowList(
+    table_headers=(MERCHANT_TABLE_HEADER, PLATFORM_TABLE_HEADER),
+    table_end_labels=(MERCHANT_TOTAL_LABEL, PLATFORM_TOTAL_LABEL),
+    header_lines=HEADER_LINE_PATTERNS,
+    header_fields=HEADER_FIELDS,
+    footer_lines=FOOTER_LINE_PATTERNS,
 )
 
 # Whole lines dropped wherever they appear: free-text instructions, the restaurant owner's
 # personal name ("Legal Entity Name", dropped for data minimisation), the customer GSTIN and any
-# contact detail. Below the tables this is the only filter (the allow-list covers the header).
+# contact detail. Inside the tables (between header and totals) this is the only filter; the
+# table reader flags any line it cannot place.
 _EMAIL = r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"
 # 10 digits starting 6-9, optionally written "98765 43210" or "98765-43210", optionally
 # prefixed "+91", "91" or "0" (with a space or hyphen). Not part of a longer number or amount.
@@ -192,8 +256,7 @@ REDACTION_LABELS = RedactionLabels(
     block_start_labels=CUSTOMER_BLOCK_START,
     block_end_labels=CUSTOMER_BLOCK_END,
     line_drop_patterns=INSTRUCTION_PATTERNS,
-    table_headers=(MERCHANT_TABLE_HEADER, PLATFORM_TABLE_HEADER),
-    header_line_patterns=HEADER_LINE_PATTERNS,
+    allow_list=ALLOW_LIST,
 )
 
 # --- Charges -------------------------------------------------------------------------------

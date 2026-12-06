@@ -15,8 +15,9 @@ from pathlib import Path
 
 import pytest
 from tests.golden import load_expected
+from tests.zomato_regions import Region, allow_listed, regions
 
-from app.parsers.document import ExtractedDocument, load_document
+from app.parsers.document import ExtractedDocument, Line, load_document
 from app.parsers.pipeline import ParseOutcome
 from app.parsers.sandbox import parse_pdf_sandboxed
 from app.parsers.zomato import labels
@@ -61,35 +62,55 @@ _LABEL_WORDS |= {"state", "and", "place", "of", "supply", "legal", "entity"}
 _OWNER_LABEL = "legal entity name"
 
 
-def personal_tokens(doc: ExtractedDocument) -> set[str]:
-    """Words printed only on customer-block or owner lines of the UNREDACTED document.
+def _is_personal(line: Line, region: Region, in_block: bool, after_owner: bool) -> bool:
+    """A line that may hold personal data: inside a customer block, the owner's name line or
+    one wrapped from it (no label of its own), or any line outside the tables that the
+    allow-lists do not keep (found from the patterns, not by running redaction)."""
+    text = line.text.strip()
+    return (
+        in_block
+        or text.casefold().startswith(_OWNER_LABEL)
+        or (after_owner and ":" not in text)
+        or (region is not Region.TABLE and not allow_listed(text, region))
+    )
 
-    Derived at run time, never written down. Found independently of ``redact_document``: a
-    block runs from a line starting with a start label through the line starting with an end
-    label (its value is the customer's state). Words that are also printed on any other line
-    (a city in the restaurant address, say) cannot prove a leak and are left out, and so are
-    short numbers (a house number would match amounts and quantities); 6+ digits stay (PIN
-    codes, phone numbers).
+
+def personal_tokens(doc: ExtractedDocument) -> set[str]:
+    """Words printed only on lines that may hold personal data, in the UNREDACTED document.
+
+    Derived at run time, never written down. Three independent sources (see ``_is_personal``):
+    customer blocks (from a start label through the end label, whose value is the customer's
+    state), the owner's name and its wrapped lines, and every line outside the tables that is
+    not allow-listed. Words also printed on a kept line (a city in the restaurant name, say)
+    cannot prove a leak and are left out, and so are short numbers (a house number would match
+    amounts and quantities); 6+ digits stay (PIN codes, phone numbers).
     """
     starts = tuple(s.casefold() for s in labels.CUSTOMER_BLOCK_START)
     ends = tuple(e.casefold() for e in labels.CUSTOMER_BLOCK_END)
     personal: set[str] = set()
     elsewhere: set[str] = set()
-    inside = False
+    in_block = after_owner = False
     for page in doc.pages:
-        for line in page.lines:
+        for line, region in zip(page.lines, regions(page), strict=True):
             text = line.text.strip().casefold()
-            words = set(re.findall(r"\w{3,}", text))
-            if not inside and text.startswith(starts):
-                inside = True
-            if inside or text.startswith(_OWNER_LABEL):
-                personal |= words
-                if text.startswith(ends):
-                    inside = False
+            in_block = in_block or text.startswith(starts)
+            closed_by = next((end for end in ends if in_block and text.startswith(end)), None)
+            if closed_by is not None:
+                # The closing line's label stays (as a stub); only its value is personal.
+                elsewhere |= _words(closed_by)
+                personal |= _words(text[len(closed_by) :])
+                in_block = False
+            elif _is_personal(line, region, in_block, after_owner):
+                personal |= _words(text)
             else:
-                elsewhere |= words
+                elsewhere |= _words(text)
+            after_owner = text.startswith(_OWNER_LABEL) or (after_owner and ":" not in text)
     candidates = personal - elsewhere - _LABEL_WORDS
     return {token for token in candidates if not token.isdigit() or len(token) >= 6}
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"\w{3,}", text.casefold()))
 
 
 def outcome_texts(outcome: ParseOutcome) -> str:
@@ -115,8 +136,12 @@ def test_real_samples_leak_no_customer_data() -> None:
         pytest.skip("SKIPPED: no real samples (samples/invoices holds no PDFs)")
     failures: dict[str, str] = {}
     for index, pdf in enumerate(SAMPLES, start=1):
-        tokens = personal_tokens(load_document(pdf.read_bytes()))
         outcome = parse_pdf_sandboxed(pdf.read_bytes())
+        tokens = personal_tokens(load_document(pdf.read_bytes()))
+        # The merchant state is derived from the restaurant's own GSTIN code; it may name the
+        # same state as the customer's place of supply without coming from it.
+        merchant = outcome.invoice.merchant if outcome.invoice else None
+        tokens -= _words(merchant.state or "") if merchant else set()
         stored = outcome_texts(outcome)
         leaked = [token for token in tokens if re.search(rf"(?<!\w){token}(?!\w)", stored)]
         order_id = outcome.invoice.external_order_id if outcome.invoice else ""

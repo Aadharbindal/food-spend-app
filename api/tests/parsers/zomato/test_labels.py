@@ -39,7 +39,8 @@ PLATFORM_LINES = [
     "Sample City",
     "Service Details",
     labels.PLATFORM_TABLE_HEADER,
-    "Amount of 14.16 settled through digital mode against Order id 8123456789 dated 2026-12-05.",
+    "Amount of 14.16 settled through digital mode/payment received against Order id 8123456789 "
+    "dated 2026-12-05.",
 ]
 # A minimal valid header (block start and end) and the merchant table header: lines placed
 # after it are below the table, where only the drop patterns apply.
@@ -197,7 +198,6 @@ def test_customer_block_labels_are_case_insensitive(start: str) -> None:
         "Tax Invoice on behalf of -",
         "ETERNAL LIMITED (FORMERLY KNOWN AS ZOMATO LIMITED)",
         "Restaurant Name: Sample Diner",
-        "Restaurant Address: 10 Sample Road, Test Nagar",
         "Restaurant GSTIN: 08ABCDE1234F1Z5",
         "Restaurant GSTIN: UNREGISTERED",
         "Restaurant FSSAI: 12345678901234",
@@ -225,6 +225,8 @@ def test_header_allow_list_keeps_known_business_lines(line: str) -> None:
         "Restaurant Address: 1 Example Road, deliver to Test Guest",
         "Restaurant FSSAI: 12345678901234 Test Guest",
         "Address: 1 Operator Street",
+        "Restaurant Address: 10 Sample Road, Test Nagar",  # never read by the parser
+        "Restaurant Address: 10 Road  Delivery Location: Flat 9 Test Guest",
         "Deliver To: 1 Example Road",
     ],
 )

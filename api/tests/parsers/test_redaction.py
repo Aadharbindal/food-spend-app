@@ -1,9 +1,18 @@
 """Tests for removing customer blocks and instruction lines."""
 
 import re
+from dataclasses import replace
+
+import pytest
 
 from app.parsers.document import ExtractedDocument, Line, Page, Word
-from app.parsers.redaction import RedactionLabels, redact_document, redaction_verified
+from app.parsers.redaction import (
+    AllowList,
+    HeaderField,
+    RedactionLabels,
+    redact_document,
+    redaction_verified,
+)
 
 
 def make_document(*pages: list[str]) -> ExtractedDocument:
@@ -146,37 +155,101 @@ def test_block_closing_line_value_is_never_kept() -> None:
     assert redact_document(doc, labels).text == "Customer Name\nPlace of Supply\nx"
 
 
-# --- Header allow-list and per-part verification --------------------------------------------
+# --- Allow-lists and per-part verification ---------------------------------------------------
 
 TABLE = "Item Qty Price"
 ALLOW_LIST = RedactionLabels(
     ("Customer Name",),
     ("Place of Supply",),
     (),
-    table_headers=(TABLE,),
-    header_line_patterns=(re.compile(r"Tax Invoice"), re.compile(r"Shop Name:\s*\S.*")),
+    allow_list=AllowList(
+        table_headers=(TABLE,),
+        table_end_labels=("Total",),
+        header_lines=(re.compile(r"Tax Invoice"),),
+        header_fields=(HeaderField("Shop GSTIN", re.compile(r"[0-9A-Z]{15}")),),
+        footer_lines=(re.compile(r"Thank you"), re.compile(r"Paid in full")),
+    ),
 )
 
 
-def test_allow_list_keeps_only_known_header_lines_and_stubs() -> None:
+def placed_document(*lines: tuple[str, float]) -> ExtractedDocument:
+    """One page of single-line text runs, each ``(text, word_gap_pt)``: words 20 pt wide,
+    separated by the given gap."""
+    built: list[Line] = []
+    for row, (text, gap) in enumerate(lines):
+        words: list[Word] = []
+        x = 40.0
+        for piece in text.split():
+            words.append(Word(piece, x, 10.0 * row, x + 20.0, 10.0 * row + 8))
+            x += 20.0 + gap
+        built.append(Line(" ".join(text.split()), tuple(words), 10.0 * row, 10.0 * row + 8))
+    return ExtractedDocument(pages=(Page(1, 595.0, 842.0, tuple(built)),), producer=None)
+
+
+def test_allow_list_keeps_only_known_lines_outside_the_table() -> None:
     doc = make_document(
         [
             "Tax Invoice",
-            "Shop Name: Test Shop",
+            "Shop GSTIN: 08ABCDE1234F1Z5",
             "Owner: Test Proprietor",  # unknown label: dropped unread
             "Customer Name: Ravi K",
             "Place of Supply: Sampleland",
             TABLE,
             "Paneer 1 250.00",
-            "Owner: below the table is not header area",
+            "Owner: inside the table is left to the parser",
+            "Total 250.00",
+            "Thank you",
+            "Billed to Ravi K",  # unknown footer line: dropped unread
+            "Paid in full",
         ]
     )
     redacted = redact_document(doc, ALLOW_LIST)
     assert redacted.text == (
-        "Tax Invoice\nShop Name: Test Shop\nCustomer Name\nPlace of Supply\n"
-        f"{TABLE}\nPaneer 1 250.00\nOwner: below the table is not header area"
+        "Tax Invoice\nShop GSTIN: 08ABCDE1234F1Z5\nCustomer Name\nPlace of Supply\n"
+        f"{TABLE}\nPaneer 1 250.00\nOwner: inside the table is left to the parser\n"
+        "Total 250.00\nThank you\nPaid in full"
     )
     assert redact_document(redacted, ALLOW_LIST) == redacted
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["Shop GSTIN: 08abcde1234f1z5", "Shop GSTIN: 08ABCDE1234F1Z5 (Regular)", "Shop GSTIN: NA"],
+)
+def test_known_field_with_an_unfit_value_becomes_a_label_stub(line: str) -> None:
+    doc = make_document(["Customer Name: A", "Place of Supply", line, TABLE])
+    redacted = redact_document(doc, ALLOW_LIST)
+    assert "Shop GSTIN" in redacted.text.splitlines()
+    assert line not in redacted.text
+    assert redact_document(redacted, ALLOW_LIST) == redacted
+
+
+def test_two_column_lines_never_survive_outside_the_table() -> None:
+    doc = placed_document(
+        ("Customer Name: A", 2.0),
+        ("Place of Supply", 2.0),
+        ("Tax Invoice", 2.0),
+        ("Tax Invoice", 2.0),
+        ("Shop GSTIN: 08ABCDE1234F1Z5 Ravi", 12.0),  # a second column on a field line
+        (TABLE, 2.0),
+        ("Total 1.00", 30.0),  # wide gaps inside the table are normal
+        ("Thank you", 12.0),
+        ("Paid in full", 2.0),
+    )
+    # The second "Tax Invoice" is written with a run of spaces, as a second column would be.
+    lines = list(doc.pages[0].lines)
+    lines[3] = replace(lines[3], text="Tax  Invoice")
+    doc = replace(doc, pages=(replace(doc.pages[0], lines=tuple(lines)),))
+    kept = redact_document(doc, ALLOW_LIST).text.splitlines()
+    assert kept == [
+        "Customer Name",
+        "Place of Supply",
+        "Tax Invoice",
+        "Shop GSTIN",
+        TABLE,
+        "Total 1.00",
+        "Paid in full",
+    ]
 
 
 def test_allow_list_drops_a_drifted_customer_label() -> None:
@@ -196,6 +269,11 @@ def test_allow_list_lines_match_whole_lines_only() -> None:
     assert redact_document(doc, ALLOW_LIST).text == TABLE
 
 
+def test_table_without_its_totals_row_runs_to_the_end_of_the_page() -> None:
+    doc = make_document(["Customer Name: A", "Place of Supply", TABLE, "row", "Billed to B"])
+    assert redact_document(doc, ALLOW_LIST).text.endswith("row\nBilled to B")
+
+
 def test_every_part_needs_its_own_block_start() -> None:
     """A block on page 2 says nothing about page 1."""
     both = make_document(
@@ -208,13 +286,20 @@ def test_every_part_needs_its_own_block_start() -> None:
     assert not redaction_verified(page_one_drifted, ALLOW_LIST)
 
 
+def test_page_without_a_table_header_is_not_verified() -> None:
+    """A page whose table header drifted would otherwise be filtered away unnoticed."""
+    doc = make_document(["Customer Name: A", "Place of Supply", TABLE], ["Customer Name: B"])
+    assert not redaction_verified(doc, ALLOW_LIST)
+
+
 def test_block_start_below_the_table_does_not_verify_a_part() -> None:
     doc = make_document([TABLE, "Customer Name: A"])
     assert not redaction_verified(doc, ALLOW_LIST)
 
 
-def test_document_without_any_table_is_not_verified() -> None:
+def test_document_without_pages_or_tables_is_not_verified() -> None:
     assert not redaction_verified(make_document(["Customer Name: A"]), ALLOW_LIST)
+    assert not redaction_verified(ExtractedDocument(pages=(), producer=None), ALLOW_LIST)
 
 
 def test_page_with_two_table_headers_is_not_verified() -> None:

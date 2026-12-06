@@ -534,7 +534,7 @@ def _draw_merchant_page(page: _Page, spec: SynthInvoice) -> None:
     for index, text in enumerate(sentences):
         page.text(_M_FIELD_X, top + 7.5 + 16.5 * index, text)
     page.text(45, 695.3, f"For {_OPERATOR}")
-    page.text(45, 711.8, "Operator PAN: AAAAA0000A")
+    page.text(45, 711.8, "Eternal PAN: AAAAA0000A")
     page.text(423, 751.5, "Authorised Signatory")
 
 
@@ -656,10 +656,10 @@ def _draw_platform_settled(page: _Page, top: float, spec: SynthInvoice) -> None:
         page.text(_P_X, top, f"Amount of ₹{paid} {tail}")
         return
     lead = "Amount of "
-    rupee_x = _P_X + page.width(lead)
+    rupee_x = _P_X + page.width(lead) + 0.5  # a little air before the glyph
     page.text(_P_X, top, lead.strip())
     page.text(rupee_x, top + 3.5, "₹")
-    page.text(rupee_x + page.width("₹ "), top, f"{paid} {tail}")
+    page.text(rupee_x + page.width("₹"), top, f"{paid} {tail}")
 
 
 def _draw_platform_numbers(page: _Page, top: float, *amounts: int) -> None:
