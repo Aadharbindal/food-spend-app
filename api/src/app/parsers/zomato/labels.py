@@ -52,19 +52,24 @@ CUSTOMER_BLOCK_END: tuple[str, ...] = ("Order ID", "Invoice Number", "Descriptio
 # Whole lines dropped wherever they appear: free-text instructions, the customer GSTIN and
 # any contact detail. Known limitation: a wrapped continuation line of an instruction has no
 # label of its own and survives unless it also contains a phone number or email address.
-_INDIAN_MOBILE = r"(?<!\d)(?:\+91[\s-]?)?[6-9]\d{9}(?!\d)"
 _EMAIL = r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"
+# 10 digits starting 6-9, optionally written "98765 43210" or "98765-43210", optionally
+# prefixed "+91", "91" or "0" (with a space or hyphen). Not part of a longer number or amount.
+_INDIAN_MOBILE = r"(?<![\d.])(?:(?:\+91|0)[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d|\.\d)"
+# A Zomato order ID or invoice number is 10 digits like a mobile number, so the digits that
+# directly follow one of these labels are skipped. Any other number on the line still counts.
+_ID_LABEL = r"\b(?:order\s*(?:id|no\.?|number|#)|invoice\s*(?:no\.?|number))[\s:.#-]*[\w/-]++"
+_MOBILE_OUTSIDE_ID_LABELS = rf"^(?:{_ID_LABEL}|(?!{_ID_LABEL}).)*?{_INDIAN_MOBILE}"
 INSTRUCTION_PATTERNS: tuple[re.Pattern[str], ...] = (
+    # "Instructions", "Special Instructions: ...", "Delivery Note ring bell", "Notes", ...
+    # No business or tax line the parser needs starts with these words.
     re.compile(
-        r"^\s*(special\s+|order\s+|delivery\s+|cooking\s+)?(instructions?|notes?|requests?)\s*[:\-]",
+        r"^\s*(?:(?:special|order|delivery|cooking)\s+)?(?:instructions?|notes?|requests?)\b",
         re.IGNORECASE,
     ),
-    re.compile(r"^\s*note to (the )?restaurant\b", re.IGNORECASE),
     re.compile(r"^\s*customer\s+gstin\b", re.IGNORECASE),
     re.compile(r"^\s*(phone|mobile|mob\.?|contact|tel\.?|e-?mail)\b", re.IGNORECASE),
-    # A bare 10-digit mobile number looks like a Zomato order ID, so lines naming an order or
-    # invoice are exempt. Amounts, GSTIN (15 chars) and FSSAI (14 digits) never match.
-    re.compile(rf"^(?!.*\b(?:order|invoice)\b).*{_INDIAN_MOBILE}", re.IGNORECASE),
+    re.compile(_MOBILE_OUTSIDE_ID_LABELS, re.IGNORECASE),
     re.compile(_EMAIL),
 )
 

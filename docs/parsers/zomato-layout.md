@@ -101,12 +101,13 @@ This is assumed.
 | The invoice carries the customer's name, delivery address and (for B2B) customer GSTIN | sourced (5, GST rules); phone presence assumed |
 | Block start labels: `Customer Name`, `Customer Details`, `Bill To`, `Delivery Address` | assumed |
 | Block end labels: `Order ID`, `Invoice Number`, `Description` | assumed |
-| Lines starting `Instructions`, `Special/Cooking/Delivery instructions`, `Note to restaurant`, or `Customer GSTIN` are dropped wherever they appear | assumed |
+| A line starting with an optional `special`/`order`/`delivery`/`cooking` qualifier plus `instruction(s)`, `note(s)` or `request(s)` is dropped, bare or followed by `:`, `-` or free text (case-insensitive); so is any line starting `Customer GSTIN`. No tax, total or charge line starts with those words | assumed |
 
 Matching of block labels is case-insensitive (`BILL TO` = `Bill To`). Lines starting with
 `Phone`, `Mobile`, `Contact`, `Tel`, `Email` or `E-mail`, and any line containing an email
-address or an Indian mobile number (unless the line mentions an order or invoice, because
-Zomato order IDs look like mobile numbers) are dropped (assumed).
+address or an Indian mobile number are dropped (assumed). Mobile numbers may be written `98765 43210`, `98765-43210`, `+91 ...`
+or `0...`. Only the digits right after an `Order ID/No/Number/#` or `Invoice No/Number` label
+are exempt (Zomato order IDs look like mobile numbers); any other number on that line still counts.
 
 **Known limitation:** a wrapped continuation line of an instruction has no label of its own
 and survives unless it contains a phone number or email address.
