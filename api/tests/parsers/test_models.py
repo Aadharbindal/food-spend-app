@@ -98,10 +98,22 @@ def test_missing_values_are_none_and_flagged() -> None:
         {"grand_total": None},
         {"ordered_at": None, "review_reasons": [ReviewReason.MISSING_FIELD]},
         {"ordered_at_precision": None, "review_reasons": [ReviewReason.MISSING_FIELD]},
+        {"external_order_id": ""},
     ],
-    ids=["no-date-unflagged", "no-total-unflagged", "date-without-precision", "precision-only"],
+    ids=[
+        "no-date-unflagged",
+        "no-total-unflagged",
+        "date-without-precision",
+        "precision-only",
+        "empty-order-id-unflagged",
+    ],
 )
 def test_missing_values_must_be_consistent_and_flagged(overrides: dict[str, object]) -> None:
     """The sandbox parent loads invoices from untrusted JSON, so the rule is in the model."""
     with pytest.raises(ValidationError):
         make_invoice(**overrides)
+
+
+def test_empty_order_id_flagged_is_accepted() -> None:
+    invoice = make_invoice(external_order_id="", review_reasons=[ReviewReason.MISSING_FIELD])
+    assert invoice.external_order_id == ""

@@ -25,20 +25,35 @@ def redact_document(doc: ExtractedDocument, labels: RedactionLabels) -> Extracte
     Each removed block leaves one *stub* line holding only its start label as configured
     (e.g. ``Customer Name``), never the printed text. So a redacted document still shows that
     a block was found (``has_block_start`` stays true), and redacting it again changes nothing.
+    The line that closes a block is always kept: as printed, or as a stub of its end label if
+    it also matches a drop pattern (it may carry an email or phone number). Dropping it would
+    leave the block open on the next redaction and swallow the lines after it.
     """
     inside_block = False
     pages: list[Page] = []
     for page in doc.pages:
         kept: list[Line] = []
         for line in page.lines:
-            opened_by = None if inside_block else _matching_prefix(line, labels.block_start_labels)
-            inside_block = _is_inside_block(line, labels, inside_block)
-            if opened_by is not None:
-                kept.append(_stub_line(line, opened_by))
-            elif not inside_block and not _matches_drop_pattern(line, labels):
-                kept.append(line)
+            kept_line, inside_block = _redact_line(line, labels, inside_block)
+            if kept_line is not None:
+                kept.append(kept_line)
         pages.append(replace(page, lines=tuple(kept)))
     return replace(doc, pages=tuple(pages))
+
+
+def _redact_line(
+    line: Line, labels: RedactionLabels, inside_block: bool
+) -> tuple[Line | None, bool]:
+    """What to keep of ``line`` (``None`` = nothing), and whether a block is open after it."""
+    if inside_block:
+        closed_by = _matching_prefix(line, labels.block_end_labels)
+        if closed_by is None:
+            return None, True
+        return (_stub_line(line, closed_by) if _matches_drop_pattern(line, labels) else line), False
+    opened_by = _matching_prefix(line, labels.block_start_labels)
+    if opened_by is not None:
+        return _stub_line(line, opened_by), True
+    return (None if _matches_drop_pattern(line, labels) else line), False
 
 
 def has_block_start(doc: ExtractedDocument, labels: RedactionLabels) -> bool:
@@ -52,13 +67,6 @@ def has_block_start(doc: ExtractedDocument, labels: RedactionLabels) -> bool:
         for page in doc.pages
         for line in page.lines
     )
-
-
-def _is_inside_block(line: Line, labels: RedactionLabels, was_inside: bool) -> bool:
-    """Whether this line is part of a block (the end-label line itself is not)."""
-    if was_inside:
-        return _matching_prefix(line, labels.block_end_labels) is None
-    return _matching_prefix(line, labels.block_start_labels) is not None
 
 
 def _matching_prefix(line: Line, prefixes: tuple[str, ...]) -> str | None:

@@ -113,3 +113,27 @@ def test_redaction_is_idempotent_and_keeps_the_block_start() -> None:
     once = redact_document(doc, CUSTOMER_LABELS)
     assert has_block_start(once, CUSTOMER_LABELS)
     assert redact_document(once, CUSTOMER_LABELS) == once
+
+
+EMAIL_DROP = RedactionLabels(
+    ("Customer Details",), ("Item Qty Price",), (re.compile(r"[\w.]+@[\w.]+"),)
+)
+
+
+def test_block_closing_line_with_contact_data_is_kept_as_a_stub() -> None:
+    doc = make_document(["Customer Details", "Ravi K", "Item Qty Price help@example.com", "x"])
+    redacted = redact_document(doc, EMAIL_DROP)
+    assert redacted.text == "Customer Details\nItem Qty Price\nx"
+    assert "example.com" not in redacted.to_json()
+
+
+def test_redaction_is_idempotent_when_the_closing_line_matches_a_drop_pattern() -> None:
+    """Dropping the closing line would leave the block open on a second pass."""
+    doc = make_document(["Customer Details", "Ravi K", "Item Qty Price help@example.com", "x"])
+    once = redact_document(doc, EMAIL_DROP)
+    assert redact_document(once, EMAIL_DROP) == once
+
+
+def test_unblocked_line_matching_a_drop_pattern_is_still_dropped() -> None:
+    doc = make_document(["Item Qty Price help@example.com", "x"])
+    assert redact_document(doc, EMAIL_DROP).text == "x"

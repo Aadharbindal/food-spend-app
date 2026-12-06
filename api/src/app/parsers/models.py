@@ -7,7 +7,7 @@ extras, so personal data cannot slip into a parsed invoice by accident.
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Self
+from typing import Protocol, Self
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
@@ -17,6 +17,7 @@ __all__ = [
     "ChargeKind",
     "DiscountFunder",
     "DocKind",
+    "InvoiceFacts",
     "LineKind",
     "Merchant",
     "ParsedCharge",
@@ -25,6 +26,7 @@ __all__ = [
     "Platform",
     "ReviewReason",
     "TaxComponent",
+    "check_missing_values_flagged",
 ]
 
 
@@ -139,9 +141,36 @@ class ParsedInvoice(_ParsedModel):
 
     @model_validator(mode="after")
     def _check_missing_values_are_flagged(self) -> Self:
-        if (self.ordered_at is None) != (self.ordered_at_precision is None):
-            raise ValueError("ordered_at and ordered_at_precision must both be set or both None")
-        missing = self.ordered_at is None or self.grand_total is None
-        if missing and ReviewReason.MISSING_FIELD not in self.review_reasons:
-            raise ValueError("a missing ordered_at or grand_total requires MISSING_FIELD")
+        check_missing_values_flagged(self)
         return self
+
+
+class InvoiceFacts(Protocol):
+    """The invoice fields that can be missing, shared by parsed invoices and goldens."""
+
+    @property
+    def external_order_id(self) -> str: ...
+    @property
+    def ordered_at(self) -> datetime | None: ...
+    @property
+    def ordered_at_precision(self) -> Precision | None: ...
+    @property
+    def grand_total(self) -> int | None: ...
+    @property
+    def review_reasons(self) -> list[ReviewReason]: ...
+
+
+def check_missing_values_flagged(invoice: InvoiceFacts) -> None:
+    """Raise ``ValueError`` unless every missing value is flagged ``MISSING_FIELD``.
+
+    Missing means an empty order ID, or a ``None`` date or grand total. The date and its
+    precision must be both set or both ``None``. Used by ``ParsedInvoice`` and by the golden
+    ``ExpectedInvoice``, so neither a parse result nor a golden file can be inconsistent.
+    """
+    if (invoice.ordered_at is None) != (invoice.ordered_at_precision is None):
+        raise ValueError("ordered_at and ordered_at_precision must both be set or both None")
+    missing = (
+        invoice.external_order_id == "" or invoice.ordered_at is None or invoice.grand_total is None
+    )
+    if missing and ReviewReason.MISSING_FIELD not in invoice.review_reasons:
+        raise ValueError("an empty order ID or a missing date or total requires MISSING_FIELD")

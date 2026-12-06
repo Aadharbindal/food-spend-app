@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from app.parsers.models import (
     DocKind,
@@ -16,6 +16,7 @@ from app.parsers.models import (
     ParsedItem,
     Platform,
     ReviewReason,
+    check_missing_values_flagged,
 )
 from app.parsers.timeutil import Precision
 
@@ -44,6 +45,11 @@ class ExpectedInvoice(BaseModel):
     grand_total: int | None
     currency: str = "INR"
     review_reasons: list[ReviewReason]
+
+    @model_validator(mode="after")
+    def _check_missing_values_are_flagged(self) -> Self:
+        check_missing_values_flagged(self)
+        return self
 
     @classmethod
     def from_parsed(cls, invoice: ParsedInvoice) -> ExpectedInvoice:
