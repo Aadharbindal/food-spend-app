@@ -1,0 +1,25 @@
+pre-commit:
+  commands:
+    ruff-format:
+      root: api/
+      glob: "*.py"
+      run: uv run ruff format {staged_files}
+      stage_fixed: true
+    ruff-check:
+      root: api/
+      glob: "*.py"
+      run: uv run ruff check {staged_files}
+
+commit-msg:
+  commands:
+    commitlint:
+      run: npx --no-install commitlint --edit {1}
+
+pre-push:
+  commands:
+    check:
+      run: bash scripts/check
+    signed-commits:
+      # lefthook forwards git's stdin (ref lines) to the script via use_stdin.
+      use_stdin: true
+      run: bash scripts/verify-pushed-signatures

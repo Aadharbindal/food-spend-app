@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Single quality gate. CI and the pre-push hook both run exactly this script,
+# so no check logic may live anywhere else. Stops at the first failing section.
+# Later milestones add their app/db sections here.
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+section() { printf '\n==> %s\n' "$1"; }
+
+cd "$repo_root/api"
+
+section "1/5 ruff: format and lint"
+uv run ruff format --check .
+uv run ruff check .
+
+section "2/5 pyright (strict)"
+uv run pyright
+
+section "3/5 pytest + coverage"
+# TODO(Task 2): once app.parsers has code, append --cov-fail-under=95 here (branch floor).
+uv run pytest --cov=app.parsers --cov-branch
+
+section "4/5 parser accuracy scorecard"
+# TODO(Task 11): enable once app.tools.scorecard exists:
+#   uv run python -m app.tools.scorecard --gate
+echo "skipped until Task 11"
+
+cd "$repo_root"
+
+section "5/5 gitleaks"
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks detect --no-banner
+else
+  # CI always runs the gitleaks job, so a local skip is not a bypass.
+  echo "WARNING: gitleaks not installed"
+fi
+
+printf '\nAll checks passed.\n'

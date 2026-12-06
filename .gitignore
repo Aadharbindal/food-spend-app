@@ -1,0 +1,20 @@
+# Real invoices contain personal data: never commit them.
+samples/
+# Controller scratch directory (agent working notes).
+.superpowers/
+
+# Secrets (the template stays tracked).
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node
+node_modules/

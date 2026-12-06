@@ -1,0 +1,3 @@
+# Force LF so shell scripts and hooks run on Windows checkouts and Linux CI alike.
+* text=auto eol=lf
+*.pdf binary
