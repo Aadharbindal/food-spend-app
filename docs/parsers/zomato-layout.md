@@ -33,7 +33,7 @@ Top to bottom (5/5, same positions in every sample):
 | `Tax Invoice on behalf of -` | literally a dash, no name (5/5) | anchor |
 | `Legal Entity Name: <owner's personal name>` | the restaurant proprietor | **dropped** (data minimisation) |
 | `Restaurant Name: <name>` | | merchant name |
-| `Restaurant Address: <free text, one line>` | ends in the city in 5/5, but free text | not parsed (city stays `None`) |
+| `Restaurant Address: <free text, one line>` | ends in the city in 5/5, but free text | **dropped** (never read; city stays `None`) |
 | `Restaurant GSTIN: <GSTIN>` or `UNREGISTERED` | UNREGISTERED in 3/5 | GSTIN, `None` when unregistered; state from its 2-digit code |
 | `Restaurant FSSAI: <14 digits>` | | FSSAI |
 | `Invoice No.: <alphanumeric>` | | not used |
@@ -68,10 +68,11 @@ Words left of the `Gross` header word are text; words from there on are numbers.
   `Restaurant Packaging Charge (This is decided & charged by the restaurant)` (2/5), its label
   wrapped over three lines around the number line (the number line also carries the middle part
   of the label). Same 8 numbers as an item row, discount 0.00.
-- In every row (items, charges, platform rows) the number line sits at the **vertical middle**
-  of the row's lines (5/5). The parser requires it (within 1.5 pt of the midpoint of the row's
-  first and last line), so a stray note under a row (an offer tag, say) is flagged instead of
-  being read as part of the name.
+- The number line sits at the **vertical middle** of its row's lines. Seen on 4 multi-line rows
+  (2 wrapped item names, 2 packaging rows; in 3 of the 5 samples; at most 0.375 pt off) and
+  trivially on the 11 one-line rows. The parser requires it for every row (within 1.5 pt of the
+  midpoint of the row's first and last line), so a stray note under a row (an offer tag, say)
+  is flagged instead of being read as part of the name.
 - Quantities: whole numbers of at least 1 (7/7). A fractional or zero quantity is flagged.
 - **`Total Value`** (5/5): `net cgst sgst total` over items and charges.
 
@@ -169,23 +170,36 @@ synthetic fixtures print the 4/5 form by default and the inline form in one fixt
 - Blocks: `Customer Name` / `Customer Details` / `Delivery Address` / `Name:` up to
   `State name and Place of Supply` / `HSN Code` / `Service Details`. Each removed block leaves a
   stub line holding only its start label, and its closing line is reduced to its end label.
-- **Per part:** each page with a table (merchant, platform) must open a customer block above its
-  table. If any part lacks one, the invoice gets `missing_field` and no snapshot is stored: a
-  block on page 2 says nothing about page 1.
-- **Header allow-list** (`HEADER_LINE_PATTERNS`): above each table only these whole lines
-  survive, besides the stubs: the titles (`Tax Invoice`, `ORIGINAL FOR RECIPIENT`, `Tax Invoice
-  on behalf of -`, the operator name), `Restaurant Name/Address/GSTIN/FSSAI`, `Invoice No`,
-  `Invoice Date`, with values constrained where possible (dates, 14-digit FSSAI, GSTIN shape).
-  Everything else is dropped unread: `Legal Entity Name` and its wrapped lines, the operator's
-  address and contact lines, and any customer line whose label drifted (`Customer:`,
-  `Recipient:`, `Legal Name:`, a customer label on the same line as `Invoice Date`). The two
-  free-text fields also refuse customer words (`customer`, `recipient`, `deliver to`, ...); a
-  restaurant name dropped that way is then a missing field.
-- Lines dropped anywhere (the only filter below the tables): `Legal Entity Name`,
-  instructions/notes, customer GSTIN, phone/email lines, any mobile number outside the exempt
-  order-ID form, any email address.
+- **Per part:** every page must be a part: exactly one table header, with a customer block
+  opened above it. Otherwise the invoice gets `missing_field` and no snapshot is stored: a block
+  on page 2 says nothing about page 1, and a page whose table header was reworded is not
+  quietly filtered away (it would otherwise read as a merchant-only invoice).
+- **Regions:** header (above the table header), table (down to its totals row, `Total Value` /
+  `Total`), footer (below). Outside the tables, unknown lines are dropped because they are
+  unknown, not because they are recognised (`labels.ALLOW_LIST`):
+  - **Header, fixed lines:** `Tax Invoice`, `ORIGINAL FOR RECIPIENT`, `Tax Invoice on behalf of
+    -`, the operator name.
+  - **Header fields:** `Restaurant Name` (one cell: single-spaced words, no colon, no customer
+    words), `Restaurant GSTIN` (the exact upper-case GSTIN format shared with `app.parsers.gst`,
+    or `UNREGISTERED`), `Restaurant FSSAI` (14 digits), `Invoice No`, `Invoice Date`. A field
+    printed with a value that does not fit is kept as a label-only stub and the parser flags
+    `missing_field` (never a silent `None`).
+  - **Footer:** amount in words (number words only), the two settled sentences in their exact
+    wording, the stray `₹` line, both reverse-charge lines, the Section 9(5) note, the
+    operator's name, PAN, CIN, GST and FSSAI (by shape), `Authorised/Authorized Signatory`, the
+    food-safety app lines and the terms URL line.
+  - **Dropped:** `Legal Entity Name` and its wrapped lines, the restaurant address, the
+    operator's address, contact and communication-address lines, `HSN Code` / `Service
+    Description` lines, and any line whose label drifted, above or below a table.
+  - **Two columns:** a line with a word gap over 10 pt (widest real gaps: 3.3 pt in the header,
+    7 pt in the footer) or a run of spaces never survives as is, so a customer name printed
+    beside a known field cannot ride along with it.
+- Lines dropped anywhere, tables included: `Legal Entity Name`, instructions/notes, customer
+  GSTIN, phone/email lines, any mobile number outside the exempt order-ID form, any email
+  address. Inside the tables the parser flags any line it cannot place.
 - Checked on all 5 real samples (and by the local-only `tests/real` PII test, which derives the
-  customer words at run time): the order ID survives on both pages, no word of the customer
+  personal words at run time from customer blocks, owner lines and every line outside the
+  tables that is not allow-listed): the order ID survives on both pages, no word of the customer
   name, delivery address, place of supply or legal entity name survives, and the layout
   fingerprint of the redacted document equals that of the original.
 

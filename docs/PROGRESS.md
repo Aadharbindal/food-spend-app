@@ -28,3 +28,10 @@
 - Rounding residuals become one derived `round_off` charge ("rounding (derived)"); `validate_arithmetic` is exact again.
 - Merchant state derived from the GSTIN state code (`app.parsers.gst`, official table). Parser version `zomato-invoice-2.1.0`.
 - Fixtures print the dominant real platform settled form (no ₹ inline); local-only real-file PII test in `tests/real`.
+
+## 2026-12-06 - Task 9R fix round 2 (re-review findings, ruling R20)
+- Redaction config is now an explicit `AllowList` (header lines, header fields, footer lines, two-column rule); the restaurant address is no longer kept.
+- A header field printed with an unfit value (malformed GSTIN, 13-digit FSSAI, "NA") becomes a label stub and is flagged `missing_field`; GSTIN format shared with `app.parsers.gst` (upper case only).
+- Every page must carry its table header and its own customer block (a reworded platform header is flagged, no snapshot).
+- Footer allow-list below each table; the operator communication address is dropped. Settled sentences match their exact printed wording.
+- Real-sample PII test also collects words from every non-allow-listed line and wrapped owner lines.
