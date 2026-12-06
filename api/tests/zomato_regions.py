@@ -11,6 +11,8 @@ from app.parsers.document import Page
 from app.parsers.zomato import labels
 
 _TABLE_HEADERS = (labels.MERCHANT_TABLE_HEADER, labels.PLATFORM_TABLE_HEADER)
+# A totals row: "Total Value" or "Total", then only plain amounts ("Total 12.00 1.08 1.08 14.16").
+_TOTALS_ROW = re.compile(r"Total(?: Value)?(?: \d[\d,]*(?:\.\d\d)?)+")
 _STUBS = (*labels.CUSTOMER_BLOCK_START, *labels.CUSTOMER_BLOCK_END)
 
 
@@ -21,15 +23,16 @@ class Region(Enum):
 
 
 def regions(page: Page) -> list[Region]:
-    """Header above the table header, table down to its totals row (both totals labels start
-    with "Total"), footer below."""
+    """Header above the table header, table down to its totals row (a "Total" label followed
+    only by amounts, so a wrapped item name starting with "Total" does not end it), footer
+    below."""
     found: list[Region] = []
     region = Region.HEADER
     for line in page.lines:
         if region is Region.HEADER and line.text in _TABLE_HEADERS:
             region = Region.TABLE
         found.append(region)
-        if region is Region.TABLE and line.text.startswith(labels.PLATFORM_TOTAL_LABEL):
+        if region is Region.TABLE and _TOTALS_ROW.fullmatch(line.text):
             region = Region.FOOTER
     return found
 
@@ -37,7 +40,8 @@ def regions(page: Page) -> list[Region]:
 def allow_listed(text: str, region: Region) -> bool:
     """Whether a line outside the tables is one the allow-lists keep as printed (or a stub)."""
     if region is Region.FOOTER:
-        return any(pattern.fullmatch(text) for pattern in labels.FOOTER_LINE_PATTERNS)
+        patterns = (*labels.FOOTER_LINE_PATTERNS, *labels.FIXED_FOOTER_LINE_PATTERNS)
+        return any(pattern.fullmatch(text) for pattern in patterns)
     if text in _STUBS or any(p.fullmatch(text) for p in labels.HEADER_LINE_PATTERNS):
         return True
     for field in labels.HEADER_FIELDS:

@@ -16,7 +16,8 @@ from app.parsers.zomato import labels
 from app.parsers.zomato.checks import ROW_TOTAL_SLACK
 from app.tools.expected import ExpectedInvoice
 
-MAX_FIXTURE_BYTES = 60_000
+# Uncompressed, with embedded font subsets; the realistic footer text (round 3) adds glyphs.
+MAX_FIXTURE_BYTES = 64_000
 
 
 def _pdf_path(name: str) -> Path:

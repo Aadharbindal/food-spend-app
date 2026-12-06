@@ -54,7 +54,8 @@ pdfmetrics.registerFont(
 )
 
 # Fake personal data: every fixture carries these, so PII-absence tests can search for them.
-CUSTOMER_NAME = "Test Customer"
+# Shares no word with any fake restaurant name (that would stub the name, see HeaderField).
+CUSTOMER_NAME = "Demo Person"
 CUSTOMER_ADDRESS = "1 Test Lane"
 CUSTOMER_INSTRUCTION = "Test instruction leave at door"  # users type landmarks into addresses
 CUSTOMER_PHONE = "9000000000"
@@ -526,16 +527,87 @@ def _draw_merchant_page(page: _Page, spec: SynthInvoice) -> None:
     top = _draw_merchant_rows(page, spec, 269.4)
     paid = format_amount(merchant_total(spec))
     sentences = [
-        "Amount (in words): as above, synthetic invoice",
+        f"Amount (in words): {amount_in_words(merchant_total(spec))}",
         f"Amount of INR {paid} settled digitally {_order_ref(spec, 'Order ID')}",
         "Supply attracts reverse charge : No",
+        *_SECTION_9_5_NOTE,
+        # Not a line of the real layout: the footer allow-list drops it unread.
         "Synthetic invoice for tests; every name and number on it is made up.",
     ]
     for index, text in enumerate(sentences):
         page.text(_M_FIELD_X, top + 7.5 + 16.5 * index, text)
     page.text(45, 695.3, f"For {_OPERATOR}")
-    page.text(45, 711.8, "Eternal PAN: AAAAA0000A")
+    for index, text in enumerate(_OPERATOR_IDS):
+        page.text(45, 711.8 + 8.3 * index, text)
     page.text(423, 751.5, "Authorised Signatory")
+    for index, text in enumerate(_LEGAL_NOTES):
+        page.text(45, 760 + 8.3 * index, text)
+
+
+# Fixed footer text in the shape of the real layout (operator identifiers are fake values).
+_SECTION_9_5_NOTE = (
+    "This invoice covers only those items for which Eternal issues the tax invoice on behalf of "
+    "the restaurant partner under Section 9(5) of the CGST Act, 2017. For",
+    "all other items, the invoice shall be issued by the restaurant partner directly.",
+)
+_OPERATOR_IDS = (
+    "Eternal PAN: AAAAA0000A",
+    "Eternal CIN: U00000AA0000AAA000000",
+    "Eternal GST : 08AAAAA0000A1Z0",
+    "Eternal FSSAI : 00000000000000",
+)
+_LEGAL_NOTES = (
+    "For food safety complaints and grievances, click here to access the food safety connect "
+    "app of FSSAI - IoS: Food Safety Connect App , Android:",
+    "Food Safety Connect App",
+    "Please refer to https://www.zomato.com/conditions for current version of full terms and "
+    "conditions which are incorporated in this invoice by reference.",
+)
+_ONES = [
+    "Zero",
+    "One",
+    "Two",
+    "Three",
+    "Four",
+    "Five",
+    "Six",
+    "Seven",
+    "Eight",
+    "Nine",
+    "Ten",
+    "Eleven",
+    "Twelve",
+    "Thirteen",
+    "Fourteen",
+    "Fifteen",
+    "Sixteen",
+    "Seventeen",
+    "Eighteen",
+    "Nineteen",
+]
+_TENS = ["_", "_", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"]
+# Indian grouping, largest first: (size, name).
+_SCALES = ((10_000_000, "Crore"), (100_000, "Lakh"), (1000, "Thousand"), (100, "Hundred"))
+
+
+def _number_in_words(number: int) -> str:
+    """ "One Lakh Twenty Three Thousand Four Hundred Fifty Six" (Indian grouping)."""
+    for size, name in _SCALES:
+        if number >= size:
+            head, rest = divmod(number, size)
+            tail = f" {_number_in_words(rest)}" if rest else ""
+            return f"{_number_in_words(head)} {name}{tail}"
+    if number < len(_ONES):
+        return _ONES[number]
+    tens, ones = divmod(number, 10)
+    return _TENS[tens] + (f" {_ONES[ones]}" if ones else "")
+
+
+def amount_in_words(paise: int) -> str:
+    """ "One Hundred Fifty One Rupees And Twenty Paisa Only", as printed under the table."""
+    rupees, fraction = divmod(paise, _PAISE_PER_RUPEE)
+    paisa = f" And {_number_in_words(fraction)} Paisa" if fraction else ""
+    return f"{_number_in_words(rupees)} Rupees{paisa} Only"
 
 
 def _draw_merchant_rows(page: _Page, spec: SynthInvoice, top: float) -> float:
@@ -649,17 +721,20 @@ def _draw_platform_page(page: _Page, spec: SynthInvoice) -> None:
 def _draw_platform_settled(page: _Page, top: float, spec: SynthInvoice) -> None:
     """ "Amount of [₹]14.16 settled ... against Order id ... dated ...". By default the ₹ is
     drawn 3.5 pt lower in the gap before the amount, so it is extracted as its own line, as in
-    most real samples."""
+    most real samples, leaving the real 7 pt gap between "of" and the amount."""
     paid = format_amount(platform_total(spec))
     tail = f"settled through digital mode/payment received {_order_ref(spec, 'Order id')}"
     if spec.rupee_inline:
         page.text(_P_X, top, f"Amount of ₹{paid} {tail}")
         return
-    lead = "Amount of "
-    rupee_x = _P_X + page.width(lead) + 0.5  # a little air before the glyph
-    page.text(_P_X, top, lead.strip())
-    page.text(rupee_x, top + 3.5, "₹")
-    page.text(rupee_x + page.width("₹"), top, f"{paid} {tail}")
+    lead = "Amount of"
+    amount_x = _P_X + page.width(lead) + _SETTLED_RUPEE_GAP
+    page.text(_P_X, top, lead)
+    page.text(amount_x - page.width("₹"), top + 3.5, "₹")
+    page.text(amount_x, top, f"{paid} {tail}")
+
+
+_SETTLED_RUPEE_GAP = 7.0  # pt, as measured on the real platform pages
 
 
 def _draw_platform_numbers(page: _Page, top: float, *amounts: int) -> None:

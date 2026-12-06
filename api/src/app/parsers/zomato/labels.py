@@ -12,6 +12,7 @@ from collections.abc import Mapping
 
 from app.parsers.gst import GSTIN_PATTERN
 from app.parsers.models import ChargeKind
+from app.parsers.money import PRINTED_AMOUNT
 from app.parsers.redaction import AllowList, HeaderField, RedactionLabels
 from app.parsers.timeutil import DatetimeFormat, Precision
 
@@ -20,8 +21,10 @@ __all__ = [
     "CHARGE_LABELS",
     "CUSTOMER_BLOCK_END",
     "CUSTOMER_BLOCK_START",
+    "CUSTOMER_NAME_LABELS",
     "DATETIME_FORMATS",
     "DISCOUNT_LABEL",
+    "FIXED_FOOTER_LINE_PATTERNS",
     "FOOTER_LINE_PATTERNS",
     "HEADER_FIELDS",
     "HEADER_LINE_PATTERNS",
@@ -81,9 +84,10 @@ UNREGISTERED_GSTIN = "UNREGISTERED"
 # "Amount of 14.16 settled through digital mode/payment received against Order id 8000000001
 # dated 2026-12-05." (platform; the ₹ sign is usually extracted as a line of its own, sometimes
 # inline as "₹14.16"). The only place the order ID is printed.
-# The two printed wordings exactly (any case), so no free text can ride along in the footer.
+# The two printed wordings exactly (any case), with an amount-shaped amount, so no free text can
+# ride along in the footer.
 SETTLED_PATTERN = re.compile(
-    r"Amount of (?:INR )?(?P<amount>[^\s:]+) settled "
+    rf"Amount of (?:INR )?(?P<amount>₹?{PRINTED_AMOUNT}) settled "
     r"(?:digitally|through digital mode/payment received) against Order ID "
     r"(?P<order_id>\d+) dated (?P<date>\d{4}-\d{2}-\d{2})\.",
     re.IGNORECASE,
@@ -124,14 +128,17 @@ LAYOUT_ANCHORS: tuple[str, ...] = (*MERCHANT_ANCHORS, *PLATFORM_ANCHORS)
 # with an end label; both become label-only stubs. Merchant page: "Customer Name:" ..
 # "Delivery Address:" (may wrap) .. "State name and Place of Supply" (the customer's state).
 # Platform page: "Customer Details", "Name: .. GSTIN: UNREGISTERED", "Delivery Address: ..
-# Place of Supply: ..", then "Service Details". Every part (page with a table) must open a block
-# above its table, or the invoice is flagged and no snapshot is kept.
+# Place of Supply: ..", then "Service Details". Every page must be a complete part (its table
+# header, a block opened above it, its totals row), or the invoice is flagged and no snapshot is
+# kept.
 CUSTOMER_BLOCK_START: tuple[str, ...] = (
     "Customer Name",
     "Customer Details",
     "Delivery Address",
     "Name:",
 )
+# The labels whose value is the customer's own name (merchant and platform page).
+CUSTOMER_NAME_LABELS: tuple[str, ...] = ("Customer Name", "Name:")
 # "HSN Code" closes the merchant block even if the place-of-supply line is ever missing.
 CUSTOMER_BLOCK_END: tuple[str, ...] = (
     "State name and Place of Supply",
@@ -144,7 +151,7 @@ CUSTOMER_BLOCK_END: tuple[str, ...] = (
 # wrapped lines, the restaurant address (the parser never reads it), the operator's address and
 # contact lines, and any customer line whose label drifted, above or below a table. Values are
 # constrained as tightly as the samples allow, and a line that reads as two columns (a word gap
-# over 10 pt; the widest real gaps are 3.3 pt above and 7 pt below the tables) never survives.
+# over 10 pt; the widest real gap above the tables is 3.3 pt) never survives.
 #
 # Header, fixed lines (whole line, any case):
 HEADER_LINE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
@@ -157,7 +164,11 @@ HEADER_LINE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     )
 )
 # The restaurant name is free text, so it is held to one cell: words joined by single spaces,
-# no colon (no second "Label:" on the line), and, as a last guard only, no customer words.
+# no colon (no second "Label:" on the line), and, as a last guard only, no customer words. As a
+# free-text field it is also stubbed when it shares a word with the customer's name or wraps
+# (see ``HeaderField``). A customer name joined at normal word spacing that shares no word with
+# the printed customer name still cannot be told from a longer restaurant name by text rules;
+# the schema therefore never publishes a name before several users report it (spec, merchants).
 _NO_CUSTOMER_WORDS = (
     r"(?!.*\b(?:customer|recipient|buyer|consignee|bill(?:ed)?\s+to|ship(?:ped)?\s+to"
     r"|deliver(?:y|ed)?\s+(?:to|address)|ordered\s+by|contact|user)\b)"
@@ -168,7 +179,11 @@ _ONE_CELL = r"[^\s:]+(?: [^\s:]+)*"
 # case-sensitively where the format is (a GSTIN is upper case, exactly as ``app.parsers.gst``
 # reads it); labels match in any case.
 HEADER_FIELDS: tuple[HeaderField, ...] = (
-    HeaderField(RESTAURANT_NAME_LABEL, re.compile(_NO_CUSTOMER_WORDS + _ONE_CELL, re.IGNORECASE)),
+    HeaderField(
+        RESTAURANT_NAME_LABEL,
+        re.compile(_NO_CUSTOMER_WORDS + _ONE_CELL, re.IGNORECASE),
+        free_text=True,
+    ),
     HeaderField(
         RESTAURANT_GSTIN_LABEL, re.compile(rf"{GSTIN_PATTERN.pattern}|{UNREGISTERED_GSTIN}")
     ),
@@ -184,10 +199,14 @@ _AMOUNT_WORDS = (
     r"|Fifteen|Sixteen|Seventeen|Eighteen|Nineteen|Twenty|Thirty|Forty|Fifty|Sixty|Seventy"
     r"|Eighty|Ninety|Hundred|Thousand|Lakhs?|Crores?|Rupees?|And|Paisa)"
 )
-FOOTER_LINE_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(rf"Amount \(in words\): (?:{_AMOUNT_WORDS} )+Only"),
+# Fixed wording with only shaped slots: exempt from the word-gap rule (see ``AllowList``). Real
+# platform settled lines show a 7 pt gap where the rupee sign was extracted onto its own line.
+FIXED_FOOTER_LINE_PATTERNS: tuple[re.Pattern[str], ...] = (
     SETTLED_PATTERN,
     re.compile(r"₹"),  # the platform settled line's rupee sign, extracted on a line of its own
+)
+FOOTER_LINE_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(rf"Amount \(in words\): (?:{_AMOUNT_WORDS} )+Only"),
     re.compile(r"Supply attracts reverse charge : (?:No|Yes)"),
     re.compile(r"Tax is not payable on reverse charge basis"),
     re.compile(
@@ -219,6 +238,8 @@ ALLOW_LIST = AllowList(
     header_lines=HEADER_LINE_PATTERNS,
     header_fields=HEADER_FIELDS,
     footer_lines=FOOTER_LINE_PATTERNS,
+    fixed_footer_lines=FIXED_FOOTER_LINE_PATTERNS,
+    customer_name_labels=CUSTOMER_NAME_LABELS,
 )
 
 # Whole lines dropped wherever they appear: free-text instructions, the restaurant owner's

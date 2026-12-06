@@ -28,6 +28,7 @@ INVOICE_LINES = [
     "1 x Dum Biryani 250 0.00 250.00",
     "Instructions: no onions please",
     "Item(s) Total 250.00",
+    "Total Value 262.50",
     "Amount of INR 262.50 settled digitally against Order ID 8123456789 dated 2026-12-05.",
 ]
 # The real platform-page order: the block runs from "Customer Details" to "Service Details".
@@ -39,6 +40,7 @@ PLATFORM_LINES = [
     "Sample City",
     "Service Details",
     labels.PLATFORM_TABLE_HEADER,
+    "Total 14.16",
     "Amount of 14.16 settled through digital mode/payment received against Order id 8123456789 "
     "dated 2026-12-05.",
 ]
@@ -128,6 +130,20 @@ def test_settled_pattern(line: str, amount: str, order_id: str) -> None:
     assert (match["amount"], match["order_id"], match["date"]) == (amount, order_id, "2026-12-05")
 
 
+@pytest.mark.parametrize("amount", ["1,234.50", "₹14.16", "189"])
+def test_settled_pattern_accepts_printed_amounts(amount: str) -> None:
+    line = f"Amount of INR {amount} settled digitally against Order ID 8123456789 dated 2026-12-05."
+    match = labels.SETTLED_PATTERN.fullmatch(line)
+    assert match is not None
+    assert match["amount"] == amount
+
+
+@pytest.mark.parametrize("amount", ["Demo", "14.1", "1.2.3", "₹", "14.16x", "INR"])
+def test_settled_pattern_rejects_anything_but_an_amount(amount: str) -> None:
+    line = f"Amount of INR {amount} settled digitally against Order ID 8123456789 dated 2026-12-05."
+    assert labels.SETTLED_PATTERN.fullmatch(line) is None
+
+
 @pytest.mark.parametrize(
     ("text", "expected", "precision"),
     [
@@ -162,8 +178,10 @@ def test_redaction_drops_customer_block_and_instructions_only(lines: list[str]) 
         assert business in kept or business not in "\n".join(lines)
 
 
-def test_fingerprint_survives_redaction() -> None:
-    doc = load_document(build_simple_pdf([*INVOICE_LINES, *PLATFORM_LINES]))
+@pytest.mark.parametrize("lines", [INVOICE_LINES, PLATFORM_LINES], ids=["merchant", "platform"])
+def test_fingerprint_survives_redaction(lines: list[str]) -> None:
+    """One part per page, as printed (a second table below a totals row would be footer)."""
+    doc = load_document(build_simple_pdf(lines))
     redacted = redact_document(doc, labels.REDACTION_LABELS)
     anchors = labels.LAYOUT_ANCHORS
     assert layout_fingerprint(doc, anchors) == layout_fingerprint(redacted, anchors)
@@ -179,7 +197,15 @@ def redact_lines(lines: list[str]) -> str:
 def test_customer_block_labels_are_case_insensitive(start: str) -> None:
     doc = load_document(
         build_simple_pdf(
-            ["Tax Invoice", start, "Ravi K", "Flat 4 Sample Road", "HSN Code: 1", BELOW_TABLE[-1]]
+            [
+                "Tax Invoice",
+                start,
+                "Ravi K",
+                "Flat 4 Sample Road",
+                "HSN Code: 1",
+                BELOW_TABLE[-1],
+                "Total Value 1.00",
+            ]
         )
     )
     kept = redact_document(doc, labels.REDACTION_LABELS).text

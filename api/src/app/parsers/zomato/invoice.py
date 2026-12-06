@@ -18,8 +18,9 @@ snapshot, so customer data cannot reach the invoice and re-parsing a snapshot gi
 invoice by construction. Outside the tables only allow-listed lines survive redaction. A page
 without its table header or without a customer-block label above it cannot prove redaction
 worked there; the document is parsed but flagged ``missing_field`` (and the pipeline keeps no
-snapshot). So is a header field printed with a value that does not fit (e.g. a malformed
-GSTIN), which redaction reduces to its label.
+snapshot). So is a page whose totals row drifted, a header field printed with a value that
+does not fit (e.g. a malformed GSTIN) or a restaurant name that wraps or shares a word with the
+customer's name (redaction reduces those to their label), and a missing GSTIN or FSSAI line.
 
 Nothing is guessed. A missing or unreadable value adds ``missing_field`` (the value is ``None``
 or the row is left out), an unmapped charge label is kept as ``other`` and adds
@@ -75,7 +76,7 @@ from app.parsers.zomato.tables import (
 
 __all__ = ["KNOWN_FINGERPRINTS", "PARSER_VERSION", "ROUND_OFF_LABEL", "ZomatoInvoiceParser"]
 
-PARSER_VERSION = "zomato-invoice-2.1.0"
+PARSER_VERSION = "zomato-invoice-2.2.0"
 
 # Layouts accepted without review: anchors + PDF producer + page sizes, so no personal data by
 # construction (see fingerprint.py). The real fingerprint is derived from 5 real samples (all
@@ -299,11 +300,21 @@ def _read(parts: _Parts) -> _Reading:
             or order_id is None
             or ordered_at is None
             or merchant is None
+            or not _ids_printed(parts.before_merchant_table)
             or grand_total is None
             or not items
             or not tables_readable
         ),
         arithmetic_ok=arithmetic_ok,
+    )
+
+
+def _ids_printed(lines: Sequence[Line]) -> bool:
+    """Whether the restaurant's GSTIN line (a GSTIN or "UNREGISTERED") and FSSAI line were both
+    printed and readable, as on every real sample. A missing one is never guessed."""
+    return all(
+        _field(lines, label)
+        for label in (labels.RESTAURANT_GSTIN_LABEL, labels.RESTAURANT_FSSAI_LABEL)
     )
 
 
@@ -398,8 +409,8 @@ def _merchant(lines: Sequence[Line]) -> Merchant | None:
     if not name:
         return None
     printed_gstin = _first_token(lines, labels.RESTAURANT_GSTIN_LABEL)
-    unregistered = printed_gstin is None or printed_gstin.upper() == labels.UNREGISTERED_GSTIN
-    gstin = None if unregistered else printed_gstin
+    # A missing GSTIN line is not "UNREGISTERED": ``_read`` flags it (``_ids_printed``).
+    gstin = None if printed_gstin in (None, labels.UNREGISTERED_GSTIN) else printed_gstin
     return Merchant(
         name_raw=name,
         gstin=gstin,

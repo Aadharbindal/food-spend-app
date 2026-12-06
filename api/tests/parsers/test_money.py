@@ -1,6 +1,8 @@
+import re
+
 import pytest
 
-from app.parsers.money import MoneyParseError, parse_money
+from app.parsers.money import PRINTED_AMOUNT, MoneyParseError, parse_money
 
 
 @pytest.mark.parametrize(
@@ -38,3 +40,14 @@ def test_parse_money_rejects(text: str) -> None:
 
 def test_parse_money_never_uses_float() -> None:
     assert parse_money("0.29") == 29  # float would give 28.999...
+
+
+@pytest.mark.parametrize("text", ["14.16", "1,234.50", "1,23,456.00", "189", "0.99"])
+def test_printed_amount_shape_matches_plain_amounts(text: str) -> None:
+    assert re.fullmatch(PRINTED_AMOUNT, text)
+    assert parse_money(text) >= 0
+
+
+@pytest.mark.parametrize("text", ["14.1", "14.161", "-1.00", "₹1.00", "1.2.3", "abc", ""])
+def test_printed_amount_shape_rejects_anything_else(text: str) -> None:
+    assert re.fullmatch(PRINTED_AMOUNT, text) is None

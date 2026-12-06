@@ -3,7 +3,7 @@
 import re
 from decimal import ROUND_HALF_UP, Decimal
 
-__all__ = ["MoneyParseError", "parse_money", "parse_money_or_none"]
+__all__ = ["PRINTED_AMOUNT", "MoneyParseError", "parse_money", "parse_money_or_none"]
 
 PAISE_PER_RUPEE = 100
 
@@ -22,6 +22,10 @@ _CURRENCY_MARKER = r"(?:₹|Rs\.?|INR)"
 _STRAY_GLYPH = r"[^\w\s().,+\-]"
 # Plain (1234), Western (1,234,567) or Indian (1,23,456) digit grouping.
 _RUPEES = r"\d{1,3}(?:,\d{2,3})*|\d+"
+# A plain printed amount as an invoice shows it in a sentence or a totals row: digits with
+# optional grouping and exactly two decimals if any ("14.16", "1,234.50", "189"). No sign and
+# no currency marker; a regex fragment for callers that match whole lines.
+PRINTED_AMOUNT = rf"(?:{_RUPEES})(?:\.\d{{2}})?"
 
 _AMOUNT = re.compile(
     rf"""

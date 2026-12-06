@@ -35,6 +35,7 @@ from app.parsers.models import (
     TaxComponent,
 )
 from app.parsers.pipeline import ErrorCode, ParseOutcome, parse_document
+from app.parsers.redaction import redact_document
 from app.parsers.registry import default_registry
 from app.parsers.sandbox import parse_pdf_sandboxed
 from app.parsers.validation import compute_confidence
@@ -505,11 +506,17 @@ def test_missing_values_are_none_not_stand_ins() -> None:
     assert invoice_after(SINGLE, drop("Restaurant Name")).merchant is None
 
 
-def test_missing_gstin_and_fssai_are_none_and_not_flagged() -> None:
-    invoice = invoice_after(SINGLE, chain(drop("Restaurant GSTIN"), drop("Restaurant FSSAI")))
+@pytest.mark.parametrize("label", ["Restaurant GSTIN", "Restaurant FSSAI"])
+def test_missing_gstin_or_fssai_line_is_flagged(label: str) -> None:
+    """Every real sample prints both lines; a missing one is never guessed, and a missing
+    GSTIN is not read as "UNREGISTERED" (no state is derived either)."""
+    invoice = invoice_after(SINGLE, drop(label))
+    assert invoice.review_reasons == [ReviewReason.MISSING_FIELD]
     assert invoice.merchant is not None
-    assert (invoice.merchant.gstin, invoice.merchant.fssai) == (None, None)
-    assert invoice.review_reasons == []
+    if label == "Restaurant GSTIN":
+        assert (invoice.merchant.gstin, invoice.merchant.state) == (None, None)
+    else:
+        assert invoice.merchant.fssai is None
 
 
 def test_stray_line_above_the_first_item_is_flagged_not_glued() -> None:
@@ -996,3 +1003,180 @@ def test_unknown_footer_lines_are_dropped(edit: LineEdit) -> None:
     assert outcome.snapshot is not None
     assert_no_fake_pii(outcome)
     assert outcome.snapshot.text.count(SETTLED) == 2  # the parser still reads both sentences
+
+
+# --- Fix round 3: customer words on the name line, totals rows, footers ------------------------
+
+
+@pytest.mark.parametrize("gap", [2.1, 7.0, 9.9])
+@pytest.mark.parametrize("column", [CUSTOMER_NAME, "Person", "DEMO"])
+def test_customer_name_words_joined_to_the_restaurant_name_are_caught(
+    column: str, gap: float
+) -> None:
+    """Ruling R21(2): at normal word spacing a customer name looks like a longer restaurant
+    name; one that shares a word with the printed customer name is stubbed and flagged."""
+    outcome = outcome_after(SINGLE, with_second_column(KITCHEN, column, gap=gap))
+    assert outcome.invoice is not None
+    assert outcome.invoice.merchant is None
+    assert ReviewReason.MISSING_FIELD in outcome.invoice.review_reasons
+    assert outcome.snapshot is not None
+    assert "Restaurant Name" in outcome.snapshot.text.splitlines()
+    assert column.casefold() not in outcome.model_dump_json().casefold()
+
+
+def test_unrelated_word_joined_to_the_restaurant_name_is_read_as_part_of_it() -> None:
+    """The residual of N1 that no text rule can close (ruling R21): such a name is read as
+    printed, which is why the schema publishes a shared name only once several users report it
+    (spec, ``merchants``)."""
+    invoice = invoice_after(SINGLE, with_second_column(KITCHEN, "Express", gap=2.1))
+    assert invoice.merchant is not None
+    assert invoice.merchant.name_raw == "Test Kitchen Express"
+
+
+def test_wrapped_restaurant_name_is_flagged_not_cut_short() -> None:
+    outcome = outcome_after(SINGLE, insert_after(KITCHEN, "And Sons", dy=4, x0=FIELD_X0))
+    assert outcome.invoice is not None
+    assert outcome.invoice.merchant is None
+    assert ReviewReason.MISSING_FIELD in outcome.invoice.review_reasons
+    assert outcome.snapshot is not None
+    assert "And Sons" not in outcome.snapshot.text
+
+
+BILLED_BELOW_PLATFORM = insert_after(
+    SETTLED, f"Billed to {CUSTOMER_NAME}", dy=30, x0=FIELD_X0, page=2
+)
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        pytest.param(
+            chain(
+                relabel("Total Value", "Net Total Value", page=1),
+                insert_after("Supply attracts", f"Deliver to {CUSTOMER_NAME}", dy=12, x0=43),
+            ),
+            id="merchant-totals-label",
+        ),
+        pytest.param(
+            chain(relabel("Total ", "Grand Total ", page=2), BILLED_BELOW_PLATFORM),
+            id="platform-totals-label",
+        ),
+        pytest.param(chain(drop("Total ", page=2), BILLED_BELOW_PLATFORM), id="no-totals-row"),
+    ],
+)
+def test_drifted_totals_row_is_flagged_and_not_stored(edit: LineEdit) -> None:
+    """Reviewer finding B1: without its totals row a page has no footer, so its footer lines
+    would pass as table lines; such a page is flagged and no snapshot is kept."""
+    outcome = outcome_after(SINGLE, edit)
+    assert outcome.invoice is not None
+    assert ReviewReason.MISSING_FIELD in outcome.invoice.review_reasons
+    assert outcome.snapshot is None
+    assert_no_fake_pii(outcome)
+
+
+def test_wrapped_item_line_starting_with_total_does_not_end_the_table() -> None:
+    """Reviewer finding B2: only a totals-shaped row ends the table."""
+    edit = insert_after("1 x", "Total Feast", dy=6)
+    page = redact_document(edit_lines(SINGLE, edit), labels.REDACTION_LABELS).pages[0]
+    found = dict(zip((line.text for line in page.lines), regions(page), strict=True))
+    assert found["Total Feast"] is Region.TABLE
+    outcome = outcome_after(SINGLE, edit)
+    assert outcome.invoice is not None
+    assert ReviewReason.NEW_FINGERPRINT not in outcome.invoice.review_reasons
+    assert outcome.invoice.grand_total == invoice_of(SINGLE).grand_total
+    assert outcome.snapshot is not None
+    assert outcome.snapshot.text.count(SETTLED) == 2
+
+
+def settled_amount_as(text: str) -> LineEdit:
+    """Rewrite the merchant settled sentence's amount (the word after "INR") as ``text``."""
+
+    def edit(number: int, lines: list[Line]) -> list[Line]:
+        out: list[Line] = []
+        for line in lines:
+            if number == 1 and line.text.startswith(SETTLED):
+                words = list(line.words)
+                at = [w.text for w in words].index("INR") + 1
+                words[at] = replace(words[at], text=text)
+                line = replace(line, words=tuple(words), text=" ".join(w.text for w in words))
+            out.append(line)
+        return out
+
+    return edit
+
+
+@pytest.mark.parametrize("amount", ["Demo", "1.2.3", "12,34x"])
+def test_settled_sentence_needs_an_amount_shaped_amount(amount: str) -> None:
+    """Reviewer finding O4: the amount slot cannot carry free text into the snapshot."""
+    outcome = outcome_after(SINGLE, settled_amount_as(amount))
+    assert outcome.invoice is not None
+    assert ReviewReason.MISSING_FIELD in outcome.invoice.review_reasons
+    assert outcome.snapshot is not None
+    assert amount not in outcome.snapshot.text
+    assert outcome.snapshot.text.count(SETTLED) == 1
+
+
+def widen_platform_settled(dx: float) -> LineEdit:
+    """Move the platform settled sentence's words after "Amount of" ``dx`` points right."""
+
+    def edit(number: int, lines: list[Line]) -> list[Line]:
+        if number != 2:
+            return lines
+        out: list[Line] = []
+        for line in lines:
+            if line.text.startswith(SETTLED):
+                moved = [replace(w, x0=w.x0 + dx, x1=w.x1 + dx) for w in line.words[2:]]
+                line = replace(line, words=(*line.words[:2], *moved))
+            out.append(line)
+        return out
+
+    return edit
+
+
+def test_fixed_footer_line_is_kept_whatever_the_gap_left_by_the_rupee_sign() -> None:
+    """Reviewer finding B3: a fully fixed sentence cannot hold a second column (it must match
+    whole), so a wider gap where the rupee sign was is not a reason to drop it."""
+    outcome = outcome_after(SINGLE, widen_platform_settled(6.0))
+    assert outcome.status == "parsed"
+    assert outcome.snapshot is not None
+    assert outcome.snapshot.text.count(SETTLED) == 2
+
+
+# The widest word gap on any allow-listed line of the 5 real samples: the platform settled
+# sentence, where the rupee sign is extracted onto a line of its own (3.3 pt above the tables).
+REAL_MAX_WORD_GAP_PT = 7.0
+
+
+def widest_gap(line: Line) -> float:
+    pairs = zip(line.words, line.words[1:], strict=False)
+    return max((right.x0 - left.x1 for left, right in pairs), default=0.0)
+
+
+@pytest.mark.parametrize("name", FIXTURES)
+def test_fixture_word_gaps_stay_within_the_real_maximum(name: str) -> None:
+    """Fixtures must not hide behaviour the real layout would trigger (finding B3)."""
+    for page in extracted(name).pages:
+        for line, region in zip(page.lines, regions(page), strict=True):
+            if region is not Region.TABLE and allow_listed(line.text, region):
+                assert widest_gap(line) <= REAL_MAX_WORD_GAP_PT + 0.5, line.text
+
+
+def test_fixture_platform_settled_line_has_the_real_rupee_gap() -> None:
+    page = extracted(SINGLE).pages[1]
+    settled = next(line for line in page.lines if line.text.startswith(SETTLED))
+    assert widest_gap(settled) == pytest.approx(REAL_MAX_WORD_GAP_PT, abs=0.05)
+
+
+def test_fixtures_print_and_keep_every_footer_line_of_the_real_layout() -> None:
+    """Reviewer finding O3: CI covers every footer pattern on a rendered PDF, not only on
+    hand-typed strings."""
+    patterns = (*labels.FOOTER_LINE_PATTERNS, *labels.FIXED_FOOTER_LINE_PATTERNS)
+    kept: set[str] = set()
+    for name in FIXTURES:
+        snapshot = outcome_of(name).snapshot
+        assert snapshot is not None
+        for page in snapshot.pages:
+            for line, region in zip(page.lines, regions(page), strict=True):
+                if region is Region.FOOTER:
+                    kept |= {p.pattern for p in patterns if p.fullmatch(line.text)}
+    assert kept == {p.pattern for p in patterns}

@@ -166,8 +166,13 @@ ALLOW_LIST = RedactionLabels(
         table_headers=(TABLE,),
         table_end_labels=("Total",),
         header_lines=(re.compile(r"Tax Invoice"),),
-        header_fields=(HeaderField("Shop GSTIN", re.compile(r"[0-9A-Z]{15}")),),
+        header_fields=(
+            HeaderField("Shop GSTIN", re.compile(r"[0-9A-Z]{15}")),
+            HeaderField("Shop Name", re.compile(r"[^:]+"), free_text=True),
+        ),
         footer_lines=(re.compile(r"Thank you"), re.compile(r"Paid in full")),
+        fixed_footer_lines=(re.compile(r"Paid 1\.00 for order 8000000001\."),),
+        customer_name_labels=("Customer Name",),
     ),
 )
 
@@ -269,18 +274,44 @@ def test_allow_list_lines_match_whole_lines_only() -> None:
     assert redact_document(doc, ALLOW_LIST).text == TABLE
 
 
-def test_table_without_its_totals_row_runs_to_the_end_of_the_page() -> None:
+def test_page_without_its_totals_row_is_not_verified() -> None:
+    """Without a totals row the table runs to the page end, so the footer would bypass the
+    footer allow-list: the page must fail verification (no snapshot is kept)."""
     doc = make_document(["Customer Name: A", "Place of Supply", TABLE, "row", "Billed to B"])
-    assert redact_document(doc, ALLOW_LIST).text.endswith("row\nBilled to B")
+    assert not redaction_verified(doc, ALLOW_LIST)
+    drifted = make_document(
+        ["Customer Name: A", "Place of Supply", TABLE, "row", "Grand Total 1.00", "Billed to B"]
+    )
+    assert not redaction_verified(drifted, ALLOW_LIST)
+
+
+def test_page_with_two_totals_rows_is_not_verified() -> None:
+    doc = make_document(
+        ["Customer Name: A", "Place of Supply", TABLE, "Total 1.00", "x", "Total 2.00"]
+    )
+    assert not redaction_verified(doc, ALLOW_LIST)
+
+
+@pytest.mark.parametrize("line", ["Total Feast", "Total Feast 120.00", "Total 1.00 extra", "Total"])
+def test_only_a_totals_shaped_row_ends_the_table(line: str) -> None:
+    """A wrapped item name starting with "Total" is still a table line."""
+    doc = make_document(
+        ["Customer Name: A", "Place of Supply", TABLE, line, "Total 1,250.00 2.50", "Thank you"]
+    )
+    redacted = redact_document(doc, ALLOW_LIST)
+    assert redacted.text.splitlines()[3:] == [line, "Total 1,250.00 2.50", "Thank you"]
+    assert redaction_verified(doc, ALLOW_LIST)
 
 
 def test_every_part_needs_its_own_block_start() -> None:
     """A block on page 2 says nothing about page 1."""
     both = make_document(
-        ["Customer Name: A", "Place of Supply", TABLE], ["Customer Name: B", TABLE]
+        ["Customer Name: A", "Place of Supply", TABLE, "Total 1.00"],
+        ["Customer Name: B", TABLE, "Total 1.00"],
     )
     page_one_drifted = make_document(
-        ["Customer: A", TABLE], ["Customer Name: B", "Place of Supply", TABLE]
+        ["Customer: A", TABLE, "Total 1.00"],
+        ["Customer Name: B", "Place of Supply", TABLE, "Total 1.00"],
     )
     assert redaction_verified(both, ALLOW_LIST)
     assert not redaction_verified(page_one_drifted, ALLOW_LIST)
@@ -288,12 +319,14 @@ def test_every_part_needs_its_own_block_start() -> None:
 
 def test_page_without_a_table_header_is_not_verified() -> None:
     """A page whose table header drifted would otherwise be filtered away unnoticed."""
-    doc = make_document(["Customer Name: A", "Place of Supply", TABLE], ["Customer Name: B"])
+    doc = make_document(
+        ["Customer Name: A", "Place of Supply", TABLE, "Total 1.00"], ["Customer Name: B"]
+    )
     assert not redaction_verified(doc, ALLOW_LIST)
 
 
 def test_block_start_below_the_table_does_not_verify_a_part() -> None:
-    doc = make_document([TABLE, "Customer Name: A"])
+    doc = make_document([TABLE, "Customer Name: A", "Total 1.00"])
     assert not redaction_verified(doc, ALLOW_LIST)
 
 
@@ -303,5 +336,66 @@ def test_document_without_pages_or_tables_is_not_verified() -> None:
 
 
 def test_page_with_two_table_headers_is_not_verified() -> None:
-    doc = make_document(["Customer Name: A", "Place of Supply", TABLE, "x", TABLE])
+    doc = make_document(["Customer Name: A", "Place of Supply", TABLE, "Total 1.00", TABLE])
     assert not redaction_verified(doc, ALLOW_LIST)
+
+
+# --- Free-text fields and fixed footer lines -------------------------------------------------
+
+VALID_PART = ["Customer Name: Ravi Kumar", "Place of Supply"]
+
+
+@pytest.mark.parametrize(
+    "line", ["Shop Name: Spice Hub Ravi", "Shop Name: KUMAR Foods", "Shop Name: Spice ravi Hub"]
+)
+def test_free_text_field_sharing_a_customer_name_word_becomes_a_stub(line: str) -> None:
+    """A customer name joined at normal word spacing looks like a longer shop name; one that
+    shares a 3+ character word with the printed customer name is caught."""
+    doc = make_document([line, *VALID_PART, TABLE, "Total 1.00"])
+    redacted = redact_document(doc, ALLOW_LIST)
+    assert redacted.text.splitlines()[0] == "Shop Name"
+    assert "Ravi" not in redacted.to_json() and "Kumar" not in redacted.to_json().title()
+    assert redact_document(redacted, ALLOW_LIST) == redacted
+
+
+def test_free_text_field_sharing_only_short_words_is_kept() -> None:
+    doc = make_document(["Customer Name: Al Ng", "Place of Supply", "Shop Name: Al Ng Cafe", TABLE])
+    assert "Shop Name: Al Ng Cafe" in redact_document(doc, ALLOW_LIST).text
+
+
+@pytest.mark.parametrize("below", ["and Sons", "Annexe 2"])
+def test_free_text_field_followed_by_a_continuation_becomes_a_stub(below: str) -> None:
+    """A wrapped value would otherwise be cut short without notice."""
+    doc = make_document(["Shop Name: Spice", below, *VALID_PART, TABLE, "Total 1.00"])
+    redacted = redact_document(doc, ALLOW_LIST)
+    assert redacted.text.splitlines()[:2] == ["Shop Name", "Customer Name"]
+    assert redact_document(redacted, ALLOW_LIST) == redacted
+
+
+@pytest.mark.parametrize(
+    "below", ["Shop GSTIN: 08ABCDE1234F1Z5", "Owner: A", "Tax Invoice", "Customer Name: Ravi K"]
+)
+def test_free_text_field_followed_by_a_labelled_or_known_line_is_kept(below: str) -> None:
+    doc = make_document(["Shop Name: Spice Hub", below, *VALID_PART, TABLE, "Total 1.00"])
+    assert redact_document(doc, ALLOW_LIST).text.splitlines()[0] == "Shop Name: Spice Hub"
+
+
+def test_free_text_field_on_the_last_header_line_is_kept() -> None:
+    doc = make_document([*VALID_PART, "Shop Name: Spice Hub", TABLE, "Total 1.00"])
+    assert "Shop Name: Spice Hub" in redact_document(doc, ALLOW_LIST).text
+
+
+def test_fixed_footer_line_is_kept_whatever_its_word_spacing() -> None:
+    """A fully fixed line cannot carry a second column (fullmatch), so a wide gap where a glyph
+    was extracted onto its own line does not drop it; any extra word still does."""
+    doc = placed_document(
+        ("Customer Name: A", 2.0),
+        ("Place of Supply", 2.0),
+        (TABLE, 2.0),
+        ("Total 1.00", 30.0),
+        ("Paid 1.00 for order 8000000001.", 12.0),
+        ("Paid 1.00 for order 8000000001. Ravi", 2.0),
+    )
+    kept = redact_document(doc, ALLOW_LIST).text.splitlines()
+    assert kept[-1] == "Paid 1.00 for order 8000000001."
+    assert "Ravi" not in redact_document(doc, ALLOW_LIST).text
