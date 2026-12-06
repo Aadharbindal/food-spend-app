@@ -1,8 +1,12 @@
 """Tests for parser selection in the registry."""
 
 from app.parsers.base import Detection, InvoiceParser
-from app.parsers.models import DocKind, Platform
+from app.parsers.document import ExtractedDocument
+from app.parsers.models import DocKind, ParsedInvoice, Platform
+from app.parsers.redaction import RedactionLabels
 from app.parsers.registry import DETECTION_THRESHOLD, ParserRegistry, default_registry
+
+EMPTY_DOCUMENT = ExtractedDocument(pages=(), producer=None)
 
 
 class FakeParser:
@@ -13,13 +17,13 @@ class FakeParser:
     def __init__(self, score: float) -> None:
         self._score = score
 
-    def detect(self, doc: object) -> Detection:
+    def detect(self, doc: ExtractedDocument) -> Detection:
         return Detection(score=self._score, doc_kind=DocKind.UNKNOWN)
 
-    def parse(self, doc: object) -> object:
+    def parse(self, doc: ExtractedDocument) -> ParsedInvoice:
         raise NotImplementedError
 
-    def redaction_labels(self) -> object:
+    def redaction_labels(self) -> RedactionLabels:
         raise NotImplementedError
 
 
@@ -27,12 +31,12 @@ def registry_of(*scores: float) -> tuple[ParserRegistry, list[FakeParser]]:
     registry = ParserRegistry()
     parsers = [FakeParser(score) for score in scores]
     for parser in parsers:
-        registry.register(parser)  # pyright: ignore[reportArgumentType]
+        registry.register(parser)
     return registry, parsers
 
 
 def select_parser(registry: ParserRegistry) -> InvoiceParser | None:
-    selected = registry.select(object())  # pyright: ignore[reportArgumentType]
+    selected = registry.select(EMPTY_DOCUMENT)
     return None if selected is None else selected[0]
 
 
@@ -43,7 +47,7 @@ def test_registry_picks_highest_score() -> None:
 
 def test_registry_returns_detection_with_parser() -> None:
     registry, _ = registry_of(0.9)
-    selected = registry.select(object())  # pyright: ignore[reportArgumentType]
+    selected = registry.select(EMPTY_DOCUMENT)
     assert selected is not None
     assert selected[1].score == 0.9
 
