@@ -60,6 +60,8 @@ def test_real_samples_match_golden() -> None:
 _LABEL_WORDS = {"customer", "name", "details", "delivery", "address", "gstin", "unregistered"}
 _LABEL_WORDS |= {"state", "and", "place", "of", "supply", "legal", "entity"}
 _OWNER_LABEL = "legal entity name"
+_NAME_LABEL = "restaurant name"
+_ADDRESS_LABEL = "restaurant address"
 
 
 def _is_personal(line: Line, region: Region, in_block: bool, after_owner: bool) -> bool:
@@ -81,14 +83,18 @@ def personal_tokens(doc: ExtractedDocument) -> set[str]:
     Derived at run time, never written down. Three independent sources (see ``_is_personal``):
     customer blocks (from a start label through the end label, whose value is the customer's
     state), the owner's name and its wrapped lines, and every line outside the tables that is
-    not allow-listed. Words also printed on a kept line (a city in the restaurant name, say)
-    cannot prove a leak and are left out, and so are short numbers (a house number would match
-    amounts and quantities); 6+ digits stay (PIN codes, phone numbers).
+    not allow-listed. Words also printed on a kept line cannot prove a leak and are left out,
+    except the restaurant name's: that line is where a customer name joined at normal word
+    spacing would sit, so its words never excuse a token, unless they also appear in the
+    restaurant's own address (a locality in both). Short numbers are left out too (a house
+    number would match amounts and quantities); 6+ digits stay (PIN codes, phone numbers).
     """
     starts = tuple(s.casefold() for s in labels.CUSTOMER_BLOCK_START)
     ends = tuple(e.casefold() for e in labels.CUSTOMER_BLOCK_END)
     personal: set[str] = set()
     elsewhere: set[str] = set()
+    name_words: set[str] = set()
+    address_words: set[str] = set()
     in_block = after_owner = False
     for page in doc.pages:
         for line, region in zip(page.lines, regions(page), strict=True):
@@ -102,10 +108,15 @@ def personal_tokens(doc: ExtractedDocument) -> set[str]:
                 in_block = False
             elif _is_personal(line, region, in_block, after_owner):
                 personal |= _words(text)
+            elif text.startswith(_NAME_LABEL):
+                elsewhere |= _words(_NAME_LABEL)
+                name_words |= _words(text[len(_NAME_LABEL) :])
             else:
                 elsewhere |= _words(text)
+            if text.startswith(_ADDRESS_LABEL):
+                address_words |= _words(text[len(_ADDRESS_LABEL) :])
             after_owner = text.startswith(_OWNER_LABEL) or (after_owner and ":" not in text)
-    candidates = personal - elsewhere - _LABEL_WORDS
+    candidates = personal - elsewhere - (name_words & address_words) - _LABEL_WORDS
     return {token for token in candidates if not token.isdigit() or len(token) >= 6}
 
 
