@@ -51,7 +51,7 @@
     {
       "kind": "tax",
       "label_raw": "CGST @ 2.5%",
-      "amount": 2125,
+      "amount": 2163,
       "tax_component": "cgst",
       "tax_rate_bp": 250,
       "taxed_charge_kind": null,
@@ -60,14 +60,14 @@
     {
       "kind": "tax",
       "label_raw": "SGST @ 2.5%",
-      "amount": 2125,
+      "amount": 2163,
       "tax_component": "sgst",
       "tax_rate_bp": 250,
       "taxed_charge_kind": null,
       "discount_funder": null
     }
   ],
-  "grand_total": 90750,
+  "grand_total": 90826,
   "currency": "INR",
   "review_reasons": []
 }

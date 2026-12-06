@@ -15,13 +15,9 @@ from tests.fixtures.synth.specs import SPECS
 
 from app.tools.expected import expected_path
 
-__all__ = ["FIXTURE_DIR", "SPECS", "build_all", "build_expected_json", "build_pdf"]
+__all__ = ["FIXTURE_DIR", "SPECS", "build_all", "build_expected_json"]
 
 FIXTURE_DIR = Path(__file__).parent
-
-
-def build_pdf(spec: SynthInvoice) -> bytes:
-    return build_zomato_merchant_invoice(spec)
 
 
 def build_expected_json(spec: SynthInvoice) -> str:
@@ -31,7 +27,7 @@ def build_expected_json(spec: SynthInvoice) -> str:
 def build_all() -> None:
     for name, spec in SPECS.items():
         pdf_path = FIXTURE_DIR / f"{name}.pdf"
-        pdf_path.write_bytes(build_pdf(spec))
+        pdf_path.write_bytes(build_zomato_merchant_invoice(spec))
         # Encode explicitly so the file has LF endings on Windows too.
         expected_path(pdf_path).write_bytes(build_expected_json(spec).encode("utf-8"))
 

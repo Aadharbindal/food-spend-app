@@ -54,7 +54,7 @@ delivery or platform fees (source 3), so grand-total reconciliation must expect 
 
 | Fact | Basis |
 |---|---|
-| Columns: description, quantity, gross amount, discount, net amount, CGST, SGST | sourced (search summary: "gross, discount, net, CGST, SGST") |
+| Columns: description, quantity, gross amount, discount, net amount, CGST, SGST | sourced (search summary: "gross, discount, net, CGST, SGST"); fixtures deviate, see assumed table below |
 | Exact header wording and column order | assumed |
 | Item names may wrap onto a second line (long names) | assumed |
 | Variants and add-ons printed inside or under the item name (e.g. "(Half)", "Add: Extra cheese") | assumed |

@@ -152,7 +152,7 @@ class SynthInvoice:
     items: tuple[SynthItem, ...]
     charges: tuple[SynthCharge, ...] = ()
     merchant: SynthMerchant = field(default_factory=SynthMerchant)
-    tax_rate_bp: int = 250  # per component (CGST and SGST), on items minus discounts
+    tax_rate_bp: int = 250  # per component (CGST and SGST), on items and packaging minus discounts
     round_to_rupee: bool = False
     wrap_item_names: bool = False
     pages: int = 1
@@ -180,8 +180,10 @@ def _priced_lines_total(spec: SynthInvoice) -> int:
 
 
 def _taxable_base(spec: SynthInvoice) -> int:
-    discounts = sum(c.amount for c in spec.charges if c.kind is ChargeKind.DISCOUNT)
-    return _priced_lines_total(spec) + discounts
+    """Items and packaging (taxed like food, per the layout doc) minus discounts."""
+    taxed_kinds = (ChargeKind.DISCOUNT, ChargeKind.PACKAGING)
+    taxed_charges = sum(c.amount for c in spec.charges if c.kind in taxed_kinds)
+    return _priced_lines_total(spec) + taxed_charges
 
 
 def _tax_amount(spec: SynthInvoice) -> int:
@@ -372,17 +374,24 @@ def _header_rows(spec: SynthInvoice) -> list[_Row]:
     return [_Row(text) for text in texts]
 
 
-def _item_rows(spec: SynthInvoice) -> list[_Row]:
-    rows = [_Row("Description", "Qty", "Rate", "Amount")]
+_TABLE_HEADER = _Row("Description", "Qty", "Rate", "Amount")
+
+
+def _item_groups(spec: SynthInvoice) -> list[list[_Row]]:
+    """One group of rows per item (its wrapped lines, add-ons and combo components)."""
+    groups: list[list[_Row]] = []
     for item in spec.items:
         printed = f"{item.name} ({item.variant})" if item.variant else item.name
-        rows.extend(_wrapped_rows(printed, item.quantity, item.unit_price, spec.wrap_item_names))
-        for addon in item.addons:
-            rows.append(_priced_row(f"Add: {addon.name}", item.quantity, addon.unit_price))
+        rows = _wrapped_rows(printed, item.quantity, item.unit_price, spec.wrap_item_names)
+        rows.extend(
+            _priced_row(f"Add: {addon.name}", item.quantity, addon.unit_price)
+            for addon in item.addons
+        )
         rows.extend(
             _Row(f"Includes: {part.name}", str(part.quantity)) for part in item.combo_components
         )
-    return rows
+        groups.append(rows)
+    return groups
 
 
 def _priced_row(description: str, quantity: int, unit_price: int) -> _Row:
@@ -414,11 +423,19 @@ def _summary_rows(spec: SynthInvoice) -> list[_Row]:
     return rows
 
 
-def _paginate(rows: list[_Row], pages: int) -> list[list[_Row]]:
-    per_page = math.ceil(len(rows) / pages)
-    if per_page > (A4[1] - 2 * _MARGIN) // _LINE_HEIGHT:
-        raise ValueError(f"{len(rows)} rows do not fit on {pages} page(s)")
-    return [rows[start : start + per_page] for start in range(0, len(rows), per_page)]
+def _pages(spec: SynthInvoice) -> list[list[_Row]]:
+    """Rows per page. Items are split across pages (never mid-item) and every page after the
+    first repeats the table header; the header block is on page 1, the summary on the last."""
+    groups = _item_groups(spec)
+    per_page = math.ceil(len(groups) / spec.pages)
+    chunks = [groups[start : start + per_page] for start in range(0, len(groups), per_page)]
+    pages = [[_TABLE_HEADER, *(row for group in chunk for row in group)] for chunk in chunks]
+    pages[0] = [*_header_rows(spec), *pages[0]]
+    pages[-1] = [*pages[-1], *_summary_rows(spec)]
+    capacity = (A4[1] - 2 * _MARGIN) // _LINE_HEIGHT
+    if len(pages) != spec.pages or any(len(page) > capacity for page in pages):
+        raise ValueError(f"invoice does not fit on exactly {spec.pages} page(s)")
+    return pages
 
 
 def _script_runs(text: str) -> list[tuple[str, str]]:
@@ -463,11 +480,10 @@ def build_zomato_merchant_invoice(spec: SynthInvoice) -> bytes:
     for the strings in ``specs.py``, which is all the parser needs; those strings are asserted
     in the tests and must be re-checked if changed.
     """
-    rows = [*_header_rows(spec), *_item_rows(spec), *_summary_rows(spec)]
     buffer = io.BytesIO()
     canvas = _new_canvas(buffer)
     page_height = A4[1]
-    for page_rows in _paginate(rows, spec.pages):
+    for page_rows in _pages(spec):
         canvas.setFont(_FONT_NAME, _FONT_SIZE)  # showPage resets the graphics state
         for index, row in enumerate(page_rows):
             _draw_row(canvas, row, page_height - _MARGIN - index * _LINE_HEIGHT)

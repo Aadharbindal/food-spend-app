@@ -1,8 +1,11 @@
 """The synthetic Zomato fixtures must be byte-identical on every run and every OS."""
 
+from pathlib import Path
+
 import pytest
 from tests.fixtures.synth import generate
-from tests.fixtures.synth.build_all import FIXTURE_DIR, SPECS, build_expected_json, build_pdf
+from tests.fixtures.synth.build_all import FIXTURE_DIR, SPECS, build_expected_json
+from tests.fixtures.synth.generate import build_zomato_merchant_invoice as build_pdf
 
 from app.parsers.document import ExtractedDocument, load_document
 from app.parsers.money import parse_money
@@ -14,7 +17,7 @@ from app.tools.expected import ExpectedInvoice
 MAX_FIXTURE_BYTES = 60_000
 
 
-def _pdf_path(name: str):
+def _pdf_path(name: str) -> Path:
     return FIXTURE_DIR / f"{name}.pdf"
 
 
@@ -90,8 +93,13 @@ def test_every_planned_fixture_exists() -> None:
     )
 
 
-def test_multipage_fixture_has_two_pages() -> None:
-    assert len(_extract("zomato_multipage").pages) == 2
+def test_multipage_fixture_splits_items_across_two_pages() -> None:
+    pages = _extract("zomato_multipage").pages
+    assert len(pages) == 2
+    for page in pages:
+        texts = [line.text for line in page.lines]
+        assert any(text.startswith("Test Dish") for text in texts)
+        assert any(text.startswith("Description") for text in texts)
 
 
 def test_wrapped_names_really_wrap() -> None:
@@ -126,3 +134,14 @@ def test_redaction_removes_every_fake_pii_marker(name: str) -> None:
     redacted = redact_document(_extract(name), labels.REDACTION_LABELS).text
     for marker in generate.FAKE_PII_MARKERS:
         assert marker not in redacted
+
+
+@pytest.mark.parametrize("name", sorted(SPECS))
+def test_redaction_keeps_the_business_lines(name: str) -> None:
+    spec = SPECS[name]
+    redacted = redact_document(_extract(name), labels.REDACTION_LABELS).text
+    assert f"Invoice Number: {spec.invoice_number}" in redacted
+    assert f"Order ID: {spec.order_id}".rstrip() in redacted
+    for item in spec.items:
+        assert item.name.split()[0] in redacted
+    assert "Grand Total" in redacted
