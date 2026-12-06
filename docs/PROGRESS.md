@@ -35,3 +35,11 @@
 - Every page must carry its table header and its own customer block (a reworded platform header is flagged, no snapshot).
 - Footer allow-list below each table; the operator communication address is dropped. Settled sentences match their exact printed wording.
 - Real-sample PII test also collects words from every non-allow-listed line and wrapped owner lines.
+
+## 2026-12-06 - Task 9R fix round 3 (re-review findings, ruling R21)
+- Spec: shared `merchants.name_raw` is published only after 2 or more users report the same name for a (platform, GSTIN/FSSAI) key (R21, binding for M2).
+- Redaction: a free-text field (restaurant name) is stubbed when it shares a word of 3+ characters with the printed customer name or wraps onto a next line; both are flagged `missing_field`.
+- Every page needs exactly one totals row, matched by shape (label + amounts only); a drifted totals label is flagged and no snapshot is stored.
+- Settled sentences and the `₹` line are fixed footer lines, exempt from the word-gap rule; the settled amount must be amount-shaped (`money.PRINTED_AMOUNT`).
+- A missing GSTIN or FSSAI line is `missing_field`. Parser version `zomato-invoice-2.2.0`.
+- Fixtures print every real footer line (fake operator identifiers) and the real 7 pt settled gap; the real-sample PII test no longer lets restaurant-name words excuse a customer word.
