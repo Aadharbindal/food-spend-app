@@ -1,0 +1,116 @@
+# Zomato invoice layout
+
+> **PROVISIONAL — derived from public descriptions and GST invoice rules, NOT validated
+> against real Zomato invoices. Expect the first real invoice to be flagged
+> `new_fingerprint` → `needs_review`.**
+
+Ruling R8: the owner has no real Zomato invoices, so this study uses public descriptions
+only. No real invoice was downloaded or stored, and nothing personal is recorded here.
+Each fact is marked **sourced** (with a link) or **assumed**. The code that encodes this
+document is `api/src/app/parsers/zomato/labels.py`; change both together.
+
+## Sources consulted
+
+Search-result descriptions only (the pages are user uploads of real invoices, so they were
+deliberately not opened or saved):
+
+1. Scribd listings of Zomato tax invoices, e.g. <https://www.scribd.com/document/791173842/Invoice-6318954358>
+   and <https://www.scribd.com/document/862981749/Invoice-6800743838>.
+2. Platform-fee invoice listings: <https://www.scribd.com/document/686624920/Invoice-5338439515>,
+   <https://www.scribd.com/document/884349925/544>.
+3. Zomato Care post: <https://x.com/zomatocare/status/1875980241497096338> (restaurant invoice
+   excludes delivery charge, platform fee and GST on the platform fee; full invoice is in Order History).
+4. GST on food delivery via Zomato/Swiggy (Section 9(5) CGST Act, 5% = 2.5% CGST + 2.5% SGST):
+   <https://taxguru.in/goods-and-service-tax/gst-reporting-restaurants-food-liquor-swiggy-zomato-orders.html>,
+   <https://www.pkcindia.com/blog/gst-on-restaurant-food-2026-dine-in-zomato-takeaway-cloud-kitchen-rates-compared/>.
+5. GST invoice requirements for restaurants: <https://www.taxvio.in/serviceslist/gst/gst-for-restaurants/>.
+6. Order-summary wording (date format): <https://www.coursehero.com/file/153730716/Zomato-Billpdf/>.
+
+## Document kinds
+
+| Kind | Status | Basis |
+|---|---|---|
+| Merchant tax invoice ("Tax Invoice on behalf of" the restaurant) | Parsed in Task 9 | sourced (1, 3) |
+| Platform-fee invoice issued by Zomato Limited | **Deferred to SP2**; recognised, then `unsupported_invoice_type` | sourced (2, 3) |
+| Order summary / receipt (non-tax document with customer name) | Not supported | sourced (6) |
+| Delivery-charge invoice (from 22 Sep 2025 for unregistered delivery partners) | Not supported, may appear | sourced (search summary, weak) |
+
+One order can therefore produce several PDFs; the merchant invoice alone does not contain
+delivery or platform fees (source 3), so grand-total reconciliation must expect that.
+
+## Header and anchors
+
+| Fact | Basis |
+|---|---|
+| Heading "Tax Invoice", with "ORIGINAL For Recipient" and "Tax Invoice on behalf of" restaurant | sourced (1) |
+| Zomato CIN, GSTIN and FSSAI lines appear above an "Authorised Signatory" line | sourced (search summary) |
+| Restaurant name, address, GSTIN (15 chars), FSSAI licence number | sourced (4, 5: GST/FSSAI rules) |
+| Invoice number, invoice date, order ID | sourced (5) |
+| HSN/SAC "996331" with description "Restaurant Service" (a 2025 sample shows 999799) | sourced, varies |
+| Anchor set used for the fingerprint: `Tax Invoice`, `Invoice Number`, `Invoice Date`, `Order ID`, `Restaurant Service` | assumed |
+| Platform-fee anchors: `Platform Fee`, `Zomato Limited` | assumed |
+
+## Item table
+
+| Fact | Basis |
+|---|---|
+| Columns: description, quantity, gross amount, discount, net amount, CGST, SGST | sourced (search summary: "gross, discount, net, CGST, SGST") |
+| Exact header wording and column order | assumed |
+| Item names may wrap onto a second line (long names) | assumed |
+| Variants and add-ons printed inside or under the item name (e.g. "(Half)", "Add: Extra cheese") | assumed |
+| Packaging charge appears as its own row taxed at 2.5% per head | sourced (search summary) |
+| Typical page count: 1, at most 2 for large orders | assumed |
+| PDF producer string | unknown (not observable without a real file) |
+
+## Charges, discounts and taxes
+
+| Printed label (normalised) | Kind | Basis |
+|---|---|---|
+| delivery charge(s), delivery fee | delivery | assumed wording |
+| platform fee, convenience fee | platform | sourced (2: "Platform fee"); "convenience fee" assumed |
+| packaging charge(s), restaurant packaging charges, packing charges | packaging | sourced (search summary), variants assumed |
+| small cart fee, small order fee | small_cart | assumed |
+| surge fee, surge charge | surge | assumed |
+| tip, delivery partner tip | tip | assumed |
+| donation, feeding india donation | donation | assumed |
+| restaurant discount / offer | discount (merchant) | assumed |
+| zomato discount, promo | discount (platform) | assumed |
+| discount | discount (unknown funder) | assumed |
+| round off, rounding off | round_off | assumed |
+| `CGST @ 2.5%`, `SGST @ 2.5%` on food (`IGST` inter-state, `CESS`) | tax (component and rate captured) | sourced (4); layout of the label assumed |
+| Platform fee tax: 9% CGST + 9% SGST (18% total) on the platform-fee invoice | tax | sourced (2) |
+
+Any label not in this table is **not** guessed: the parser flags `unknown_charge_label`.
+
+## Dates
+
+Formats in `labels.DATETIME_FORMATS` (all interpreted as IST):
+
+| Example | Basis |
+|---|---|
+| `20 April 2022 01:15 PM` | sourced (6, order summary; may differ on the tax invoice) |
+| `20 Apr 2022, 01:15 PM`, `20/04/2022 13:15`, `20/04/2022`, `20-04-2022`, `20 April 2022` | assumed |
+
+The GST invoice date is likely date-only (`precision=date`); the order time may be absent.
+This is assumed.
+
+## Customer block and instructions
+
+| Fact | Basis |
+|---|---|
+| The invoice carries the customer's name, delivery address and (for B2B) customer GSTIN | sourced (5, GST rules); phone presence assumed |
+| Block start labels: `Customer Name`, `Customer Details`, `Bill To`, `Delivery Address` | assumed |
+| Block end labels: `Order ID`, `Invoice Number`, `Description` | assumed |
+| Lines starting `Instructions`, `Special/Cooking/Delivery instructions`, `Note to restaurant`, or `Customer GSTIN` are dropped wherever they appear | assumed |
+
+Redaction fails closed: if no start label is found, no snapshot is stored (pipeline rule).
+Anchors sit outside the block, so the fingerprint is identical before and after redaction
+(ruling R6a; covered by `tests/parsers/zomato/test_labels.py`).
+
+## Open questions for the first real invoice
+
+1. Do start/end labels match? If not, the snapshot is dropped, the invoice is flagged.
+2. Is the order ID on the tax invoice, or only on the platform-fee invoice?
+3. Are delivery fees on the merchant invoice at all (source 3 says no)?
+4. Exact table headers, wrapping behaviour, date format, producer string, page count.
+5. Is a separate platform-fee sample available? This decides how much work Task 10 needs.
