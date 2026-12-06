@@ -100,3 +100,54 @@ def test_fingerprint_survives_redaction() -> None:
     redacted = redact_document(doc, labels.REDACTION_LABELS)
     anchors = labels.MERCHANT_INVOICE_ANCHORS
     assert layout_fingerprint(doc, anchors) == layout_fingerprint(redacted, anchors)
+
+
+def redact_lines(lines: list[str]) -> str:
+    return redact_document(load_document(build_simple_pdf(lines)), labels.REDACTION_LABELS).text
+
+
+@pytest.mark.parametrize(
+    "start", ["BILL TO", "bill to", "Bill To: Ravi K", "CUSTOMER NAME: Ravi K"]
+)
+def test_customer_block_labels_are_case_insensitive(start: str) -> None:
+    kept = redact_lines(["Tax Invoice", start, "Ravi K", "Flat 4 Sample Road", "Order ID: 1"])
+    assert "Ravi" not in kept
+    assert "Sample Road" not in kept
+    assert "Order ID: 1" in kept
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Phone: 98765 43210",
+        "MOBILE 9876543210",
+        "Contact us 011-1234",
+        "E-mail: a@b.co",
+        "Tel. 0141 123",
+        "Reach me on +91 9876543210 today",
+        "write to someone@example.com",
+        "Order Instructions: leave at door",
+        "Delivery Note - ring twice",
+        "COOKING REQUEST: less spicy",
+        "Notes: none",
+    ],
+)
+def test_contact_and_instruction_lines_are_dropped_outside_the_block(line: str) -> None:
+    kept = redact_lines(["Tax Invoice", line, "Dum Biryani 1 250.00"])
+    assert line not in kept
+    assert "Dum Biryani" in kept
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Total 9876.00",
+        "Restaurant GSTIN: 07AABCU9603R1ZX",
+        "FSSAI Lic No: 12345678901234",
+        "Order ID: 6318954358",
+        "Invoice Number: 9876543210",
+        "Notes on tax 5%",
+    ],
+)
+def test_business_lines_are_not_dropped(line: str) -> None:
+    assert line in redact_lines(["Tax Invoice", line])

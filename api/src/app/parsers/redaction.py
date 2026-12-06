@@ -54,7 +54,9 @@ def _is_inside_block(line: Line, labels: RedactionLabels, was_inside: bool) -> b
 
 
 def _starts_with_any(line: Line, prefixes: tuple[str, ...]) -> bool:
-    return any(line.text.strip().startswith(prefix) for prefix in prefixes)
+    """Case-insensitive: GST invoices print the same label as ``Bill To`` or ``BILL TO``."""
+    text = line.text.strip().casefold()
+    return any(text.startswith(prefix.casefold()) for prefix in prefixes)
 
 
 def _matches_drop_pattern(line: Line, labels: RedactionLabels) -> bool:

@@ -49,11 +49,23 @@ CUSTOMER_BLOCK_START: tuple[str, ...] = (
 )
 CUSTOMER_BLOCK_END: tuple[str, ...] = ("Order ID", "Invoice Number", "Description")
 
-# Whole lines dropped wherever they appear: free-text instructions and the customer GSTIN.
+# Whole lines dropped wherever they appear: free-text instructions, the customer GSTIN and
+# any contact detail. Known limitation: a wrapped continuation line of an instruction has no
+# label of its own and survives unless it also contains a phone number or email address.
+_INDIAN_MOBILE = r"(?<!\d)(?:\+91[\s-]?)?[6-9]\d{9}(?!\d)"
+_EMAIL = r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"
 INSTRUCTION_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"^\s*(special |cooking |delivery )?instructions?\b", re.IGNORECASE),
+    re.compile(
+        r"^\s*(special\s+|order\s+|delivery\s+|cooking\s+)?(instructions?|notes?|requests?)\s*[:\-]",
+        re.IGNORECASE,
+    ),
     re.compile(r"^\s*note to (the )?restaurant\b", re.IGNORECASE),
     re.compile(r"^\s*customer\s+gstin\b", re.IGNORECASE),
+    re.compile(r"^\s*(phone|mobile|mob\.?|contact|tel\.?|e-?mail)\b", re.IGNORECASE),
+    # A bare 10-digit mobile number looks like a Zomato order ID, so lines naming an order or
+    # invoice are exempt. Amounts, GSTIN (15 chars) and FSSAI (14 digits) never match.
+    re.compile(rf"^(?!.*\b(?:order|invoice)\b).*{_INDIAN_MOBILE}", re.IGNORECASE),
+    re.compile(_EMAIL),
 )
 
 REDACTION_LABELS = RedactionLabels(

@@ -103,6 +103,14 @@ This is assumed.
 | Block end labels: `Order ID`, `Invoice Number`, `Description` | assumed |
 | Lines starting `Instructions`, `Special/Cooking/Delivery instructions`, `Note to restaurant`, or `Customer GSTIN` are dropped wherever they appear | assumed |
 
+Matching of block labels is case-insensitive (`BILL TO` = `Bill To`). Lines starting with
+`Phone`, `Mobile`, `Contact`, `Tel`, `Email` or `E-mail`, and any line containing an email
+address or an Indian mobile number (unless the line mentions an order or invoice, because
+Zomato order IDs look like mobile numbers) are dropped (assumed).
+
+**Known limitation:** a wrapped continuation line of an instruction has no label of its own
+and survives unless it contains a phone number or email address.
+
 Redaction fails closed: if no start label is found, no snapshot is stored (pipeline rule).
 Anchors sit outside the block, so the fingerprint is identical before and after redaction
 (ruling R6a; covered by `tests/parsers/zomato/test_labels.py`).
