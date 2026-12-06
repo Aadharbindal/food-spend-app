@@ -5,37 +5,48 @@ from tests.fixtures.synth.generate import build_simple_pdf
 
 from app.parsers.document import load_document
 from app.parsers.fingerprint import layout_fingerprint
-from app.parsers.models import ChargeKind, DiscountFunder
-from app.parsers.redaction import has_block_start, redact_document
+from app.parsers.models import ChargeKind
+from app.parsers.redaction import redact_document, redaction_verified
 from app.parsers.timeutil import Precision, parse_ist_datetime
 from app.parsers.zomato import labels
 
-# The real merchant-page order: owner name, restaurant, customer block, place of supply.
+# The real merchant-page order: owner name (wrapped), restaurant, customer block, place of
+# supply, then the table.
 INVOICE_LINES = [
     "Tax Invoice on behalf of -",
     "Legal Entity Name: Test Person",
+    "Wrapped Owner Surname",
     "Restaurant Name: Sample Diner",
     "Invoice Date: 05/12/2026",
     "Customer Name: Test Guest",
     "Delivery Address: 1 Example Road,",
     "Sample City, near Gate 2",
     "Customer GSTIN: 00TESTX0000X0Z0",
-    "State name and Place of Supply: Rajasthan (8)",
+    "State name and Place of Supply: Testland (99)",
     "HSN Code: 996331",
-    "Instructions: no onions please",
+    labels.MERCHANT_TABLE_HEADER,
     "1 x Dum Biryani 250 0.00 250.00",
+    "Instructions: no onions please",
     "Item(s) Total 250.00",
     "Amount of INR 262.50 settled digitally against Order ID 8123456789 dated 2026-12-05.",
 ]
 # The real platform-page order: the block runs from "Customer Details" to "Service Details".
 PLATFORM_LINES = [
+    "Address: 1 Operator Street, Sample City",
     "Customer Details",
     "Name: Test Guest",
     "Delivery Address: 1 Example Road,",
     "Sample City",
     "Service Details",
-    "Sr.No Particulars Taxable Amount CGST SGST Total",
+    labels.PLATFORM_TABLE_HEADER,
     "Amount of 14.16 settled through digital mode against Order id 8123456789 dated 2026-12-05.",
+]
+# A minimal valid header (block start and end) and the merchant table header: lines placed
+# after it are below the table, where only the drop patterns apply.
+BELOW_TABLE = [
+    "Customer Name: Test Guest",
+    "State name and Place of Supply",
+    labels.MERCHANT_TABLE_HEADER,
 ]
 
 
@@ -66,19 +77,20 @@ def test_block_start_labels_match_no_drop_pattern(label: str) -> None:
 
 
 def test_charge_labels_are_lower_case_and_valid() -> None:
-    for label, (kind, funder) in labels.CHARGE_LABELS.items():
-        assert label == label.strip().lower()
+    for label, kind in labels.CHARGE_LABELS.items():
+        assert label == " ".join(label.split()).lower()
         assert isinstance(kind, ChargeKind)
-        assert funder is None or isinstance(funder, DiscountFunder)
-        # Discounts always name a funder; nothing else may.
-        assert (kind is ChargeKind.DISCOUNT) == (funder is not None)
 
 
-def test_taxes_and_discounts_are_not_in_the_charge_map() -> None:
-    """Taxes and the discount come from their own table columns, never from a row label."""
-    kinds = {kind for kind, _ in labels.CHARGE_LABELS.values()}
-    assert ChargeKind.TAX not in kinds
-    assert ChargeKind.DISCOUNT not in kinds
+def test_only_charge_labels_seen_in_real_samples_are_mapped() -> None:
+    """Ruling R15: a plausible but unseen label (delivery, tip, ...) must fail closed."""
+    assert set(labels.CHARGE_LABELS.values()) == {
+        ChargeKind.PACKAGING,
+        ChargeKind.PLATFORM,
+        ChargeKind.PAYMENT_FEE,
+    }
+    for unseen in ("delivery charge", "delivery fee", "delivery partner tip", "small cart fee"):
+        assert unseen not in labels.CHARGE_LABELS
 
 
 @pytest.mark.parametrize(
@@ -130,9 +142,17 @@ def test_datetime_formats(text: str, expected: str, precision: Precision) -> Non
 @pytest.mark.parametrize("lines", [INVOICE_LINES, PLATFORM_LINES], ids=["merchant", "platform"])
 def test_redaction_drops_customer_block_and_instructions_only(lines: list[str]) -> None:
     doc = load_document(build_simple_pdf(lines))
-    assert has_block_start(doc, labels.REDACTION_LABELS)
+    assert redaction_verified(doc, labels.REDACTION_LABELS)
     kept = redact_document(doc, labels.REDACTION_LABELS).text
-    for personal in ("Test Person", "Test Guest", "Example Road", "Sample City", "00TESTX"):
+    for personal in (
+        "Test Person",
+        "Owner Surname",
+        "Test Guest",
+        "Example Road",
+        "Sample City",
+        "00TESTX",
+        "Testland",
+    ):
         assert personal not in kept
     assert "no onions" not in kept
     # The order ID (10 digits starting with 8, like a mobile number) must survive.
@@ -156,10 +176,62 @@ def redact_lines(lines: list[str]) -> str:
     "start", ["CUSTOMER NAME: Ravi K", "customer name: Ravi K", "CUSTOMER DETAILS", "NAME: Ravi K"]
 )
 def test_customer_block_labels_are_case_insensitive(start: str) -> None:
-    kept = redact_lines(["Tax Invoice", start, "Ravi K", "Flat 4 Sample Road", "HSN Code: 1"])
+    doc = load_document(
+        build_simple_pdf(
+            ["Tax Invoice", start, "Ravi K", "Flat 4 Sample Road", "HSN Code: 1", BELOW_TABLE[-1]]
+        )
+    )
+    kept = redact_document(doc, labels.REDACTION_LABELS).text
+    assert redaction_verified(doc, labels.REDACTION_LABELS)
     assert "Ravi" not in kept
     assert "Sample Road" not in kept
-    assert "HSN Code: 1" in kept
+    assert "HSN Code" in kept  # the closing line, as a label-only stub
+    assert "HSN Code: 1" not in kept
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Tax Invoice",
+        "ORIGINAL FOR RECIPIENT",
+        "Tax Invoice on behalf of -",
+        "ETERNAL LIMITED (FORMERLY KNOWN AS ZOMATO LIMITED)",
+        "Restaurant Name: Sample Diner",
+        "Restaurant Address: 10 Sample Road, Test Nagar",
+        "Restaurant GSTIN: 08ABCDE1234F1Z5",
+        "Restaurant GSTIN: UNREGISTERED",
+        "Restaurant FSSAI: 12345678901234",
+        "Invoice No.: 26ABCD0001",
+        "Invoice No: ZSYNTH0001",
+        "Invoice Date: 05/12/2026",
+    ],
+)
+def test_header_allow_list_keeps_known_business_lines(line: str) -> None:
+    assert line in redact_lines([line, *BELOW_TABLE])
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Customer: Test Guest",  # drifted block labels (reviewer probes P1, P1b, P3, P7)
+        "Name of Customer: Test Guest",
+        "Recipient: Test Guest",
+        "Legal Name: Test Person",
+        "Legal Entity Name: Test Person",
+        "Wrapped Owner Surname",  # a wrapped Legal Entity line has no label (m9)
+        "State name and Place of Supply: Testland (99)",  # the customer's state (m2)
+        "Invoice Date: 05/12/2026 Customer Name: Test Guest",  # two columns on one line (P9)
+        "Restaurant Name: Sample Diner Customer Name: Test Guest",
+        "Restaurant Address: 1 Example Road, deliver to Test Guest",
+        "Restaurant FSSAI: 12345678901234 Test Guest",
+        "Address: 1 Operator Street",
+        "Deliver To: 1 Example Road",
+    ],
+)
+def test_header_allow_list_drops_every_other_line(line: str) -> None:
+    kept = redact_lines([line, *BELOW_TABLE])
+    assert "Test Guest" not in kept
+    assert line not in kept
 
 
 @pytest.mark.parametrize(
@@ -195,9 +267,32 @@ def test_customer_block_labels_are_case_insensitive(start: str) -> None:
     ],
 )
 def test_contact_and_instruction_lines_are_dropped_outside_the_block(line: str) -> None:
-    kept = redact_lines(["Tax Invoice", line, "Dum Biryani 1 250.00"])
+    kept = redact_lines([*BELOW_TABLE, line, "Dum Biryani 1 250.00"])
     assert line not in kept
     assert "Dum Biryani" in kept
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        # Mobile-shaped numbers after an order or invoice label that is not the printed
+        # settled-sentence form (reviewer finding I4).
+        "Order ID 98765-43210",
+        "Order id: 98765 43210",
+        "Order No 919876543210",
+        "Order #9876543210",
+        "Order ID 9876543210",
+        "Order ID: 6318954358",
+        "Order No 9876543210",
+        "Order Number: 6318954358",
+        "Order # 7123456789",
+        "Invoice No 9876543210",
+        "Invoice Number: 9876543210",
+        "Call 919876543210",
+    ],
+)
+def test_mobile_shaped_ids_outside_the_settled_sentence_are_dropped(line: str) -> None:
+    assert line not in redact_lines([*BELOW_TABLE, line])
 
 
 @pytest.mark.parametrize(
@@ -206,15 +301,11 @@ def test_contact_and_instruction_lines_are_dropped_outside_the_block(line: str) 
         "Total 9876.00",
         "Restaurant GSTIN: 07AABCU9603R1ZX",
         "FSSAI Lic No: 12345678901234",
-        "Order ID: 6318954358",
-        "Invoice Number: 9876543210",
         "Total 1234567890.00",
         "Total 9876543210.00",
         "FSSAI Lic No: 91234567890123",
-        "Order No 9876543210",
-        "Order Number: 6318954358",
-        "Order # 7123456789",
-        "Invoice No 9876543210",
+        "Invoice No.: AB9876543210",
+        "Invoice No: Z98765432100001",
         "CGST @ 2.5% 12.50",
         "Delivery charge 20.00",
         "Restaurant FSSAI: 81234567890123",
@@ -225,4 +316,4 @@ def test_contact_and_instruction_lines_are_dropped_outside_the_block(line: str) 
     ],
 )
 def test_business_lines_are_not_dropped(line: str) -> None:
-    assert line in redact_lines(["Tax Invoice", line])
+    assert line in redact_lines([*BELOW_TABLE, line])

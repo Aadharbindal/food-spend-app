@@ -3,7 +3,7 @@
 import re
 from decimal import ROUND_HALF_UP, Decimal
 
-__all__ = ["MoneyParseError", "parse_money"]
+__all__ = ["MoneyParseError", "parse_money", "parse_money_or_none"]
 
 PAISE_PER_RUPEE = 100
 
@@ -60,3 +60,11 @@ def parse_money(text: str) -> int:
     amount = Decimal(f"{rupees}.{decimals}") * PAISE_PER_RUPEE
     paise = int(amount.quantize(Decimal(1), rounding=ROUND_HALF_UP))
     return -paise if minus_count or parenthesised else paise
+
+
+def parse_money_or_none(text: str) -> int | None:
+    """Like ``parse_money``, but ``None`` for text that is not exactly one amount."""
+    try:
+        return parse_money(text)
+    except MoneyParseError:
+        return None

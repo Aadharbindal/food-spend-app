@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from app.parsers.base import UnsupportedDocKind
 from app.parsers.document import ExtractedDocument
 from app.parsers.models import ParsedInvoice, ReviewReason
-from app.parsers.redaction import RedactionLabels, has_block_start, redact_document
+from app.parsers.redaction import RedactionLabels, redact_document, redaction_verified
 from app.parsers.registry import ParserRegistry
 from app.parsers.validation import compute_confidence
 
@@ -105,9 +105,10 @@ def _flag_new_fingerprint(invoice: ParsedInvoice, known: frozenset[str]) -> Pars
 def _redacted_snapshot(doc: ExtractedDocument, labels: RedactionLabels) -> ExtractedDocument | None:
     """The redacted document, or ``None`` if redaction cannot be trusted (fail closed).
 
-    Redaction finds the customer block by its start label. If that label is absent the
-    layout may have drifted and personal data could survive, so no snapshot is kept.
+    Redaction finds the customer block by its start label. If that label is absent (from any
+    invoice part, when the platform's labels define parts) the layout may have drifted and
+    personal data could survive, so no snapshot is kept.
     """
-    if not has_block_start(doc, labels):
+    if not redaction_verified(doc, labels):
         return None
     return redact_document(doc, labels)

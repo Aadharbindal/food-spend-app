@@ -8,6 +8,7 @@ from tests.fixtures.synth.build_all import FIXTURE_DIR, SPECS, build_expected_js
 from tests.fixtures.synth.generate import build_zomato_invoice as build_pdf
 
 from app.parsers.document import ExtractedDocument, load_document
+from app.parsers.models import ChargeKind, ReviewReason
 from app.parsers.money import parse_money
 from app.parsers.redaction import redact_document
 from app.parsers.validation import validate_arithmetic
@@ -67,14 +68,17 @@ def test_expected_json_is_valid_and_adds_up(name: str) -> None:
         _pdf_path(name).with_suffix(".expected.json").read_text(encoding="utf-8")
     )
     assert expected.grand_total is not None
-    taxed_rows = len(expected.items) + len(SPECS[name].charges) + len(SPECS[name].fees)
-    tolerance = taxed_rows * ROW_TOTAL_SLACK
-    assert (
-        validate_arithmetic(
-            expected.items, expected.charges, expected.grand_total, tolerance=tolerance
-        )
-        == []
+    spec = SPECS[name]
+    if ReviewReason.ARITHMETIC_MISMATCH in spec.review_reasons:
+        return  # built not to add up
+    assert validate_arithmetic(expected.items, expected.charges, expected.grand_total) == []
+    # The derived round-off row stays within the rounding the layout explains.
+    taxed_rows = (
+        len(expected.items) + len(spec.charges) + (len(spec.fees) if spec.with_platform_page else 0)
     )
+    round_off = [c for c in expected.charges if c.kind is ChargeKind.ROUND_OFF]
+    assert len(round_off) <= 1
+    assert all(abs(c.amount) <= taxed_rows * ROW_TOTAL_SLACK for c in round_off)
 
 
 def test_every_planned_fixture_exists() -> None:
@@ -164,3 +168,16 @@ def test_redaction_keeps_the_business_lines(name: str) -> None:
     for item in spec.items:
         assert item.lines()[0] in redacted
     assert labels.MERCHANT_TOTAL_LABEL in redacted
+
+
+def test_platform_settled_line_uses_the_dominant_real_form() -> None:
+    """4 of 5 real platform pages: no ₹ in the sentence, the glyph extracted on its own line."""
+    page = _extract("zomato_single_item").pages[1]
+    settled = next(line for line in page.lines if line.text.startswith("Amount of"))
+    assert settled.text.startswith("Amount of 14.16 settled")
+    assert any(line.text == "₹" and line.top > settled.top for line in page.lines)
+
+
+def test_one_fixture_keeps_the_inline_rupee_form() -> None:
+    page = _extract("zomato_pay_on_delivery").pages[1]
+    assert any(line.text.startswith("Amount of ₹") for line in page.lines)

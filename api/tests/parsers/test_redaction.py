@@ -3,7 +3,7 @@
 import re
 
 from app.parsers.document import ExtractedDocument, Line, Page, Word
-from app.parsers.redaction import RedactionLabels, has_block_start, redact_document
+from app.parsers.redaction import RedactionLabels, redact_document, redaction_verified
 
 
 def make_document(*pages: list[str]) -> ExtractedDocument:
@@ -80,14 +80,14 @@ def test_redact_keeps_page_geometry_and_producer() -> None:
     assert (redacted.pages[0].width, redacted.pages[0].height) == (595.0, 842.0)
 
 
-def test_has_block_start_finds_label_on_any_page() -> None:
+def test_redaction_verified_finds_label_on_any_page() -> None:
     doc = make_document(["Order ID: 1"], ["  Customer Details", "Ravi K"])
-    assert has_block_start(doc, CUSTOMER_LABELS)
+    assert redaction_verified(doc, CUSTOMER_LABELS)
 
 
-def test_has_block_start_is_false_when_layout_drifted() -> None:
+def test_redaction_verified_is_false_when_layout_drifted() -> None:
     doc = make_document(["Order ID: 1", "Deliver To", "Ravi K"])
-    assert not has_block_start(doc, CUSTOMER_LABELS)
+    assert not redaction_verified(doc, CUSTOMER_LABELS)
 
 
 def test_block_leaves_a_label_only_stub() -> None:
@@ -111,7 +111,7 @@ def test_redaction_is_idempotent_and_keeps_the_block_start() -> None:
     """So a stored snapshot still proves redaction ran, and re-redacting it is a no-op."""
     doc = make_document(["Order ID: 1", "Customer Details", "Ravi K", "Item Qty Price", "x"])
     once = redact_document(doc, CUSTOMER_LABELS)
-    assert has_block_start(once, CUSTOMER_LABELS)
+    assert redaction_verified(once, CUSTOMER_LABELS)
     assert redact_document(once, CUSTOMER_LABELS) == once
 
 
@@ -120,7 +120,7 @@ EMAIL_DROP = RedactionLabels(
 )
 
 
-def test_block_closing_line_with_contact_data_is_kept_as_a_stub() -> None:
+def test_block_closing_line_is_kept_as_a_stub_of_its_end_label() -> None:
     doc = make_document(["Customer Details", "Ravi K", "Item Qty Price help@example.com", "x"])
     redacted = redact_document(doc, EMAIL_DROP)
     assert redacted.text == "Customer Details\nItem Qty Price\nx"
@@ -137,3 +137,86 @@ def test_redaction_is_idempotent_when_the_closing_line_matches_a_drop_pattern() 
 def test_unblocked_line_matching_a_drop_pattern_is_still_dropped() -> None:
     doc = make_document(["Item Qty Price help@example.com", "x"])
     assert redact_document(doc, EMAIL_DROP).text == "x"
+
+
+def test_block_closing_line_value_is_never_kept() -> None:
+    """The closing line may carry the customer's own data (e.g. the place of supply)."""
+    labels = RedactionLabels(("Customer Name",), ("Place of Supply",), ())
+    doc = make_document(["Customer Name: Ravi K", "Place of Supply: Sampleland (99)", "x"])
+    assert redact_document(doc, labels).text == "Customer Name\nPlace of Supply\nx"
+
+
+# --- Header allow-list and per-part verification --------------------------------------------
+
+TABLE = "Item Qty Price"
+ALLOW_LIST = RedactionLabels(
+    ("Customer Name",),
+    ("Place of Supply",),
+    (),
+    table_headers=(TABLE,),
+    header_line_patterns=(re.compile(r"Tax Invoice"), re.compile(r"Shop Name:\s*\S.*")),
+)
+
+
+def test_allow_list_keeps_only_known_header_lines_and_stubs() -> None:
+    doc = make_document(
+        [
+            "Tax Invoice",
+            "Shop Name: Test Shop",
+            "Owner: Test Proprietor",  # unknown label: dropped unread
+            "Customer Name: Ravi K",
+            "Place of Supply: Sampleland",
+            TABLE,
+            "Paneer 1 250.00",
+            "Owner: below the table is not header area",
+        ]
+    )
+    redacted = redact_document(doc, ALLOW_LIST)
+    assert redacted.text == (
+        "Tax Invoice\nShop Name: Test Shop\nCustomer Name\nPlace of Supply\n"
+        f"{TABLE}\nPaneer 1 250.00\nOwner: below the table is not header area"
+    )
+    assert redact_document(redacted, ALLOW_LIST) == redacted
+
+
+def test_allow_list_drops_a_drifted_customer_label() -> None:
+    doc = make_document(["Tax Invoice", "Customer: Ravi K", TABLE, "x"])
+    redacted = redact_document(doc, ALLOW_LIST)
+    assert "Ravi" not in redacted.to_json()
+    assert not redaction_verified(doc, ALLOW_LIST)
+
+
+def test_allow_list_filters_a_page_without_a_table_throughout() -> None:
+    doc = make_document(["Tax Invoice", "Ravi K"])
+    assert redact_document(doc, ALLOW_LIST).text == "Tax Invoice"
+
+
+def test_allow_list_lines_match_whole_lines_only() -> None:
+    doc = make_document(["Tax Invoice Customer Name: Ravi K", TABLE])
+    assert redact_document(doc, ALLOW_LIST).text == TABLE
+
+
+def test_every_part_needs_its_own_block_start() -> None:
+    """A block on page 2 says nothing about page 1."""
+    both = make_document(
+        ["Customer Name: A", "Place of Supply", TABLE], ["Customer Name: B", TABLE]
+    )
+    page_one_drifted = make_document(
+        ["Customer: A", TABLE], ["Customer Name: B", "Place of Supply", TABLE]
+    )
+    assert redaction_verified(both, ALLOW_LIST)
+    assert not redaction_verified(page_one_drifted, ALLOW_LIST)
+
+
+def test_block_start_below_the_table_does_not_verify_a_part() -> None:
+    doc = make_document([TABLE, "Customer Name: A"])
+    assert not redaction_verified(doc, ALLOW_LIST)
+
+
+def test_document_without_any_table_is_not_verified() -> None:
+    assert not redaction_verified(make_document(["Customer Name: A"]), ALLOW_LIST)
+
+
+def test_page_with_two_table_headers_is_not_verified() -> None:
+    doc = make_document(["Customer Name: A", "Place of Supply", TABLE, "x", TABLE])
+    assert not redaction_verified(doc, ALLOW_LIST)

@@ -115,3 +115,16 @@ def test_main_reports_failures_with_nonzero_exit(
 def test_main_rejects_missing_folder(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert label_helper.main([str(tmp_path / "nope")]) == 2
     assert "not a folder" in capsys.readouterr().err
+
+
+def test_main_finds_pdfs_in_platform_subfolders(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Samples live in ``samples/invoices/<platform>/``, so the search is recursive."""
+    subfolder = tmp_path / "zomato"
+    subfolder.mkdir()
+    (subfolder / "a.pdf").write_bytes(build_simple_pdf(["a"]))
+    stub_parse(monkeypatch, ParseOutcome.from_invoice(make_invoice(), None))
+    assert label_helper.main([str(tmp_path)]) == 0
+    assert (subfolder / "a.expected.json").exists()
+    assert "written 1, skipped 0, failed 0" in capsys.readouterr().out

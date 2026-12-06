@@ -1,6 +1,6 @@
 # Zomato invoice layout
 
-Based on **5 real Zomato invoices** from one city and one month (Oct–Nov 2026), studied locally
+Based on **5 real Zomato invoices** from one city over two months (Oct–Nov 2026), studied locally
 (`samples/invoices/zomato/`, gitignored). No real name, address, number or restaurant appears in
 this document; values below are placeholders. Each fact is marked with how many samples show it
 (`5/5` = every sample). Anything seen in fewer samples, or not at all, is listed as a variation or
@@ -33,15 +33,15 @@ Top to bottom (5/5, same positions in every sample):
 | `Tax Invoice on behalf of -` | literally a dash, no name (5/5) | anchor |
 | `Legal Entity Name: <owner's personal name>` | the restaurant proprietor | **dropped** (data minimisation) |
 | `Restaurant Name: <name>` | | merchant name |
-| `Restaurant Address: <free text, one line>` | ends in the city in 5/5, but free text | not parsed (city/state stay `None`) |
-| `Restaurant GSTIN: <GSTIN>` or `UNREGISTERED` | UNREGISTERED in 3/5 | GSTIN, `None` when unregistered |
+| `Restaurant Address: <free text, one line>` | ends in the city in 5/5, but free text | not parsed (city stays `None`) |
+| `Restaurant GSTIN: <GSTIN>` or `UNREGISTERED` | UNREGISTERED in 3/5 | GSTIN, `None` when unregistered; state from its 2-digit code |
 | `Restaurant FSSAI: <14 digits>` | | FSSAI |
 | `Invoice No.: <alphanumeric>` | | not used |
 | `Invoice Date: DD/MM/YYYY` | date only | fallback order date |
 | `Customer Name: <name>` | customer block start | **redacted** |
 | `Delivery Address: <free text>` | may wrap onto more lines | **redacted** |
-| `State name and Place of Supply: <state> (<code>)` | customer block end | – |
-| `HSN Code: 996331` / `Service Description: Restaurant Service` | | – |
+| `State name and Place of Supply: <state> (<code>)` | customer block end; the **customer's** state | reduced to its label |
+| `HSN Code: 996331` / `Service Description: Restaurant Service` | | dropped (not allow-listed) |
 
 ### Merchant table
 
@@ -68,6 +68,11 @@ Words left of the `Gross` header word are text; words from there on are numbers.
   `Restaurant Packaging Charge (This is decided & charged by the restaurant)` (2/5), its label
   wrapped over three lines around the number line (the number line also carries the middle part
   of the label). Same 8 numbers as an item row, discount 0.00.
+- In every row (items, charges, platform rows) the number line sits at the **vertical middle**
+  of the row's lines (5/5). The parser requires it (within 1.5 pt of the midpoint of the row's
+  first and last line), so a stray note under a row (an offer tag, say) is flagged instead of
+  being read as part of the name.
+- Quantities: whole numbers of at least 1 (7/7). A fractional or zero quantity is flagged.
 - **`Total Value`** (5/5): `net cgst sgst total` over items and charges.
 
 Below the table (5/5): `Amount (in words): …`, then
@@ -95,14 +100,20 @@ then `taxable cgst sgst total`, **no rate printed** (5/5). Labels seen: `Platfor
 `Pay on delivery fee` (1/5, row 2). Then `Total taxable cgst sgst total` (5/5).
 
 Below: `Amount of <₹?><total> settled through digital mode/payment received against Order id
-<order id> dated YYYY-MM-DD.` (5/5; the ₹ sign is inline in 1/5 and extracted as a separate line
-in 4/5). Then reverse-charge note and footer.
+<order id> dated YYYY-MM-DD.` (5/5; the ₹ sign is inline in 1/5 and, in 4/5, drawn about 3 pt
+lower so it is extracted as a line of its own). Then reverse-charge note and footer. The
+synthetic fixtures print the 4/5 form by default and the inline form in one fixture.
+- Every platform row has CGST = SGST (5/5); no rate is printed, so this equality is the row's
+  only tax check (unequal halves are `arithmetic_mismatch`).
 
 ## Order ID and dates
 
 - The order ID is printed **only** in the two "settled" sentences (5/5): page 1 `Order ID`, page 2
   `Order id`. It is 10 digits starting with 8 (5/5), exactly the shape of an Indian mobile number,
-  so the mobile-number redaction rule exempts digits that follow these labels.
+  so the mobile-number redaction rule exempts exactly that printed form: `against Order ID`
+  followed by 10 digits (any case), plus invoice numbers that contain a letter. Any other
+  mobile-shaped number, even after `Order No`, `Order #` or a spaced `Order ID 98765 43210`,
+  is dropped.
 - Both sentences must agree on the order ID and the date; otherwise the field is missing.
 - Order date = the `dated YYYY-MM-DD` of the settled sentences (5/5, equal to the page-1
   `Invoice Date`). Only when no sentence can be read is `Invoice Date: DD/MM/YYYY` used.
@@ -119,9 +130,12 @@ in 4/5). Then reverse-charge note and footer.
   and Total columns are plain sums; settled amounts equal their part's total.
 - The parser's checks (`app/parsers/zomato/checks.py`): printed tax within half a paisa of
   net × rate; row Total within 1 paisa of net + printed taxes; summary taxes within
-  `(n + 1) // 2` paise of the n printed row taxes (exact for one row); all else exact. The final
-  items + charges vs grand total check allows 1 paisa per taxed row. A difference beyond that
-  (e.g. a row Total 2 paisa off) is `arithmetic_mismatch`.
+  `(n + 1) // 2` paise of the n printed row taxes (exact for one row); all else exact.
+- Because row Totals carry the unrounded tax, items + charges can miss the grand total by up to
+  1 paisa per taxed row (3/5 samples: ±1 paisa). When every table checks out, that residual is
+  emitted as one `round_off` charge, `label_raw = "rounding (derived)"`, so the rows sum to the
+  grand total exactly, and the final check is exact. A residual beyond that bound, or any table
+  that does not check out, gets no round-off row and is `arithmetic_mismatch`.
 
 ## How it maps to `ParsedInvoice`
 
@@ -130,13 +144,17 @@ in 4/5). Then reverse-charge note and footer.
 - One `discount` charge per invoice part with a discount: the discount column summed, negative,
   `discount_funder = unknown` (the invoice does not say who funds it). Omitted when zero.
 - Restaurant charges and platform rows: kind from `CHARGE_LABELS` (exact, case-insensitive,
-  wrapped label joined); `Pay on delivery fee` is `payment_fee`. An unknown label is `other` +
-  `unknown_charge_label`.
+  wrapped label joined). Only the three labels seen in the samples are mapped: the packaging
+  label (with its note), `Platform fee`, and `Pay on delivery fee` (`payment_fee`). Anything
+  else, even a plausible `Delivery fee` or tip, is `other` + `unknown_charge_label`.
 - `tax` charges summed per (column, rate, taxed charge): food tax has `taxed_charge_kind = None`,
   packaging tax `packaging`, platform taxes `platform` / `payment_fee` with `tax_rate_bp = None`
   (no rate printed). `label_raw` is the printed column header (`CGST (INR)`, `CGST`, …).
-- Merchant city and state are `None`: the address is free text and the place of supply belongs
-  to the customer side, so neither is guessed.
+- Merchant state: from the GSTIN's 2-digit state code via the exact official table
+  (`app.parsers.gst`, codes 01–38 and 97), `None` when unregistered or malformed. City is
+  `None`: the address is free text, and the place of supply is the customer's, so neither is
+  used.
+- `round_off`: see Arithmetic; derived, never printed.
 
 ## Document variants
 
@@ -150,12 +168,26 @@ in 4/5). Then reverse-charge note and footer.
 
 - Blocks: `Customer Name` / `Customer Details` / `Delivery Address` / `Name:` up to
   `State name and Place of Supply` / `HSN Code` / `Service Details`. Each removed block leaves a
-  stub line holding only its start label.
-- Lines dropped anywhere: `Legal Entity Name`, instructions/notes, customer GSTIN, phone/email
-  lines, any mobile number outside an order/invoice-ID label, any email address.
-- Checked on all 5 real samples: the order ID survives on both pages, no word of the customer
-  name, delivery address or legal entity name survives, and the layout fingerprint of the
-  redacted document equals that of the original.
+  stub line holding only its start label, and its closing line is reduced to its end label.
+- **Per part:** each page with a table (merchant, platform) must open a customer block above its
+  table. If any part lacks one, the invoice gets `missing_field` and no snapshot is stored: a
+  block on page 2 says nothing about page 1.
+- **Header allow-list** (`HEADER_LINE_PATTERNS`): above each table only these whole lines
+  survive, besides the stubs: the titles (`Tax Invoice`, `ORIGINAL FOR RECIPIENT`, `Tax Invoice
+  on behalf of -`, the operator name), `Restaurant Name/Address/GSTIN/FSSAI`, `Invoice No`,
+  `Invoice Date`, with values constrained where possible (dates, 14-digit FSSAI, GSTIN shape).
+  Everything else is dropped unread: `Legal Entity Name` and its wrapped lines, the operator's
+  address and contact lines, and any customer line whose label drifted (`Customer:`,
+  `Recipient:`, `Legal Name:`, a customer label on the same line as `Invoice Date`). The two
+  free-text fields also refuse customer words (`customer`, `recipient`, `deliver to`, ...); a
+  restaurant name dropped that way is then a missing field.
+- Lines dropped anywhere (the only filter below the tables): `Legal Entity Name`,
+  instructions/notes, customer GSTIN, phone/email lines, any mobile number outside the exempt
+  order-ID form, any email address.
+- Checked on all 5 real samples (and by the local-only `tests/real` PII test, which derives the
+  customer words at run time): the order ID survives on both pages, no word of the customer
+  name, delivery address, place of supply or legal entity name survives, and the layout
+  fingerprint of the redacted document equals that of the original.
 
 ## Layout fingerprint
 
@@ -166,8 +198,9 @@ size or missing anchor) is `new_fingerprint` → `needs_review`.
 
 ## Open questions (fail closed until a sample shows them)
 
-- Delivery fee, tip, donation, small-cart or surge rows, and on which page they appear.
+- Delivery fee, tip, donation, small-cart or surge rows, and on which page they appear (until
+  then they are `other` + `unknown_charge_label`).
 - IGST (inter-state) or other tax rates; add-ons and combo components; quantities that are not
-  whole numbers.
+  whole numbers (flagged).
 - Wrapped platform-fee labels (a wrapped line not aligned with the table is flagged).
 - Other cities, other months, other producers or page sizes.

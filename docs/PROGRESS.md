@@ -20,3 +20,11 @@
 - New `app.parsers.zomato.invoice.ZomatoInvoiceParser` (`zomato-invoice-2.0.0`, replaces `merchant_invoice`): `combined` doc kind, grand total = merchant Total Value + platform Total, rounding-aware cross-checks (`checks.py`), "N x"-anchored items (`tables.py`), `ChargeKind.PAYMENT_FEE`.
 - Synthetic fixtures rebuilt to mirror the real layout (10 fixtures). All 5 real samples parse with status `parsed` and match hand-written goldens (kept next to the samples, gitignored).
 - Platform-only documents are refused (`unsupported_invoice_type`); merchant-only documents parse as `merchant_tax_invoice`.
+
+## 2026-12-06 - Task 9R fix round 1 (review findings, ruling R19)
+- Redaction: header allow-list above each table (`HEADER_LINE_PATTERNS`) plus a per-part block-start check (`redaction_verified`); a part without its own customer block is flagged and no snapshot is stored. Block closing lines (place of supply) are reduced to their label.
+- Tables: numbers must sit at the vertical middle of their row (stray notes are flagged, not glued); quantities must be whole numbers >= 1; CGST = SGST per row.
+- Only charge labels seen in real samples are mapped; the order-ID redaction exemption is the exact settled-sentence form only.
+- Rounding residuals become one derived `round_off` charge ("rounding (derived)"); `validate_arithmetic` is exact again.
+- Merchant state derived from the GSTIN state code (`app.parsers.gst`, official table). Parser version `zomato-invoice-2.1.0`.
+- Fixtures print the dominant real platform settled form (no ₹ inline); local-only real-file PII test in `tests/real`.

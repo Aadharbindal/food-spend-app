@@ -23,7 +23,7 @@ _SINGLE = SynthInvoice(
     order_id="8000000001",
     ordered_on=ist_date(2026, 10, 1),
     items=(SynthItem("Masala Dosa", 1, 24000, discount=9600, variant="Large"),),
-    merchant=SynthMerchant(gstin=None),
+    merchant=SynthMerchant(gstin=None, state=None),
 )
 
 # Net 189.00 and 81.00 at 2.5% give an exact tax of x.xx5: each printed tax rounds down half a
@@ -62,7 +62,7 @@ SPECS: dict[str, SynthInvoice] = {
                 "Veg Club Sandwich",
                 1,
                 21000,
-                discount=8400,
+                discount=8000,
                 variant="Half",
                 printed_lines=("Veg Club Sandwich", "(Half)"),
             ),
@@ -75,18 +75,21 @@ SPECS: dict[str, SynthInvoice] = {
         merchant=SynthMerchant(),
         items=(
             SynthItem("Plain Naan", 4, 8000, discount=800),
-            SynthItem("Dal Fry", 1, 14000, discount=1400),
+            SynthItem("Dal Fry", 1, 14000, discount=1600),
             SynthItem("Jeera Rice", 1, 12000),
         ),
         charges=(PACKAGING,),
     ),
-    # A second platform-fee row ("Pay on delivery fee") and no discount anywhere.
+    # A second platform-fee row ("Pay on delivery fee") and no discount anywhere. Its platform
+    # settled line prints the rarer inline "₹14.16" form; every other fixture prints the
+    # dominant real form (no ₹ in the sentence, the glyph extracted as a line of its own).
     "zomato_pay_on_delivery": replace(
         _SINGLE,
         order_id="8000000004",
         merchant=SynthMerchant(),
         items=(SynthItem("Mango Lassi", 2, 26000),),
         fees=(PLATFORM_FEE, SynthFee("Pay on delivery fee", 300, ChargeKind.PAYMENT_FEE)),
+        rupee_inline=True,
     ),
     "zomato_rounding_one_paisa": replace(
         _SINGLE, order_id="8000000005", merchant=SynthMerchant(), items=_ROUNDING_ITEMS

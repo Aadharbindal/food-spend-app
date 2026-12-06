@@ -65,31 +65,20 @@ def test_one_paisa_off_is_a_mismatch() -> None:
     ]
 
 
-@pytest.mark.parametrize(
-    ("grand_total", "reasons"),
-    [
-        (32502, []),
-        (32498, []),
-        (32503, [ReviewReason.ARITHMETIC_MISMATCH]),
-        (32497, [ReviewReason.ARITHMETIC_MISMATCH]),
-    ],
-)
-def test_total_tolerance_is_inclusive_and_symmetric(
-    grand_total: int, reasons: list[ReviewReason]
-) -> None:
+@pytest.mark.parametrize("grand_total", [32499, 32501])
+def test_total_check_has_no_tolerance_either_way(grand_total: int) -> None:
+    """Rounding residuals must be explicit round_off charges, never silent slack."""
     items = [make_item()]
     charges = [make_charge(ChargeKind.DELIVERY, 2500)]
 
-    assert validate_arithmetic(items, charges, grand_total, tolerance=2) == reasons
+    assert validate_arithmetic(items, charges, grand_total) == [ReviewReason.ARITHMETIC_MISMATCH]
 
 
-def test_tolerance_does_not_relax_item_lines() -> None:
-    item = make_item()
-    broken = item.model_copy(update={"line_total": item.line_total + 1})
+def test_round_off_charge_closes_a_one_paisa_gap() -> None:
+    items = [make_item()]
+    charges = [make_charge(ChargeKind.DELIVERY, 2500), make_charge(ChargeKind.ROUND_OFF, 1)]
 
-    assert validate_arithmetic([broken], [], broken.line_total, tolerance=5) == [
-        ReviewReason.ARITHMETIC_MISMATCH
-    ]
+    assert validate_arithmetic(items, charges, grand_total=32501) == []
 
 
 def test_negative_discount_balances_the_total() -> None:

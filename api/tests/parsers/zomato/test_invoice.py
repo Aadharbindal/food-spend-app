@@ -155,7 +155,7 @@ def test_discount_is_one_aggregated_charge_with_unknown_funder() -> None:
         c for c in invoice_of("zomato_packaging_charge").charges if c.kind is ChargeKind.DISCOUNT
     ]
     assert len(discounts) == 1
-    assert discounts[0].amount == -(800 + 1400)
+    assert discounts[0].amount == -(800 + 1600)
     assert discounts[0].discount_funder is DiscountFunder.UNKNOWN
 
 
@@ -403,6 +403,12 @@ SETTLED = "Amount of"
         ),
         pytest.param(
             SINGLE,
+            retext(SETTLED, "14.16", "14.17", page=2),
+            MISMATCH,
+            id="platform-settled-amount-without-rupee-sign",
+        ),
+        pytest.param(
+            SINGLE,
             retext(SETTLED, "8000000001", "8000000002", page=2),
             MISSING,
             id="order-ids-disagree",
@@ -508,8 +514,8 @@ def test_stray_line_above_the_first_item_is_flagged_not_glued() -> None:
 
 def test_misaligned_continuation_is_flagged_not_glued() -> None:
     invoice = invoice_after(SINGLE, insert_after("1 x", "Footer note", dy=4, x0=TABLE_X0 + 10))
-    assert item_names(invoice) == [("Masala Dosa", "Large")]
-    assert invoice.review_reasons == MISSING
+    assert invoice.items == []
+    assert ReviewReason.MISSING_FIELD in invoice.review_reasons
 
 
 def test_item_with_two_number_lines_is_not_read() -> None:
@@ -606,10 +612,243 @@ def test_platform_text_line_needs_alignment_with_the_table() -> None:
     assert ReviewReason.MISSING_FIELD in invoice.review_reasons
 
 
-def test_platform_text_line_aligned_with_the_table_joins_the_nearest_row() -> None:
-    """Wrapped platform labels are not in any sample; one aligned with the table's left edge
-    joins the nearest row and so becomes an unknown label (flagged, never guessed)."""
+def test_platform_text_line_below_a_row_is_flagged_not_glued() -> None:
+    """An aligned stray line under a platform row puts the row's numbers off its middle."""
     total = next(ln for ln in extracted(SINGLE).pages[1].lines if ln.text.startswith("Total"))
     edit = insert_after("1 Platform", "extra", dy=6, x0=total.words[0].x0, page=2)
     invoice = invoice_after(SINGLE, edit)
+    assert ReviewReason.MISSING_FIELD in invoice.review_reasons
+
+
+def test_platform_label_wrapped_around_its_numbers_is_flagged() -> None:
+    """Wrapped platform labels are not in any sample. One printed around its numbers no longer
+    starts with its serial number, so the row is unreadable (flagged, never guessed)."""
+    total = next(ln for ln in extracted(SINGLE).pages[1].lines if ln.text.startswith("Total"))
+    x0 = total.words[0].x0
+    edit = chain(
+        insert_after("1 Platform", "wrapped", dy=-6, x0=x0, page=2),
+        insert_after("1 Platform", "label", dy=6, x0=x0, page=2),
+    )
+    invoice = invoice_after(SINGLE, edit)
+    assert ReviewReason.MISSING_FIELD in invoice.review_reasons
+
+
+# --- Fix round 1: header allow-list and per-part redaction checks (reviewer probes) ----------
+
+FIELD_X0 = 43.0  # left edge of the merchant header fields in every fixture
+
+
+def relabel(prefix: str, new_prefix: str, page: int) -> LineEdit:
+    """Rewrite the start of the line starting with ``prefix`` (same place, same value)."""
+
+    def edit(number: int, lines: list[Line]) -> list[Line]:
+        if number != page:
+            return lines
+        return [
+            make_line(new_prefix + line.text[len(prefix) :], line.top, line.words[0].x0)
+            if line.text.startswith(prefix)
+            else line
+            for line in lines
+        ]
+
+    return edit
+
+
+def assert_no_fake_pii(outcome: ParseOutcome) -> None:
+    dumped = outcome.model_dump_json()
+    for marker in FAKE_PII_MARKERS:
+        assert marker not in dumped
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        pytest.param(relabel("Customer Name:", "Customer:", page=1), id="P1-customer"),
+        pytest.param(relabel("Customer Name:", "Name of Customer:", page=1), id="P1b"),
+        pytest.param(relabel("Name:", "Recipient:", page=2), id="P2-recipient"),
+        pytest.param(
+            chain(drop("Customer Details", page=2), relabel("Name:", "Recipient:", page=2)),
+            id="P3-no-customer-details",
+        ),
+        pytest.param(relabel("Legal Entity Name:", "Legal Name:", page=1), id="P7-legal-name"),
+        pytest.param(
+            relabel("Delivery Address:", "Deliver To:", page=1), id="P8-deliver-to-page-1"
+        ),
+        pytest.param(
+            chain(
+                drop("Customer Name:", page=1),
+                relabel("Invoice Date:", f"Customer Name: {CUSTOMER_NAME} Invoice Date:", page=1),
+            ),
+            id="P9-customer-left-of-invoice-date",
+        ),
+        pytest.param(
+            relabel(
+                "Invoice Date: 01/10/2026",
+                f"Invoice Date: 01/10/2026 Customer Name: {CUSTOMER_NAME}",
+                page=1,
+            ),
+            id="P9-two-columns",
+        ),
+        pytest.param(
+            insert_after("Legal Entity Name", "Proprietor Wrapped Surname", dy=4, x0=FIELD_X0),
+            id="m9-wrapped-legal-entity",
+        ),
+    ],
+)
+def test_drifted_header_lines_never_leak(edit: LineEdit) -> None:
+    """Whatever the drift, no customer or owner text reaches the outcome or the snapshot, and
+    a stored snapshot re-parses to the same invoice."""
+    outcome = outcome_after(SINGLE, edit)
+    assert_no_fake_pii(outcome)
+    assert "Wrapped Surname" not in outcome.model_dump_json()
+    if outcome.snapshot is not None:
+        reparsed = parse_document(outcome.snapshot, default_registry())
+        assert reparsed.invoice == outcome.invoice
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        pytest.param(
+            chain(
+                relabel("Customer Name:", "Customer:", page=1),
+                relabel("Delivery Address:", "Deliver To:", page=1),
+            ),
+            id="page-1-without-block-start",
+        ),
+        pytest.param(
+            chain(
+                drop("Customer Details", page=2),
+                relabel("Name:", "Recipient:", page=2),
+                relabel("Delivery Address:", "Ship To:", page=2),
+            ),
+            id="page-2-without-block-start",
+        ),
+    ],
+)
+def test_part_without_its_own_block_start_is_flagged_and_not_stored(edit: LineEdit) -> None:
+    """The other page's customer block must not vouch for this one (reviewer finding C1)."""
+    outcome = outcome_after(SINGLE, edit)
+    assert outcome.invoice is not None
+    assert ReviewReason.MISSING_FIELD in outcome.invoice.review_reasons
+    assert outcome.snapshot is None
+    assert_no_fake_pii(outcome)
+
+
+def test_customer_state_line_is_reduced_to_its_label() -> None:
+    """The merchant page's place of supply is the customer's state (m2)."""
+    snapshot = outcome_of(SINGLE).snapshot
+    assert snapshot is not None
+    assert "State name and Place of Supply" in snapshot.text
+    assert "State name and Place of Supply:" not in snapshot.text
+
+
+def test_snapshot_header_holds_only_allow_listed_lines() -> None:
+    snapshot = outcome_of(SINGLE).snapshot
+    assert snapshot is not None
+    for page in snapshot.pages:
+        for line in page.lines:
+            if line.text in (labels.MERCHANT_TABLE_HEADER, labels.PLATFORM_TABLE_HEADER):
+                break
+            assert line.text in (*labels.CUSTOMER_BLOCK_START, *labels.CUSTOMER_BLOCK_END) or any(
+                pattern.fullmatch(line.text) for pattern in labels.HEADER_LINE_PATTERNS
+            )
+
+
+# --- Fix round 1: table reading -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("dy", [4.0, 10.5], ids=["4pt-below", "10.5pt-below"])
+def test_aligned_stray_line_under_a_one_line_item_is_flagged_not_glued(dy: float) -> None:
+    """Reviewer finding I1: an offer note under the item would otherwise join its name."""
+    invoice = invoice_after(SINGLE, insert_after("1 x", "Offer applied FLAT50", dy=dy))
+    assert all("FLAT50" not in item.raw_name for item in invoice.items)
+    assert ReviewReason.MISSING_FIELD in invoice.review_reasons
+
+
+@pytest.mark.parametrize("quantity", ["0.5", "0", "1.5"])
+def test_quantity_must_be_a_whole_number_of_at_least_one(quantity: str) -> None:
+    """Fractional or zero quantities were never seen; they fail closed (I2/E3, m1)."""
+    invoice = invoice_after(SINGLE, retext("1 x", "1", quantity))
+    assert invoice.items == []
+    assert ReviewReason.MISSING_FIELD in invoice.review_reasons
+
+
+@pytest.mark.parametrize(
+    "label", ["Delivery fee", "Delivery charge", "Delivery partner tip", "Restaurant Packaging"]
+)
+def test_unseen_charge_labels_fail_closed(label: str) -> None:
+    """Reviewer finding I2: only labels seen on real invoices are mapped."""
+
+    def rename(number: int, lines: list[Line]) -> list[Line]:
+        if number != 2:
+            return lines
+        renamed: list[Line] = []
+        for line in lines:
+            if line.text.startswith("1 Platform fee"):
+                numbers = tuple(w for w in line.words if w.x0 > 250)  # the number columns
+                text_line = make_line(f"1 {label}", line.top, line.words[0].x0)
+                words = (*text_line.words, *numbers)
+                line = replace(line, words=words, text=" ".join(w.text for w in words))
+            renamed.append(line)
+        return renamed
+
+    invoice = invoice_after(SINGLE, rename)
+    platform_row = next(c for c in invoice.charges if c.label_raw == label)
+    assert platform_row.kind is ChargeKind.OTHER
     assert invoice.review_reasons == [ReviewReason.UNKNOWN_CHARGE_LABEL]
+
+
+def test_platform_row_with_unequal_cgst_and_sgst_is_a_mismatch() -> None:
+    """Reviewer finding m8: the platform table prints no rate; its halves must be equal.
+    CGST 1.07 + SGST 1.09 keeps every sum intact, so only the halves check can fail."""
+    edit = chain(
+        retext("1 Platform", "1.08", "1.07", page=2),
+        retext("Total ", "1.08", "1.07", page=2),
+    )
+
+    def second_cell(number: int, lines: list[Line]) -> list[Line]:
+        if number != 2:
+            return lines
+        fixed: list[Line] = []
+        for line in lines:
+            if line.text.startswith(("1 Platform", "Total ")):
+                words = list(line.words)
+                last_cgst = max(i for i, w in enumerate(words) if w.text == "1.07")
+                words[last_cgst] = replace(words[last_cgst], text="1.09")
+                line = replace(line, words=tuple(words), text=" ".join(w.text for w in words))
+            fixed.append(line)
+        return fixed
+
+    invoice = invoice_after(SINGLE, chain(edit, second_cell))
+    assert invoice.review_reasons == MISMATCH
+
+
+# --- Fix round 1: round-off row and merchant state ------------------------------------------
+
+
+def test_rounding_residual_becomes_one_derived_round_off_row() -> None:
+    """Reviewer finding I3: items + charges equal the grand total exactly."""
+    invoice = invoice_of("zomato_rounding_one_paisa")
+    round_off = [c for c in invoice.charges if c.kind is ChargeKind.ROUND_OFF]
+    assert [c.label_raw for c in round_off] == ["rounding (derived)"]
+    taxed_rows = len(invoice.items) + len(SPECS["zomato_rounding_one_paisa"].fees)
+    assert 0 < abs(round_off[0].amount) <= taxed_rows
+    total = sum(i.line_total for i in invoice.items) + sum(c.amount for c in invoice.charges)
+    assert total == invoice.grand_total
+
+
+def test_no_round_off_row_when_the_tables_do_not_add_up() -> None:
+    invoice = invoice_of("zomato_rounding_two_paisa")
+    assert not [c for c in invoice.charges if c.kind is ChargeKind.ROUND_OFF]
+    assert invoice.review_reasons == MISMATCH
+
+
+def test_no_round_off_row_when_the_rows_add_up_exactly() -> None:
+    assert not [c for c in invoice_of(SINGLE).charges if c.kind is ChargeKind.ROUND_OFF]
+
+
+def test_merchant_state_comes_from_the_gstin_state_code() -> None:
+    merchant = invoice_of(PACKAGING).merchant
+    assert merchant is not None
+    assert (merchant.gstin, merchant.state, merchant.city) == ("08ABCDE1234F1Z5", "Rajasthan", None)

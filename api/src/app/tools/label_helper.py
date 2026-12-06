@@ -1,6 +1,6 @@
 """Pre-fills golden-set files from the current parser so a human only has to correct them.
 
-    uv run python -m app.tools.label_helper samples/invoices
+    uv run python -m app.tools.label_helper samples/invoices   # searches subfolders too
 
 It never overwrites an existing ``*.expected.json``: those are hand-checked truth.
 """
@@ -48,7 +48,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"not a folder: {folder}", file=sys.stderr)
         return 2
     written = skipped = failed = 0
-    for pdf_path in sorted(folder.glob("*.pdf")):
+    for pdf_path in sorted(folder.rglob("*.pdf")):
         try:
             prefill(pdf_path)
             written += 1

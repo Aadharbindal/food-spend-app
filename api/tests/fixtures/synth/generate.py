@@ -33,6 +33,7 @@ from app.parsers.models import (
 )
 from app.parsers.timeutil import IST, Precision
 from app.parsers.zomato import labels
+from app.parsers.zomato.invoice import ROUND_OFF_LABEL
 from app.tools.expected import ExpectedInvoice
 
 # Fonts are vendored (see fonts/README.md) and loaded by repo-relative path, so fixtures render
@@ -153,6 +154,9 @@ class SynthMerchant:
     address: str = "10 Sample Road, Test Nagar, Jaipur"
     gstin: str | None = "08ABCDE1234F1Z5"  # None prints "UNREGISTERED"
     fssai: str = "12345678901234"
+    # The state the parser must derive from the GSTIN's state code (08 = Rajasthan); None when
+    # the restaurant is unregistered. Stated here so the golden never calls the parser's table.
+    state: str | None = "Rajasthan"
 
 
 @dataclass(frozen=True)
@@ -171,6 +175,9 @@ class SynthInvoice:
     # Paise added to the first item's printed Total (and so to every total above it), to build
     # an invoice whose row Total is off by more than rounding can explain.
     first_row_total_skew: int = 0
+    # Real platform pages print "Amount of 14.16 settled ..." with the ₹ glyph extracted as a
+    # line of its own just below (4/5 samples, the default); True prints "₹14.16" inline (1/5).
+    rupee_inline: bool = False
     review_reasons: tuple[ReviewReason, ...] = ()  # intrinsic to the document, see expected
 
 
@@ -275,7 +282,7 @@ def expected_invoice(spec: SynthInvoice) -> ExpectedInvoice:
             gstin=spec.merchant.gstin,
             fssai=spec.merchant.fssai,
             city=None,
-            state=None,
+            state=spec.merchant.state,
         ),
         items=[
             ParsedItem(
@@ -292,10 +299,24 @@ def expected_invoice(spec: SynthInvoice) -> ExpectedInvoice:
             )
             for line_no, item in enumerate(spec.items, start=1)
         ],
-        charges=_expected_charges(spec),
+        charges=[*_expected_charges(spec), *_expected_round_off(spec)],
         grand_total=grand_total(spec),
         review_reasons=list(spec.review_reasons),
     )
+
+
+def _expected_round_off(spec: SynthInvoice) -> list[ParsedCharge]:
+    """The derived round-off row: grand total minus items and charges, when non-zero. A spec
+    expected to fail arithmetic gets none (the parser leaves the residual visible)."""
+    charges = _expected_charges(spec)
+    residual = (
+        grand_total(spec)
+        - sum(item.gross for item in spec.items)
+        - sum(charge.amount for charge in charges)
+    )
+    if residual == 0 or ReviewReason.ARITHMETIC_MISMATCH in spec.review_reasons:
+        return []
+    return [_charge(ChargeKind.ROUND_OFF, ROUND_OFF_LABEL, residual)]
 
 
 def _charge(kind: ChargeKind, label: str, amount: int, **extra: object) -> ParsedCharge:
@@ -439,6 +460,9 @@ class _Page:
             self._canvas.setFont(font, self._size)
             self._canvas.drawString(x, y, run)
             x += pdfmetrics.stringWidth(run, font, self._size)
+
+    def width(self, text: str) -> float:
+        return pdfmetrics.stringWidth(text, _FONT_NAME, self._size)
 
     def right(self, x_right: float, top: float, text: str) -> None:
         self._canvas.setFont(_FONT_NAME, self._size)
@@ -616,16 +640,26 @@ def _draw_platform_page(page: _Page, spec: SynthInvoice) -> None:
     totals = _totals(_fee_rows(spec))
     page.text(53, top, labels.PLATFORM_TOTAL_LABEL)
     _draw_platform_numbers(page, top, totals.net, totals.tax, totals.tax, totals.total)
-    paid = format_amount(platform_total(spec))
-    page.text(
-        _P_X,
-        top + 36.7,
-        f"Amount of ₹{paid} settled through digital mode/payment received "
-        + _order_ref(spec, "Order id"),
-    )
+    _draw_platform_settled(page, top + 36.7, spec)
     page.text(_P_X, top + 47.2, "Tax is not payable on reverse charge basis")
     page.text(254, 611, f"For {_OPERATOR}")
     page.text(439, 698.7, "Authorized Signatory")
+
+
+def _draw_platform_settled(page: _Page, top: float, spec: SynthInvoice) -> None:
+    """ "Amount of [₹]14.16 settled ... against Order id ... dated ...". By default the ₹ is
+    drawn 3.5 pt lower in the gap before the amount, so it is extracted as its own line, as in
+    most real samples."""
+    paid = format_amount(platform_total(spec))
+    tail = f"settled through digital mode/payment received {_order_ref(spec, 'Order id')}"
+    if spec.rupee_inline:
+        page.text(_P_X, top, f"Amount of ₹{paid} {tail}")
+        return
+    lead = "Amount of "
+    rupee_x = _P_X + page.width(lead)
+    page.text(_P_X, top, lead.strip())
+    page.text(rupee_x, top + 3.5, "₹")
+    page.text(rupee_x + page.width("₹ "), top, f"{paid} {tail}")
 
 
 def _draw_platform_numbers(page: _Page, top: float, *amounts: int) -> None:

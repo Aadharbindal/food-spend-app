@@ -10,8 +10,10 @@ half a paisa of its exact value:
   ``(n + 1) // 2`` paise (n + 1 roundings), and not at all for a single row.
 
 Everything else must add up exactly: net = gross - discount, every summary amount and Total
-column is the plain sum of the rows above it, and a printed tax rate must give the printed tax
-to within half a paisa. Any other difference is ``arithmetic_mismatch``; nothing is corrected.
+column is the plain sum of the rows above it, a printed tax rate must give the printed tax to
+within half a paisa, and a row's CGST equals its SGST (intra-state GST is split in two equal
+halves; the platform table prints no rate, so this is its only per-row tax check). Any other
+difference is ``arithmetic_mismatch``; nothing is corrected.
 """
 
 from __future__ import annotations
@@ -45,6 +47,7 @@ def _row_adds_up(row: TaxedRow) -> bool:
     printed_tax = sum(cell.amount for cell in row.taxes)
     return (
         row.net == row.gross - row.discount
+        and len({cell.amount for cell in row.taxes}) == 1
         and all(
             _within_half_paisa(cell.amount, row.net, cell.rate_bp)
             for cell in row.taxes

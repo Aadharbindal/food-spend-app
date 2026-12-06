@@ -15,12 +15,16 @@ the full invoice instead of being given an order with no food.
 
 The parser only ever reads the REDACTED document, the same one the pipeline stores as the
 snapshot, so customer data cannot reach the invoice and re-parsing a snapshot gives the same
-invoice by construction. A document with no customer-block label cannot prove redaction worked;
-it is parsed but flagged ``missing_field``.
+invoice by construction. Above each table only allow-listed header lines survive redaction. An
+invoice part (page) without a customer-block label cannot prove redaction worked there; the
+document is parsed but flagged ``missing_field`` (and the pipeline keeps no snapshot).
 
 Nothing is guessed. A missing or unreadable value adds ``missing_field`` (the value is ``None``
 or the row is left out), an unmapped charge label is kept as ``other`` and adds
-``unknown_charge_label``, and every printed total is cross-checked (``checks.py``).
+``unknown_charge_label``, and every printed total is cross-checked (``checks.py``). The printed
+row totals use unrounded tax, so the rows can miss the grand total by up to a paisa per taxed
+row; that residual becomes one ``round_off`` charge labelled ``rounding (derived)`` and the
+final rows must then add up exactly. A larger difference is ``arithmetic_mismatch``.
 """
 
 from __future__ import annotations
@@ -34,6 +38,7 @@ from decimal import Decimal
 from app.parsers.base import Detection, UnsupportedDocKind
 from app.parsers.document import ExtractedDocument, Line
 from app.parsers.fingerprint import layout_fingerprint, present_anchors
+from app.parsers.gst import state_from_gstin
 from app.parsers.models import (
     ChargeKind,
     DiscountFunder,
@@ -47,8 +52,8 @@ from app.parsers.models import (
     ReviewReason,
     TaxComponent,
 )
-from app.parsers.money import MoneyParseError, parse_money
-from app.parsers.redaction import RedactionLabels, has_block_start, redact_document
+from app.parsers.money import parse_money_or_none
+from app.parsers.redaction import RedactionLabels, redact_document, redaction_verified
 from app.parsers.timeutil import Precision, parse_ist_datetime
 from app.parsers.validation import compute_confidence, validate_arithmetic
 from app.parsers.zomato import labels
@@ -58,6 +63,7 @@ from app.parsers.zomato.checks import (
     platform_table_adds_up,
 )
 from app.parsers.zomato.tables import (
+    ItemRow,
     MerchantTable,
     PlatformTable,
     TaxedRow,
@@ -65,13 +71,13 @@ from app.parsers.zomato.tables import (
     read_platform_table,
 )
 
-__all__ = ["KNOWN_FINGERPRINTS", "PARSER_VERSION", "ZomatoInvoiceParser"]
+__all__ = ["KNOWN_FINGERPRINTS", "PARSER_VERSION", "ROUND_OFF_LABEL", "ZomatoInvoiceParser"]
 
-PARSER_VERSION = "zomato-invoice-2.0.0"
+PARSER_VERSION = "zomato-invoice-2.1.0"
 
 # Layouts accepted without review: anchors + PDF producer + page sizes, so no personal data by
 # construction (see fingerprint.py). The real fingerprint is derived from 5 real samples (all
-# identical: one city, one month); the others are the synthetic fixtures in tests/fixtures/synth.
+# identical: one city, Oct-Nov 2026); the others are the synthetic fixtures in tests/fixtures/synth.
 # Add a new layout here deliberately, only after reviewing an invoice that carries it.
 KNOWN_FINGERPRINTS: frozenset[str] = frozenset(
     {
@@ -83,10 +89,12 @@ KNOWN_FINGERPRINTS: frozenset[str] = frozenset(
     }
 )
 
-# "Restaurant GSTIN: 08ABCDE1234F1Z5": the colon is required, and only the first token counts.
+# The value of a labelled header field, "Restaurant Name: <value>": the colon is required.
 _FIELD_VALUE = r"\s*:\s*(?P<value>.+)"
 # "Masala Dosa (Large)": the bracketed tail of an item name is its variant.
 _VARIANT = re.compile(r"(?P<name>.+?)\s*\((?P<variant>[^()]+)\)")
+# ``label_raw`` of the derived round-off charge; nothing like it is printed on the invoice.
+ROUND_OFF_LABEL = "rounding (derived)"
 
 
 class ZomatoInvoiceParser:
@@ -114,7 +122,7 @@ class ZomatoInvoiceParser:
         parts = _Parts.of(redacted, with_platform=kind is DocKind.COMBINED)
         reading = _read(parts)
         reasons = reading.reasons(
-            redaction_verified=has_block_start(redacted, labels.REDACTION_LABELS)
+            redaction_verified=redaction_verified(redacted, labels.REDACTION_LABELS)
         )
         return ParsedInvoice(
             platform=Platform.ZOMATO,
@@ -229,7 +237,6 @@ class _Reading:
     grand_total: int | None
     missing_field: bool
     arithmetic_ok: bool
-    taxed_rows: int
 
     def reasons(self, *, redaction_verified: bool) -> list[ReviewReason]:
         reasons: list[ReviewReason] = []
@@ -245,10 +252,7 @@ class _Reading:
         # Ruling R13: without a grand total there is nothing to check the sums against.
         if self.grand_total is None:
             return False
-        tolerance = self.taxed_rows * ROW_TOTAL_SLACK
-        return bool(
-            validate_arithmetic(self.items, self.charges, self.grand_total, tolerance=tolerance)
-        )
+        return bool(validate_arithmetic(self.items, self.charges, self.grand_total))
 
 
 def _read(parts: _Parts) -> _Reading:
@@ -263,12 +267,27 @@ def _read(parts: _Parts) -> _Reading:
     tables_readable = merchant_table.readable and (
         platform_table is None or platform_table.readable
     )
+    arithmetic_ok = (
+        merchant_table_adds_up(merchant_table)
+        and (platform_table is None or platform_table_adds_up(platform_table))
+        and _settled_amounts_match(settled, merchant_table, platform_table)
+    )
+    charges = _charges(merchant_table, platform_table)
+    if arithmetic_ok:
+        # Only a table that checked out may explain a rounding residual; otherwise the
+        # residual is left visible and the exact total check flags it.
+        taxed_rows = (
+            len(merchant_table.items)
+            + len(merchant_table.charges)
+            + (0 if platform_table is None else len(platform_table.rows))
+        )
+        charges += _round_off(items, charges, grand_total, taxed_rows)
     return _Reading(
         order_id=order_id,
         ordered_at=ordered_at,
         merchant=merchant,
         items=items,
-        charges=_charges(merchant_table, platform_table),
+        charges=charges,
         grand_total=grand_total,
         missing_field=(
             any(s is None or s.amount is None for s in settled)
@@ -279,14 +298,7 @@ def _read(parts: _Parts) -> _Reading:
             or not items
             or not tables_readable
         ),
-        arithmetic_ok=(
-            merchant_table_adds_up(merchant_table)
-            and (platform_table is None or platform_table_adds_up(platform_table))
-            and _settled_amounts_match(settled, merchant_table, platform_table)
-        ),
-        taxed_rows=len(merchant_table.items)
-        + len(merchant_table.charges)
-        + (0 if platform_table is None else len(platform_table.rows)),
+        arithmetic_ok=arithmetic_ok,
     )
 
 
@@ -309,7 +321,7 @@ def _settled(part: _Part) -> _Settled | None:
         return None
     match = found[0]
     return _Settled(
-        amount=_money(match["amount"]),
+        amount=parse_money_or_none(match["amount"]),
         order_id=match["order_id"],
         ordered_on=_date(match["date"]),
     )
@@ -367,18 +379,21 @@ def _first_token(lines: Sequence[Line], label: str) -> str | None:
 
 
 def _merchant(lines: Sequence[Line]) -> Merchant | None:
-    """The restaurant from its labelled lines. City and state are not printed as fields (the
-    address is free text), so they stay ``None``: never derived by guessing."""
+    """The restaurant from its labelled lines. The state comes from the GSTIN's state code
+    (official table, ``None`` without a GSTIN). The city is not printed as a field (the address
+    is free text), so it stays ``None``: never guessed."""
     name = _field(lines, labels.RESTAURANT_NAME_LABEL)
     if not name:
         return None
-    gstin = _first_token(lines, labels.RESTAURANT_GSTIN_LABEL)
+    printed_gstin = _first_token(lines, labels.RESTAURANT_GSTIN_LABEL)
+    unregistered = printed_gstin is None or printed_gstin.upper() == labels.UNREGISTERED_GSTIN
+    gstin = None if unregistered else printed_gstin
     return Merchant(
         name_raw=name,
-        gstin=None if gstin is None or gstin.upper() == labels.UNREGISTERED_GSTIN else gstin,
+        gstin=gstin,
         fssai=_first_token(lines, labels.RESTAURANT_FSSAI_LABEL),
         city=None,
-        state=None,
+        state=state_from_gstin(gstin),
     )
 
 
@@ -391,13 +406,6 @@ def _date(printed: str) -> tuple[datetime, Precision] | None:
     try:
         return parse_ist_datetime(printed, formats=labels.DATETIME_FORMATS)
     except ValueError:
-        return None
-
-
-def _money(printed: str) -> int | None:
-    try:
-        return parse_money(printed)
-    except MoneyParseError:
         return None
 
 
@@ -414,14 +422,14 @@ def _grand_total(merchant_table: MerchantTable, platform_table: PlatformTable | 
 # --- Items and charges -------------------------------------------------------------------------
 
 
-def _items(rows: Sequence[TaxedRow]) -> list[ParsedItem]:
+def _items(rows: Sequence[ItemRow]) -> list[ParsedItem]:
     """One ITEM per row. ``line_total`` is the gross value (the discount becomes a charge) and
     ``unit_price`` is gross / quantity. When that does not divide exactly, the truncated price is
     kept and the exact line check of ``validate_arithmetic`` flags the invoice: never rounded
     silently."""
     items: list[ParsedItem] = []
     for line_no, row in enumerate(rows, start=1):
-        quantity = row.quantity or Decimal(1)
+        quantity = row.quantity
         name, variant = _split_variant(row.label)
         items.append(
             ParsedItem(
@@ -470,8 +478,38 @@ def _charges(
 def _charge_kind(label: str) -> ChargeKind:
     """Mapped only through ``labels.CHARGE_LABELS``; an unknown label is ``other`` (flagged)."""
     normalised = " ".join(label.split()).casefold()
-    kind, _funder = labels.CHARGE_LABELS.get(normalised, (ChargeKind.OTHER, None))
-    return kind
+    return labels.CHARGE_LABELS.get(normalised, ChargeKind.OTHER)
+
+
+def _round_off(
+    items: Sequence[ParsedItem],
+    charges: Sequence[ParsedCharge],
+    grand_total: int | None,
+    taxed_rows: int,
+) -> list[ParsedCharge]:
+    """The derived ``round_off`` charge that makes items + charges equal the grand total.
+
+    Each taxed row's printed Total may be up to ``ROW_TOTAL_SLACK`` paise off its net plus
+    printed taxes (``checks.py``), so the rows may miss the grand total by that much per row.
+    Only a residual within that bound becomes a charge; none, or a larger one, adds nothing
+    (a larger one then fails the exact total check as ``arithmetic_mismatch``).
+    """
+    if grand_total is None:
+        return []
+    residual = grand_total - sum(i.line_total for i in items) - sum(c.amount for c in charges)
+    if residual == 0 or abs(residual) > taxed_rows * ROW_TOTAL_SLACK:
+        return []
+    return [
+        ParsedCharge(
+            kind=ChargeKind.ROUND_OFF,
+            label_raw=ROUND_OFF_LABEL,
+            amount=residual,
+            tax_component=None,
+            tax_rate_bp=None,
+            taxed_charge_kind=None,
+            discount_funder=None,
+        )
+    ]
 
 
 def _fee(row: TaxedRow, kind: ChargeKind) -> ParsedCharge:

@@ -10,7 +10,7 @@
     "gstin": "08ABCDE1234F1Z5",
     "fssai": "12345678901234",
     "city": null,
-    "state": null
+    "state": "Rajasthan"
   },
   "items": [
     {
@@ -54,7 +54,7 @@
     {
       "kind": "discount",
       "label_raw": "Discount",
-      "amount": -18880,
+      "amount": -18480,
       "tax_component": null,
       "tax_rate_bp": null,
       "taxed_charge_kind": null,
@@ -63,7 +63,7 @@
     {
       "kind": "tax",
       "label_raw": "CGST (INR)",
-      "amount": 2673,
+      "amount": 2683,
       "tax_component": "cgst",
       "tax_rate_bp": 250,
       "taxed_charge_kind": null,
@@ -72,7 +72,7 @@
     {
       "kind": "tax",
       "label_raw": "SGST (INR)",
-      "amount": 2673,
+      "amount": 2683,
       "tax_component": "sgst",
       "tax_rate_bp": 250,
       "taxed_charge_kind": null,
@@ -106,7 +106,7 @@
       "discount_funder": null
     }
   ],
-  "grand_total": 113682,
+  "grand_total": 114102,
   "currency": "INR",
   "review_reasons": []
 }

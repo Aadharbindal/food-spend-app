@@ -10,7 +10,7 @@
     "gstin": "08ABCDE1234F1Z5",
     "fssai": "12345678901234",
     "city": null,
-    "state": null
+    "state": "Rajasthan"
   },
   "items": [
     {
@@ -91,6 +91,15 @@
       "tax_component": "sgst",
       "tax_rate_bp": null,
       "taxed_charge_kind": "platform",
+      "discount_funder": null
+    },
+    {
+      "kind": "round_off",
+      "label_raw": "rounding (derived)",
+      "amount": 2,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
       "discount_funder": null
     }
   ],

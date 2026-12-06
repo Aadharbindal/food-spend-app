@@ -25,17 +25,14 @@ def validate_arithmetic(
     items: Sequence[ParsedItem],
     charges: Sequence[ParsedCharge],
     grand_total: int,
-    *,
-    tolerance: int = 0,
 ) -> list[ReviewReason]:
     """Return ``[ARITHMETIC_MISMATCH]`` if the invoice does not add up, else ``[]``.
 
-    Every item line must add up exactly. The items plus charges may differ from the grand total
-    by at most ``tolerance`` paise: some invoices print per-row totals computed from unrounded
-    tax, so the rounded tax charges legitimately miss the total by a paisa per taxed row. The
-    caller derives the tolerance from what was printed; the default is exact.
+    Every item line, and items plus charges against the grand total, must add up exactly. A
+    parser whose invoice legitimately rounds (per-row totals from unrounded tax) emits the
+    residual as an explicit ``round_off`` charge instead of loosening this check.
     """
-    if _any_line_mismatch(items) or _total_mismatch(items, charges, grand_total, tolerance):
+    if _any_line_mismatch(items) or _total_mismatch(items, charges, grand_total):
         return [ReviewReason.ARITHMETIC_MISMATCH]
     return []
 
@@ -60,11 +57,10 @@ def _total_mismatch(
     items: Sequence[ParsedItem],
     charges: Sequence[ParsedCharge],
     grand_total: int,
-    tolerance: int,
 ) -> bool:
     """Combo components are informational, so they are left out of the item sum."""
     items_sum = sum(
         item.line_total for item in items if item.line_kind is not LineKind.COMBO_COMPONENT
     )
     charges_sum = sum(charge.amount for charge in charges)
-    return abs(items_sum + charges_sum - grand_total) > tolerance
+    return items_sum + charges_sum != grand_total
