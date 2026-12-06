@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "platform": "zomato",
+  "doc_kind": "merchant_tax_invoice",
+  "external_order_id": "7000000009",
+  "ordered_at": "2022-04-20T13:15:00+05:30",
+  "ordered_at_precision": "minute",
+  "merchant": {
+    "name_raw": "Test Kitchen",
+    "gstin": "08ABCDE1234F1Z5",
+    "fssai": "12345678901234",
+    "city": "Jaipur",
+    "state": "Rajasthan"
+  },
+  "items": [
+    {
+      "line_no": 1,
+      "line_kind": "item",
+      "parent_line_no": null,
+      "raw_name": "Paneer Butter Masala With Butter Naan And Raita Combo Meal",
+      "variant_raw": null,
+      "is_veg": null,
+      "quantity": "1",
+      "quantity_unit": null,
+      "unit_price": 40000,
+      "line_total": 40000
+    },
+    {
+      "line_no": 2,
+      "line_kind": "item",
+      "parent_line_no": null,
+      "raw_name": "Hyderabadi Chicken Dum Biryani Special Family Pack",
+      "variant_raw": null,
+      "is_veg": null,
+      "quantity": "1",
+      "quantity_unit": null,
+      "unit_price": 40000,
+      "line_total": 40000
+    }
+  ],
+  "charges": [
+    {
+      "kind": "tax",
+      "label_raw": "CGST @ 2.5%",
+      "amount": 2000,
+      "tax_component": "cgst",
+      "tax_rate_bp": 250,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "tax",
+      "label_raw": "SGST @ 2.5%",
+      "amount": 2000,
+      "tax_component": "sgst",
+      "tax_rate_bp": 250,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    }
+  ],
+  "grand_total": 84000,
+  "currency": "INR",
+  "review_reasons": []
+}

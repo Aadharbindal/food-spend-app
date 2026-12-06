@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "platform": "zomato",
+  "doc_kind": "merchant_tax_invoice",
+  "external_order_id": "7000000002",
+  "ordered_at": "2022-04-20T13:15:00+05:30",
+  "ordered_at_precision": "minute",
+  "merchant": {
+    "name_raw": "Test Kitchen",
+    "gstin": "08ABCDE1234F1Z5",
+    "fssai": "12345678901234",
+    "city": "Jaipur",
+    "state": "Rajasthan"
+  },
+  "items": [
+    {
+      "line_no": 1,
+      "line_kind": "item",
+      "parent_line_no": null,
+      "raw_name": "Chicken Biryani",
+      "variant_raw": "Half",
+      "is_veg": null,
+      "quantity": "3",
+      "quantity_unit": null,
+      "unit_price": 18000,
+      "line_total": 54000
+    },
+    {
+      "line_no": 2,
+      "line_kind": "item",
+      "parent_line_no": null,
+      "raw_name": "Chicken Biryani",
+      "variant_raw": "Full",
+      "is_veg": null,
+      "quantity": "1",
+      "quantity_unit": null,
+      "unit_price": 31000,
+      "line_total": 31000
+    }
+  ],
+  "charges": [
+    {
+      "kind": "packaging",
+      "label_raw": "Packaging Charges",
+      "amount": 1500,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "tax",
+      "label_raw": "CGST @ 2.5%",
+      "amount": 2125,
+      "tax_component": "cgst",
+      "tax_rate_bp": 250,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "tax",
+      "label_raw": "SGST @ 2.5%",
+      "amount": 2125,
+      "tax_component": "sgst",
+      "tax_rate_bp": 250,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    }
+  ],
+  "grand_total": 90750,
+  "currency": "INR",
+  "review_reasons": []
+}
