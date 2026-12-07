@@ -1,0 +1,10 @@
+{
+  "name": "food-spend-app",
+  "private": true,
+  "description": "Repo-level tooling only (git hooks, commit linting). No runtime dependencies.",
+  "devDependencies": {
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "lefthook": "^2.3.1"
+  }
+}

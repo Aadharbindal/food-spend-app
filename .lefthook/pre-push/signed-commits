@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# lefthook runs hook scripts with git's pre-push arguments as real argv ("<remote> <url>"), so the
+# destination reaches the helper as one literal argument that no shell text ever parses.
+exec bash scripts/verify-pushed-signatures "$@"

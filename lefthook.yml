@@ -1,0 +1,28 @@
+pre-commit:
+  commands:
+    ruff-format:
+      root: api/
+      glob: "*.py"
+      run: uv run ruff format {staged_files}
+      stage_fixed: true
+    ruff-check:
+      root: api/
+      glob: "*.py"
+      run: uv run ruff check {staged_files}
+
+commit-msg:
+  commands:
+    commitlint:
+      run: npx --no-install commitlint --edit {1}
+
+pre-push:
+  commands:
+    check:
+      run: bash scripts/check
+  # A script, not a command: lefthook passes git's hook arguments to scripts as argv, while a
+  # {1} template in `run` is pasted raw into shell text (a remote name with $( ) or & would run).
+  scripts:
+    signed-commits:  # .lefthook/pre-push/signed-commits
+      runner: bash
+      # lefthook forwards git's stdin (ref lines) to the script via use_stdin.
+      use_stdin: true

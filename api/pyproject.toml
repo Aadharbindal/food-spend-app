@@ -1,0 +1,70 @@
+[project]
+name = "food-spend-api"
+version = "0.1.0"
+description = "Food spending intelligence: invoice parsers and API"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "pdfplumber>=0.11.11",
+    "pydantic>=2.14.4",
+    "typer>=0.29.3",
+    "tzdata>=2025.2",
+]
+
+[project.scripts]
+# Batch invoice report for concierge users (app/tools/cli.py).
+fsa-parse = "app.tools.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/app"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+# -rs: print every skip reason, so "SKIPPED: no real samples" is never silent.
+addopts = "-rs"
+
+[tool.coverage.run]
+branch = true
+source = ["app"]
+# fail_under is enforced per command in scripts/check, not here.
+
+[tool.coverage.report]
+# OS-specific code is excluded from coverage only on the *other* OS. Windows always sets
+# OS=Windows_NT; elsewhere it is unset and defaults to "posix". So on Windows lines marked
+# "pragma: skip-on-Windows_NT" are excluded, and on Linux/macOS "pragma: skip-on-posix".
+exclude_also = ["pragma: skip-on-${OS-posix}"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+# E/F pycodestyle+pyflakes, I imports, B bugbear, UP pyupgrade, SIM simplify, S bandit.
+select = ["E", "F", "I", "B", "UP", "SIM", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+# pytest relies on bare assert.
+"tests/**" = ["S101"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.pyright]
+include = ["src"]
+typeCheckingMode = "strict"
+pythonVersion = "3.13"
+
+[dependency-groups]
+dev = [
+    "pypdf>=7.2.0",
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "pytest-timeout>=2.4.0",
+    "reportlab>=5.1.3",
+    "ruff>=0.17.6",
+]

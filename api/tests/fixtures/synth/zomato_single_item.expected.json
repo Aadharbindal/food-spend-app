@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "platform": "zomato",
+  "doc_kind": "combined",
+  "external_order_id": "8000000001",
+  "ordered_at": "2026-10-01T00:00:00+05:30",
+  "ordered_at_precision": "date",
+  "merchant": {
+    "name_raw": "Test Kitchen",
+    "gstin": null,
+    "fssai": "12345678901234",
+    "city": null,
+    "state": null
+  },
+  "items": [
+    {
+      "line_no": 1,
+      "line_kind": "item",
+      "parent_line_no": null,
+      "raw_name": "Masala Dosa",
+      "variant_raw": "Large",
+      "is_veg": null,
+      "quantity": "1",
+      "quantity_unit": null,
+      "unit_price": 24000,
+      "line_total": 24000
+    }
+  ],
+  "charges": [
+    {
+      "kind": "discount",
+      "label_raw": "Discount",
+      "amount": -9600,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": "unknown"
+    },
+    {
+      "kind": "tax",
+      "label_raw": "CGST (INR)",
+      "amount": 360,
+      "tax_component": "cgst",
+      "tax_rate_bp": 250,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "tax",
+      "label_raw": "SGST (INR)",
+      "amount": 360,
+      "tax_component": "sgst",
+      "tax_rate_bp": 250,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "platform",
+      "label_raw": "Platform fee",
+      "amount": 1200,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "tax",
+      "label_raw": "CGST",
+      "amount": 108,
+      "tax_component": "cgst",
+      "tax_rate_bp": null,
+      "taxed_charge_kind": "platform",
+      "discount_funder": null
+    },
+    {
+      "kind": "tax",
+      "label_raw": "SGST",
+      "amount": 108,
+      "tax_component": "sgst",
+      "tax_rate_bp": null,
+      "taxed_charge_kind": "platform",
+      "discount_funder": null
+    }
+  ],
+  "grand_total": 16536,
+  "currency": "INR",
+  "review_reasons": []
+}

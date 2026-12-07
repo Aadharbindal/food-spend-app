@@ -1,14 +1,28 @@
 # Design: Foundation + Zomato Invoice Parser (Sub-project 1 of 7)
 
 - **Date:** 2026-12-06
-- **Version:** v2 (after builder check + six-expert panel review)
-- **Status:** Awaiting owner approval. All owner decisions made (section 9)
+- **Version:** v2 (after builder check + six-expert panel review), amended during M1
+- **Status:** Approved v2, amended during M1 implementation with real-sample findings
+  (changelog below). All owner decisions made (section 9)
 - **Owner:** Aadhar (product owner; approves all designs and screens)
 - **Product context:** `CLAUDE.md`, `docs/Spending_Intelligence_Research_Report.pdf`
 - **Review log:** Appendix A lists every reviewer point and what was done with it.
 
 Marks used below: *(owner)* = decided by the owner; *(call)* = decided by the designer
 (Claude) in response to review, open to owner override.
+
+**Changelog: amendments made during M1 implementation** (the owner provided 5 real Zomato
+invoices mid-milestone; the parser and this spec follow what they show)
+
+| # | Section | What changed and why |
+|---|---|---|
+| A1 | 5, 7.4, 7.5 | **One combined PDF.** A real Zomato PDF holds both GST invoices of an order (restaurant's invoice + Eternal's platform-fee invoice), parsed as one order (`doc_kind` `combined`). A platform-only document is refused as `unsupported_invoice_type`. `orders.completeness` is now `complete` / `merchant_only` (no `platform_only`), and the platform-only `ordered_at` rule is gone |
+| A2 | 7.5 | **Dates and order IDs must agree exactly** across the two parts (was "more than 1 day apart -> review"); a disagreement leaves the value `null` and flags `missing_field` |
+| A3 | 7.5, 7.10 | **Error codes:** `unsupported_invoice` renamed `not_supported_invoice` (the code the API returns); `too_many_pages` added |
+| A4 | 7.3 | **Sandbox as built:** allow-listed child environment (not an "empty" one), a memory cap applied before the PDF is read (`RLIMIT_AS` on POSIX, a Job Object on Windows) and `MAX_EXTRACTED_CHARS` on extracted text, instead of a "decompressed stream cap" (bombs hit the memory cap) |
+| A5 | 7.4, 7.7, 7.5 | **Snapshot = redacted document**, not "item/charge region only": re-parsing needs the business header (order ID, date, merchant). Customer blocks become label-only stubs; unknown lines and the never-read invoice number are dropped. **No snapshot at all** when redaction cannot be verified on every page or when the parser leaves any table line unplaced (final review I2: redaction keeps table lines verbatim, so an unplaced line could be a customer's instruction). `parse` returns `ParserResult` (invoice + `all_table_lines_placed`) to carry that |
+| A6 | 7.4 | Earlier review rulings recorded in place: `payment_fee` charge kind, derived `round_off` charge for printed unrounded tax (R19), merchant `state` from the GSTIN code, and the merchant-name publishing rule with `orders.merchant_name_raw` (R21) |
+| A7 | 7.1, 7.5 | **Tool names:** the scorecard and label helper are modules, `python -m app.tools.scorecard` and `python -m app.tools.label_helper` (not `scripts/`) |
 
 ---
 
@@ -99,8 +113,12 @@ right now than to retrofit.
 - **Machine:** Windows 11, Node 22, Docker, Android SDK, Java 17, Python 3.9 default.
 - **Cost:** free tiers only (Supabase free, free API host, Play Console one-time $25 fee is
   the only spend and is needed for internal testing).
-- **Invoice reality:** Zomato issues the restaurant's tax invoice (items, packaging, food GST)
-  and separately its own invoice (platform/delivery fee, 18% GST), linked by order ID.
+- **Invoice reality** *(amended in M1, A1)*: Zomato issues ONE combined PDF per order (5 of 5
+  real samples). Page 1 is the restaurant's tax invoice, which Eternal (Zomato) issues on the
+  restaurant's behalf as e-commerce operator under Section 9(5) of the CGST Act (items,
+  packaging, food GST); page 2 is Eternal's own tax invoice for its fees (platform fee, pay on
+  delivery fee, 18% GST). Both print the same order ID. A merchant-only document is parsed on
+  its own; a platform-only document is refused (`unsupported_invoice_type`).
 
 **Risks**
 | Risk | Mitigation |
@@ -142,7 +160,8 @@ food-spend-app/
 │  └─ src/app/parsers/  base.py (interface), registry.py, zomato/
 ├─ supabase/            config.toml, migrations/, tests/ (pgTAP), seed.sql
 ├─ samples/invoices/    REAL invoices + golden JSON; gitignored, never committed
-├─ scripts/             check (single entrypoint), parser_scorecard, label_helper
+├─ scripts/             check (single entrypoint), verify-pushed-signatures
+│                       (scorecard, label helper: python -m app.tools.scorecard / .label_helper)
 ├─ docs/                specs/, plans/, PROGRESS.md, legal/, security/, research
 ├─ .github/             workflows/, dependabot.yml
 ├─ lefthook.yml         git hooks (pre-commit, commit-msg, pre-push)
@@ -183,10 +202,18 @@ Expo app ───────┤                                              �
 4. SHA-256 computed. `INSERT ... ON CONFLICT (user_id, sha256)` returns the existing result for
    duplicates, making retries safe.
 5. Insert invoice row with status `processing`.
-6. **Sandboxed parse:** page count, encryption check and extraction run in a child process
-   with an empty environment (no secrets), no network, 512 MB memory cap, 15 s wall timeout,
-   cap on decompressed stream size; a semaphore limits concurrent parses. Crashes/timeouts →
-   `failed` with code `pdf_unprocessable`.
+6. **Sandboxed parse** *(amended in M1, A4)*: page count, encryption check and extraction run
+   in a child process (`app.parsers.sandbox` / `app.parsers.worker`) with an allow-listed
+   environment (only `PATH`, `SYSTEMROOT`, `PYTHONPATH` and the temp-dir variables; no secrets
+   are inherited), no
+   networking code (enforced by code, not by the OS: a residual risk documented in
+   `app.parsers.sandbox`), a 512 MB memory cap applied before the PDF is read (`RLIMIT_AS` on
+   POSIX, a Job Object on Windows; the worker refuses to parse if the cap cannot be applied),
+   a 15 s wall timeout after which the worker is killed (on POSIX with its whole process
+   group; on Windows the Job Object forbids child processes), at most 10 pages
+   (`too_many_pages`) and at most `MAX_EXTRACTED_CHARS` (2,000,000) characters of extracted
+   text. Decompression bombs hit the memory cap. A semaphore limits concurrent parses.
+   Crashes, timeouts, oversized text or invalid output → `failed` with `pdf_unprocessable`.
 7. PDF encrypted (7.6) and written to private Storage at `{user_id}/{invoice_id}`.
 8. One DB transaction writes order/merchant/items/charges/snapshot and sets status
    `parsed` or `needs_review`, or `failed` with an error code.
@@ -207,12 +234,12 @@ All tables have `created_at`. User-owned tables carry `user_id` (FK `auth.users`
 | `consent_events` | `user_id`, `purpose`, `notice_version`, `notice_sha256`, `age_confirmed`, `action` (granted / withdrawn), `at` | v1 purpose: `parse_and_show_invoices`. Later purposes (LLM fallback, nudges, concierge PDF access, anonymised use) each need their own off-by-default opt-in before they ship |
 | `consent_audit` | `subject_hash` (HMAC-SHA256 of normalised email), `hmac_key_id`, `notice_version`, `age_confirmed`, `granted_at`, `withdrawn_at`, `account_deleted_at` | No FK; survives deletion; append-only trigger (service role bypasses RLS); kept 3 years; described as *pseudonymous* in the notice; used only to prove consent/deletion |
 | `user_keys` | `user_id`, `wrapped_dek`, `master_key_id` | Per-user data key wrapped by the master key. Deleted on account deletion → PDFs unreadable even in backups (crypto-shredding) |
-| `merchants` | `id`, `platform`, `name_raw`, `gstin`, `fssai`, `city`, `state` | Business identifiers only, from the restaurant's own address/GSTIN state code; never the customer's address. Shared reference table (not user-owned); readable by `authenticated`, written by API |
+| `merchants` | `id`, `platform`, `name_raw` (nullable), `gstin`, `fssai`, `city`, `state` | Business identifiers only; never the customer's address (nor the place of supply, which is the customer's state). `state` is derived from the GSTIN's 2-digit state code with the exact official table (01–38 and 97 "Other Territory", `app.parsers.gst`), `null` without a valid GSTIN; `city` stays `null` (the restaurant address is free text and is not guessed from). Shared reference table (not user-owned); readable by `authenticated`, written by API. **Ruling R21 (binding for M2):** keyed on (`platform`, GSTIN, or FSSAI when unregistered); a shared `name_raw` is published only after ≥2 distinct users report the same name for that key; until then `merchants.name_raw` is `null` and each user's printed name lives only in their own `orders.merchant_name_raw` (user-owned, under RLS). Reason: a customer name printed on the same line as the restaurant name at normal word spacing cannot be told apart from a longer restaurant name by text rules (the parser flags only names sharing a word with the printed customer name) |
 | `invoices` | `id`, `user_id`, `platform`, `doc_kind` (merchant_tax_invoice / platform_fee_invoice / combined / unknown), `external_order_id`, `storage_path`, `sha256`, `status` (processing / parsed / needs_review / failed), `error_code`, `parser_version`, `layout_fingerprint`, `confidence` (0–1), `review_reasons text[]`, `uploaded_at`, `pdf_expires_at`, `pdf_deleted_at`, `pinned_for_feedback` | Unique (`user_id`, `sha256`) and unique (`user_id`, `platform`, `external_order_id`, `doc_kind`). Original file name never stored |
-| `invoice_snapshots` | `invoice_id`, `user_id`, `ciphertext`, `schema_version` | *(owner, D2)* Encrypted (per-user DEK, AAD-bound) item/charge table region only; header, customer name/address/phone and instructions dropped. Kept for the life of the order, deleted with the account, so re-parsing works after the PDF expires |
-| `orders` | `id`, `user_id`, `platform`, `external_order_id`, `merchant_id`, `ordered_at`, `ordered_at_precision` (date / minute), `currency` (default INR), `completeness` (merchant_only / platform_only / complete), `item_total`, `discount_total`, `fee_total`, `tax_total`, `grand_total` | Unique (`user_id`, `platform`, `external_order_id`). Totals recomputed from child rows by the merge function; a test asserts they equal the sums |
+| `invoice_snapshots` | `invoice_id`, `user_id`, `ciphertext`, `schema_version` | *(owner, D2)* Encrypted (per-user DEK, AAD-bound) redacted document: the item/charge tables plus only the allow-listed header and footer lines the parser needs or that are fixed layout text (e.g. restaurant name, GSTIN, FSSAI, invoice date; settled sentences, operator identifiers); customer blocks reduced to label-only stubs; customer name/address/phone, owner name, restaurant address, invoice number (never read), instructions and every unknown line dropped. **No snapshot is stored** (the invoice stays `needs_review`) when redaction cannot be verified on every page, or when the parser leaves any table line unplaced (`ParserResult.all_table_lines_placed` false): redaction keeps table lines verbatim for the parser, so an unplaced one (e.g. a cooking instruction printed under an item) must not be stored (A5). Kept for the life of the order, deleted with the account, so re-parsing works after the PDF expires. The JSON format is frozen with a `schema_version` before the first snapshot is persisted (M2 backlog) |
+| `orders` | `id`, `user_id`, `platform`, `external_order_id`, `merchant_id`, `merchant_name_raw` (nullable), `ordered_at`, `ordered_at_precision` (date / minute), `currency` (default INR), `completeness` (complete / merchant_only), `item_total`, `discount_total`, `fee_total`, `tax_total`, `grand_total` | Unique (`user_id`, `platform`, `external_order_id`). `completeness` is `complete` for a combined PDF and `merchant_only` when only the restaurant's invoice was uploaded (platform fees missing; the app hints to upload the full PDF). There is no platform-only order: a platform-only PDF is refused (A1). `merchant_name_raw` is the restaurant name as printed on this user's invoice (`ParsedInvoice.merchant.name_raw`), user-owned under the table's RLS policy like every other column; it is the only place a not-yet-published name is stored (ruling R21, see `merchants`). Totals recomputed from child rows by the merge function; a test asserts they equal the sums. `grand_total` equals the sum of the child rows exactly: when an invoice prints row totals from unrounded tax, the parser adds one derived `round_off` charge (`label_raw` "rounding (derived)") for the in-tolerance residual |
 | `order_items` | `id`, `order_id`, `user_id`, `source_invoice_id`, `line_no`, `line_kind` (item / addon / combo_component), `parent_item_id`, `raw_name`, `variant_raw`, `is_veg` (nullable), `quantity`, `quantity_unit` (nullable), `unit_price`, `line_total`, `normalised_item_id` (nullable) | `raw_name` exactly as printed; no base-name splitting (that is normalisation's job). Stable key (`source_invoice_id`, `line_no`) so normalisation links survive re-parsing |
-| `order_charges` | `id`, `order_id`, `user_id`, `source_invoice_id`, `kind` (delivery / platform / packaging / small_cart / surge / tip / donation / discount / tax / round_off / other), `label_raw`, `amount`, `tax_component` (cgst / sgst / igst / cess, nullable), `tax_rate_bp` (nullable), `taxed_charge_kind` (nullable), `discount_funder` (merchant / platform / unknown, nullable) | Discounts negative. `other` only after human review; unknown labels → `needs_review` |
+| `order_charges` | `id`, `order_id`, `user_id`, `source_invoice_id`, `kind` (delivery / platform / payment_fee / packaging / small_cart / surge / tip / donation / discount / tax / round_off / other), `label_raw`, `amount`, `tax_component` (cgst / sgst / igst / cess, nullable), `tax_rate_bp` (nullable), `taxed_charge_kind` (nullable), `discount_funder` (merchant / platform / unknown, nullable) | Discounts negative. `other` only after human review; unknown labels → `needs_review` |
 | `parse_feedback` | `id`, `user_id`, `invoice_id`, `field_path`, `note`, `status`, `created_at` | From "Something's wrong"; feeds the accuracy dataset |
 | `order_corrections` | `id`, `user_id`, `order_id`, `field_path`, `old_value`, `new_value`, `at` | Audit trail for the right to correction |
 | `events` | `id`, `user_id`, `name`, `props jsonb`, `at` | First-party analytics, no personal data in props (7.9) |
@@ -233,9 +260,10 @@ All tables have `created_at`. User-owned tables carry `user_id` (FK `auth.users`
 **Interface (platform-neutral)** *(call)*
 - `parsers/base.py`: `ExtractedDocument` (pdfplumber words, lines with positions, metadata),
   `InvoiceParser` protocol with `platform`, `detect(doc) -> Detection(score, doc_kind)`,
-  `parse(doc) -> ParsedInvoice`.
+  `parse(doc) -> ParserResult` (the `ParsedInvoice` plus `all_table_lines_placed`, which
+  decides whether a snapshot may be stored, A5) and `redaction_labels()`.
 - `parsers/registry.py` runs every registered detector and picks the highest score; below a
-  threshold → `unsupported_invoice`. Swiggy/Zepto/Blinkit/Instamart plug in as new modules.
+  threshold → `not_supported_invoice`. Swiggy/Zepto/Blinkit/Instamart plug in as new modules.
 - `ParsedInvoice` (Pydantic) uses neutral names: `merchant`, `doc_kind`, items, charges.
 - Pure Python, no web/DB code; used by the API, the CLI and the future email worker.
 
@@ -250,34 +278,44 @@ All tables have `created_at`. User-owned tables carry `user_id` (FK `auth.users`
 4. **Drop personal data at extraction:** customer name, address, phone, customer GSTIN and
    special-instruction lines never enter the model.
 5. **Validate:** each invoice must add up on its own: items + charges + taxes + round-off −
-   discounts = grand total, exact to the paisa after round-off. Mismatch, unknown charge
+   discounts = grand total, exact to the paisa after round-off. A round-off the invoice does
+   not print is derived only within the rounding its layout explains (Zomato: 1 paisa per
+   taxed row) and only when every printed table checks out; anything else is a mismatch. Mismatch, unknown charge
    label, unknown fingerprint or missing field → `needs_review` with `review_reasons` and a
    lower `confidence`. Never guess.
 6. Record `parser_version`. `python -m app.jobs.reparse --version <v>` re-parses from the PDF
    while retained, and from the snapshot after the PDF has expired.
 
-**Merging the two invoices of one order** *(call)*
-- Merchant invoice owns merchant, items, packaging, food taxes and `ordered_at`; platform
-  invoice owns platform/delivery charges and their taxes. With only the platform invoice,
-  `ordered_at` comes from it until the merchant invoice arrives.
-- `grand_total` = sum of the invoice totals present; `completeness` says what is missing. A
-  half order is not an error; the app hints to upload the other invoice.
-- Dates more than 1 day apart → `needs_review` (likely wrong pairing).
-- The platform-fee parser is built only from a real sample; otherwise it moves to SP2 and the
-  detector returns `unsupported_invoice_type`.
+**Merging the two invoices of one order** *(call, amended in M1: A1, A2)*
+- Both invoices arrive in ONE PDF and become ONE `ParsedInvoice` with `doc_kind` `combined`.
+  The merchant part owns merchant, items, restaurant charges (packaging) and their taxes; the
+  platform part owns the platform and pay-on-delivery fees and their taxes.
+- `grand_total` = merchant `Total Value` + platform `Total` (what the user paid), and each
+  part's total must equal its printed "Amount of ... settled" sentence.
+- The order ID and the order date come from the settled sentences of both parts ("against
+  Order ID ... dated ..."). They must agree **exactly**; if they differ the value is `null` and
+  the invoice is `needs_review` (`missing_field`). Only when no sentence prints a date is the
+  merchant `Invoice Date` used (date precision).
+- A merchant-only PDF is parsed as `merchant_tax_invoice` (`completeness` `merchant_only`); a
+  half order is not an error and the app hints to upload the full PDF.
+- A platform-only PDF is refused with `unsupported_invoice_type`: it has no food items, so on
+  its own it is not an order the product can show. Two separately uploaded halves are not
+  merged (no real sample comes that way); revisit only if one appears.
 
 **CLI (M1)**: `fsa-parse <folder> --out report.json|.csv` parses every PDF locally, with no
-database and no network, and prints a per-file status table. This is what the owner uses for
+database and no network, and prints a per-file status table. Reports hold real order data, so
+they are written under `samples/` (gitignored; `report.*` and `*.report.*` are ignored anywhere). This is what the owner uses for
 concierge reports.
 
 **Accuracy bars and ground truth** *(call)*
 - Golden set: each real sample gets an expected JSON (own schema version) in
-  `samples/invoices/` (gitignored). `scripts/label_helper` pre-fills it from the parser for a
-  human to correct.
+  `samples/invoices/` (gitignored). `python -m app.tools.label_helper` pre-fills it from the
+  parser for a human to correct.
 - Release gate on the real set: order ID and grand total exact on **100%**; item-line
   exact match (name, qty, unit price, line total) **≥ 98%** field-level; charges measured by
   precision/recall per `kind`.
-- `scripts/parser_scorecard` prints a per-file diff; the pre-push hook fails on any regression.
+- `python -m app.tools.scorecard` prints a per-file diff; with `--gate` (run by `scripts/check`,
+  so by the pre-push hook and CI) it fails when the real set drops below the release bars.
   An empty `samples/` prints a loud `SKIPPED`, never a silent pass.
 - Synthetic fixtures (reportlab, deterministic metadata/dates, committed with golden JSON)
   cover both layouts and edge cases so CI runs without real data: multiple quantities,
@@ -348,7 +386,7 @@ until then. Re-checked on app resume, not only at cold start.
 | Data | Kept |
 |---|---|
 | Original PDF | 30 days, then deleted *(owner)* |
-| Invoice snapshot (item/charge region only, encrypted) | Life of the order; deleted with the account *(owner)* |
+| Invoice snapshot (the redacted document described in `invoice_snapshots`, encrypted; none stored when redaction or table placement cannot be verified) | Life of the order; deleted with the account *(owner)* |
 | Orders, items, charges, feedback, corrections | Until the user deletes, or 3 years of inactivity (48-hour warning email first) |
 | `auth.users` email | Same as above |
 | Failed-invoice rows | 90 days |
@@ -435,7 +473,7 @@ the format-drift alarm. Disclosed in the notice under purpose "service improveme
 
 One JSON shape `{ "error": { "code", "message", "request_id" } }` with stable codes
 (`not_supported_invoice`, `unsupported_invoice_type`, `image_pdf_unsupported`,
-`pdf_unprocessable`, `password_protected_pdf`, `file_too_large`, `rate_limited`,
+`pdf_unprocessable`, `password_protected_pdf`, `file_too_large`, `too_many_pages`, `rate_limited`,
 `consent_required`, `reauth_required`, `app_update_required`). The app maps codes to friendly
 copy. Unexpected errors: logged with request ID (no personal data), retry offered.
 

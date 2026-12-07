@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Pre-push helper: fail unless every commit about to be pushed has a valid signature.
+# Fails closed: any problem listing or verifying commits blocks the push.
+# Git feeds one "<local ref> <local sha> <remote ref> <remote sha>" line per ref on stdin and
+# passes the destination remote's name (or URL) as the first argument.
+# SSH signatures need `gpg.ssh.allowedSignersFile` configured, otherwise verification fails.
+set -euo pipefail
+
+zero="0000000000000000000000000000000000000000"
+remote="${1:?usage: verify-pushed-signatures <remote> (git pre-push arguments)}"
+failed=0
+
+while read -r _local_ref local_sha _remote_ref remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue            # branch deletion: nothing to verify
+  if [ "$remote_sha" = "$zero" ]; then
+    # New branch: every commit the destination does not have yet. Only that remote's tracking
+    # branches are excluded: a commit known from another remote (a fork) is still verified.
+    # Pushing to a bare URL matches no tracking branch, so everything reachable is verified.
+    range_args=("$local_sha" --not "--remotes=$remote")
+  else
+    range_args=("$remote_sha..$local_sha")
+  fi
+
+  # Capture first: a failing rev-list inside `for ... in $(...)` would be swallowed.
+  # Typical cause: the remote sha is not present locally (fetch first).
+  if ! commits=$(git rev-list "${range_args[@]}" 2>&1); then
+    echo "ERROR: cannot list commits to push (${range_args[*]}): $commits" >&2
+    echo "Try 'git fetch' and push again." >&2
+    exit 1
+  fi
+
+  for commit in $commits; do
+    if ! reason=$(git verify-commit "$commit" 2>&1); then
+      echo "ERROR: commit $(git rev-parse --short "$commit") failed signature verification." >&2
+      echo "Reason from git: $reason" >&2
+      echo "Hint: unsigned commits must be re-signed; SSH signatures also need gpg.ssh.allowedSignersFile set." >&2
+      failed=1
+    fi
+  done
+done
+
+exit "$failed"

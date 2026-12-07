@@ -1,0 +1,82 @@
+# Progress log
+
+## 2026-12-06 - M1 started
+- Sub-project 1, milestone M1 (Zomato invoice parser + CLI) begun on branch `feat/m1-parser`.
+- Task 1: repo bootstrap, `api/` uv package (Python 3.13), quality gate `scripts/check`, git hooks, CI.
+
+## 2026-12-06 - Task 7: Zomato layout, labels, golden-set helper
+- Added `docs/parsers/zomato-layout.md`, `app.parsers.zomato.labels`, and `app.tools.label_helper` (+ `app.tools.expected.ExpectedInvoice`, reused later by the scorecard).
+- Real-invoice validation pending (owner has no Zomato invoices); parser is provisional (R8).
+
+## 2026-12-06 - Task 9: Zomato merchant tax-invoice parser
+- Added `app.parsers.zomato.merchant_invoice.ZomatoMerchantInvoiceParser` (`zomato-merchant-1.0.0`), registered in `default_registry`.
+- Parses all 12 synthetic fixtures exactly (golden match, sandboxed and in-process); damaged documents go to review, never guessed.
+- Platform-fee invoices are detected and refused with `unsupported_invoice_type` (Task 10 moved to SP2).
+- `known_fingerprints` = synthetic fixtures only (provisional, R8); `tests/real/test_real_samples.py` skips loudly until real samples exist.
+
+## 2026-12-06 - Task 9R: parser adapted to the real Zomato layout
+- Owner provided 5 real Zomato invoices (gitignored). Real layout: one PDF = merchant invoice (page 1) + Eternal platform-fee invoice (page 2) for one order.
+- `docs/parsers/zomato-layout.md` rewritten from the samples (no real data; facts marked n/5).
+- New `app.parsers.zomato.invoice.ZomatoInvoiceParser` (`zomato-invoice-2.0.0`, replaces `merchant_invoice`): `combined` doc kind, grand total = merchant Total Value + platform Total, rounding-aware cross-checks (`checks.py`), "N x"-anchored items (`tables.py`), `ChargeKind.PAYMENT_FEE`.
+- Synthetic fixtures rebuilt to mirror the real layout (10 fixtures). All 5 real samples parse with status `parsed` and match hand-written goldens (kept next to the samples, gitignored).
+- Platform-only documents are refused (`unsupported_invoice_type`); merchant-only documents parse as `merchant_tax_invoice`.
+
+## 2026-12-06 - Task 9R fix round 1 (review findings, ruling R19)
+- Redaction: header allow-list above each table (`HEADER_LINE_PATTERNS`) plus a per-part block-start check (`redaction_verified`); a part without its own customer block is flagged and no snapshot is stored. Block closing lines (place of supply) are reduced to their label.
+- Tables: numbers must sit at the vertical middle of their row (stray notes are flagged, not glued); quantities must be whole numbers >= 1; CGST = SGST per row.
+- Only charge labels seen in real samples are mapped; the order-ID redaction exemption is the exact settled-sentence form only.
+- Rounding residuals become one derived `round_off` charge ("rounding (derived)"); `validate_arithmetic` is exact again.
+- Merchant state derived from the GSTIN state code (`app.parsers.gst`, official table). Parser version `zomato-invoice-2.1.0`.
+- Fixtures print the dominant real platform settled form (no ₹ inline); local-only real-file PII test in `tests/real`.
+
+## 2026-12-06 - Task 9R fix round 2 (re-review findings, ruling R20)
+- Redaction config is now an explicit `AllowList` (header lines, header fields, footer lines, two-column rule); the restaurant address is no longer kept.
+- A header field printed with an unfit value (malformed GSTIN, 13-digit FSSAI, "NA") becomes a label stub and is flagged `missing_field`; GSTIN format shared with `app.parsers.gst` (upper case only).
+- Every page must carry its table header and its own customer block (a reworded platform header is flagged, no snapshot).
+- Footer allow-list below each table; the operator communication address is dropped. Settled sentences match their exact printed wording.
+- Real-sample PII test also collects words from every non-allow-listed line and wrapped owner lines.
+
+## 2026-12-06 - Task 9R fix round 3 (re-review findings, ruling R21)
+- Spec: shared `merchants.name_raw` is published only after 2 or more users report the same name for a (platform, GSTIN/FSSAI) key (R21, binding for M2).
+- Redaction: a free-text field (restaurant name) is stubbed when it shares a word of 3+ characters with the printed customer name or wraps onto a next line; both are flagged `missing_field`.
+- Every page needs exactly one totals row, matched by shape (label + amounts only); a drifted totals label is flagged and no snapshot is stored.
+- Settled sentences and the `₹` line are fixed footer lines, exempt from the word-gap rule; the settled amount must be amount-shaped (`money.PRINTED_AMOUNT`).
+- A missing GSTIN or FSSAI line is `missing_field`. Parser version `zomato-invoice-2.2.0`.
+- Fixtures print every real footer line (fake operator identifiers) and the real 7 pt settled gap; the real-sample PII test no longer lets restaurant-name words excuse a customer word.
+
+## 2026-12-07 - Task 9R fix round 4 (re-review findings, ruling R22)
+- A line under the restaurant name ends it only if it starts something known (header line, block start, field label or `labels.KNOWN_HEADER_LABELS`); any other line, colon or not, is read as a wrapped name: stub + `missing_field`.
+- One shared tokeniser (`app.parsers.words`) for the shared-name check and the real-sample PII test; it sees Devanagari words whole (vowel signs and virama included).
+- Totals rows need exactly 4 amounts with paise (`redaction.TableEnd`); a stray number on the totals line fails closed with no snapshot.
+- Spec: the user-owned merchant name lives in `orders.merchant_name_raw` (under RLS) until R21 publishes a shared `merchants.name_raw`.
+- Fixture word-gap test uses a bound per region (header 3.3 + 0.5 pt, footer 7.0 + 0.5 pt). Parser version `zomato-invoice-2.3.0` (later bumped to 2.3.1 in the final fix wave).
+
+## 2026-12-07 - M1 complete (Zomato invoice parser + CLI)
+Branch `feat/m1-parser`. Quality gate (`bash scripts/check`) passes: format, lint, pyright strict, 849 tests passed (3 POSIX-only skips) with 99.86% coverage (floor 95% branch on `app.parsers`), real-sample scorecard gate, gitleaks (no leaks). All 45 commits are signed with no AI attribution.
+
+**Delivered**
+- Tooling: uv/Python 3.13 package in `api/`, `scripts/check` single quality gate, lefthook git hooks (Conventional Commits, signed-push check), CI workflow, Dependabot.
+- Parser package `app.parsers`: money/time/GST helpers, document model, redaction (redacted snapshot or none), validation, confidence, registry, pipeline.
+- Sandbox: PDF parsing runs in a resource-limited child process with a 15 s timeout, memory cap, output cap and process-tree kill (Linux limits verified in Docker).
+- Zomato COMBINED invoice parser `zomato-invoice-2.3.1`: merchant tax invoice (page 1) plus platform-fee invoice (page 2) for one order. The platform-fee page is parsed inside COMBINED; a standalone platform-only PDF is refused with `unsupported_invoice_type` (Task 10 superseded).
+- Scorecard gate (`app.tools.scorecard --gate`), run by `scripts/check`, and the `fsa-parse` CLI.
+
+**Scorecard on the real samples** (5 samples): order ID 5/5, grand total 5/5, item fields 70/70, charge precision and recall 100%.
+
+**History.** The first build (Tasks 7-9) used synthetic invoices because the owner had none (R8). The parser was rewritten (Task 9R, R15) after the owner supplied 5 real invoices; synthetic fixtures were rebuilt to mirror the real layout with fake data.
+
+**Known limitations**
+- Image-only (scanned) PDFs are unsupported.
+- The 5 samples are from one city over two months, so any new layout fails closed to `needs_review`.
+- IGST, delivery fee, tip, add-ons and fractional quantities have not been seen yet.
+
+**Task 0 invoice download time:** not measured.
+
+**Next:** M2 (backend + database). Carried-over items, including the BLOCKING snapshot-persistence items, are in `docs/M2-backlog.md`.
+
+## 2026-12-07 - PR #1 review fixes (CI and CodeRabbit)
+- CI: the gitleaks job gets `pull-requests: read` (it lists the PR's commits); both jobs pass on Linux.
+- Parser `zomato-invoice-2.3.2`: a second merchant or platform table header flags the invoice and keeps no snapshot (closes the R26 multi-page gap); redaction keeps only a known PDF producer; the name tokeniser NFC-normalises; money accepts only consistent Western or Indian digit grouping.
+- Sandbox: a worker that cannot start is a `pdf_unprocessable` outcome, not an exception.
+- Tools: one bounded PDF read (`read_pdf`) for the CLI, scorecard and label helper; the CLI skips parsing a duplicate; the label helper leaves `new_fingerprint` out of goldens; an unreadable golden fails only its own file.
+- Gate: `scripts/check` checks the 95% branch-coverage floor on its own; the signed-push check excludes only commits the destination remote already has.

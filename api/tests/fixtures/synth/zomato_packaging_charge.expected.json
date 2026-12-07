@@ -1,0 +1,139 @@
+{
+  "schema_version": 1,
+  "platform": "zomato",
+  "doc_kind": "combined",
+  "external_order_id": "8000000003",
+  "ordered_at": "2026-10-01T00:00:00+05:30",
+  "ordered_at_precision": "date",
+  "merchant": {
+    "name_raw": "Test Kitchen",
+    "gstin": "08ABCDE1234F1Z5",
+    "fssai": "12345678901234",
+    "city": null,
+    "state": "Rajasthan"
+  },
+  "items": [
+    {
+      "line_no": 1,
+      "line_kind": "item",
+      "parent_line_no": null,
+      "raw_name": "Plain Naan",
+      "variant_raw": null,
+      "is_veg": null,
+      "quantity": "4",
+      "quantity_unit": null,
+      "unit_price": 2000,
+      "line_total": 8000
+    },
+    {
+      "line_no": 2,
+      "line_kind": "item",
+      "parent_line_no": null,
+      "raw_name": "Dal Fry",
+      "variant_raw": null,
+      "is_veg": null,
+      "quantity": "1",
+      "quantity_unit": null,
+      "unit_price": 14000,
+      "line_total": 14000
+    },
+    {
+      "line_no": 3,
+      "line_kind": "item",
+      "parent_line_no": null,
+      "raw_name": "Jeera Rice",
+      "variant_raw": null,
+      "is_veg": null,
+      "quantity": "1",
+      "quantity_unit": null,
+      "unit_price": 12000,
+      "line_total": 12000
+    }
+  ],
+  "charges": [
+    {
+      "kind": "packaging",
+      "label_raw": "Restaurant Packaging Charge (This is decided & charged by the restaurant)",
+      "amount": 3000,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "discount",
+      "label_raw": "Discount",
+      "amount": -2400,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": "unknown"
+    },
+    {
+      "kind": "tax",
+      "label_raw": "CGST (INR)",
+      "amount": 790,
+      "tax_component": "cgst",
+      "tax_rate_bp": 250,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "tax",
+      "label_raw": "SGST (INR)",
+      "amount": 790,
+      "tax_component": "sgst",
+      "tax_rate_bp": 250,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "tax",
+      "label_raw": "CGST (INR)",
+      "amount": 75,
+      "tax_component": "cgst",
+      "tax_rate_bp": 250,
+      "taxed_charge_kind": "packaging",
+      "discount_funder": null
+    },
+    {
+      "kind": "tax",
+      "label_raw": "SGST (INR)",
+      "amount": 75,
+      "tax_component": "sgst",
+      "tax_rate_bp": 250,
+      "taxed_charge_kind": "packaging",
+      "discount_funder": null
+    },
+    {
+      "kind": "platform",
+      "label_raw": "Platform fee",
+      "amount": 1200,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "tax",
+      "label_raw": "CGST",
+      "amount": 108,
+      "tax_component": "cgst",
+      "tax_rate_bp": null,
+      "taxed_charge_kind": "platform",
+      "discount_funder": null
+    },
+    {
+      "kind": "tax",
+      "label_raw": "SGST",
+      "amount": 108,
+      "tax_component": "sgst",
+      "tax_rate_bp": null,
+      "taxed_charge_kind": "platform",
+      "discount_funder": null
+    }
+  ],
+  "grand_total": 37746,
+  "currency": "INR",
+  "review_reasons": []
+}

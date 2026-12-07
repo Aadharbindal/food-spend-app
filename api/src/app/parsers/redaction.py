@@ -1,0 +1,352 @@
+"""Removes personal data from an extracted document before it is stored or parsed."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from enum import Enum, auto
+from functools import cache
+
+from app.parsers.document import ExtractedDocument, Line, Page, Word
+from app.parsers.money import PRINTED_AMOUNT_WITH_PAISE
+from app.parsers.words import significant_words
+
+__all__ = [
+    "AllowList",
+    "HeaderField",
+    "RedactionLabels",
+    "TableEnd",
+    "redact_document",
+    "redaction_verified",
+]
+
+
+@dataclass(frozen=True)
+class HeaderField:
+    """A labelled header field, ``<label>: <value>`` (an optional ``.`` after the label, as in
+    ``Invoice No.:``). The label matches in any case; ``value`` must match the whole value.
+
+    ``free_text`` marks a value no format can pin down (a restaurant name). Such a field is
+    also reduced to a stub when its value shares a word of 3+ characters with a customer name
+    printed on the document (a customer name on the same line at normal word spacing looks
+    exactly like a longer value), or when the next header line may be its continuation (a
+    wrapped value would otherwise be cut short without notice). The next line ends the value
+    only if it is known to start something else: a known header line, a block start, or a line
+    starting with a header-field label or one of ``AllowList.known_header_labels``. Whether it
+    holds a colon says nothing: a wrapped name can ("Unit 2: Annexe").
+    """
+
+    label: str
+    value: re.Pattern[str]
+    free_text: bool = False
+
+
+@dataclass(frozen=True)
+class TableEnd:
+    """A table's totals row: ``label`` (any case), then exactly ``amounts`` amounts, each
+    printed with paise ("Total 12.00 1.08 1.08 14.16"). Only that exact shape ends the table: a
+    wrapped item name starting with "Total" does not, and neither does a row with any other
+    number on it (a customer's PIN code beside the row), which leaves the page without a
+    totals row so it fails closed instead of the number being kept with the row."""
+
+    label: str
+    amounts: int
+
+
+@dataclass(frozen=True)
+class AllowList:
+    """Which lines survive outside the tables, for platforms whose layout is known.
+
+    Each page is one invoice *part* with one table: a header area above the table header, the
+    table down to its totals row, and a footer area below it. The totals row is matched by
+    shape, as one of ``table_ends`` (see ``TableEnd``). A page without a table header is
+    header area throughout.
+
+    - Header area: a line survives only if it fully matches one of ``header_lines``, or is a
+      ``header_fields`` entry with a matching value. A field whose value does not match is
+      kept as a label-only *stub* (``Restaurant GSTIN``), so the parser can tell "printed but
+      unreadable" (flagged) from "not printed".
+    - Footer area: a line survives only if it fully matches one of ``footer_lines`` or
+      ``fixed_footer_lines``.
+    - A header line or a ``footer_lines`` line that reads as two columns (a word gap over
+      ``max_word_gap_pt``, or a run of spaces in its text) never survives as is: a second
+      column is where a drifted customer field would sit. ``fixed_footer_lines`` are exempt:
+      see ``fixed_footer_lines`` below.
+    - Table lines are left to the parser, which flags any line it cannot read and reports it
+      (``ParserResult.all_table_lines_placed``), so the pipeline then stores no snapshot.
+
+    Unknown lines are dropped because they are unknown, not because they are recognised as
+    personal, so a customer label that drifts cannot slip through.
+    """
+
+    table_headers: tuple[str, ...]
+    table_ends: tuple[TableEnd, ...]
+    header_lines: tuple[re.Pattern[str], ...]
+    header_fields: tuple[HeaderField, ...]
+    footer_lines: tuple[re.Pattern[str], ...]
+    # Footer lines whose pattern spells out every word, leaving only narrowly shaped slots (an
+    # amount, an ID, a date). A full match already rules out a second column, which would add
+    # words the pattern cannot match, so the word spacing adds nothing and is not checked; a
+    # glyph extracted onto a line of its own (the platform rupee sign) leaves a wide gap there.
+    fixed_footer_lines: tuple[re.Pattern[str], ...] = ()
+    # Labels (in the customer block) whose value is the customer's name, for ``free_text``.
+    customer_name_labels: tuple[str, ...] = ()
+    # Labels the layout prints at the start of header lines besides the ``header_fields``
+    # labels and the block starts (which count already), e.g. ones whose lines are dropped. A
+    # line under a ``free_text`` field that starts with none of them is read as its continuation.
+    known_header_labels: tuple[str, ...] = ()
+    max_word_gap_pt: float = 10.0
+
+
+@dataclass(frozen=True)
+class RedactionLabels:
+    """Platform-specific markers. A block runs from a start label up to the next end label.
+
+    ``allow_list`` (optional) turns on the header and footer allow-lists and the per-part
+    redaction check; see ``AllowList``.
+
+    ``known_producers`` are the PDF ``/Producer`` values kept in a redacted document. The
+    producer is free text written by whatever made the PDF, so any other value could carry
+    personal data and is dropped (fail closed). A dropped producer also changes the layout
+    fingerprint, so such an invoice goes to review as a new layout.
+    """
+
+    block_start_labels: tuple[str, ...]
+    block_end_labels: tuple[str, ...]
+    line_drop_patterns: tuple[re.Pattern[str], ...]
+    allow_list: AllowList | None = None
+    known_producers: frozenset[str] = frozenset()
+
+
+class _Region(Enum):
+    HEADER = auto()
+    TABLE = auto()
+    FOOTER = auto()
+
+
+@dataclass(frozen=True)
+class _HeaderContext:
+    """What a free-text header field is checked against: the customer-name words of the whole
+    document and the line printed right below the field (``None`` outside the header area)."""
+
+    customer_words: frozenset[str]
+    next_line: Line | None
+
+
+def redact_document(doc: ExtractedDocument, labels: RedactionLabels) -> ExtractedDocument:
+    """Drop customer blocks, instruction lines, (with an allow-list) unknown lines and an
+    unknown PDF producer.
+
+    The block state carries across pages. Each removed block leaves one *stub* line holding
+    only its start label as configured (e.g. ``Customer Name``), and the line that closes it
+    becomes a stub of its end label: its value may still be the customer's (the place of
+    supply is the customer's state). So a redacted document still shows that a block was found
+    (``redaction_verified`` stays true), and redacting it again changes nothing.
+    """
+    customer_words = _customer_name_words(doc, labels.allow_list)
+    producer = doc.producer if doc.producer in labels.known_producers else None
+    inside_block = False
+    pages: list[Page] = []
+    for page in doc.pages:
+        regions = _regions(page, labels.allow_list)
+        kept: list[Line] = []
+        for index, (line, region) in enumerate(zip(page.lines, regions, strict=True)):
+            below = index + 1 < len(page.lines) and regions[index + 1] is _Region.HEADER
+            context = _HeaderContext(customer_words, page.lines[index + 1] if below else None)
+            kept_line, inside_block = _redact_line(line, labels, inside_block, region, context)
+            if kept_line is not None:
+                kept.append(kept_line)
+        pages.append(replace(page, lines=tuple(kept)))
+    return replace(doc, pages=tuple(pages), producer=producer)
+
+
+def _redact_line(
+    line: Line,
+    labels: RedactionLabels,
+    inside_block: bool,
+    region: _Region,
+    context: _HeaderContext,
+) -> tuple[Line | None, bool]:
+    """What to keep of ``line`` (``None`` = nothing), and whether a block is open after it."""
+    if inside_block:
+        closed_by = _matching_prefix(line, labels.block_end_labels)
+        if closed_by is None:
+            return None, True
+        return _stub_line(line, closed_by), False
+    opened_by = _matching_prefix(line, labels.block_start_labels)
+    if opened_by is not None:
+        return _stub_line(line, opened_by), True
+    if _matches_drop_pattern(line, labels):
+        return None, False
+    allow = labels.allow_list
+    if allow is None or region is _Region.TABLE:
+        return line, False
+    if region is _Region.HEADER:
+        return _allowed_header_line(line, allow, labels, context), False
+    return (line if _allowed_footer_line(line, allow) else None), False
+
+
+def redaction_verified(doc: ExtractedDocument, labels: RedactionLabels) -> bool:
+    """Whether redaction found the customer block where it must be, using the same rule as
+    ``redact_document``. Callers use this to fail closed: without it the layout may have
+    drifted and a customer line could have survived unnoticed.
+
+    With an allow-list, EVERY page must be a complete part: exactly one table header, a
+    customer block opened above it, and exactly one totals row below it (a block found on one
+    page says nothing about another; a page whose table header drifted would be filtered away
+    unnoticed, and one whose totals row drifted would keep its footer as table lines, past the
+    footer allow-list). Without one, a block start on any line is enough.
+    """
+    allow = labels.allow_list
+    if allow is None:
+        return any(_opens_block(line, labels) for page in doc.pages for line in page.lines)
+    return bool(doc.pages) and all(_complete_part(page, labels, allow) for page in doc.pages)
+
+
+def _complete_part(page: Page, labels: RedactionLabels, allow: AllowList) -> bool:
+    regions = list(zip(page.lines, _regions(page, allow), strict=True))
+    header_lines = [line for line, region in regions if region is _Region.HEADER]
+    lines_below = [line for line, region in regions if region is not _Region.HEADER]
+    return (
+        sum(_is_table_header(line, allow) for line in page.lines) == 1
+        and any(_opens_block(line, labels) for line in header_lines)
+        and sum(_is_table_end(line, allow) for line in lines_below) == 1
+    )
+
+
+# --- Regions and the allow-list ---------------------------------------------------------------
+
+
+def _regions(page: Page, allow: AllowList | None) -> list[_Region]:
+    """The region of each line: header above the first table header, table down to (and
+    including) the first totals row after it, footer below. Without an allow-list every line
+    counts as table (nothing is filtered)."""
+    if allow is None:
+        return [_Region.TABLE] * len(page.lines)
+    regions: list[_Region] = []
+    region = _Region.HEADER
+    for line in page.lines:
+        if region is _Region.HEADER and _is_table_header(line, allow):
+            region = _Region.TABLE
+        regions.append(region)
+        if region is _Region.TABLE and _is_table_end(line, allow):
+            region = _Region.FOOTER
+    return regions
+
+
+def _is_table_header(line: Line, allow: AllowList) -> bool:
+    return _normalised(line.text) in {_normalised(header) for header in allow.table_headers}
+
+
+def _is_table_end(line: Line, allow: AllowList) -> bool:
+    """A totals row as ``TableEnd`` describes it ("Total Value 151.20 3.60 3.60 158.40")."""
+    text = line.text.strip()
+    return any(_totals_row(end).fullmatch(text) for end in allow.table_ends)
+
+
+@cache
+def _totals_row(end: TableEnd) -> re.Pattern[str]:
+    amounts = rf"(?:\s+{PRINTED_AMOUNT_WITH_PAISE}){{{end.amounts}}}"
+    return re.compile(re.escape(end.label) + amounts, re.IGNORECASE)
+
+
+def _allowed_header_line(
+    line: Line, allow: AllowList, labels: RedactionLabels, context: _HeaderContext
+) -> Line | None:
+    """The line itself if allow-listed; a label-only stub for a known field whose value does
+    not fit (or that reads as two columns, or fails a free-text check); otherwise ``None``."""
+    text = line.text.strip()
+    for field in allow.header_fields:
+        if text.casefold() == field.label.casefold():
+            return line  # a stub from an earlier redaction
+        match = re.match(re.escape(field.label) + r"\.?\s*:\s*(?P<value>.*)", text, re.IGNORECASE)
+        if match is not None:
+            fits = field.value.fullmatch(match["value"]) and not _two_columns(line, allow)
+            if fits and field.free_text:
+                fits = not significant_words(match["value"]) & context.customer_words and not (
+                    _continues(context.next_line, allow, labels)
+                )
+            return line if fits else _stub_line(line, field.label)
+    if _two_columns(line, allow):
+        return None
+    return line if any(pattern.fullmatch(text) for pattern in allow.header_lines) else None
+
+
+def _continues(next_line: Line | None, allow: AllowList, labels: RedactionLabels) -> bool:
+    """Whether the header line below a free-text field may be its wrapped continuation: any
+    line not known to start something else (see ``HeaderField``). Fails closed: an unknown
+    line means a stub and a flagged invoice, never a value cut short."""
+    if next_line is None:
+        return False
+    text = next_line.text.strip()
+    labelled = (*(field.label for field in allow.header_fields), *allow.known_header_labels)
+    known = any(pattern.fullmatch(text) for pattern in allow.header_lines) or any(
+        _starts_with_label(text, label) for label in labelled
+    )
+    return not known and not _opens_block(next_line, labels)
+
+
+def _starts_with_label(text: str, label: str) -> bool:
+    """Whether ``text`` is ``<label>: ...`` or the bare label (a stub), in any case, with an
+    optional ``.`` after the label. "Owner Kitchen: ..." does not start with the label
+    "Owner": a continuation may begin with a label's first word."""
+    return re.match(re.escape(label) + r"\.?\s*(?::|$)", text, re.IGNORECASE) is not None
+
+
+def _allowed_footer_line(line: Line, allow: AllowList) -> bool:
+    text = line.text.strip()
+    if any(pattern.fullmatch(text) for pattern in allow.fixed_footer_lines):
+        return True
+    return not _two_columns(line, allow) and any(
+        pattern.fullmatch(text) for pattern in allow.footer_lines
+    )
+
+
+def _two_columns(line: Line, allow: AllowList) -> bool:
+    """Whether the line reads as two columns: a wide gap between words, or a run of spaces in
+    its text (extracted lines join their words with single spaces)."""
+    gaps = (right.x0 - left.x1 for left, right in zip(line.words, line.words[1:], strict=False))
+    return "  " in line.text.strip() or any(gap > allow.max_word_gap_pt for gap in gaps)
+
+
+def _customer_name_words(doc: ExtractedDocument, allow: AllowList | None) -> frozenset[str]:
+    """Words of 3+ characters printed after a customer-name label anywhere in ``doc`` (read
+    before the customer blocks are removed; a redacted document has none left)."""
+    if allow is None:
+        return frozenset()
+    found: set[str] = set()
+    for page in doc.pages:
+        for line in page.lines:
+            label = _matching_prefix(line, allow.customer_name_labels)
+            if label is not None:
+                found |= significant_words(line.text.strip()[len(label) :])
+    return frozenset(found)
+
+
+# --- Helpers ----------------------------------------------------------------------------------
+
+
+def _opens_block(line: Line, labels: RedactionLabels) -> bool:
+    return _matching_prefix(line, labels.block_start_labels) is not None
+
+
+def _matching_prefix(line: Line, prefixes: Sequence[str]) -> str | None:
+    """The first prefix the line starts with. Case-insensitive: GST invoices print the same
+    label as ``Bill To`` or ``BILL TO``."""
+    text = line.text.strip().casefold()
+    return next((prefix for prefix in prefixes if text.startswith(prefix.casefold())), None)
+
+
+def _normalised(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+def _stub_line(line: Line, label: str) -> Line:
+    """A line with only ``label``, where the original line was."""
+    x0 = line.words[0].x0 if line.words else 0.0
+    return Line(label, (Word(label, x0, line.top, x0, line.bottom),), line.top, line.bottom)
+
+
+def _matches_drop_pattern(line: Line, labels: RedactionLabels) -> bool:
+    return any(pattern.search(line.text) for pattern in labels.line_drop_patterns)

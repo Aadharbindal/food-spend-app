@@ -1,0 +1,27 @@
+# Real invoices contain personal data: never commit them.
+samples/
+# fsa-parse reports hold real order data. Write them under samples/ (ignored above); these
+# names are ignored too, wherever they are written.
+report.csv
+report.json
+*.report.csv
+*.report.json
+# Controller scratch directory (agent working notes).
+.superpowers/
+
+# Secrets (the template stays tracked).
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.coverage
+.coverage.json
+htmlcov/
+
+# Node
+node_modules/
