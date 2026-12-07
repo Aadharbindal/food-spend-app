@@ -21,6 +21,9 @@ worked there; the document is parsed but flagged ``missing_field`` (and the pipe
 snapshot). So is a page whose totals row drifted, a header field printed with a value that
 does not fit (e.g. a malformed GSTIN) or a restaurant name that wraps or shares a word with the
 customer's name (redaction reduces those to their label), and a missing GSTIN or FSSAI line.
+Redaction leaves table lines to the parser, so a table line the parser cannot place (e.g. a free
+text note under an item) flags the invoice ``missing_field`` and is reported through
+``ParserResult.all_table_lines_placed``; the pipeline then keeps no snapshot.
 
 Nothing is guessed. A missing or unreadable value adds ``missing_field`` (the value is ``None``
 or the row is left out), an unmapped charge label is kept as ``other`` and adds
@@ -38,7 +41,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 
-from app.parsers.base import Detection, UnsupportedDocKind
+from app.parsers.base import Detection, ParserResult, UnsupportedDocKind
 from app.parsers.document import ExtractedDocument, Line
 from app.parsers.fingerprint import layout_fingerprint, present_anchors
 from app.parsers.gst import state_from_gstin
@@ -76,7 +79,7 @@ from app.parsers.zomato.tables import (
 
 __all__ = ["KNOWN_FINGERPRINTS", "PARSER_VERSION", "ROUND_OFF_LABEL", "ZomatoInvoiceParser"]
 
-PARSER_VERSION = "zomato-invoice-2.3.0"
+PARSER_VERSION = "zomato-invoice-2.3.1"
 
 # Layouts accepted without review: anchors + PDF producer + page sizes, so no personal data by
 # construction (see fingerprint.py). The real fingerprint is derived from 5 real samples (all
@@ -117,7 +120,7 @@ class ZomatoInvoiceParser:
         anchors = _ANCHORS_BY_KIND[kind]
         return Detection(score=len(present_anchors(doc, anchors)) / len(anchors), doc_kind=kind)
 
-    def parse(self, doc: ExtractedDocument) -> ParsedInvoice:
+    def parse(self, doc: ExtractedDocument) -> ParserResult:
         redacted = redact_document(doc, labels.REDACTION_LABELS)
         kind = _doc_kind(redacted)
         if kind is DocKind.PLATFORM_FEE_INVOICE:
@@ -128,7 +131,7 @@ class ZomatoInvoiceParser:
             redaction_verified=redaction_verified(redacted, labels.REDACTION_LABELS),
             header_fields_readable=not _unreadable_header_field(redacted),
         )
-        return ParsedInvoice(
+        invoice = ParsedInvoice(
             platform=Platform.ZOMATO,
             doc_kind=kind,
             external_order_id=reading.order_id or "",
@@ -143,6 +146,9 @@ class ZomatoInvoiceParser:
             review_reasons=reasons,
             parser_version=PARSER_VERSION,
         )
+        # The table readers mark a table unreadable whenever one of its lines could not be
+        # placed, so "readable" is exactly "every table line placed" (see tables.py).
+        return ParserResult(invoice, all_table_lines_placed=reading.tables_readable)
 
     def redaction_labels(self) -> RedactionLabels:
         return labels.REDACTION_LABELS
@@ -241,6 +247,7 @@ class _Reading:
     grand_total: int | None
     missing_field: bool
     arithmetic_ok: bool
+    tables_readable: bool  # every line of both tables was placed in a row
 
     def reasons(
         self, *, redaction_verified: bool, header_fields_readable: bool
@@ -306,6 +313,7 @@ def _read(parts: _Parts) -> _Reading:
             or not tables_readable
         ),
         arithmetic_ok=arithmetic_ok,
+        tables_readable=tables_readable,
     )
 
 

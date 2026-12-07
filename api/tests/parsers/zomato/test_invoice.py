@@ -394,7 +394,7 @@ def outcome_after(name: str, edit: LineEdit) -> ParseOutcome:
 def invoice_after(name: str, edit: LineEdit) -> ParsedInvoice:
     """The parser's own result: edits that remove an anchor also change the fingerprint, and
     ``new_fingerprint`` (added by the pipeline) is not what these tests are about."""
-    return PARSER.parse(edit_lines(name, edit))
+    return PARSER.parse(edit_lines(name, edit)).invoice
 
 
 SINGLE = "zomato_single_item"
@@ -578,6 +578,44 @@ def test_charge_text_without_numbers_is_flagged() -> None:
     invoice = invoice_after(PACKAGING, edit)
     assert ReviewReason.MISSING_FIELD in invoice.review_reasons
     assert not [c for c in invoice.charges if c.kind is ChargeKind.PACKAGING]
+
+
+NOTE = "make it extra spicy ring bell at gate 4B"
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        pytest.param(insert_after("1 x", NOTE, dy=8.3), id="note-under-an-item"),
+        pytest.param(insert_after("1 x", NOTE, dy=4, x0=TABLE_X0 + 10), id="misaligned-note"),
+        pytest.param(insert_after("Particulars", NOTE, dy=5), id="note-above-the-first-item"),
+        pytest.param(insert_after("the restaurant)", NOTE, dy=5), id="note-under-a-charge"),
+    ],
+)
+def test_unplaced_table_line_means_flagged_and_no_snapshot(edit: LineEdit) -> None:
+    """Redaction leaves table lines to the parser, so a table line the parser could not place
+    (free text such as a cooking instruction) would survive into the snapshot. The invoice is
+    flagged and no snapshot is stored at all (spec 7.4: instructions never reach a snapshot)."""
+    doc = edit_lines(PACKAGING, edit)
+    assert NOTE in doc.text  # the edit really put the line inside the table
+    assert not PARSER.parse(doc).all_table_lines_placed
+    outcome = parse_document(doc, default_registry())
+    assert outcome.invoice is not None
+    assert ReviewReason.MISSING_FIELD in outcome.invoice.review_reasons
+    assert outcome.snapshot is None
+    assert "spicy" not in outcome.model_dump_json()
+
+
+def test_unreadable_table_number_means_no_snapshot() -> None:
+    """A table line whose numbers cannot be read is not placed either."""
+    outcome = outcome_after(SINGLE, retext("1 x", "144.00", "144.0x"))
+    assert outcome.status == "needs_review"
+    assert outcome.snapshot is None
+
+
+@pytest.mark.parametrize("name", FIXTURES)
+def test_every_fixture_table_line_is_placed(name: str) -> None:
+    assert PARSER.parse(extracted(name)).all_table_lines_placed
 
 
 def test_merchant_table_continuing_on_the_next_page_fails_closed() -> None:
@@ -1145,17 +1183,21 @@ def test_totals_row_with_an_extra_number_is_flagged_and_not_stored(
 
 
 def test_wrapped_item_line_starting_with_total_does_not_end_the_table() -> None:
-    """Reviewer finding B2: only a totals-shaped row ends the table."""
+    """Reviewer finding B2: only a totals-shaped row ends the table. The line sits under a
+    one-line item, off its numbers' middle, so the parser does not place it: the invoice is
+    flagged and (final review I2) no snapshot is stored."""
     edit = insert_after("1 x", "Total Feast", dy=6)
-    page = redact_document(edit_lines(SINGLE, edit), labels.REDACTION_LABELS).pages[0]
+    redacted = redact_document(edit_lines(SINGLE, edit), labels.REDACTION_LABELS)
+    page = redacted.pages[0]
     found = dict(zip((line.text for line in page.lines), regions(page), strict=True))
     assert found["Total Feast"] is Region.TABLE
+    assert redacted.text.count(SETTLED) == 2
     outcome = outcome_after(SINGLE, edit)
     assert outcome.invoice is not None
     assert ReviewReason.NEW_FINGERPRINT not in outcome.invoice.review_reasons
+    assert ReviewReason.MISSING_FIELD in outcome.invoice.review_reasons
     assert outcome.invoice.grand_total == invoice_of(SINGLE).grand_total
-    assert outcome.snapshot is not None
-    assert outcome.snapshot.text.count(SETTLED) == 2
+    assert outcome.snapshot is None
 
 
 def settled_amount_as(text: str) -> LineEdit:

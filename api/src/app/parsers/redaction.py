@@ -73,7 +73,8 @@ class AllowList:
       ``max_word_gap_pt``, or a run of spaces in its text) never survives as is: a second
       column is where a drifted customer field would sit. ``fixed_footer_lines`` are exempt:
       see ``fixed_footer_lines`` below.
-    - Table lines are left to the parser, which flags any line it cannot read.
+    - Table lines are left to the parser, which flags any line it cannot read and reports it
+      (``ParserResult.all_table_lines_placed``), so the pipeline then stores no snapshot.
 
     Unknown lines are dropped because they are unknown, not because they are recognised as
     personal, so a customer label that drifts cannot slip through.

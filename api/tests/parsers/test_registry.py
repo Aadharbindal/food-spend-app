@@ -1,8 +1,8 @@
 """Tests for parser selection in the registry."""
 
-from app.parsers.base import Detection, InvoiceParser
+from app.parsers.base import Detection, InvoiceParser, ParserResult
 from app.parsers.document import ExtractedDocument
-from app.parsers.models import DocKind, ParsedInvoice, Platform
+from app.parsers.models import DocKind, Platform
 from app.parsers.redaction import RedactionLabels
 from app.parsers.registry import DETECTION_THRESHOLD, ParserRegistry, default_registry
 
@@ -20,7 +20,7 @@ class FakeParser:
     def detect(self, doc: ExtractedDocument) -> Detection:
         return Detection(score=self._score, doc_kind=DocKind.UNKNOWN)
 
-    def parse(self, doc: ExtractedDocument) -> ParsedInvoice:
+    def parse(self, doc: ExtractedDocument) -> ParserResult:
         raise NotImplementedError
 
     def redaction_labels(self) -> RedactionLabels:

@@ -5,7 +5,7 @@ from pydantic import ValidationError
 from tests.parsers.test_models import make_invoice
 from tests.parsers.test_redaction import CUSTOMER_LABELS, make_document
 
-from app.parsers.base import Detection, UnsupportedDocKind
+from app.parsers.base import Detection, ParserResult, UnsupportedDocKind
 from app.parsers.document import ExtractedDocument
 from app.parsers.models import DocKind, ParsedInvoice, ReviewReason
 from app.parsers.pipeline import ErrorCode, ParseOutcome, parse_document
@@ -26,18 +26,25 @@ class FakeParser:
     parser_version = "fake-1"
     known_fingerprints = frozenset({KNOWN_FINGERPRINT})
 
-    def __init__(self, invoice: ParsedInvoice | None = None, error: Exception | None = None):
+    def __init__(
+        self,
+        invoice: ParsedInvoice | None = None,
+        error: Exception | None = None,
+        *,
+        all_table_lines_placed: bool = True,
+    ):
         self._invoice = invoice
         self._error = error
+        self._all_table_lines_placed = all_table_lines_placed
 
     def detect(self, doc: ExtractedDocument) -> Detection:
         return Detection(score=1.0, doc_kind=DocKind.MERCHANT_TAX_INVOICE)
 
-    def parse(self, doc: ExtractedDocument) -> ParsedInvoice:
+    def parse(self, doc: ExtractedDocument) -> ParserResult:
         if self._error is not None:
             raise self._error
         assert self._invoice is not None
-        return self._invoice
+        return ParserResult(self._invoice, all_table_lines_placed=self._all_table_lines_placed)
 
     def redaction_labels(self) -> RedactionLabels:
         return CUSTOMER_LABELS
@@ -121,6 +128,32 @@ def test_no_snapshot_when_customer_block_label_is_missing() -> None:
     outcome = run(FakeParser(clean_invoice()), DRIFTED_DOCUMENT)
     assert outcome.status == "parsed"
     assert outcome.snapshot is None
+
+
+def flagged_invoice() -> ParsedInvoice:
+    reasons = [ReviewReason.MISSING_FIELD]
+    return clean_invoice(review_reasons=reasons, confidence=compute_confidence(reasons))
+
+
+def test_no_snapshot_when_a_table_line_was_not_placed() -> None:
+    """A table line the parser could not place (a free-text note under an item) would be kept
+    verbatim by redaction, which leaves table lines to the parser; so nothing is stored."""
+    outcome = run(FakeParser(flagged_invoice(), all_table_lines_placed=False))
+    assert outcome.status == "needs_review"
+    assert outcome.invoice == flagged_invoice()
+    assert outcome.snapshot is None
+
+
+def test_snapshot_kept_for_a_flagged_invoice_whose_table_lines_were_all_placed() -> None:
+    outcome = run(FakeParser(flagged_invoice()))
+    assert outcome.status == "needs_review"
+    assert outcome.snapshot is not None
+
+
+def test_parser_result_with_an_unplaced_line_must_carry_a_review_reason() -> None:
+    """An unplaced line means the invoice may be incomplete: it can never pass as parsed."""
+    with pytest.raises(ValueError, match="review reason"):
+        ParserResult(clean_invoice(), all_table_lines_placed=False)
 
 
 def test_outcome_json_round_trip_keeps_snapshot() -> None:

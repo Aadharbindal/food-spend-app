@@ -78,17 +78,26 @@ class ParseOutcome(BaseModel):
 
 
 def parse_document(doc: ExtractedDocument, registry: ParserRegistry) -> ParseOutcome:
-    """Pick a parser, parse, flag unknown layouts for review and attach the snapshot."""
+    """Pick a parser, parse, flag unknown layouts for review and attach the snapshot.
+
+    No snapshot is attached when the parser left a table line unplaced (see ``ParserResult``)
+    or when redaction cannot be verified (see ``_redacted_snapshot``).
+    """
     selected = registry.select(doc)
     if selected is None:
         return ParseOutcome.failed(ErrorCode.NOT_SUPPORTED_INVOICE)
     parser, _detection = selected
     try:
-        invoice = parser.parse(doc)
+        result = parser.parse(doc)
     except UnsupportedDocKind:
         return ParseOutcome.failed(ErrorCode.UNSUPPORTED_INVOICE_TYPE)
-    invoice = _flag_new_fingerprint(invoice, parser.known_fingerprints)
-    return ParseOutcome.from_invoice(invoice, _redacted_snapshot(doc, parser.redaction_labels()))
+    invoice = _flag_new_fingerprint(result.invoice, parser.known_fingerprints)
+    snapshot = (
+        _redacted_snapshot(doc, parser.redaction_labels())
+        if result.all_table_lines_placed
+        else None
+    )
+    return ParseOutcome.from_invoice(invoice, snapshot)
 
 
 def _flag_new_fingerprint(invoice: ParsedInvoice, known: frozenset[str]) -> ParsedInvoice:
