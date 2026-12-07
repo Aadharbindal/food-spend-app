@@ -73,7 +73,9 @@ Run from the repo root unless noted. uv and Python 3.13 are required (the machin
 - Install API deps: `cd api && uv sync`
 - Install git hooks and repo tooling: `npm install && npx lefthook install`
 - Full quality gate (format, lint, types, tests + coverage, scorecard, gitleaks): `bash scripts/check`
-- Parse invoices: `cd api && uv run fsa-parse <folder>` (CLI arrives in M1 Task 12)
+- Parse invoices: `cd api && uv run fsa-parse <folder>`
+- Parse invoices to a report: `cd api && uv run fsa-parse <folder> --out report.csv` (or `.json`)
+- Accuracy scorecard on real samples: `cd api && uv run python -m app.tools.scorecard --gate`
 - Tests only: `cd api && uv run pytest -q`
 
 ## Structure

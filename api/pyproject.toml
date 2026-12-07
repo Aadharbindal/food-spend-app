@@ -11,7 +11,7 @@ dependencies = [
 ]
 
 [project.scripts]
-# The module arrives in Task 12 (CLI).
+# Batch invoice report for concierge users (app/tools/cli.py).
 fsa-parse = "app.tools.cli:main"
 
 [build-system]
