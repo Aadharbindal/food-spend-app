@@ -67,6 +67,17 @@ def test_parsed_invoice_rejects_extra_fields() -> None:
         make_invoice(customer_name="x")
 
 
+@pytest.mark.parametrize("confidence", [-0.01, 1.01, float("nan"), float("inf")])
+def test_parsed_invoice_rejects_confidence_outside_zero_to_one(confidence: float) -> None:
+    with pytest.raises(ValidationError):
+        make_invoice(confidence=confidence)
+
+
+@pytest.mark.parametrize("confidence", [0.0, 1.0])
+def test_parsed_invoice_accepts_confidence_bounds(confidence: float) -> None:
+    assert make_invoice(confidence=confidence).confidence == confidence
+
+
 def test_parsed_invoice_round_trips_json() -> None:
     invoice = make_invoice()
     assert ParsedInvoice.model_validate_json(invoice.model_dump_json()) == invoice

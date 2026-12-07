@@ -9,7 +9,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Protocol, Self
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.parsers.timeutil import Precision
 
@@ -136,7 +136,8 @@ class ParsedInvoice(_ParsedModel):
     grand_total: int | None
     currency: str = "INR"
     layout_fingerprint: str
-    confidence: float
+    # 0-1, from ``validation.compute_confidence``; NaN and infinities are rejected too.
+    confidence: float = Field(ge=0, le=1, allow_inf_nan=False)
     review_reasons: list[ReviewReason]
     parser_version: str
 
