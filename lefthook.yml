@@ -19,8 +19,10 @@ pre-push:
   commands:
     check:
       run: bash scripts/check
-    signed-commits:
+  # A script, not a command: lefthook passes git's hook arguments to scripts as argv, while a
+  # {1} template in `run` is pasted raw into shell text (a remote name with $( ) or & would run).
+  scripts:
+    signed-commits:  # .lefthook/pre-push/signed-commits
+      runner: bash
       # lefthook forwards git's stdin (ref lines) to the script via use_stdin.
       use_stdin: true
-      # {1} is the destination remote, the first argument git gives the pre-push hook.
-      run: bash scripts/verify-pushed-signatures {1}
