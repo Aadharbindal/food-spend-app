@@ -31,6 +31,7 @@ __all__ = [
     "INSTRUCTION_PATTERNS",
     "INVOICE_DATE_LABEL",
     "INVOICE_NO_LABEL",
+    "KNOWN_HEADER_LABELS",
     "ITEMS_TOTAL_LABEL",
     "ITEM_LINE_PATTERN",
     "LAYOUT_ANCHORS",
@@ -232,6 +233,15 @@ FOOTER_LINE_PATTERNS: tuple[re.Pattern[str], ...] = (
         r"terms and conditions which are incorporated in this invoice by reference\."
     ),
 )
+# Header labels besides the fields and block starts, in the real order of the merchant page:
+# what a line under "Restaurant Name" may start with without being read as the name wrapping
+# (on all 5 real files that line is "Restaurant Address:"). Their lines are dropped.
+KNOWN_HEADER_LABELS: tuple[str, ...] = (
+    "Restaurant Address",
+    "Legal Entity Name",
+    "HSN Code",
+    "Service Description",
+)
 ALLOW_LIST = AllowList(
     table_headers=(MERCHANT_TABLE_HEADER, PLATFORM_TABLE_HEADER),
     table_end_labels=(MERCHANT_TOTAL_LABEL, PLATFORM_TOTAL_LABEL),
@@ -240,6 +250,7 @@ ALLOW_LIST = AllowList(
     footer_lines=FOOTER_LINE_PATTERNS,
     fixed_footer_lines=FIXED_FOOTER_LINE_PATTERNS,
     customer_name_labels=CUSTOMER_NAME_LABELS,
+    known_header_labels=KNOWN_HEADER_LABELS,
 )
 
 # Whole lines dropped wherever they appear: free-text instructions, the restaurant owner's

@@ -76,7 +76,7 @@ from app.parsers.zomato.tables import (
 
 __all__ = ["KNOWN_FINGERPRINTS", "PARSER_VERSION", "ROUND_OFF_LABEL", "ZomatoInvoiceParser"]
 
-PARSER_VERSION = "zomato-invoice-2.2.0"
+PARSER_VERSION = "zomato-invoice-2.3.0"
 
 # Layouts accepted without review: anchors + PDF producer + page sizes, so no personal data by
 # construction (see fingerprint.py). The real fingerprint is derived from 5 real samples (all

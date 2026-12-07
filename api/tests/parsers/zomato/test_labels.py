@@ -237,6 +237,28 @@ def test_header_allow_list_keeps_known_business_lines(line: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "below",
+    [
+        "Restaurant Address: 10 Sample Road",  # the line below the name on all 5 real files
+        "Legal Entity Name: Test Person",
+        "HSN Code: 996331",
+        "Service Description: Restaurant Service",
+        "Restaurant GSTIN: 08ABCDE1234F1Z5",
+        "Restaurant FSSAI: 12345678901234",
+        "Invoice No.: 26ABCD0001",
+        "Invoice Date: 05/12/2026",
+        "Customer Name: Test Guest",
+        "Delivery Address: 1 Example Road",
+    ],
+)
+def test_every_real_header_label_ends_the_restaurant_name(below: str) -> None:
+    """Finding N-1: a line under the name is its continuation unless it starts with a label
+    the layout prints there; every such label of the real header is known."""
+    kept = redact_lines(["Restaurant Name: Sample Diner", below, *BELOW_TABLE])
+    assert "Restaurant Name: Sample Diner" in kept.splitlines()
+
+
+@pytest.mark.parametrize(
     "line",
     [
         "Customer: Test Guest",  # drifted block labels (reviewer probes P1, P1b, P3, P7)

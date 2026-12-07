@@ -173,6 +173,7 @@ ALLOW_LIST = RedactionLabels(
         footer_lines=(re.compile(r"Thank you"), re.compile(r"Paid in full")),
         fixed_footer_lines=(re.compile(r"Paid 1\.00 for order 8000000001\."),),
         customer_name_labels=("Customer Name",),
+        known_header_labels=("Shop Address", "Owner"),
     ),
 )
 
@@ -383,21 +384,45 @@ def test_free_text_field_sharing_only_short_words_is_kept() -> None:
     assert "Shop Name: Al Ng Cafe" in redact_document(doc, ALLOW_LIST).text
 
 
-@pytest.mark.parametrize("below", ["and Sons", "Annexe 2"])
-def test_free_text_field_followed_by_a_continuation_becomes_a_stub(below: str) -> None:
-    """A wrapped value would otherwise be cut short without notice."""
-    doc = make_document(["Shop Name: Spice", below, *VALID_PART, TABLE, "Total 1.00"])
-    redacted = redact_document(doc, ALLOW_LIST)
-    assert redacted.text.splitlines()[:2] == ["Shop Name", "Customer Name"]
-    assert redact_document(redacted, ALLOW_LIST) == redacted
+@pytest.mark.parametrize(
+    "below",
+    [
+        "Shop GSTIN: 08ABCDE1234F1Z5",  # a header field
+        "Shop GSTIN",  # its stub from an earlier redaction
+        "Shop Address: 1 Test Lane",  # a known header label (the line itself is dropped)
+        "SHOP ADDRESS: 1 Test Lane",  # labels match in any case
+        "Owner",  # a known label, printed without a value
+        "Tax Invoice",  # a known header line
+        "Customer Name: Ravi K",  # a block start
+    ],
+)
+def test_free_text_field_followed_by_a_known_line_is_kept(below: str) -> None:
+    doc = make_document(["Shop Name: Spice Hub", below, *VALID_PART, TABLE, "Total 1.00"])
+    assert redact_document(doc, ALLOW_LIST).text.splitlines()[0] == "Shop Name: Spice Hub"
 
 
 @pytest.mark.parametrize(
-    "below", ["Shop GSTIN: 08ABCDE1234F1Z5", "Owner: A", "Tax Invoice", "Customer Name: Ravi K"]
+    "below",
+    [
+        "Unit 2: Annexe",
+        "Bar & Grill: Since 1999",
+        "(A Unit of: Foo Pvt Ltd)",
+        "Kitchen:",
+        "And Sons",
+        "Annexe 2",
+        "Owner Kitchen: Est. 1990",  # a known label must be followed by ":" or end the line
+        "Ownership: Test Trust",
+        "Tax Invoice Kitchen",  # not the whole known header line
+    ],
 )
-def test_free_text_field_followed_by_a_labelled_or_known_line_is_kept(below: str) -> None:
-    doc = make_document(["Shop Name: Spice Hub", below, *VALID_PART, TABLE, "Total 1.00"])
-    assert redact_document(doc, ALLOW_LIST).text.splitlines()[0] == "Shop Name: Spice Hub"
+def test_free_text_field_followed_by_any_other_line_becomes_a_stub(below: str) -> None:
+    """Finding N-1: continuation is decided by what the next line starts with, not by whether
+    it holds a colon; a wrapped name can hold one ("Unit 2: Annexe")."""
+    doc = make_document(["Shop Name: Spice", below, *VALID_PART, TABLE, "Total 1.00"])
+    redacted = redact_document(doc, ALLOW_LIST)
+    assert redacted.text.splitlines()[0] == "Shop Name"
+    assert "Spice" not in redacted.text
+    assert redact_document(redacted, ALLOW_LIST) == redacted
 
 
 def test_free_text_field_on_the_last_header_line_is_kept() -> None:

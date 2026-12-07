@@ -1059,13 +1059,35 @@ def test_unrelated_word_joined_to_the_restaurant_name_is_read_as_part_of_it() ->
     assert invoice.merchant.name_raw == "Test Kitchen Express"
 
 
-def test_wrapped_restaurant_name_is_flagged_not_cut_short() -> None:
-    outcome = outcome_after(SINGLE, insert_after(KITCHEN, "And Sons", dy=4, x0=FIELD_X0))
+@pytest.mark.parametrize(
+    "below",
+    [
+        "And Sons",
+        "Unit 2: Annexe",
+        "Bar & Grill: Since 1999",
+        "(A Unit of: Foo Pvt Ltd)",
+        "Kitchen:",
+    ],
+)
+def test_wrapped_restaurant_name_is_flagged_not_cut_short(below: str) -> None:
+    """Findings O2 and N-1: any line under the name that does not start with a known label
+    reads as its continuation, colon or not (on every real file the next line is
+    "Restaurant Address:")."""
+    outcome = outcome_after(SINGLE, insert_after(KITCHEN, below, dy=4, x0=FIELD_X0))
     assert outcome.invoice is not None
     assert outcome.invoice.merchant is None
     assert ReviewReason.MISSING_FIELD in outcome.invoice.review_reasons
     assert outcome.snapshot is not None
-    assert "And Sons" not in outcome.snapshot.text
+    assert "Restaurant Name" in outcome.snapshot.text.splitlines()
+    assert "Test Kitchen" not in outcome.snapshot.text
+    assert below not in outcome.snapshot.text
+
+
+def test_fixture_prints_the_restaurant_address_label_under_the_name() -> None:
+    """The real layout the continuation rule relies on, mirrored by every fixture."""
+    lines = [line.text for line in extracted(SINGLE).pages[0].lines]
+    below = lines[lines.index(KITCHEN) + 1]
+    assert below.startswith("Restaurant Address:")
 
 
 BILLED_BELOW_PLATFORM = insert_after(

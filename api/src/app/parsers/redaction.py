@@ -22,8 +22,11 @@ class HeaderField:
     ``free_text`` marks a value no format can pin down (a restaurant name). Such a field is
     also reduced to a stub when its value shares a word of 3+ characters with a customer name
     printed on the document (a customer name on the same line at normal word spacing looks
-    exactly like a longer value), or when the next line looks like its continuation (a wrapped
-    value would otherwise be cut short without notice).
+    exactly like a longer value), or when the next header line may be its continuation (a
+    wrapped value would otherwise be cut short without notice). The next line ends the value
+    only if it is known to start something else: a known header line, a block start, or a line
+    starting with a header-field label or one of ``AllowList.known_header_labels``. Whether it
+    holds a colon says nothing: a wrapped name can ("Unit 2: Annexe").
     """
 
     label: str
@@ -69,6 +72,10 @@ class AllowList:
     fixed_footer_lines: tuple[re.Pattern[str], ...] = ()
     # Labels (in the customer block) whose value is the customer's name, for ``free_text``.
     customer_name_labels: tuple[str, ...] = ()
+    # Labels the layout prints at the start of header lines besides the ``header_fields``
+    # labels and the block starts (which count already), e.g. ones whose lines are dropped. A
+    # line under a ``free_text`` field that starts with none of them is read as its continuation.
+    known_header_labels: tuple[str, ...] = ()
     max_word_gap_pt: float = 10.0
 
 
@@ -237,15 +244,24 @@ def _allowed_header_line(
 
 
 def _continues(next_line: Line | None, allow: AllowList, labels: RedactionLabels) -> bool:
-    """Whether the header line below a free-text field reads as its wrapped continuation: no
-    label of its own (no colon), not a block start and not a known header line or stub."""
+    """Whether the header line below a free-text field may be its wrapped continuation: any
+    line not known to start something else (see ``HeaderField``). Fails closed: an unknown
+    line means a stub and a flagged invoice, never a value cut short."""
     if next_line is None:
         return False
     text = next_line.text.strip()
+    labelled = (*(field.label for field in allow.header_fields), *allow.known_header_labels)
     known = any(pattern.fullmatch(text) for pattern in allow.header_lines) or any(
-        text.casefold() == field.label.casefold() for field in allow.header_fields
+        _starts_with_label(text, label) for label in labelled
     )
-    return ":" not in text and not known and not _opens_block(next_line, labels)
+    return not known and not _opens_block(next_line, labels)
+
+
+def _starts_with_label(text: str, label: str) -> bool:
+    """Whether ``text`` is ``<label>: ...`` or the bare label (a stub), in any case, with an
+    optional ``.`` after the label. "Owner Kitchen: ..." does not start with the label
+    "Owner": a continuation may begin with a label's first word."""
+    return re.match(re.escape(label) + r"\.?\s*(?::|$)", text, re.IGNORECASE) is not None
 
 
 def _allowed_footer_line(line: Line, allow: AllowList) -> bool:
