@@ -111,7 +111,7 @@ discounts, fees (delivery/platform/packing/handling), taxes, total. NO address, 
 - All commits must be signed so GitHub shows the "Verified" badge.
 
 ## Current status
-M1 is done: Zomato COMBINED invoice parser (`zomato-invoice-2.3.1`), sandbox, scorecard gate and `fsa-parse` CLI. Next is M2 (backend + DB); start with `docs/M2-backlog.md`, whose BLOCKING items must land before any snapshot is persisted.
+M1 is done: Zomato COMBINED invoice parser (`zomato-invoice-2.3.2`), sandbox, scorecard gate and `fsa-parse` CLI. Next is M2 (backend + DB); start with `docs/M2-backlog.md`, whose BLOCKING items must land before any snapshot is persisted.
 
 ## First tasks for Claude Code
 1. Repo structure: monorepo with `api/` (FastAPI) now and the Expo app added in a later milestone (done: `api/` bootstrap).

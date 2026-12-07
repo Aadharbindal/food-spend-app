@@ -72,4 +72,11 @@ Branch `feat/m1-parser`. Quality gate (`bash scripts/check`) passes: format, lin
 
 **Task 0 invoice download time:** not measured.
 
-**Next:** M2 (backend + database). Carried-over items, including the BLOCKING snapshot-persistence items, are in `docs/M2-backlog.md`. Pushing to GitHub (and the first CI run) needs the owner to create the private repository.
+**Next:** M2 (backend + database). Carried-over items, including the BLOCKING snapshot-persistence items, are in `docs/M2-backlog.md`.
+
+## 2026-12-07 - PR #1 review fixes (CI and CodeRabbit)
+- CI: the gitleaks job gets `pull-requests: read` (it lists the PR's commits); both jobs pass on Linux.
+- Parser `zomato-invoice-2.3.2`: a second merchant or platform table header flags the invoice and keeps no snapshot (closes the R26 multi-page gap); redaction keeps only a known PDF producer; the name tokeniser NFC-normalises; money accepts only consistent Western or Indian digit grouping.
+- Sandbox: a worker that cannot start is a `pdf_unprocessable` outcome, not an exception.
+- Tools: one bounded PDF read (`read_pdf`) for the CLI, scorecard and label helper; the CLI skips parsing a duplicate; the label helper leaves `new_fingerprint` out of goldens; an unreadable golden fails only its own file.
+- Gate: `scripts/check` checks the 95% branch-coverage floor on its own; the signed-push check excludes only commits the destination remote already has.
