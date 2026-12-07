@@ -105,12 +105,18 @@ class RedactionLabels:
 
     ``allow_list`` (optional) turns on the header and footer allow-lists and the per-part
     redaction check; see ``AllowList``.
+
+    ``known_producers`` are the PDF ``/Producer`` values kept in a redacted document. The
+    producer is free text written by whatever made the PDF, so any other value could carry
+    personal data and is dropped (fail closed). A dropped producer also changes the layout
+    fingerprint, so such an invoice goes to review as a new layout.
     """
 
     block_start_labels: tuple[str, ...]
     block_end_labels: tuple[str, ...]
     line_drop_patterns: tuple[re.Pattern[str], ...]
     allow_list: AllowList | None = None
+    known_producers: frozenset[str] = frozenset()
 
 
 class _Region(Enum):
@@ -129,7 +135,8 @@ class _HeaderContext:
 
 
 def redact_document(doc: ExtractedDocument, labels: RedactionLabels) -> ExtractedDocument:
-    """Drop customer blocks, instruction lines and (with an allow-list) unknown lines.
+    """Drop customer blocks, instruction lines, (with an allow-list) unknown lines and an
+    unknown PDF producer.
 
     The block state carries across pages. Each removed block leaves one *stub* line holding
     only its start label as configured (e.g. ``Customer Name``), and the line that closes it
@@ -138,6 +145,7 @@ def redact_document(doc: ExtractedDocument, labels: RedactionLabels) -> Extracte
     (``redaction_verified`` stays true), and redacting it again changes nothing.
     """
     customer_words = _customer_name_words(doc, labels.allow_list)
+    producer = doc.producer if doc.producer in labels.known_producers else None
     inside_block = False
     pages: list[Page] = []
     for page in doc.pages:
@@ -150,7 +158,7 @@ def redact_document(doc: ExtractedDocument, labels: RedactionLabels) -> Extracte
             if kept_line is not None:
                 kept.append(kept_line)
         pages.append(replace(page, lines=tuple(kept)))
-    return replace(doc, pages=tuple(pages))
+    return replace(doc, pages=tuple(pages), producer=producer)
 
 
 def _redact_line(

@@ -40,8 +40,10 @@ _CURRENCY_MARKER = r"(?:₹|\u20a8|Rs\.?|INR)"
 # accepted. Any other symbol ("$5", "*5", a dash) is not evidence of a rupee amount, so it is
 # rejected instead of being silently ignored.
 _RUPEE_STAND_IN = r"`"
-# Plain (1234), Western (1,234,567) or Indian (1,23,456) digit grouping.
-_RUPEES = r"\d{1,3}(?:,\d{2,3})*|\d+"
+# Plain (1234), Western (1,234,567) or Indian (1,23,456) digit grouping. Each is its own
+# alternative, so a mix such as "1,23.00" or "12,3456" is not an amount. Indian grouping
+# puts the last three digits together and pairs before them.
+_RUPEES = r"\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3}|\d+"
 # A plain printed amount as an invoice shows it in a sentence or a totals row: digits with
 # optional grouping and exactly two decimals if any ("14.16", "1,234.50", "189"). No sign and
 # no currency marker; a regex fragment for callers that match whole lines.

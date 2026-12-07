@@ -27,4 +27,9 @@ def test_significant_words(text: str, expected: set[str]) -> None:
 
 def test_decomposed_accent_stays_in_its_word() -> None:
     """A combining accent (Mn, as in decomposed text) is part of the word, never a separator."""
-    assert significant_words("Café Nord") == {"café", "nord"}
+    assert significant_words("Café Nord") == {"café", "nord"}  # NFC composes it
+
+
+def test_composed_and_decomposed_spellings_give_the_same_word() -> None:
+    """NFC first: "José" typed either way must match, or a customer name could slip through."""
+    assert significant_words("José Kumar") == significant_words("José Kumar")

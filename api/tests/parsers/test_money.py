@@ -54,6 +54,11 @@ def test_parse_money_valid(text: str, paise: int) -> None:
         "–−5",
         "₹₹5",
         "1,2,3",
+        # Neither Western nor Indian digit grouping.
+        "1,23.00",
+        "12,3456.00",
+        "1,23,4567.00",
+        "1234,567.00",
         # Only the known rupee stand-in glyph may replace the currency marker (T2).
         "$5",
         "*5",
@@ -110,7 +115,9 @@ def test_parse_money_never_uses_float() -> None:
     assert parse_money("0.29") == 29  # float would give 28.999...
 
 
-@pytest.mark.parametrize("text", ["14.16", "1,234.50", "1,23,456.00", "189", "0.99"])
+@pytest.mark.parametrize(
+    "text", ["14.16", "1,234.50", "1,234,567.00", "1,23,456.00", "12,34,567.00", "189", "0.99"]
+)
 def test_printed_amount_shape_matches_plain_amounts(text: str) -> None:
     assert re.fullmatch(PRINTED_AMOUNT, text)
     assert parse_money(text) >= 0

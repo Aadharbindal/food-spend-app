@@ -297,6 +297,8 @@ REDACTION_LABELS = RedactionLabels(
     block_end_labels=CUSTOMER_BLOCK_END,
     line_drop_patterns=INSTRUCTION_PATTERNS,
     allow_list=ALLOW_LIST,
+    # Real samples (5 of 5) and the synthetic fixtures (tests/fixtures/synth).
+    known_producers=frozenset({"GPL Ghostscript 9.55.0", "synthetic-generator"}),
 )
 
 # --- Charges -------------------------------------------------------------------------------

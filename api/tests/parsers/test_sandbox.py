@@ -201,6 +201,16 @@ def test_nonzero_exit_is_unprocessable(monkeypatch: pytest.MonkeyPatch) -> None:
     assert error_code_of(build.pages(1)) == ErrorCode.PDF_UNPROCESSABLE
 
 
+def test_worker_that_cannot_start_is_unprocessable(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A start-up failure is one file's error, never an exception that stops a whole batch."""
+
+    def no_more_processes(*_args: object, **_kwargs: object) -> subprocess.Popen[bytes]:
+        raise OSError("Resource temporarily unavailable")
+
+    monkeypatch.setattr(sandbox.subprocess, "Popen", no_more_processes)
+    assert error_code_of(build.pages(1)) == ErrorCode.PDF_UNPROCESSABLE
+
+
 @pytest.mark.parametrize("stdout", [b"", b"not json", b'{"status": "parsed"}'])
 def test_bad_worker_output_is_unprocessable(monkeypatch: pytest.MonkeyPatch, stdout: bytes) -> None:
     install_fake_worker(monkeypatch, stdout=stdout)

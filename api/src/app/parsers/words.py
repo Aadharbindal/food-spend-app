@@ -25,10 +25,15 @@ _WORD_CATEGORIES = frozenset("LNM")
 
 def significant_words(text: str) -> set[str]:
     """The case-folded runs of letters, digits and combining marks in ``text`` that are at
-    least ``MIN_WORD_LENGTH`` code points long. Everything else separates words."""
+    least ``MIN_WORD_LENGTH`` code points long. Everything else separates words.
+
+    The text is NFC-normalised first, so a composed "José" and a decomposed "Jose" + U+0301
+    give the same word.
+    """
     words: set[str] = set()
     current: list[str] = []
-    for char in f"{text.casefold()} ":  # the trailing space ends the last word
+    folded = unicodedata.normalize("NFC", text.casefold())
+    for char in f"{folded} ":  # the trailing space ends the last word
         if unicodedata.category(char)[0] in _WORD_CATEGORIES:
             current.append(char)
             continue

@@ -120,7 +120,8 @@ def _worker_command(limits: SandboxLimits) -> list[str]:
 
 
 def _run_worker(pdf_bytes: bytes, limits: SandboxLimits) -> bytes | None:
-    """The worker's stdout, or ``None`` if it timed out, exited non-zero or said too much.
+    """The worker's stdout, or ``None`` if it did not start, timed out, exited non-zero or said
+    too much.
 
     A watchdog timer kills the worker's process tree at ``timeout_s``; that closes every
     copy of its pipes, which unblocks any read or write below. At most
@@ -128,16 +129,20 @@ def _run_worker(pdf_bytes: bytes, limits: SandboxLimits) -> bytes | None:
     buffer unbounded output.
     """
     timed_out = threading.Event()
-    with subprocess.Popen(  # noqa: S603 - fixed argv, no shell, PDF goes via stdin
-        _worker_command(limits),
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        env=build_child_env(os.environ),
-        # POSIX: own session and process group, so _kill_process_tree reaches grandchildren.
-        # Ignored on Windows, where the worker's Job Object does that job.
-        start_new_session=True,
-    ) as process:
+    try:
+        process = subprocess.Popen(  # noqa: S603 - fixed argv, no shell, PDF goes via stdin
+            _worker_command(limits),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=build_child_env(os.environ),
+            # POSIX: own session and process group, so _kill_process_tree reaches
+            # grandchildren. Ignored on Windows, where the worker's Job Object does that job.
+            start_new_session=True,
+        )
+    except OSError:  # the worker could not start (e.g. out of processes or memory)
+        return None
+    with process:
 
         def kill_on_timeout() -> None:
             timed_out.set()

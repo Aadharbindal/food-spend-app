@@ -79,7 +79,7 @@ from app.parsers.zomato.tables import (
 
 __all__ = ["KNOWN_FINGERPRINTS", "PARSER_VERSION", "ROUND_OFF_LABEL", "ZomatoInvoiceParser"]
 
-PARSER_VERSION = "zomato-invoice-2.3.1"
+PARSER_VERSION = "zomato-invoice-2.3.2"
 
 # Layouts accepted without review: anchors + PDF producer + page sizes, so no personal data by
 # construction (see fingerprint.py). The real fingerprint is derived from 5 real samples (all
@@ -191,6 +191,9 @@ class _Parts:
     before_merchant_table: tuple[Line, ...]  # restaurant details and invoice date
     merchant: _Part
     platform: _Part | None  # None for a merchant-only document
+    # A second merchant or platform table header (a repeated page, two invoices merged into
+    # one PDF): only the first of each is read, so the lines of the others are never placed.
+    extra_tables: bool
 
     @classmethod
     def of(cls, doc: ExtractedDocument, *, with_platform: bool) -> _Parts:
@@ -206,11 +209,19 @@ class _Parts:
             before_merchant_table=tuple(line for _, line in before),
             merchant=_part(located, merchant_at, merchant_end),
             platform=None if not with_platform else _part(located, platform_at, len(located)),
+            extra_tables=any(
+                len(_header_indexes(located, header)) > 1
+                for header in (labels.MERCHANT_TABLE_HEADER, labels.PLATFORM_TABLE_HEADER)
+            ),
         )
 
 
+def _header_indexes(located: Sequence[tuple[int, Line]], header: str) -> list[int]:
+    return [i for i, (_, line) in enumerate(located) if line.text == header]
+
+
 def _header_index(located: Sequence[tuple[int, Line]], header: str) -> int | None:
-    return next((i for i, (_, line) in enumerate(located) if line.text == header), None)
+    return next(iter(_header_indexes(located, header)), None)
 
 
 def _part(located: Sequence[tuple[int, Line]], header_at: int | None, end: int) -> _Part:
@@ -247,7 +258,7 @@ class _Reading:
     grand_total: int | None
     missing_field: bool
     arithmetic_ok: bool
-    tables_readable: bool  # every line of both tables was placed in a row
+    tables_readable: bool  # every line of every table was placed in a row
 
     def reasons(
         self, *, redaction_verified: bool, header_fields_readable: bool
@@ -277,8 +288,10 @@ def _read(parts: _Parts) -> _Reading:
     merchant = _merchant(parts.before_merchant_table)
     items = _items(merchant_table.items)
     grand_total = _grand_total(merchant_table, platform_table)
-    tables_readable = merchant_table.readable and (
-        platform_table is None or platform_table.readable
+    tables_readable = (
+        merchant_table.readable
+        and (platform_table is None or platform_table.readable)
+        and not parts.extra_tables
     )
     arithmetic_ok = (
         merchant_table_adds_up(merchant_table)

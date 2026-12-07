@@ -34,7 +34,9 @@ def make_document(*pages: list[str]) -> ExtractedDocument:
 
 
 NO_LABELS = RedactionLabels((), (), ())
-CUSTOMER_LABELS = RedactionLabels(("Customer Details",), ("Item Qty Price",), ())
+CUSTOMER_LABELS = RedactionLabels(
+    ("Customer Details",), ("Item Qty Price",), (), known_producers=frozenset({"synthetic"})
+)
 
 
 def test_redact_removes_customer_block() -> None:
@@ -80,7 +82,7 @@ def test_redact_ignores_end_label_outside_a_block() -> None:
 
 def test_redact_without_labels_changes_nothing() -> None:
     doc = make_document(["Order ID: 1", "Ravi K"])
-    assert redact_document(doc, NO_LABELS) == doc
+    assert redact_document(doc, NO_LABELS) == replace(doc, producer=None)  # unknown producer
 
 
 def test_redact_keeps_page_geometry_and_producer() -> None:
@@ -467,3 +469,13 @@ def test_fixed_footer_line_is_kept_whatever_its_word_spacing() -> None:
     kept = redact_document(doc, ALLOW_LIST).text.splitlines()
     assert kept[-1] == "Paid 1.00 for order 8000000001."
     assert "Ravi" not in redact_document(doc, ALLOW_LIST).text
+
+
+def test_redact_keeps_only_a_known_producer() -> None:
+    """The /Producer string is free text and goes into the snapshot, so only a known value
+    survives redaction; anything else (it could hold a name) is dropped."""
+    known = RedactionLabels((), (), (), known_producers=frozenset({"synthetic"}))
+    doc = make_document(["Order ID: 1"])
+    assert redact_document(doc, known).producer == "synthetic"
+    assert redact_document(doc, NO_LABELS).producer is None
+    assert redact_document(replace(doc, producer=None), known).producer is None

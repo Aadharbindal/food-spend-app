@@ -613,6 +613,20 @@ def test_unreadable_table_number_means_no_snapshot() -> None:
     assert outcome.snapshot is None
 
 
+def test_a_repeated_table_page_means_flagged_and_no_snapshot() -> None:
+    """Only the first merchant and platform tables are read. A PDF with another table (a page
+    repeated, two invoices merged) would keep that table's unread lines in the snapshot, so the
+    invoice is flagged and no snapshot is stored (backlog I2, ruling R26)."""
+    doc = extracted(SINGLE)
+    repeated = replace(doc.pages[0], number=len(doc.pages) + 1)
+    doc = replace(doc, pages=(*doc.pages, repeated))
+    assert not PARSER.parse(doc).all_table_lines_placed
+    outcome = parse_document(doc, default_registry())
+    assert outcome.invoice is not None
+    assert ReviewReason.MISSING_FIELD in outcome.invoice.review_reasons
+    assert outcome.snapshot is None
+
+
 @pytest.mark.parametrize("name", FIXTURES)
 def test_every_fixture_table_line_is_placed(name: str) -> None:
     assert PARSER.parse(extracted(name)).all_table_lines_placed
