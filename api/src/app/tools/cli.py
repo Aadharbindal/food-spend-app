@@ -1,8 +1,11 @@
 """``fsa-parse``: parse a folder of invoice PDFs into one JSON or CSV report.
 
-    uv run fsa-parse FOLDER                    # prints a summary table
-    uv run fsa-parse FOLDER --out report.csv   # one row per item and per charge
-    uv run fsa-parse FOLDER --out report.json  # one entry per file, with the full invoice
+    uv run fsa-parse FOLDER                               # prints a summary table
+    uv run fsa-parse FOLDER --out ../samples/report.csv   # one row per item and per charge
+    uv run fsa-parse FOLDER --out ../samples/report.json  # one entry per file, full invoice
+
+A report holds real order data, so write it under ``samples/`` (gitignored); the names
+``report.csv``/``report.json`` and ``*.report.csv``/``*.report.json`` are gitignored anywhere.
 
 For concierge reports. Every PDF under FOLDER (subfolders included) goes through the same
 sandbox as the app, so a bad file is reported with its error code and the run goes on. A second
