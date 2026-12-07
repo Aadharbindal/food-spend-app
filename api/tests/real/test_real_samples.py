@@ -10,7 +10,6 @@ printed: test ids are sample numbers, and a mismatch names only the differing fi
 PDFs present (as on CI) the test skips loudly (``-rs`` in pyproject shows the reason every run).
 """
 
-import re
 from pathlib import Path
 
 import pytest
@@ -20,6 +19,7 @@ from tests.zomato_regions import Region, allow_listed, regions
 from app.parsers.document import ExtractedDocument, Line, load_document
 from app.parsers.pipeline import ParseOutcome
 from app.parsers.sandbox import parse_pdf_sandboxed
+from app.parsers.words import significant_words
 from app.parsers.zomato import labels
 from app.tools.expected import ExpectedInvoice, expected_path
 
@@ -103,25 +103,21 @@ def personal_tokens(doc: ExtractedDocument) -> set[str]:
             closed_by = next((end for end in ends if in_block and text.startswith(end)), None)
             if closed_by is not None:
                 # The closing line's label stays (as a stub); only its value is personal.
-                elsewhere |= _words(closed_by)
-                personal |= _words(text[len(closed_by) :])
+                elsewhere |= significant_words(closed_by)
+                personal |= significant_words(text[len(closed_by) :])
                 in_block = False
             elif _is_personal(line, region, in_block, after_owner):
-                personal |= _words(text)
+                personal |= significant_words(text)
             elif text.startswith(_NAME_LABEL):
-                elsewhere |= _words(_NAME_LABEL)
-                name_words |= _words(text[len(_NAME_LABEL) :])
+                elsewhere |= significant_words(_NAME_LABEL)
+                name_words |= significant_words(text[len(_NAME_LABEL) :])
             else:
-                elsewhere |= _words(text)
+                elsewhere |= significant_words(text)
             if text.startswith(_ADDRESS_LABEL):
-                address_words |= _words(text[len(_ADDRESS_LABEL) :])
+                address_words |= significant_words(text[len(_ADDRESS_LABEL) :])
             after_owner = text.startswith(_OWNER_LABEL) or (after_owner and ":" not in text)
     candidates = personal - elsewhere - (name_words & address_words) - _LABEL_WORDS
     return {token for token in candidates if not token.isdigit() or len(token) >= 6}
-
-
-def _words(text: str) -> set[str]:
-    return set(re.findall(r"\w{3,}", text.casefold()))
 
 
 def outcome_texts(outcome: ParseOutcome) -> str:
@@ -152,9 +148,10 @@ def test_real_samples_leak_no_customer_data() -> None:
         # The merchant state is derived from the restaurant's own GSTIN code; it may name the
         # same state as the customer's place of supply without coming from it.
         merchant = outcome.invoice.merchant if outcome.invoice else None
-        tokens -= _words(merchant.state or "") if merchant else set()
+        tokens -= significant_words(merchant.state or "") if merchant else set()
         stored = outcome_texts(outcome)
-        leaked = [token for token in tokens if re.search(rf"(?<!\w){token}(?!\w)", stored)]
+        # Compared word by word with the same tokeniser, so a Devanagari word is matched whole.
+        leaked = tokens & significant_words(stored)
         order_id = outcome.invoice.external_order_id if outcome.invoice else ""
         snapshot_text = outcome.snapshot.text if outcome.snapshot else ""
         kept_order = bool(order_id) and order_id in snapshot_text

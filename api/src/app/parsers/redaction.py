@@ -9,6 +9,7 @@ from enum import Enum, auto
 
 from app.parsers.document import ExtractedDocument, Line, Page, Word
 from app.parsers.money import PRINTED_AMOUNT
+from app.parsers.words import significant_words
 
 __all__ = ["AllowList", "HeaderField", "RedactionLabels", "redact_document", "redaction_verified"]
 
@@ -226,7 +227,7 @@ def _allowed_header_line(
         if match is not None:
             fits = field.value.fullmatch(match["value"]) and not _two_columns(line, allow)
             if fits and field.free_text:
-                fits = not _words(match["value"]) & context.customer_words and not (
+                fits = not significant_words(match["value"]) & context.customer_words and not (
                     _continues(context.next_line, allow, labels)
                 )
             return line if fits else _stub_line(line, field.label)
@@ -273,7 +274,7 @@ def _customer_name_words(doc: ExtractedDocument, allow: AllowList | None) -> fro
         for line in page.lines:
             label = _matching_prefix(line, allow.customer_name_labels)
             if label is not None:
-                found |= _words(line.text.strip()[len(label) :])
+                found |= significant_words(line.text.strip()[len(label) :])
     return frozenset(found)
 
 
@@ -289,10 +290,6 @@ def _matching_prefix(line: Line, prefixes: Sequence[str]) -> str | None:
     label as ``Bill To`` or ``BILL TO``."""
     text = line.text.strip().casefold()
     return next((prefix for prefix in prefixes if text.startswith(prefix.casefold())), None)
-
-
-def _words(text: str) -> set[str]:
-    return set(re.findall(r"\w{3,}", text.casefold()))
 
 
 def _normalised(text: str) -> str:

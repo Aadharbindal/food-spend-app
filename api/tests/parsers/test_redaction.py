@@ -358,6 +358,26 @@ def test_free_text_field_sharing_a_customer_name_word_becomes_a_stub(line: str) 
     assert redact_document(redacted, ALLOW_LIST) == redacted
 
 
+@pytest.mark.parametrize(
+    ("customer", "line"),
+    [
+        ("Customer Name: राजेश कुमार", "Shop Name: Spice Hub राजेश"),
+        ("Customer Name: राजेश कुमार", "Shop Name: कुमार भोजनालय"),
+        ("Customer Name: श्वेता Rao", "Shop Name: Spice श्वेता"),
+        ("Customer Name: राम Rao", "Shop Name: राम Dhaba"),  # a 3-code-point name
+    ],
+)
+def test_free_text_field_sharing_a_devanagari_name_word_becomes_a_stub(
+    customer: str, line: str
+) -> None:
+    """Finding N-2: vowel signs and the virama are part of a Devanagari word, so a Hindi
+    customer name joined to the shop name is caught like a Latin one."""
+    doc = make_document([line, customer, "Place of Supply", TABLE, "Total 1.00"])
+    redacted = redact_document(doc, ALLOW_LIST)
+    assert redacted.text.splitlines()[0] == "Shop Name"
+    assert line not in redacted.text
+
+
 def test_free_text_field_sharing_only_short_words_is_kept() -> None:
     doc = make_document(["Customer Name: Al Ng", "Place of Supply", "Shop Name: Al Ng Cafe", TABLE])
     assert "Shop Name: Al Ng Cafe" in redact_document(doc, ALLOW_LIST).text

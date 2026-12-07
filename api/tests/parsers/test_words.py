@@ -1,0 +1,30 @@
+"""Tests for the shared word tokeniser used to compare names across scripts."""
+
+import pytest
+
+from app.parsers.words import significant_words
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Demo Person", {"demo", "person"}),
+        ("DEMO person", {"demo", "person"}),  # case-insensitive
+        ("Al Ng Cafe", {"cafe"}),  # words under 3 characters are left out
+        ("Unit-2: Annexe_B", {"unit", "annexe"}),  # punctuation and "_" split words
+        ("Flat 302000", {"flat", "302000"}),  # digits count as word characters
+        # Devanagari: vowel signs (Mc/Mn) and virama belong to the word, not split it.
+        ("राजेश कुमार", {"राजेश", "कुमार"}),
+        ("श्वेता", {"श्वेता"}),  # conjunct with a virama stays one word
+        ("राम", {"राम"}),  # 3 code points (2 letters + a vowel sign): a short name is kept
+        ("रा", set[str]()),  # 2 code points: too short, like "Al"
+        ("Test Kitchen राजेश", {"test", "kitchen", "राजेश"}),  # mixed scripts
+    ],
+)
+def test_significant_words(text: str, expected: set[str]) -> None:
+    assert significant_words(text) == expected
+
+
+def test_decomposed_accent_stays_in_its_word() -> None:
+    """A combining accent (Mn, as in decomposed text) is part of the word, never a separator."""
+    assert significant_words("Café Nord") == {"café", "nord"}

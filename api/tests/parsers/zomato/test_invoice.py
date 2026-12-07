@@ -1024,6 +1024,32 @@ def test_customer_name_words_joined_to_the_restaurant_name_are_caught(
     assert column.casefold() not in outcome.model_dump_json().casefold()
 
 
+@pytest.mark.parametrize(
+    ("customer", "column"),
+    [
+        ("राजेश कुमार", "राजेश"),
+        ("राजेश कुमार", "कुमार"),
+        ("श्वेता Demo", "श्वेता"),
+    ],
+)
+def test_devanagari_customer_name_joined_to_the_restaurant_name_is_caught(
+    customer: str, column: str
+) -> None:
+    """Finding N-2: the R21(2) check sees Devanagari words whole (vowel signs and virama
+    included), so a Hindi customer name joined to the restaurant name is stubbed and flagged."""
+    edit = chain(
+        relabel("Customer Name:", f"Customer Name: {customer}", page=1),
+        with_second_column(KITCHEN, column, gap=2.1),
+    )
+    outcome = outcome_after(SINGLE, edit)
+    assert outcome.invoice is not None
+    assert outcome.invoice.merchant is None
+    assert ReviewReason.MISSING_FIELD in outcome.invoice.review_reasons
+    assert outcome.snapshot is not None
+    assert "Restaurant Name" in outcome.snapshot.text.splitlines()
+    assert column not in outcome.model_dump_json()
+
+
 def test_unrelated_word_joined_to_the_restaurant_name_is_read_as_part_of_it() -> None:
     """The residual of N1 that no text rule can close (ruling R21): such a name is read as
     printed, which is why the schema publishes a shared name only once several users report it
