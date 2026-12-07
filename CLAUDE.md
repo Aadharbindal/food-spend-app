@@ -75,15 +75,17 @@ Run from the repo root unless noted. uv and Python 3.13 are required (the machin
 - Full quality gate (format, lint, types, tests + coverage, scorecard, gitleaks): `bash scripts/check`
 - Parse invoices: `cd api && uv run fsa-parse <folder>`
 - Parse invoices to a report: `cd api && uv run fsa-parse <folder> --out ../samples/report.csv` (or `.json`). Reports hold real order data: write them under `samples/` (gitignored); `report.csv`/`report.json` and `*.report.csv`/`*.report.json` are gitignored anywhere as a backstop
-- Accuracy scorecard on real samples: `cd api && uv run python -m app.tools.scorecard --gate`
+- Accuracy scorecard on real samples: `cd api && uv run python -m app.tools.scorecard [--gate]` (`--gate` fails on any miss)
+- Golden-file helper: `cd api && uv run python -m app.tools.label_helper`
+- `api/tests/real` reads the gitignored `samples/` folder and runs locally only (skips when it is absent)
 - Tests only: `cd api && uv run pytest -q`
 
 ## Structure
-- `api/` Python package (src layout): `src/app/parsers/` invoice parsers, `src/app/tools/` CLI and scorecard, `tests/`
+- `api/` Python package (src layout): `src/app/parsers/` invoice parsers (`zomato/` holds the Zomato COMBINED parser), `src/app/tools/` CLI, scorecard and label helper, `tests/` (`tests/real` is local-only)
 - `scripts/check` the single quality gate used by the pre-push hook and CI
 - `lefthook.yml`, `commitlint.config.cjs` git hooks and Conventional Commit linting
 - `.github/` CI workflow and Dependabot
-- `docs/` research report, specs, plans, `PROGRESS.md` (progress log)
+- `docs/` research report, specs, plans, `PROGRESS.md` (progress log), `M2-backlog.md` (items carried from the M1 review), `parsers/zomato-layout.md`
 - `samples/invoices/` real invoices; gitignored, never commit or copy into tests
 
 ## Rules
@@ -107,6 +109,9 @@ discounts, fees (delivery/platform/packing/handling), taxes, total. NO address, 
 - Zero duplicated code.
 - Before any push/PR: run every test and check locally; push only when everything passes.
 - All commits must be signed so GitHub shows the "Verified" badge.
+
+## Current status
+M1 is done: Zomato COMBINED invoice parser (`zomato-invoice-2.3.1`), sandbox, scorecard gate and `fsa-parse` CLI. Next is M2 (backend + DB); start with `docs/M2-backlog.md`, whose BLOCKING items must land before any snapshot is persisted.
 
 ## First tasks for Claude Code
 1. Repo structure: monorepo with `api/` (FastAPI) now and the Expo app added in a later milestone (done: `api/` bootstrap).

@@ -49,4 +49,27 @@
 - One shared tokeniser (`app.parsers.words`) for the shared-name check and the real-sample PII test; it sees Devanagari words whole (vowel signs and virama included).
 - Totals rows need exactly 4 amounts with paise (`redaction.TableEnd`); a stray number on the totals line fails closed with no snapshot.
 - Spec: the user-owned merchant name lives in `orders.merchant_name_raw` (under RLS) until R21 publishes a shared `merchants.name_raw`.
-- Fixture word-gap test uses a bound per region (header 3.3 + 0.5 pt, footer 7.0 + 0.5 pt). Parser version `zomato-invoice-2.3.0`.
+- Fixture word-gap test uses a bound per region (header 3.3 + 0.5 pt, footer 7.0 + 0.5 pt). Parser version `zomato-invoice-2.3.0` (later bumped to 2.3.1 in the final fix wave).
+
+## 2026-12-07 - M1 complete (Zomato invoice parser + CLI)
+Branch `feat/m1-parser`. Quality gate (`bash scripts/check`) passes: format, lint, pyright strict, 849 tests passed (3 POSIX-only skips) with 99.86% coverage (floor 95% branch on `app.parsers`), real-sample scorecard gate, gitleaks (no leaks). All 45 commits are signed with no AI attribution.
+
+**Delivered**
+- Tooling: uv/Python 3.13 package in `api/`, `scripts/check` single quality gate, lefthook git hooks (Conventional Commits, signed-push check), CI workflow, Dependabot.
+- Parser package `app.parsers`: money/time/GST helpers, document model, redaction (redacted snapshot or none), validation, confidence, registry, pipeline.
+- Sandbox: PDF parsing runs in a resource-limited child process with a 15 s timeout, memory cap, output cap and process-tree kill (Linux limits verified in Docker).
+- Zomato COMBINED invoice parser `zomato-invoice-2.3.1`: merchant tax invoice (page 1) plus platform-fee invoice (page 2) for one order. The platform-fee page is parsed inside COMBINED; a standalone platform-only PDF is refused with `unsupported_invoice_type` (Task 10 superseded).
+- Scorecard gate (`app.tools.scorecard --gate`), run by `scripts/check`, and the `fsa-parse` CLI.
+
+**Scorecard on the real samples** (5 samples): order ID 5/5, grand total 5/5, item fields 70/70, charge precision and recall 100%.
+
+**History.** The first build (Tasks 7-9) used synthetic invoices because the owner had none (R8). The parser was rewritten (Task 9R, R15) after the owner supplied 5 real invoices; synthetic fixtures were rebuilt to mirror the real layout with fake data.
+
+**Known limitations**
+- Image-only (scanned) PDFs are unsupported.
+- The 5 samples are from one city over two months, so any new layout fails closed to `needs_review`.
+- IGST, delivery fee, tip, add-ons and fractional quantities have not been seen yet.
+
+**Task 0 invoice download time:** not measured.
+
+**Next:** M2 (backend + database). Carried-over items, including the BLOCKING snapshot-persistence items, are in `docs/M2-backlog.md`. Pushing to GitHub (and the first CI run) needs the owner to create the private repository.
