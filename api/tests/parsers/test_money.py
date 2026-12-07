@@ -1,8 +1,17 @@
+import functools
 import re
+import sys
+import unicodedata
 
 import pytest
 
-from app.parsers.money import PRINTED_AMOUNT, MoneyParseError, format_paise, parse_money
+from app.parsers.money import (
+    MINUS_LOOKALIKES,
+    PRINTED_AMOUNT,
+    MoneyParseError,
+    format_paise,
+    parse_money,
+)
 
 
 @pytest.mark.parametrize(
@@ -31,11 +40,70 @@ def test_parse_money_valid(text: str, paise: int) -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["", "abc", "12.345", "1.2.3", "₹", "--5", "(-5)", "(5", "5)", "−-5", "–−5", "₹₹5", "1,2,3"],
+    [
+        "",
+        "abc",
+        "12.345",
+        "1.2.3",
+        "₹",
+        "--5",
+        "(-5)",
+        "(5",
+        "5)",
+        "−-5",
+        "–−5",
+        "₹₹5",
+        "1,2,3",
+        # Only the known rupee stand-in glyph may replace the currency marker (T2).
+        "$5",
+        "*5",
+        "#5",
+        "~5",
+        "|5",
+    ],
 )
 def test_parse_money_rejects(text: str) -> None:
     with pytest.raises(MoneyParseError):
         parse_money(text)
+
+
+@functools.cache
+def _all_minus_lookalikes() -> list[str]:
+    """Every Unicode dash punctuation (Pd) character plus U+2212 MINUS SIGN, minus ASCII "-",
+    computed from the running Python's Unicode database."""
+    every_char = (chr(code_point) for code_point in range(sys.maxunicode + 1))
+    return [
+        ch
+        for ch in every_char
+        if ch != "-" and (unicodedata.category(ch) == "Pd" or ch == "\N{MINUS SIGN}")
+    ]
+
+
+def test_minus_lookalikes_cover_every_unicode_dash() -> None:
+    assert sorted(MINUS_LOOKALIKES) == _all_minus_lookalikes()
+
+
+@pytest.mark.parametrize("dash", _all_minus_lookalikes(), ids=lambda ch: f"U+{ord(ch):04X}")
+def test_every_unicode_dash_means_negative(dash: str) -> None:
+    """A dash in front of an amount is a minus sign; it is never a stray currency glyph (I1)."""
+    assert parse_money(f"{dash}189.00") == -18900
+    assert parse_money(f"₹{dash}189.00") == -18900
+    assert parse_money(f"{dash}₹189.00") == -18900
+
+
+@pytest.mark.parametrize("dash", ["-", *_all_minus_lookalikes()], ids=lambda ch: f"U+{ord(ch):04X}")
+def test_a_dash_inside_parentheses_is_rejected_for_every_dash(dash: str) -> None:
+    """Parentheses already mean negative, so a dash inside them is a conflicting double
+    negative. Every dash is treated alike: none of them sneaks through as a currency glyph."""
+    with pytest.raises(MoneyParseError):
+        parse_money(f"({dash}5.00)")
+
+
+@pytest.mark.parametrize(
+    ("text", "paise"), [("(5.00)", -500), ("(₹5.00)", -500), ("(` 5.00)", -500)]
+)
+def test_parentheses_alone_mean_negative(text: str, paise: int) -> None:
+    assert parse_money(text) == paise
 
 
 def test_parse_money_never_uses_float() -> None:

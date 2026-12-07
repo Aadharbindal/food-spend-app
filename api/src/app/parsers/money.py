@@ -4,6 +4,7 @@ import re
 from decimal import ROUND_HALF_UP, Decimal
 
 __all__ = [
+    "MINUS_LOOKALIKES",
     "PRINTED_AMOUNT",
     "PRINTED_AMOUNT_WITH_PAISE",
     "MoneyParseError",
@@ -19,14 +20,26 @@ class MoneyParseError(ValueError):
     """Raised when text is not a recognisable rupee amount."""
 
 
-# PDF text extraction often emits these in place of an ASCII hyphen-minus:
-# U+2212 MINUS SIGN, U+2013 EN DASH, U+2014 EM DASH. They must mean "negative".
-_UNICODE_MINUS = str.maketrans({"−": "-", "–": "-", "—": "-"})
+# Every character that can stand for a minus sign in front of an amount: all Unicode "dash
+# punctuation" (category Pd, Unicode 15.1 as shipped with Python 3.13) plus U+2212 MINUS SIGN.
+# PDF text extraction emits many of these in place of an ASCII hyphen-minus, and each one must
+# mean "negative": a dash read as anything else would flip the sign of a refund or discount.
+# Spelled out (not computed at import) to keep start-up cheap; a test checks it equals the
+# running Unicode database, so a Python upgrade that adds a dash fails loudly.
+MINUS_LOOKALIKES = (
+    "\u058a\u05be\u1400\u1806\u2010\u2011\u2012\u2013\u2014\u2015\u2212"
+    "\u2e17\u2e1a\u2e3a\u2e3b\u2e40\u2e5d\u301c\u3030\u30a0"
+    "\ufe31\ufe32\ufe58\ufe63\uff0d\U00010ead"
+)
+_TO_ASCII_MINUS = str.maketrans(dict.fromkeys(MINUS_LOOKALIKES, "-"))
 
-_CURRENCY_MARKER = r"(?:₹|Rs\.?|INR)"
-# Some PDF fonts render the rupee sign as an arbitrary glyph (e.g. a backtick).
-# Accept exactly one such non-alphanumeric glyph in front of the digits.
-_STRAY_GLYPH = r"[^\w\s().,+\-]"
+# U+20A8 RUPEE SIGN is the older "Rs" ligature some fonts still map the rupee to.
+_CURRENCY_MARKER = r"(?:₹|\u20a8|Rs\.?|INR)"
+# Pre-2010 Indian rupee fonts (e.g. "Rupee Foradian") put the rupee glyph on the backtick key,
+# so text extracted from PDFs built with them shows "` 45.00". That is the only stand-in
+# accepted. Any other symbol ("$5", "*5", a dash) is not evidence of a rupee amount, so it is
+# rejected instead of being silently ignored.
+_RUPEE_STAND_IN = r"`"
 # Plain (1234), Western (1,234,567) or Indian (1,23,456) digit grouping.
 _RUPEES = r"\d{1,3}(?:,\d{2,3})*|\d+"
 # A plain printed amount as an invoice shows it in a sentence or a totals row: digits with
@@ -40,7 +53,7 @@ _AMOUNT = re.compile(
     rf"""
     ^(?P<open_paren>\()?
     \s*(?P<sign_before>-)?
-    \s*(?:{_CURRENCY_MARKER}|{_STRAY_GLYPH})?
+    \s*(?:{_CURRENCY_MARKER}|{_RUPEE_STAND_IN})?
     \s*(?P<sign_after>-)?
     \s*(?P<rupees>{_RUPEES})
     (?:\.(?P<decimals>\d{{1,2}}))?
@@ -53,10 +66,11 @@ _AMOUNT = re.compile(
 def parse_money(text: str) -> int:
     """Return the amount in paise, e.g. ``"₹1,23,456.50"`` -> ``12345650``.
 
-    Parentheses mean a negative amount, as in accounting notation.
+    Parentheses mean a negative amount, as in accounting notation. Any Unicode dash means
+    minus; a dash inside parentheses is a conflicting double negative and is rejected.
     Raises ``MoneyParseError`` for anything that is not exactly one amount.
     """
-    match = _AMOUNT.match(text.translate(_UNICODE_MINUS).strip())
+    match = _AMOUNT.match(text.translate(_TO_ASCII_MINUS).strip())
     if match is None:
         raise MoneyParseError("not a recognisable money amount")
 
