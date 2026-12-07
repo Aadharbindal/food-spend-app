@@ -26,10 +26,10 @@ from pydantic import BaseModel, ValidationError
 from pydantic_core import to_jsonable_python
 
 from app.parsers.models import ChargeKind, ParsedCharge, ParsedItem
-from app.parsers.pipeline import ParseOutcome
+from app.parsers.pipeline import ErrorCode, ParseOutcome
 from app.parsers.sandbox import parse_pdf_sandboxed
 from app.tools.expected import ExpectedInvoice, comparable, expected_path
-from app.tools.pdf_files import find_pdfs
+from app.tools.pdf_files import find_pdfs, read_pdf
 
 __all__ = [
     "DEFAULT_FOLDER",
@@ -127,9 +127,15 @@ def _score_pdf(pdf: Path) -> FileScore:
         return _unscorable(name, "no expected.json next to the PDF")
     try:
         expected = ExpectedInvoice.model_validate_json(golden_file.read_text(encoding="utf-8"))
+    except OSError:
+        return _unscorable(name, "expected.json could not be read")
     except (ValidationError, UnicodeDecodeError):
         return _unscorable(name, "expected.json is not a valid golden file")
-    return score_file(name, expected, parse_pdf_sandboxed(pdf.read_bytes()))
+    data = read_pdf(pdf)
+    outcome = (
+        ParseOutcome.failed(data) if isinstance(data, ErrorCode) else parse_pdf_sandboxed(data)
+    )
+    return score_file(name, expected, outcome)
 
 
 def _unscorable(name: str, reason: str) -> FileScore:

@@ -1,8 +1,11 @@
-"""Finding the PDFs of a folder, the one way every tool does it."""
+"""Finding and reading the PDFs of a folder, the one way every tool does it."""
 
 from pathlib import Path
 
-__all__ = ["find_pdfs"]
+from app.parsers.pipeline import ErrorCode
+from app.parsers.sandbox import DEFAULT_LIMITS
+
+__all__ = ["find_pdfs", "read_pdf"]
 
 
 def find_pdfs(folder: Path) -> list[Path]:
@@ -13,3 +16,17 @@ def find_pdfs(folder: Path) -> list[Path]:
     return sorted(
         path for path in folder.rglob("*") if path.suffix.lower() == ".pdf" and path.is_file()
     )
+
+
+def read_pdf(path: Path, max_bytes: int = DEFAULT_LIMITS.max_bytes) -> bytes | ErrorCode:
+    """The file's bytes, or the error code that the sandbox would report for it; never raises.
+
+    At most ``max_bytes + 1`` bytes are read, so an oversized file is rejected without being
+    loaded into this process (the sandbox's own size check only runs on bytes already read).
+    """
+    try:
+        with path.open("rb") as handle:
+            data = handle.read(max_bytes + 1)
+    except OSError:
+        return ErrorCode.PDF_UNPROCESSABLE
+    return ErrorCode.FILE_TOO_LARGE if len(data) > max_bytes else data

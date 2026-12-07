@@ -5,6 +5,7 @@ import hashlib
 import json
 import shutil
 from pathlib import Path
+from typing import Any
 
 import pytest
 from tests.fixtures.synth.generate import FAKE_PII_MARKERS
@@ -12,6 +13,7 @@ from tests.golden import comparable, load_expected
 from typer.testing import CliRunner
 
 from app.parsers.models import ParsedInvoice
+from app.parsers.pipeline import ParseOutcome
 from app.tools import cli
 
 SYNTH = Path(__file__).resolve().parents[1] / "fixtures" / "synth"
@@ -199,14 +201,15 @@ def test_an_unreadable_file_is_reported_and_the_run_continues(
     folder = tmp_path / "in"
     copy_fixture(folder, "zomato_single_item", "a_ok")
     copy_fixture(folder, "zomato_single_item", "locked")
-    real_read_bytes = Path.read_bytes
+    real_open = Path.open
 
-    def read_bytes(path: Path) -> bytes:
+    # Any: a stand-in for Path.open, whose overloads take and return many types.
+    def open_file(path: Path, *args: Any, **kwargs: Any) -> Any:
         if path.stem == "locked":
             raise PermissionError("no access")
-        return real_read_bytes(path)
+        return real_open(path, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    monkeypatch.setattr(Path, "open", open_file)
     rows = run_json(folder, tmp_path)
     assert [(r["file"], r["status"], r["error_code"], r["sha256"]) for r in rows][1] == (
         "locked",
@@ -222,3 +225,21 @@ def test_console_summary_escapes_odd_file_names(tmp_path: Path) -> None:
     copy_fixture(folder, "zomato_single_item", "bill \u0915\u0916")
     result = runner.invoke(cli.app, [str(folder)])
     assert "bill \\u0915\\u0916" in result.output
+
+
+def test_a_duplicate_is_not_parsed_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The digest is checked before the parser starts, so a copy costs no second parse."""
+    folder = tmp_path / "in"
+    copy_fixture(folder, "zomato_single_item", "a_first")
+    copy_fixture(folder, "zomato_single_item", "b_copy")
+    parsed: list[bytes] = []
+    real_parse = cli.parse_pdf_sandboxed
+
+    def counting_parse(data: bytes) -> ParseOutcome:
+        parsed.append(data)
+        return real_parse(data)
+
+    monkeypatch.setattr(cli, "parse_pdf_sandboxed", counting_parse)
+    rows = run_json(folder, tmp_path)
+    assert [row["status"] for row in rows] == ["parsed", "duplicate"]
+    assert len(parsed) == 1

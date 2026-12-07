@@ -261,3 +261,25 @@ def test_file_score_type_is_a_plain_value() -> None:
         diffs=[],
     )
     assert gate([score])
+
+
+def test_a_golden_that_cannot_be_read_fails_only_that_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    copy_synth(tmp_path, "zomato_single_item")
+
+    def locked(_path: Path, *_args: object, **_kwargs: object) -> str:
+        raise PermissionError("no access")
+
+    monkeypatch.setattr(Path, "read_text", locked)
+    (score,) = score_folder(tmp_path)
+    assert score.diffs == ["expected.json could not be read"]
+
+
+def test_an_oversized_pdf_is_a_failed_parse_without_being_loaded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    copy_synth(tmp_path, "zomato_single_item")
+    monkeypatch.setattr(scorecard, "read_pdf", lambda _path: ErrorCode.FILE_TOO_LARGE)
+    (score,) = score_folder(tmp_path)
+    assert score.diffs == ["parse failed: error_code=file_too_large"]

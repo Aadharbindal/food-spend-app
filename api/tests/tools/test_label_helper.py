@@ -14,6 +14,7 @@ from app.parsers.models import (
     ParsedInvoice,
     ParsedItem,
     Platform,
+    ReviewReason,
 )
 from app.parsers.pipeline import ErrorCode, ParseOutcome
 from app.parsers.timeutil import IST, Precision
@@ -128,3 +129,23 @@ def test_main_finds_pdfs_in_platform_subfolders(
     assert label_helper.main([str(tmp_path)]) == 0
     assert (subfolder / "a.expected.json").exists()
     assert "written 1, skipped 0, failed 0" in capsys.readouterr().out
+
+
+def test_prefill_leaves_new_fingerprint_out_of_the_golden(
+    pdf_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whether a layout is new depends on the parser, not the document, and the comparison
+    ignores it, so a pre-filled golden must not hold it either."""
+    flagged = make_invoice().model_copy(update={"review_reasons": [ReviewReason.NEW_FINGERPRINT]})
+    stub_parse(monkeypatch, ParseOutcome.from_invoice(flagged, None))
+    data = json.loads(label_helper.prefill(pdf_path).read_text(encoding="utf-8"))
+    assert data["review_reasons"] == []
+
+
+def test_prefill_refuses_a_file_it_cannot_read(
+    pdf_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(label_helper, "read_pdf", lambda _path: ErrorCode.FILE_TOO_LARGE)
+    with pytest.raises(label_helper.PrefillError, match="file_too_large"):
+        label_helper.prefill(pdf_path)
+    assert not expected_path(pdf_path).exists()

@@ -12,9 +12,10 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from app.parsers.pipeline import ErrorCode
 from app.parsers.sandbox import parse_pdf_sandboxed
-from app.tools.expected import ExpectedInvoice, expected_path
-from app.tools.pdf_files import find_pdfs
+from app.tools.expected import comparable, expected_path
+from app.tools.pdf_files import find_pdfs, read_pdf
 
 __all__ = ["PrefillError", "main", "prefill"]
 
@@ -26,15 +27,19 @@ class PrefillError(Exception):
 def prefill(pdf_path: Path) -> Path:
     """Write ``<pdf>.expected.json`` from the parser's output and return its path.
 
-    Raises ``FileExistsError`` if the file exists and ``PrefillError`` if parsing failed.
+    Raises ``FileExistsError`` if the file exists and ``PrefillError`` if it could not be read
+    or parsed. The golden leaves out ``new_fingerprint``, as the comparison does (``comparable``).
     """
     target = expected_path(pdf_path)
     if target.exists():
         raise FileExistsError(target)
-    outcome = parse_pdf_sandboxed(pdf_path.read_bytes())
+    data = read_pdf(pdf_path)
+    if isinstance(data, ErrorCode):
+        raise PrefillError(f"{data}")
+    outcome = parse_pdf_sandboxed(data)
     if outcome.invoice is None:
         raise PrefillError(f"{outcome.error_code}")
-    expected = ExpectedInvoice.from_parsed(outcome.invoice)
+    expected = comparable(outcome.invoice)
     # Mode "x" fails instead of overwriting, even if the file appeared since the check above.
     with target.open("x", encoding="utf-8") as handle:
         handle.write(expected.model_dump_json(indent=2) + "\n")

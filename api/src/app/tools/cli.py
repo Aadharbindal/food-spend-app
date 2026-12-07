@@ -28,8 +28,8 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter
 from app.parsers.models import ParsedInvoice
 from app.parsers.money import format_paise
 from app.parsers.pipeline import ErrorCode, ParseOutcome
-from app.parsers.sandbox import DEFAULT_LIMITS, parse_pdf_sandboxed
-from app.tools.pdf_files import find_pdfs
+from app.parsers.sandbox import parse_pdf_sandboxed
+from app.tools.pdf_files import find_pdfs, read_pdf
 
 __all__ = ["app", "main", "rupees", "safe_cell"]
 
@@ -56,29 +56,22 @@ class FileReport(BaseModel):
 
 
 def build_reports(pdfs: list[Path]) -> list[FileReport]:
-    """Parse each PDF once; a file whose bytes were already seen is a duplicate of the first."""
+    """Parse each PDF once. A file whose bytes were already seen is reported as a duplicate of
+    the first without being parsed again (a slow PDF would otherwise cost its timeout twice)."""
     first_with_hash: dict[str, str] = {}
     reports: list[FileReport] = []
     for pdf in pdfs:
-        digest, outcome = _read_and_parse(pdf)
-        if digest is not None and digest in first_with_hash:
+        data = read_pdf(pdf)
+        if isinstance(data, ErrorCode):  # too large or unreadable: not hashed, not parsed
+            reports.append(_report(pdf.stem, None, ParseOutcome.failed(data)))
+            continue
+        digest = hashlib.sha256(data).hexdigest()
+        if digest in first_with_hash:
             reports.append(_duplicate_report(pdf.stem, digest, first_with_hash[digest]))
             continue
-        if digest is not None:
-            first_with_hash[digest] = pdf.stem
-        reports.append(_report(pdf.stem, digest, outcome))
+        first_with_hash[digest] = pdf.stem
+        reports.append(_report(pdf.stem, digest, parse_pdf_sandboxed(data)))
     return reports
-
-
-def _read_and_parse(pdf: Path) -> tuple[str | None, ParseOutcome]:
-    """The file's SHA-256 (``None`` if not read) and its parse outcome; never raises."""
-    try:
-        if pdf.stat().st_size > DEFAULT_LIMITS.max_bytes:
-            return None, ParseOutcome.failed(ErrorCode.FILE_TOO_LARGE)  # not even read
-        data = pdf.read_bytes()
-    except OSError:
-        return None, ParseOutcome.failed(ErrorCode.PDF_UNPROCESSABLE)
-    return hashlib.sha256(data).hexdigest(), parse_pdf_sandboxed(data)
 
 
 def _report(file: str, digest: str | None, outcome: ParseOutcome) -> FileReport:
