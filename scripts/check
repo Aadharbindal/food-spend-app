@@ -22,9 +22,9 @@ section "3/5 pytest + coverage"
 uv run pytest --cov=app.parsers --cov-branch --cov-fail-under=95
 
 section "4/5 parser accuracy scorecard"
-# TODO(Task 11): enable once app.tools.scorecard exists:
-#   uv run python -m app.tools.scorecard --gate
-echo "skipped until Task 11"
+# Real samples (samples/invoices, gitignored) must match their goldens: order ID and grand
+# total 100%, item fields >= 98%. Without samples (CI) it prints "SKIPPED: ..." and passes.
+uv run python -m app.tools.scorecard --gate
 
 cd "$repo_root"
 

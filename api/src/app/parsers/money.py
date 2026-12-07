@@ -7,6 +7,7 @@ __all__ = [
     "PRINTED_AMOUNT",
     "PRINTED_AMOUNT_WITH_PAISE",
     "MoneyParseError",
+    "format_paise",
     "parse_money",
     "parse_money_or_none",
 ]
@@ -80,3 +81,11 @@ def parse_money_or_none(text: str) -> int | None:
         return parse_money(text)
     except MoneyParseError:
         return None
+
+
+def format_paise(paise: int) -> str:
+    """Display string for an amount in paise, e.g. ``25050`` -> ``"250.50"``.
+
+    For reports only: storage and arithmetic stay in integer paise. Exact (Decimal, no float).
+    """
+    return f"{Decimal(paise) / PAISE_PER_RUPEE:.2f}"

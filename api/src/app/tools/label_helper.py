@@ -14,6 +14,7 @@ from pathlib import Path
 
 from app.parsers.sandbox import parse_pdf_sandboxed
 from app.tools.expected import ExpectedInvoice, expected_path
+from app.tools.pdf_files import find_pdfs
 
 __all__ = ["PrefillError", "main", "prefill"]
 
@@ -48,7 +49,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"not a folder: {folder}", file=sys.stderr)
         return 2
     written = skipped = failed = 0
-    for pdf_path in sorted(folder.rglob("*.pdf")):
+    for pdf_path in find_pdfs(folder):
         try:
             prefill(pdf_path)
             written += 1

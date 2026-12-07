@@ -2,7 +2,7 @@ import re
 
 import pytest
 
-from app.parsers.money import PRINTED_AMOUNT, MoneyParseError, parse_money
+from app.parsers.money import PRINTED_AMOUNT, MoneyParseError, format_paise, parse_money
 
 
 @pytest.mark.parametrize(
@@ -51,3 +51,11 @@ def test_printed_amount_shape_matches_plain_amounts(text: str) -> None:
 @pytest.mark.parametrize("text", ["14.1", "14.161", "-1.00", "₹1.00", "1.2.3", "abc", ""])
 def test_printed_amount_shape_rejects_anything_else(text: str) -> None:
     assert re.fullmatch(PRINTED_AMOUNT, text) is None
+
+
+@pytest.mark.parametrize(
+    ("paise", "text"),
+    [(25050, "250.50"), (0, "0.00"), (5, "0.05"), (-9600, "-96.00"), (123456789, "1234567.89")],
+)
+def test_format_paise_is_exact_two_decimals(paise: int, text: str) -> None:
+    assert format_paise(paise) == text

@@ -20,7 +20,7 @@ from app.parsers.models import (
 )
 from app.parsers.timeutil import Precision
 
-__all__ = ["SCHEMA_VERSION", "ExpectedInvoice", "expected_path"]
+__all__ = ["SCHEMA_VERSION", "ExpectedInvoice", "comparable", "expected_path"]
 
 SCHEMA_VERSION = 1
 
@@ -59,3 +59,16 @@ class ExpectedInvoice(BaseModel):
 def expected_path(pdf_path: Path) -> Path:
     """``order.pdf`` -> ``order.expected.json`` next to it."""
     return pdf_path.with_suffix(".expected.json")
+
+
+def comparable(invoice: ParsedInvoice) -> ExpectedInvoice:
+    """The invoice in golden form, without ``new_fingerprint``.
+
+    Goldens list only what is intrinsic to the document (ruling R9). Whether a layout is new
+    depends on the parser's ``known_fingerprints``, not on the document, so that one reason is
+    always ignored when comparing; the synthetic tests separately assert their fingerprints are
+    known. Shared by the tests and the scorecard, so both apply one rule.
+    """
+    golden = ExpectedInvoice.from_parsed(invoice)
+    reasons = [r for r in golden.review_reasons if r is not ReviewReason.NEW_FINGERPRINT]
+    return golden.model_copy(update={"review_reasons": reasons})
