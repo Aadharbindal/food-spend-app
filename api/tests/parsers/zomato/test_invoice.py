@@ -1212,9 +1212,12 @@ def test_fixed_footer_line_is_kept_whatever_the_gap_left_by_the_rupee_sign() -> 
     assert outcome.snapshot.text.count(SETTLED) == 2
 
 
-# The widest word gap on any allow-listed line of the 5 real samples: the platform settled
-# sentence, where the rupee sign is extracted onto a line of its own (3.3 pt above the tables).
+# The widest word gap on any allow-listed line of the 5 real samples, per region. Footer: the
+# platform settled sentence, where the rupee sign is extracted onto a line of its own. Header:
+# 3.3 pt. Fixtures may exceed neither by more than 0.5 pt.
 REAL_MAX_WORD_GAP_PT = 7.0
+REAL_MAX_GAP_PT_BY_REGION = {Region.HEADER: 3.3, Region.FOOTER: REAL_MAX_WORD_GAP_PT}
+GAP_SLACK_PT = 0.5
 
 
 def widest_gap(line: Line) -> float:
@@ -1224,11 +1227,13 @@ def widest_gap(line: Line) -> float:
 
 @pytest.mark.parametrize("name", FIXTURES)
 def test_fixture_word_gaps_stay_within_the_real_maximum(name: str) -> None:
-    """Fixtures must not hide behaviour the real layout would trigger (finding B3)."""
+    """Fixtures must not hide behaviour the real layout would trigger (finding B3), so each
+    region is held to its own real maximum."""
     for page in extracted(name).pages:
         for line, region in zip(page.lines, regions(page), strict=True):
             if region is not Region.TABLE and allow_listed(line.text, region):
-                assert widest_gap(line) <= REAL_MAX_WORD_GAP_PT + 0.5, line.text
+                bound = REAL_MAX_GAP_PT_BY_REGION[region] + GAP_SLACK_PT
+                assert widest_gap(line) <= bound, (region, line.text)
 
 
 def test_fixture_platform_settled_line_has_the_real_rupee_gap() -> None:
