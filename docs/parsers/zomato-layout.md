@@ -177,15 +177,24 @@ synthetic fixtures print the 4/5 form by default and the inline form in one fixt
   merchant-only invoice), and a page whose totals label drifted would otherwise keep its whole
   footer as table lines, past the footer allow-list.
 - **Regions:** header (above the table header), table (down to its totals row), footer (below).
-  The totals row is matched by shape: `Total Value` / `Total` followed only by amounts (5/5), so
-  a wrapped item name starting with "Total" stays in the table. Outside the tables, unknown
+  The totals row is matched by its exact shape: `Total Value` / `Total` followed by exactly 4
+  amounts, each with paise (all 10 real totals rows; `labels.TOTALS_ROW_AMOUNTS`). A wrapped
+  item name starting with "Total" stays in the table, and a row with any other number on it (a
+  customer's PIN code beside the row) is not a totals row, so the page fails closed
+  (`missing_field`, no snapshot). Outside the tables, unknown
   lines are dropped because they are unknown, not because they are recognised
   (`labels.ALLOW_LIST`):
   - **Header, fixed lines:** `Tax Invoice`, `ORIGINAL FOR RECIPIENT`, `Tax Invoice on behalf of
     -`, the operator name.
   - **Header fields:** `Restaurant Name` (one cell: single-spaced words, no colon, no customer
-    words; also stubbed when it shares a word of 3+ characters with the printed customer name
-    or when the next line reads as its wrapped continuation), `Restaurant GSTIN` (the exact upper-case GSTIN format shared with `app.parsers.gst`,
+    words; also stubbed when it shares a word of 3+ characters with the printed customer name,
+    in any script (`app.parsers.words`: letters, digits and combining marks, so Devanagari
+    words are seen whole), or when the next line may be its wrapped continuation: any line not
+    known to start something else. On all 5 real files the next line is `Restaurant Address:`;
+    a known start is a known header line, a block start, or a header-field label or
+    `labels.KNOWN_HEADER_LABELS` entry (Restaurant Address, Legal Entity Name, HSN Code, Service
+    Description) as the whole label followed by `:` or the line end. A colon in the line says
+    nothing: a wrapped name can hold one, e.g. "Unit 2: Annexe"), `Restaurant GSTIN` (the exact upper-case GSTIN format shared with `app.parsers.gst`,
     or `UNREGISTERED`), `Restaurant FSSAI` (14 digits), `Invoice No`, `Invoice Date`. A field
     printed with a value that does not fit is kept as a label-only stub and the parser flags
     `missing_field` (never a silent `None`).

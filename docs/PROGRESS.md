@@ -43,3 +43,10 @@
 - Settled sentences and the `₹` line are fixed footer lines, exempt from the word-gap rule; the settled amount must be amount-shaped (`money.PRINTED_AMOUNT`).
 - A missing GSTIN or FSSAI line is `missing_field`. Parser version `zomato-invoice-2.2.0`.
 - Fixtures print every real footer line (fake operator identifiers) and the real 7 pt settled gap; the real-sample PII test no longer lets restaurant-name words excuse a customer word.
+
+## 2026-12-07 - Task 9R fix round 4 (re-review findings, ruling R22)
+- A line under the restaurant name ends it only if it starts something known (header line, block start, field label or `labels.KNOWN_HEADER_LABELS`); any other line, colon or not, is read as a wrapped name: stub + `missing_field`.
+- One shared tokeniser (`app.parsers.words`) for the shared-name check and the real-sample PII test; it sees Devanagari words whole (vowel signs and virama included).
+- Totals rows need exactly 4 amounts with paise (`redaction.TableEnd`); a stray number on the totals line fails closed with no snapshot.
+- Spec: the user-owned merchant name lives in `orders.merchant_name_raw` (under RLS) until R21 publishes a shared `merchants.name_raw`.
+- Fixture word-gap test uses a bound per region (header 3.3 + 0.5 pt, footer 7.0 + 0.5 pt). Parser version `zomato-invoice-2.3.0`.
