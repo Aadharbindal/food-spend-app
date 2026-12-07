@@ -28,7 +28,7 @@ INVOICE_LINES = [
     "1 x Dum Biryani 250 0.00 250.00",
     "Instructions: no onions please",
     "Item(s) Total 250.00",
-    "Total Value 262.50",
+    "Total Value 250.00 6.25 6.25 262.50",
     "Amount of INR 262.50 settled digitally against Order ID 8123456789 dated 2026-12-05.",
 ]
 # The real platform-page order: the block runs from "Customer Details" to "Service Details".
@@ -40,7 +40,7 @@ PLATFORM_LINES = [
     "Sample City",
     "Service Details",
     labels.PLATFORM_TABLE_HEADER,
-    "Total 14.16",
+    "Total 12.00 1.08 1.08 14.16",
     "Amount of 14.16 settled through digital mode/payment received against Order id 8123456789 "
     "dated 2026-12-05.",
 ]
@@ -204,7 +204,7 @@ def test_customer_block_labels_are_case_insensitive(start: str) -> None:
                 "Flat 4 Sample Road",
                 "HSN Code: 1",
                 BELOW_TABLE[-1],
-                "Total Value 1.00",
+                "Total Value 1.00 0.00 0.00 1.00",
             ]
         )
     )

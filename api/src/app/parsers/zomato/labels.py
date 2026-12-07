@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from app.parsers.gst import GSTIN_PATTERN
 from app.parsers.models import ChargeKind
 from app.parsers.money import PRINTED_AMOUNT
-from app.parsers.redaction import AllowList, HeaderField, RedactionLabels
+from app.parsers.redaction import AllowList, HeaderField, RedactionLabels, TableEnd
 from app.parsers.timeutil import DatetimeFormat, Precision
 
 __all__ = [
@@ -49,6 +49,7 @@ __all__ = [
     "RESTAURANT_GSTIN_LABEL",
     "RESTAURANT_NAME_LABEL",
     "SETTLED_PATTERN",
+    "TOTALS_ROW_AMOUNTS",
     "UNREGISTERED_GSTIN",
     "ZOMATO_MARKERS",
 ]
@@ -63,6 +64,9 @@ PLATFORM_TABLE_HEADER = "Sr.No Particulars Taxable Amount CGST SGST Total"
 ITEMS_TOTAL_LABEL = "Item(s) Total"
 MERCHANT_TOTAL_LABEL = "Total Value"
 PLATFORM_TOTAL_LABEL = "Total"
+# Both totals rows ("Total Value", "Total") print 4 amounts, each with paise: net (or taxable)
+# amount, CGST, SGST, total. So do all 10 real totals rows; only that shape ends a table.
+TOTALS_ROW_AMOUNTS = 4
 # Tax columns in printed order, as the label kept on each tax charge (the printed header).
 MERCHANT_TAX_LABELS = ("CGST (INR)", "SGST (INR)")
 PLATFORM_TAX_LABELS = ("CGST", "SGST")
@@ -244,7 +248,10 @@ KNOWN_HEADER_LABELS: tuple[str, ...] = (
 )
 ALLOW_LIST = AllowList(
     table_headers=(MERCHANT_TABLE_HEADER, PLATFORM_TABLE_HEADER),
-    table_end_labels=(MERCHANT_TOTAL_LABEL, PLATFORM_TOTAL_LABEL),
+    table_ends=(
+        TableEnd(MERCHANT_TOTAL_LABEL, TOTALS_ROW_AMOUNTS),
+        TableEnd(PLATFORM_TOTAL_LABEL, TOTALS_ROW_AMOUNTS),
+    ),
     header_lines=HEADER_LINE_PATTERNS,
     header_fields=HEADER_FIELDS,
     footer_lines=FOOTER_LINE_PATTERNS,

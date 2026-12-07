@@ -6,12 +6,20 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from enum import Enum, auto
+from functools import cache
 
 from app.parsers.document import ExtractedDocument, Line, Page, Word
-from app.parsers.money import PRINTED_AMOUNT
+from app.parsers.money import PRINTED_AMOUNT_WITH_PAISE
 from app.parsers.words import significant_words
 
-__all__ = ["AllowList", "HeaderField", "RedactionLabels", "redact_document", "redaction_verified"]
+__all__ = [
+    "AllowList",
+    "HeaderField",
+    "RedactionLabels",
+    "TableEnd",
+    "redact_document",
+    "redaction_verified",
+]
 
 
 @dataclass(frozen=True)
@@ -35,14 +43,25 @@ class HeaderField:
 
 
 @dataclass(frozen=True)
+class TableEnd:
+    """A table's totals row: ``label`` (any case), then exactly ``amounts`` amounts, each
+    printed with paise ("Total 12.00 1.08 1.08 14.16"). Only that exact shape ends the table: a
+    wrapped item name starting with "Total" does not, and neither does a row with any other
+    number on it (a customer's PIN code beside the row), which leaves the page without a
+    totals row so it fails closed instead of the number being kept with the row."""
+
+    label: str
+    amounts: int
+
+
+@dataclass(frozen=True)
 class AllowList:
     """Which lines survive outside the tables, for platforms whose layout is known.
 
     Each page is one invoice *part* with one table: a header area above the table header, the
     table down to its totals row, and a footer area below it. The totals row is matched by
-    shape: a line starting with one of ``table_end_labels`` followed only by amounts (so a
-    wrapped item name that happens to start with "Total" does not end the table). A page
-    without a table header is header area throughout.
+    shape, as one of ``table_ends`` (see ``TableEnd``). A page without a table header is
+    header area throughout.
 
     - Header area: a line survives only if it fully matches one of ``header_lines``, or is a
       ``header_fields`` entry with a matching value. A field whose value does not match is
@@ -61,7 +80,7 @@ class AllowList:
     """
 
     table_headers: tuple[str, ...]
-    table_end_labels: tuple[str, ...]
+    table_ends: tuple[TableEnd, ...]
     header_lines: tuple[re.Pattern[str], ...]
     header_fields: tuple[HeaderField, ...]
     footer_lines: tuple[re.Pattern[str], ...]
@@ -211,14 +230,16 @@ def _is_table_header(line: Line, allow: AllowList) -> bool:
     return _normalised(line.text) in {_normalised(header) for header in allow.table_headers}
 
 
-_AMOUNTS = re.compile(rf"(?:\s+{PRINTED_AMOUNT})+")
-
-
 def _is_table_end(line: Line, allow: AllowList) -> bool:
-    """A totals row: an end label, then nothing but amounts ("Total Value 151.20 3.60 ...")."""
+    """A totals row as ``TableEnd`` describes it ("Total Value 151.20 3.60 3.60 158.40")."""
     text = line.text.strip()
-    label = _matching_prefix(line, allow.table_end_labels)
-    return label is not None and _AMOUNTS.fullmatch(text[len(label) :]) is not None
+    return any(_totals_row(end).fullmatch(text) for end in allow.table_ends)
+
+
+@cache
+def _totals_row(end: TableEnd) -> re.Pattern[str]:
+    amounts = rf"(?:\s+{PRINTED_AMOUNT_WITH_PAISE}){{{end.amounts}}}"
+    return re.compile(re.escape(end.label) + amounts, re.IGNORECASE)
 
 
 def _allowed_header_line(

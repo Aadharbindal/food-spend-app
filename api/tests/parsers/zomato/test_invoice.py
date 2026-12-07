@@ -1122,6 +1122,28 @@ def test_drifted_totals_row_is_flagged_and_not_stored(edit: LineEdit) -> None:
     assert_no_fake_pii(outcome)
 
 
+@pytest.mark.parametrize(
+    ("prefix", "column", "page"),
+    [
+        pytest.param("Total Value", "302000", 1, id="merchant-integer-tail"),
+        pytest.param("Total Value", "1.00", 1, id="merchant-fifth-amount"),
+        pytest.param("Total ", "302000", 2, id="platform-integer-tail"),
+        pytest.param("Total ", "1.00", 2, id="platform-fifth-amount"),
+    ],
+)
+def test_totals_row_with_an_extra_number_is_flagged_and_not_stored(
+    prefix: str, column: str, page: int
+) -> None:
+    """Finding R-1: a totals row is its label then exactly 4 two-decimal amounts (all 10 real
+    totals rows), so a customer's number on that line (a PIN code) fails closed: the page is
+    not verified, the invoice is flagged and no snapshot keeps the number."""
+    outcome = outcome_after(SINGLE, with_second_column(prefix, column, gap=2.0, page=page))
+    assert outcome.invoice is not None
+    assert ReviewReason.MISSING_FIELD in outcome.invoice.review_reasons
+    assert outcome.snapshot is None
+    assert "302000" not in outcome.model_dump_json()
+
+
 def test_wrapped_item_line_starting_with_total_does_not_end_the_table() -> None:
     """Reviewer finding B2: only a totals-shaped row ends the table."""
     edit = insert_after("1 x", "Total Feast", dy=6)

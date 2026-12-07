@@ -10,6 +10,7 @@ from app.parsers.redaction import (
     AllowList,
     HeaderField,
     RedactionLabels,
+    TableEnd,
     redact_document,
     redaction_verified,
 )
@@ -164,7 +165,7 @@ ALLOW_LIST = RedactionLabels(
     (),
     allow_list=AllowList(
         table_headers=(TABLE,),
-        table_end_labels=("Total",),
+        table_ends=(TableEnd("Total", amounts=1),),
         header_lines=(re.compile(r"Tax Invoice"),),
         header_fields=(
             HeaderField("Shop GSTIN", re.compile(r"[0-9A-Z]{15}")),
@@ -293,15 +294,37 @@ def test_page_with_two_totals_rows_is_not_verified() -> None:
     assert not redaction_verified(doc, ALLOW_LIST)
 
 
-@pytest.mark.parametrize("line", ["Total Feast", "Total Feast 120.00", "Total 1.00 extra", "Total"])
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Total Feast",
+        "Total Feast 120.00",
+        "Total 1.00 extra",
+        "Total",
+        "Total 250",  # an amount without paise
+        "Total 302000",  # a number that is not an amount (a PIN code)
+        "Total 1.0",
+        "Total 1.00 2.00",  # more amounts than the row prints
+    ],
+)
 def test_only_a_totals_shaped_row_ends_the_table(line: str) -> None:
-    """A wrapped item name starting with "Total" is still a table line."""
+    """A totals row is its label then exactly its number of two-decimal amounts; anything
+    else (a wrapped item name starting with "Total", a stray number) is still a table line."""
     doc = make_document(
-        ["Customer Name: A", "Place of Supply", TABLE, line, "Total 1,250.00 2.50", "Thank you"]
+        ["Customer Name: A", "Place of Supply", TABLE, line, "Total 1,250.00", "Thank you"]
     )
     redacted = redact_document(doc, ALLOW_LIST)
-    assert redacted.text.splitlines()[3:] == [line, "Total 1,250.00 2.50", "Thank you"]
+    assert redacted.text.splitlines()[3:] == [line, "Total 1,250.00", "Thank you"]
     assert redaction_verified(doc, ALLOW_LIST)
+
+
+@pytest.mark.parametrize("totals", ["Total 1.00 302000", "Total 302000", "Total 1.00 2.00"])
+def test_page_whose_totals_row_is_not_totals_shaped_is_not_verified(totals: str) -> None:
+    """Finding R-1: a number on the totals line that is not one of its amounts (a customer's
+    PIN code) means the row is not a totals row, so the page fails closed and no snapshot is
+    kept, instead of the number being stored with the row."""
+    doc = make_document(["Customer Name: A", "Place of Supply", TABLE, totals, "Thank you"])
+    assert not redaction_verified(doc, ALLOW_LIST)
 
 
 def test_every_part_needs_its_own_block_start() -> None:
