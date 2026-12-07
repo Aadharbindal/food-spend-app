@@ -179,10 +179,11 @@ _NO_CUSTOMER_WORDS = (
     r"|deliver(?:y|ed)?\s+(?:to|address)|ordered\s+by|contact|user)\b)"
 )
 _ONE_CELL = r"[^\s:]+(?: [^\s:]+)*"
-# Header fields. A field printed with a value that does not fit (or on a two-column line) is
-# kept as a label-only stub, which the parser flags as a missing field. Formats are matched
-# case-sensitively where the format is (a GSTIN is upper case, exactly as ``app.parsers.gst``
-# reads it); labels match in any case.
+# Header fields (only those the parser reads; the invoice number is not one of them, so its
+# line is dropped rather than kept as a one-word slot). A field printed with a value that does
+# not fit (or on a two-column line) is kept as a label-only stub, which the parser flags as a
+# missing field. Formats are matched case-sensitively where the format is (a GSTIN is upper
+# case, exactly as ``app.parsers.gst`` reads it); labels match in any case.
 HEADER_FIELDS: tuple[HeaderField, ...] = (
     HeaderField(
         RESTAURANT_NAME_LABEL,
@@ -193,7 +194,6 @@ HEADER_FIELDS: tuple[HeaderField, ...] = (
         RESTAURANT_GSTIN_LABEL, re.compile(rf"{GSTIN_PATTERN.pattern}|{UNREGISTERED_GSTIN}")
     ),
     HeaderField(RESTAURANT_FSSAI_LABEL, re.compile(r"\d{14}")),
-    HeaderField(INVOICE_NO_LABEL, re.compile(r"[0-9A-Za-z/-]+")),
     HeaderField(INVOICE_DATE_LABEL, re.compile(r"\d{2}/\d{2}/\d{4}|\d{4}-\d{2}-\d{2}")),
 )
 # Footer (below each table's totals row): the fixed lines of the real layout. Operator
@@ -242,6 +242,7 @@ FOOTER_LINE_PATTERNS: tuple[re.Pattern[str], ...] = (
 # (on all 5 real files that line is "Restaurant Address:"). Their lines are dropped.
 KNOWN_HEADER_LABELS: tuple[str, ...] = (
     "Restaurant Address",
+    INVOICE_NO_LABEL,
     "Legal Entity Name",
     "HSN Code",
     "Service Description",

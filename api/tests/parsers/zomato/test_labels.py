@@ -227,13 +227,28 @@ def test_customer_block_labels_are_case_insensitive(start: str) -> None:
         "Restaurant GSTIN: 08ABCDE1234F1Z5",
         "Restaurant GSTIN: UNREGISTERED",
         "Restaurant FSSAI: 12345678901234",
-        "Invoice No.: 26ABCD0001",
-        "Invoice No: ZSYNTH0001",
         "Invoice Date: 05/12/2026",
     ],
 )
 def test_header_allow_list_keeps_known_business_lines(line: str) -> None:
     assert line in redact_lines([line, *BELOW_TABLE])
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Invoice No.: 26ABCD0001",
+        "Invoice No: ZSYNTH0001",
+        "Invoice No.: CITYX",  # a one-word free slot a drifted customer value could fill
+        "INVOICE NO: Testville",
+    ],
+)
+def test_invoice_number_line_is_dropped(line: str) -> None:
+    """Final review m2: the parser never reads the invoice number, so its line is not kept
+    (data minimisation) instead of being a one-word slot for whatever drifts into it."""
+    assert line not in redact_lines([line, *BELOW_TABLE])
+    assert "Invoice No" not in [field.label for field in labels.HEADER_FIELDS]
+    assert labels.INVOICE_NO_LABEL in labels.KNOWN_HEADER_LABELS
 
 
 @pytest.mark.parametrize(

@@ -36,7 +36,7 @@ Top to bottom (5/5, same positions in every sample):
 | `Restaurant Address: <free text, one line>` | ends in the city in 5/5, but free text | **dropped** (never read; city stays `None`) |
 | `Restaurant GSTIN: <GSTIN>` or `UNREGISTERED` | UNREGISTERED in 3/5; printed 5/5 | GSTIN, `None` when unregistered; state from its 2-digit code; a missing line is `missing_field` |
 | `Restaurant FSSAI: <14 digits>` | printed 5/5 | FSSAI; a missing line is `missing_field` |
-| `Invoice No.: <alphanumeric>` | | not used |
+| `Invoice No.: <alphanumeric>` | | not used; line dropped by redaction |
 | `Invoice Date: DD/MM/YYYY` | date only | fallback order date |
 | `Customer Name: <name>` | customer block start | **redacted** |
 | `Delivery Address: <free text>` | may wrap onto more lines | **redacted** |
@@ -88,7 +88,7 @@ GST, FSSAI of the operator, food-safety note).
 | `ORIGINAL FOR RECIPIENT`, `Tax Invoice`, operator name and address, PAN, CIN | | – |
 | `State: …` + `GSTIN: <operator GSTIN>` | | – |
 | `Email ID: <operator email>` + `Invoice Date: YYYY-MM-DD` (one line) | dropped by the email rule; harmless | – |
-| `Invoice No: <alphanumeric>` | | – |
+| `Invoice No: <alphanumeric>` | | – (line dropped by redaction) |
 | `Customer Details` | customer block start | **redacted** |
 | `Name: <name>` + `GSTIN: UNREGISTERED` (one line) | | **redacted** |
 | `Delivery Address: <free text>` + `Place of Supply: <state>(<code>)` | | **redacted** |
@@ -192,10 +192,10 @@ synthetic fixtures print the 4/5 form by default and the inline form in one fixt
     words are seen whole), or when the next line may be its wrapped continuation: any line not
     known to start something else. On all 5 real files the next line is `Restaurant Address:`;
     a known start is a known header line, a block start, or a header-field label or
-    `labels.KNOWN_HEADER_LABELS` entry (Restaurant Address, Legal Entity Name, HSN Code, Service
-    Description) as the whole label followed by `:` or the line end. A colon in the line says
+    `labels.KNOWN_HEADER_LABELS` entry (Restaurant Address, Invoice No, Legal Entity Name, HSN
+    Code, Service Description) as the whole label followed by `:` or the line end. A colon in the line says
     nothing: a wrapped name can hold one, e.g. "Unit 2: Annexe"), `Restaurant GSTIN` (the exact upper-case GSTIN format shared with `app.parsers.gst`,
-    or `UNREGISTERED`), `Restaurant FSSAI` (14 digits), `Invoice No`, `Invoice Date`. A field
+    or `UNREGISTERED`), `Restaurant FSSAI` (14 digits), `Invoice Date`. A field
     printed with a value that does not fit is kept as a label-only stub and the parser flags
     `missing_field` (never a silent `None`).
   - **Footer:** amount in words (number words only), the two settled sentences in their exact
@@ -203,6 +203,7 @@ synthetic fixtures print the 4/5 form by default and the inline form in one fixt
     operator's name, PAN, CIN, GST and FSSAI (by shape), `Authorised/Authorized Signatory`, the
     food-safety app lines and the terms URL line.
   - **Dropped:** `Legal Entity Name` and its wrapped lines, the restaurant address, the
+    `Invoice No` lines (never read, so not kept: final review m2), the
     operator's address, contact and communication-address lines, `HSN Code` / `Service
     Description` lines, and any line whose label drifted, above or below a table.
   - **Two columns:** a line with a word gap over 10 pt (widest real gap in the header: 3.3 pt)
