@@ -3,7 +3,8 @@
 Each PDF (searched recursively, e.g. ``samples/invoices/zomato/``) needs a hand-checked golden
 ``<name>.expected.json`` next to it, written from the printed numbers and never from parser
 output. Every sample must parse with status ``parsed`` (its layout fingerprint is known, so no
-review reason at all) and match its golden field by field.
+review reason at all), match its golden field by field, keep a snapshot, and re-parse from that
+snapshot to the identical invoice.
 
 The PDFs are never copied into ``tests/``, and neither their content nor their file names are
 printed: test ids are sample numbers, and a mismatch names only the differing fields. With no
@@ -17,14 +18,17 @@ from tests.golden import load_expected
 from tests.zomato_regions import Region, allow_listed, regions
 
 from app.parsers.document import ExtractedDocument, Line, load_document
-from app.parsers.pipeline import ParseOutcome
+from app.parsers.pipeline import ParseOutcome, parse_document
+from app.parsers.registry import default_registry
 from app.parsers.sandbox import parse_pdf_sandboxed
 from app.parsers.words import significant_words
 from app.parsers.zomato import labels
 from app.tools.expected import ExpectedInvoice, expected_path
+from app.tools.pdf_files import find_pdfs
+from app.tools.scorecard import DEFAULT_FOLDER
 
-SAMPLES_DIR = Path(__file__).resolve().parents[3] / "samples" / "invoices"
-SAMPLES = sorted(SAMPLES_DIR.rglob("*.pdf")) if SAMPLES_DIR.is_dir() else []
+# The same folder and discovery rule as the scorecard and the CLI.
+SAMPLES = find_pdfs(DEFAULT_FOLDER) if DEFAULT_FOLDER.is_dir() else []
 
 
 def differing_fields(actual: dict[str, object], expected: dict[str, object]) -> list[str]:
@@ -39,8 +43,17 @@ def sample_failures(pdf: Path) -> list[str]:
     if outcome.invoice is None:
         return [f"error_code={outcome.error_code}"]
     failures = [] if outcome.status == "parsed" else [f"status={outcome.status}"]
+    failures += snapshot_failures(outcome)
     actual = ExpectedInvoice.from_parsed(outcome.invoice).model_dump()
     return failures + differing_fields(actual, load_expected(pdf).model_dump())
+
+
+def snapshot_failures(outcome: ParseOutcome) -> list[str]:
+    """A real sample must keep its snapshot, and re-parsing it must give the same invoice."""
+    if outcome.snapshot is None:
+        return ["no snapshot"]
+    reparsed = parse_document(outcome.snapshot, default_registry())
+    return [] if reparsed.invoice == outcome.invoice else ["snapshot re-parse differs"]
 
 
 def test_real_samples_match_golden() -> None:
