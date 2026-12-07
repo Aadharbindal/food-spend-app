@@ -22,4 +22,5 @@ pre-push:
     signed-commits:
       # lefthook forwards git's stdin (ref lines) to the script via use_stdin.
       use_stdin: true
-      run: bash scripts/verify-pushed-signatures
+      # {1} is the destination remote, the first argument git gives the pre-push hook.
+      run: bash scripts/verify-pushed-signatures {1}
