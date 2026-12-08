@@ -16,8 +16,12 @@
 -- p_window. A fixed window: it opens at the first call and is replaced by a new one at the
 -- first call after it ends. Atomic under concurrency: the upsert on the primary key takes the
 -- row lock, so concurrent calls for the same user and bucket are counted one after another.
--- The count stops at p_limit + 1, so a client hammering a closed window cannot overflow it.
--- `now()` is the transaction start: call it in its own short transaction (as the API does).
+-- The count stops at p_limit + 1, so a client hammering a closed window cannot overflow it;
+-- p_limit is capped at 1,000,000 (far above any real limit) so p_limit + 1 cannot overflow.
+-- Call it in its own short READ COMMITTED transaction (the default), as the API does:
+-- * `now()` is the transaction start, so a long transaction would see a stale clock;
+-- * under REPEATABLE READ or SERIALIZABLE, concurrent calls for the same user and bucket fail
+--   with 40001 (serialization failure) instead of waiting for the row lock.
 create function public.take_rate_limit(
   p_user uuid,
   p_bucket text,
@@ -35,8 +39,9 @@ begin
   if p_user is null or p_bucket is null or p_limit is null or p_window is null then
     raise exception 'take_rate_limit: every argument is required' using errcode = '22023';
   end if;
-  if p_limit < 1 or p_window <= interval '0' then
-    raise exception 'take_rate_limit: p_limit must be >= 1 and p_window positive'
+  if p_bucket = '' or p_limit < 1 or p_limit > 1000000 or p_window <= interval '0' then
+    raise exception
+      'take_rate_limit: p_bucket must be non-empty, p_limit 1..1000000, p_window positive'
       using errcode = '22023';
   end if;
 
@@ -67,6 +72,9 @@ grant execute on function public.take_rate_limit(uuid, text, integer, interval) 
 -- withdrawal time and its account-deletion time, each once (NULL -> a value); every other
 -- column stays as inserted, and rows are never deleted or truncated. The other columns are
 -- compared as one JSON object, so a column added later is protected without editing this.
+-- Writers must therefore filter on the NULL they fill (`... where subject_hash = $1 and
+-- account_deleted_at is null`, likewise `withdrawn_at is null`): a retried write then updates
+-- 0 rows instead of raising, which keeps DELETE /v1/me retry-safe (foundation 7.7).
 create function public.consent_audit_append_only()
 returns trigger
 language plpgsql
@@ -144,3 +152,33 @@ $$;
 create trigger snapshot_requires_stored_status
   before insert or update on public.invoice_snapshots
   for each row execute function public.snapshot_requires_stored_status();
+
+-- The same invariant from the invoice's side: while a snapshot exists, its invoice cannot leave
+-- snapshot_status `stored` (a status change that clears or replaces it, e.g. to `failed`, is
+-- caught the same way). Re-parse and similar flows delete the snapshot first. The UPDATE's row
+-- lock serialises with the snapshot trigger's FOR SHARE, so neither side can slip past the
+-- other.
+create function public.invoice_keeps_stored_while_snapshot_exists()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  if old.snapshot_status = 'stored'::public.snapshot_status
+    and new.snapshot_status is distinct from old.snapshot_status
+    and exists (select 1 from public.invoice_snapshots s where s.invoice_id = old.id)
+  then
+    raise exception
+      'invoices: invoice % has a snapshot, so snapshot_status must stay stored (delete the '
+      'snapshot first)', old.id
+      using errcode = '23514';
+  end if;
+
+  return new;
+end
+$$;
+
+create trigger invoice_keeps_stored_while_snapshot_exists
+  before update of snapshot_status, status on public.invoices
+  for each row execute function public.invoice_keeps_stored_while_snapshot_exists();

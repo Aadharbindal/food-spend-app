@@ -8,7 +8,7 @@ begin;
 set local client_min_messages = warning;
 create extension if not exists pgtap with schema extensions;
 
-select plan(10);
+select plan(15);
 
 select results_eq(
   $$
@@ -20,10 +20,16 @@ select results_eq(
   'the invoices bucket is private, limited to 5 MiB and to PDFs'
 );
 
-select ok(
-  (select relrowsecurity from pg_class where oid = 'storage.objects'::regclass)
-  and (select relrowsecurity from pg_class where oid = 'storage.buckets'::regclass),
-  'RLS is on for storage.objects and storage.buckets'
+select is(
+  (
+    select array_agg(c.relname::text order by c.relname)
+    from pg_class c
+    where c.relnamespace = 'storage'::regnamespace
+      and c.relkind in ('r', 'p')
+      and not c.relrowsecurity
+  ),
+  null::text[],
+  'RLS is on for every Storage table (storage.objects and storage.buckets included)'
 );
 
 -- Any policy for a client role on the Storage tables could open the bucket, so none may exist.
@@ -57,7 +63,11 @@ values (
   '11111111-1111-4111-8111-111111111111'
 );
 
--- anon (3 tests).
+-- Storage's own statement trigger refuses every direct DELETE on storage.objects unless this
+-- flag is set. It is set here so the DELETE attempts below reach RLS, the real gate.
+set local storage.allow_delete_query = 'true';
+
+-- anon (5 tests).
 set local role anon;
 select is_empty(
   $$select 1 from storage.objects where bucket_id = 'invoices'$$,
@@ -74,9 +84,17 @@ select throws_ok(
   null,
   'anon cannot upload into the invoices bucket'
 );
+select lives_ok(
+  $$update storage.objects set name = name || '-moved' where bucket_id = 'invoices'$$,
+  'an anon UPDATE in the invoices bucket runs but matches no row'
+);
+select lives_ok(
+  $$delete from storage.objects where bucket_id = 'invoices'$$,
+  'an anon DELETE in the invoices bucket runs but matches no row'
+);
 reset role;
 
--- authenticated, as the object's own owner (3 tests).
+-- authenticated, as the object's own owner (5 tests).
 set local role authenticated;
 set local request.jwt.claims = '{"sub": "11111111-1111-4111-8111-111111111111", "role": "authenticated"}';
 select is_empty(
@@ -96,7 +114,22 @@ select throws_ok(
   null,
   'a signed-in user cannot upload into the invoices bucket, not even into their own prefix'
 );
+select lives_ok(
+  $$update storage.objects set name = name || '-moved' where bucket_id = 'invoices'$$,
+  'a signed-in user''s UPDATE in the invoices bucket runs but matches no row'
+);
+select lives_ok(
+  $$delete from storage.objects where bucket_id = 'invoices'$$,
+  'a signed-in user''s DELETE in the invoices bucket runs but matches no row'
+);
 reset role;
+
+-- The UPDATE and DELETE attempts above changed nothing (1 test).
+select results_eq(
+  $$select name from storage.objects where bucket_id = 'invoices'$$,
+  $$values ('11111111-1111-4111-8111-111111111111/a0000000-0000-4000-8000-000000000001'::text)$$,
+  'user A''s object survived every client UPDATE and DELETE unchanged'
+);
 
 select * from finish();
 rollback;

@@ -4,14 +4,14 @@
 -- * take_rate_limit counts calls per (user, bucket) window atomically;
 -- * consent_audit is append-only, except for setting withdrawn_at / account_deleted_at once;
 -- * a snapshot is only stored for an invoice of the same user whose snapshot_status is
---   `stored` (backlog I2).
+--   `stored` (backlog I2), and such an invoice cannot leave `stored` while the snapshot exists.
 begin;
 
 -- `supabase test db` installs pgTAP; this line only makes the file runnable on its own.
 set local client_min_messages = warning;
 create extension if not exists pgtap with schema extensions;
 
-select plan(34);
+select plan(39);
 
 -- Allows this (rolled-back) transaction to act as fsa_api, as in 002_rls_test.sql.
 grant fsa_api to postgres with set true, inherit false;
@@ -73,12 +73,17 @@ select is(
   (
     select array_agg(t.tgname::text order by t.tgname)
     from pg_trigger t
-    where t.tgrelid in ('public.consent_audit'::regclass, 'public.invoice_snapshots'::regclass)
+    where t.tgrelid in (
+        'public.consent_audit'::regclass,
+        'public.invoice_snapshots'::regclass,
+        'public.invoices'::regclass
+      )
       and not t.tgisinternal
   ),
   array[
     'consent_audit_append_only',
     'consent_audit_no_truncate',
+    'invoice_keeps_stored_while_snapshot_exists',
     'snapshot_requires_stored_status'
   ],
   'the guard triggers are installed'
@@ -114,7 +119,7 @@ select throws_ok(
 reset role;
 
 -- ---------------------------------------------------------------------------------------
--- take_rate_limit as the API calls it (12 tests): limit 3 per minute for user A's uploads.
+-- take_rate_limit as the API calls it (14 tests): limit 3 per minute for user A's uploads.
 set local role fsa_api;
 
 select ok(
@@ -182,6 +187,16 @@ from (values
   (
     $$select public.take_rate_limit(null, 'upload', 3, interval '1 minute')$$,
     'a null argument is refused'
+  ),
+  (
+    $$select public.take_rate_limit(
+      '11111111-1111-4111-8111-111111111111', '', 3, interval '1 minute')$$,
+    'an empty bucket name is refused'
+  ),
+  (
+    $$select public.take_rate_limit(
+      '11111111-1111-4111-8111-111111111111', 'upload', 1000001, interval '1 minute')$$,
+    'a limit above 1,000,000 is refused (so p_limit + 1 cannot overflow)'
   )
 ) as c(sql, description);
 
@@ -254,7 +269,8 @@ select throws_ok(
 );
 
 -- ---------------------------------------------------------------------------------------
--- Snapshots only for a `stored` invoice of the same user (5 tests).
+-- Snapshots only for a `stored` invoice of the same user (5 tests), and that invoice stays
+-- `stored` while its snapshot exists (3 tests).
 set local role fsa_api;
 
 insert into public.invoices (id, user_id, sha256, status, snapshot_status)
@@ -305,6 +321,28 @@ select lives_ok(
   $$update public.invoice_snapshots set ciphertext = '\x01'
     where invoice_id = 'a0000000-0000-4000-8000-000000000001'$$,
   'a stored invoice''s snapshot can be rewritten (e.g. re-encrypted)'
+);
+
+select throws_ok(
+  $$update public.invoices set snapshot_status = 'skipped_unplaced_line'
+    where id = 'a0000000-0000-4000-8000-000000000001'$$,
+  '23514',
+  null,
+  'an invoice with a snapshot cannot leave snapshot_status stored'
+);
+select throws_ok(
+  $$update public.invoices
+    set status = 'failed', error_code = 'pdf_unprocessable', snapshot_status = null
+    where id = 'a0000000-0000-4000-8000-000000000001'$$,
+  '23514',
+  null,
+  'an invoice with a snapshot cannot become failed'
+);
+delete from public.invoice_snapshots where invoice_id = 'a0000000-0000-4000-8000-000000000001';
+select lives_ok(
+  $$update public.invoices set snapshot_status = 'skipped_unplaced_line'
+    where id = 'a0000000-0000-4000-8000-000000000001'$$,
+  'once its snapshot is deleted, the invoice may leave snapshot_status stored'
 );
 
 reset role;
