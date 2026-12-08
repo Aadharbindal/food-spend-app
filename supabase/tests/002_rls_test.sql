@@ -13,7 +13,7 @@ create extension if not exists pgtap with schema extensions;
 -- dblink opens a real second session (as the seed's login role); rolled back with the rest.
 create extension if not exists dblink with schema extensions;
 
-select plan(151);
+select plan(152);
 
 -- Allows this (rolled-back) transaction to act as fsa_api. The migrations do not make the
 -- migration role a member, because nothing outside tests needs that.
@@ -44,6 +44,13 @@ insert into rls_tables (name, owner_col, client_read) values
   ('security_events', null, false);
 -- The test steps below run as client roles and still need to read this list.
 grant select on rls_tables to authenticated, anon;
+
+-- The loops below only cover tables listed above, so the list must be every public table.
+select set_eq(
+  'select name from rls_tables',
+  $$select tablename::text from pg_tables where schemaname = 'public'$$,
+  'rls_tables lists every table in the public schema'
+);
 
 insert into auth.users (id, email)
 values

@@ -1,6 +1,7 @@
 -- Enum types. Values shared with the parser are copied from `app.parsers` in the same order
 -- and pinned by api/tests/repo/test_db_enums_match_parser.py; add a value on both sides
--- together (in a new migration, `alter type ... add value`).
+-- together (in a new migration, `alter type public.<name> add value '<v>' [before|after '<w>']`).
+-- The pin test replays every migration in filename order, so it sees such a value.
 
 -- From app.parsers.models.Platform.
 create type public.platform as enum ('zomato');

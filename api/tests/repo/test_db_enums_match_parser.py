@@ -6,6 +6,7 @@ reads the migration file directly, so it needs no running database.
 """
 
 import re
+import typing
 from enum import StrEnum
 from pathlib import Path
 
@@ -20,7 +21,7 @@ from app.parsers.models import (
     ReviewReason,
     TaxComponent,
 )
-from app.parsers.pipeline import ErrorCode, SnapshotStatus
+from app.parsers.pipeline import ErrorCode, OutcomeStatus, SnapshotStatus
 from app.parsers.timeutil import Precision
 
 MIGRATIONS = Path(__file__).resolve().parents[3] / "supabase" / "migrations"
@@ -33,10 +34,43 @@ def _values(enum: type[StrEnum]) -> list[str]:
     return [member.value for member in enum]
 
 
+ADD_VALUE = re.compile(
+    r"alter\s+type\s+public\.(\w+)\s+add\s+value\s+(?:if\s+not\s+exists\s+)?'([^']*)'"
+    r"(?:\s+(before|after)\s+'([^']*)')?",
+    re.I,
+)
+LINE_COMMENT = re.compile(r"--[^\n]*")
+
+
+def fold_enums(migrations: dict[str, str]) -> dict[str, list[str]]:
+    """Enum values after replaying every migration in filename (= timestamp) order.
+
+    `create type ... as enum` starts an enum; `alter type ... add value` appends a value, or
+    inserts it before/after an existing one, as Postgres does.
+    """
+    enums: dict[str, list[str]] = {}
+    for _, sql in sorted(migrations.items()):
+        sql = LINE_COMMENT.sub("", sql)
+        for name, body in ENUM_DEFINITION.findall(sql):
+            enums[name] = ENUM_VALUE.findall(body)
+        for name, value, position, neighbour in ADD_VALUE.findall(sql):
+            values = enums[name]
+            if value in values:  # `add value if not exists` on a value that is already there
+                continue
+            if not position:
+                values.append(value)
+            else:
+                index = values.index(neighbour) + (position.lower() == "after")
+                values.insert(index, value)
+    return enums
+
+
 def _db_enums() -> dict[str, list[str]]:
-    (migration,) = MIGRATIONS.glob("*_enums.sql")
-    sql = migration.read_text(encoding="utf-8")
-    return {name: ENUM_VALUE.findall(body) for name, body in ENUM_DEFINITION.findall(sql)}
+    return fold_enums(_read_migrations())
+
+
+def _read_migrations() -> dict[str, str]:
+    return {path.name: path.read_text(encoding="utf-8") for path in MIGRATIONS.glob("*.sql")}
 
 
 # DB enum name -> the values it must hold, in order. Deliberate differences from the parser:
@@ -52,6 +86,7 @@ EXPECTED = {
     "line_kind": _values(LineKind),
     "charge_kind": _values(ChargeKind),
     "tax_component": _values(TaxComponent),
+    "invoice_status": ["processing", *typing.get_args(OutcomeStatus)],
     "discount_funder": _values(DiscountFunder),
 }
 
@@ -61,37 +96,24 @@ def test_db_enum_matches_parser(name: str) -> None:
     assert _db_enums().get(name) == EXPECTED[name]
 
 
-# Types are defined only in the enums migration, which the pin above reads. A later migration
-# that creates a type or adds an enum value fails this guard on purpose: extend the pin to read
-# it (and update the parser enum) in the same change, so no value slips in unpinned.
-TYPE_CHANGE = re.compile(r"\b(create\s+type|alter\s+type\s+\S+\s+add\s+value)\b", re.I)
-LINE_COMMENT = re.compile(r"--[^\n]*")
-
-
-def type_changes_outside_enums(migrations: dict[str, str]) -> list[str]:
-    """Names of the migrations, other than the enums one, that create a type or add an enum
-    value (SQL line comments ignored)."""
-    return sorted(
-        name
-        for name, sql in migrations.items()
-        if not name.endswith("_enums.sql") and TYPE_CHANGE.search(LINE_COMMENT.sub("", sql))
-    )
-
-
-def test_no_migration_but_the_enums_one_changes_types() -> None:
-    migrations = {path.name: path.read_text(encoding="utf-8") for path in MIGRATIONS.glob("*.sql")}
-    assert type_changes_outside_enums(migrations) == []
-
-
-def test_type_change_guard_flags_create_and_add_value_only() -> None:
+def test_fold_enums_applies_later_add_value_statements_in_filename_order() -> None:
     migrations = {
-        "1_enums.sql": "create type public.platform as enum ('zomato');",
-        "2_tables.sql": "create table public.t (id int); -- create type in a comment is fine",
-        "3_add.sql": "ALTER TYPE public.platform\n  ADD VALUE 'swiggy';",
-        "4_new.sql": "create type public.colour as enum ('red');",
-        "5_domain.sql": "create domain public.d as text;",
+        # Deliberately listed out of order: the fold sorts by filename.
+        "3_swiggy.sql": "ALTER TYPE public.platform ADD VALUE 'swiggy';  -- appended",
+        "1_enums.sql": "create type public.platform as enum ('zomato'); "
+        "create type public.colour as enum ('red', 'blue');",
+        "4_colour.sql": "alter type public.colour add value if not exists 'green' before 'blue'; "
+        "alter type public.colour add value if not exists 'red';",
+        "2_tables.sql": "create table public.t (id int); -- create type public.x as enum ('no')",
     }
-    assert type_changes_outside_enums(migrations) == ["3_add.sql", "4_new.sql"]
+    assert fold_enums(migrations) == {
+        "platform": ["zomato", "swiggy"],
+        "colour": ["red", "green", "blue"],
+    }
+
+
+def test_the_pinned_enums_exist_in_the_migrations() -> None:
+    assert set(EXPECTED) <= set(_db_enums())
 
 
 def test_parser_has_no_conflicting_invoice_yet() -> None:
