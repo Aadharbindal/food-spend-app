@@ -21,6 +21,9 @@ MIN_WORD_LENGTH = 3
 # Python's ``\w`` misses the marks, so it splits "राजेश" into single letters at every vowel
 # sign and virama, and no Devanagari word would ever be 3 characters long.
 _WORD_CATEGORIES = frozenset("LNM")
+# Zero-width joiner and non-joiner (category Cf) shape Indic conjuncts ("क्‍ष"), so they stay
+# inside a word instead of splitting a name in two.
+_WORD_JOINERS = frozenset("‌‍")
 
 
 def significant_words(text: str) -> set[str]:
@@ -34,7 +37,7 @@ def significant_words(text: str) -> set[str]:
     current: list[str] = []
     folded = unicodedata.normalize("NFC", text.casefold())
     for char in f"{folded} ":  # the trailing space ends the last word
-        if unicodedata.category(char)[0] in _WORD_CATEGORIES:
+        if unicodedata.category(char)[0] in _WORD_CATEGORIES or char in _WORD_JOINERS:
             current.append(char)
             continue
         if len(current) >= MIN_WORD_LENGTH:

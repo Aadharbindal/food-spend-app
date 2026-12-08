@@ -479,3 +479,21 @@ def test_redact_keeps_only_a_known_producer() -> None:
     assert redact_document(doc, known).producer == "synthetic"
     assert redact_document(doc, NO_LABELS).producer is None
     assert redact_document(replace(doc, producer=None), known).producer is None
+
+
+@pytest.mark.parametrize(
+    ("line", "opens"),
+    [
+        ("Delivery Addressing Pvt", False),
+        ("Delivery Address: x", True),
+        ("DELIVERY ADDRESS", True),
+        ("Name: Someone", True),
+    ],
+)
+def test_block_start_needs_the_whole_label(line: str, opens: bool) -> None:
+    labels = RedactionLabels(("Delivery Address", "Name:"), ("Item Qty Price",), ())
+    doc = make_document([line, "Private", "Item Qty Price"])
+    kept = [row.text for row in redact_document(doc, labels).pages[0].lines]
+    assert (len(kept) == 2) is opens
+    assert ("Private" in kept) is not opens
+    assert redaction_verified(doc, labels) is opens
