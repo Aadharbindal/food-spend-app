@@ -121,6 +121,28 @@ def test_snapshot_reparse_identical(name: str) -> None:
     assert parse_document(snapshot, default_registry()).invoice == outcome.invoice
 
 
+V1_SNAPSHOT = Path(__file__).parents[2] / "fixtures" / "snapshots" / "v1_zomato_single_item.json"
+
+
+def redacted(name: str) -> ExtractedDocument:
+    return redact_document(extracted(name), labels.REDACTION_LABELS)
+
+
+def test_v1_snapshot_fixture_reparses_to_the_same_invoice() -> None:
+    """The committed v1 file must stay loadable: it is what stored snapshots look like."""
+    stored = ExtractedDocument.from_json(V1_SNAPSHOT.read_text(encoding="utf-8"))
+    expected = PARSER.parse(redacted("zomato_single_item")).invoice
+    assert PARSER.parse(stored).invoice.model_dump() == expected.model_dump()
+
+
+@pytest.mark.parametrize("name", FIXTURES)
+def test_snapshot_json_round_trip_does_not_change_the_invoice(name: str) -> None:
+    """Rounding coordinates to 2 decimals must not move any parse result."""
+    snapshot = redacted(name)
+    stored = ExtractedDocument.from_json(snapshot.to_json())
+    assert PARSER.parse(stored).invoice.model_dump() == PARSER.parse(snapshot).invoice.model_dump()
+
+
 # --- What the fixtures exercise ---------------------------------------------------------------
 
 
