@@ -9,6 +9,8 @@ from importlib.metadata import version
 
 from fastapi import FastAPI
 
+from app.api.auth import JwksVerifier, jwks_url_for
+from app.api.clock import Clock, utc_now
 from app.api.errors import install_error_handlers
 from app.api.logging import configure_logging
 from app.api.middleware import RequestContextMiddleware
@@ -18,13 +20,17 @@ from app.api.settings import Settings, get_settings
 __all__ = ["create_app"]
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, clock: Clock = utc_now) -> FastAPI:
     """Builds the app. Without ``settings`` they are loaded from the environment, and a missing
-    or malformed secret stops startup here."""
+    or malformed secret stops startup here. ``clock`` is the time source (tests freeze it)."""
     settings = settings if settings is not None else get_settings()
     configure_logging()
     app = FastAPI(title="Food Spend API", version=version("food-spend-api"))
     app.state.settings = settings
+    # Fetches the JWKS lazily, on the first authenticated request.
+    app.state.jwks_verifier = JwksVerifier(
+        jwks_url_for(str(settings.supabase_url)), settings.jwt_issuer, clock
+    )
     install_error_handlers(app)
     app.add_middleware(RequestContextMiddleware)
     app.include_router(build_v1_router())

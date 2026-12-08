@@ -1,0 +1,201 @@
+"""Test harness for the local Supabase stack (the `db` marker's tests).
+
+- The stack's URLs and keys come from `npx --no-install supabase status -o json`, read once per
+  session. Keys stay in memory; nothing here writes them to disk or prints them.
+- Users are created through the Auth admin API, signed in with the password grant and deleted
+  afterwards, so every test owns its users (global constraints).
+- `require_stack()` decides what a `db` test does when the stack is unreachable: skip, or fail
+  when `FSA_REQUIRE_DB` is set (the quality gate sets it, so a down stack cannot pass silently).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import shutil
+import subprocess
+import uuid
+from dataclasses import dataclass
+from functools import cache
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+# The API's local login role (created by supabase/seed.sql) is read from the env template, so its
+# local-only password stays in the files the seed's comment lists.
+ENV_EXAMPLE = REPO_ROOT / "api" / ".env.example"
+
+STACK_UNREACHABLE = "local Supabase not reachable"
+REQUIRE_DB_ENV = "FSA_REQUIRE_DB"
+STATUS_TIMEOUT_SECONDS = 120
+HTTP_TIMEOUT_SECONDS = 10
+
+
+@dataclass(frozen=True)
+class Stack:
+    """What the tests need from the running local stack. Never printed: it holds keys."""
+
+    api_url: str
+    # Superuser connection, for test setup and assertions only (the API never uses it).
+    postgres_url: str
+    # The API's own login role, a member of fsa_api.
+    api_database_url: str
+    publishable_key: str
+    service_role_key: str
+    # The legacy HS256 secret: only used to prove that HS256 tokens are refused.
+    legacy_jwt_secret: str
+
+    @property
+    def jwt_issuer(self) -> str:
+        return f"{self.api_url}/auth/v1"
+
+    @property
+    def jwks_url(self) -> str:
+        return f"{self.jwt_issuer}/.well-known/jwks.json"
+
+    def __repr__(self) -> str:  # keep keys out of pytest's failure output
+        return f"Stack(api_url={self.api_url!r})"
+
+
+@dataclass(frozen=True)
+class TestUser:
+    __test__ = False  # not a test class, despite the name
+
+    id: uuid.UUID
+    email: str
+    token: str
+
+    def __repr__(self) -> str:  # keep the token and email out of failure output
+        return f"TestUser(id={self.id})"
+
+
+def _api_database_url() -> str:
+    for line in ENV_EXAMPLE.read_text(encoding="utf-8").splitlines():
+        if line.startswith("DATABASE_URL="):
+            return line.removeprefix("DATABASE_URL=").strip()
+    raise RuntimeError(f"DATABASE_URL is missing from {ENV_EXAMPLE}")
+
+
+def _supabase_status() -> dict[str, Any] | None:
+    """The CLI's status as JSON, or None when the stack (or Docker) is not running."""
+    npx = shutil.which("npx")
+    if npx is None:
+        return None
+    try:
+        result = subprocess.run(  # noqa: S603 - fixed arguments, no shell
+            [npx, "--no-install", "supabase", "status", "-o", "json"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=STATUS_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return None
+    try:
+        status = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return None
+    return status if isinstance(status, dict) else None
+
+
+@cache
+def load_stack() -> Stack | None:
+    """The local stack, or None if it is not reachable. Runs the CLI once per session."""
+    status = _supabase_status()
+    if status is None:
+        return None
+    try:
+        stack = Stack(
+            # Key names as printed by Supabase CLI 3.5.0.
+            api_url=str(status["API_URL"]).rstrip("/"),
+            postgres_url=str(status["DB_URL"]),
+            api_database_url=_api_database_url(),
+            publishable_key=str(status["PUBLISHABLE_KEY"]),
+            service_role_key=str(status["SECRET_KEY"]),
+            legacy_jwt_secret=str(status["JWT_SECRET"]),
+        )
+    except KeyError:
+        return None
+    try:
+        httpx.get(stack.jwks_url, timeout=HTTP_TIMEOUT_SECONDS).raise_for_status()
+    except httpx.HTTPError:
+        return None
+    return stack
+
+
+def require_stack() -> Stack:
+    """The stack for a `db` test: skips without it, or fails under FSA_REQUIRE_DB."""
+    stack = load_stack()
+    if stack is not None:
+        return stack
+    if os.environ.get(REQUIRE_DB_ENV):
+        pytest.fail(
+            f"{STACK_UNREACHABLE}, and {REQUIRE_DB_ENV} is set: start Docker Desktop and run "
+            "`npm run db:start`",
+            pytrace=False,
+        )
+    pytest.skip(STACK_UNREACHABLE)
+
+
+class AuthAdmin:
+    """Creates, signs in and deletes test users through the local Auth HTTP API."""
+
+    def __init__(self, stack: Stack) -> None:
+        self._stack = stack
+        self._admin = httpx.Client(
+            base_url=f"{stack.api_url}/auth/v1",
+            headers={
+                "apikey": stack.service_role_key,
+                "Authorization": f"Bearer {stack.service_role_key}",
+            },
+            timeout=HTTP_TIMEOUT_SECONDS,
+        )
+        self._public = httpx.Client(
+            base_url=f"{stack.api_url}/auth/v1",
+            headers={"apikey": stack.publishable_key},
+            timeout=HTTP_TIMEOUT_SECONDS,
+        )
+
+    def create_user(self, *, aud: str | None = None, role: str | None = None) -> TestUser:
+        """A confirmed user with a fresh password, signed in. `aud` and `role` override the
+        values Auth puts in the token (both default to "authenticated")."""
+        email = f"fsa-test-{uuid.uuid4().hex}@example.com"
+        password = secrets.token_urlsafe(24)
+        body: dict[str, Any] = {"email": email, "password": password, "email_confirm": True}
+        if aud is not None:
+            body["aud"] = aud
+        if role is not None:
+            body["role"] = role
+        created = self._admin.post("/admin/users", json=body)
+        created.raise_for_status()
+        user_id = uuid.UUID(created.json()["id"])
+        # Auth looks the user up by audience, so a non-default one must be named on sign-in.
+        headers = {"X-JWT-AUD": aud} if aud is not None else {}
+        try:
+            signed_in = self._public.post(
+                "/token",
+                params={"grant_type": "password"},
+                json={"email": email, "password": password},
+                headers=headers,
+            )
+            signed_in.raise_for_status()
+        except httpx.HTTPError:
+            self.delete_user(user_id)
+            raise
+        return TestUser(id=user_id, email=email, token=signed_in.json()["access_token"])
+
+    def delete_user(self, user_id: uuid.UUID) -> None:
+        response = self._admin.delete(f"/admin/users/{user_id}")
+        if response.status_code != httpx.codes.NOT_FOUND:
+            response.raise_for_status()
+
+    def close(self) -> None:
+        self._admin.close()
+        self._public.close()

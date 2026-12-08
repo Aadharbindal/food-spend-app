@@ -1,0 +1,102 @@
+"""Session-wide fixtures for tests against the local Supabase stack (marker `db`).
+
+- `stack`: the running stack's URLs and keys (see `tests/db_harness.py`).
+- `make_user`: creates signed-in users and deletes them when the test ends.
+- `api_client`: a `TestClient` for an app configured for the local stack, with master and HMAC
+  keys generated for this session only (never written anywhere).
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import os
+from collections.abc import Callable, Iterator
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from pydantic import AnyHttpUrl, SecretStr
+from tests.db_harness import AuthAdmin, Stack, TestUser, require_stack
+from tests.fake_clock import FakeClock
+
+from app.api.app import create_app
+from app.api.settings import KEY_BYTES, Settings
+
+# The app version the stack settings require; send it as X-App-Version.
+STACK_APP_VERSION = "1.0.0"
+
+
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    """A `db` test skips (or fails under FSA_REQUIRE_DB) before its fixtures run."""
+    if item.get_closest_marker("db") is not None:
+        require_stack()
+
+
+def _session_key() -> SecretStr:
+    return SecretStr(base64.b64encode(os.urandom(KEY_BYTES)).decode())
+
+
+@pytest.fixture(scope="session")
+def stack() -> Stack:
+    return require_stack()
+
+
+@pytest.fixture(scope="session")
+def stack_settings(stack: Stack) -> Settings:
+    """Settings for the local stack. The keys are random per session and live only in memory."""
+    return Settings(
+        _env_file=None,  # pyright: ignore[reportCallIssue] - pydantic-settings init option
+        database_url=SecretStr(stack.api_database_url),
+        supabase_url=AnyHttpUrl(stack.api_url),
+        supabase_service_role_key=SecretStr(stack.service_role_key),
+        jwt_issuer=stack.jwt_issuer,
+        invoice_master_keys={"test": _session_key()},
+        active_master_kid="test",
+        consent_hmac_keys={"test": _session_key()},
+        active_hmac_kid="test",
+        consent_notice_version="test",
+        consent_notice_sha256=hashlib.sha256(b"test notice").hexdigest(),
+        min_app_version=STACK_APP_VERSION,
+    )
+
+
+@pytest.fixture(scope="session")
+def auth_admin(stack: Stack) -> Iterator[AuthAdmin]:
+    admin = AuthAdmin(stack)
+    try:
+        yield admin
+    finally:
+        admin.close()
+
+
+@pytest.fixture
+def make_user(auth_admin: AuthAdmin) -> Iterator[Callable[..., TestUser]]:
+    """`make_user(aud=None, role=None) -> TestUser`; every user is deleted after the test."""
+    created: list[TestUser] = []
+
+    def make(*, aud: str | None = None, role: str | None = None) -> TestUser:
+        user = auth_admin.create_user(aud=aud, role=role)
+        created.append(user)
+        return user
+
+    try:
+        yield make
+    finally:
+        for user in created:
+            auth_admin.delete_user(user.id)
+
+
+@pytest.fixture
+def clock() -> FakeClock:
+    return FakeClock()
+
+
+@pytest.fixture
+def api_app(stack_settings: Settings, clock: FakeClock) -> FastAPI:
+    return create_app(stack_settings, clock=clock)
+
+
+@pytest.fixture
+def api_client(api_app: FastAPI) -> TestClient:
+    return TestClient(api_app)
