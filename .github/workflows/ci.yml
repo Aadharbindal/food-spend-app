@@ -16,13 +16,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # scripts/check-migrations-immutable diffs against origin/main
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: api/uv.lock
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
       - name: Install dependencies
         working-directory: api
         run: uv sync
+      - name: Install repo tooling (Supabase CLI)
+        run: npm ci
+      # Only the database plus the services whose migrations build schemas the pgTAP tests use:
+      # gotrue (auth.users, auth.uid()) and storage-api (storage.buckets/objects). Everything else
+      # (HTTP gateway, Studio, mail, realtime, edge functions, logs, pooler) is not needed.
+      - name: Start local Supabase
+        run: >-
+          npx --no-install supabase start --agent no
+          -x realtime,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
       # The same gate developers run locally (gitleaks has its own job below).
       - run: bash scripts/check
 

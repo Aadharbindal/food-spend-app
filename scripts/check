@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Single quality gate. CI and the pre-push hook both run exactly this script,
 # so no check logic may live anywhere else. Stops at the first failing section.
-# Later milestones add their app/db sections here.
+# Later milestones add their app sections here.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -10,14 +10,14 @@ section() { printf '\n==> %s\n' "$1"; }
 
 cd "$repo_root/api"
 
-section "1/5 ruff: format and lint"
+section "1/6 ruff: format and lint"
 uv run ruff format --check .
 uv run ruff check .
 
-section "2/5 pyright (strict)"
+section "2/6 pyright (strict)"
 uv run pyright
 
-section "3/5 pytest + coverage"
+section "3/6 pytest + coverage"
 # Coverage floors for the parsers package (global constraint: >= 95%). --cov-fail-under checks
 # statements and branches combined, so the branch total is checked on its own as well.
 coverage_json=".coverage.json"  # relative: Windows tools cannot open a Git Bash /tmp path
@@ -32,14 +32,39 @@ sys.exit(0 if percent >= 95 else "FAIL: branch coverage is below 95%")
 ' "$coverage_json"
 rm -f "$coverage_json"  # gitignored, so a leftover after a failure is harmless
 
-section "4/5 parser accuracy scorecard"
+section "4/6 parser accuracy scorecard"
 # Real samples (samples/invoices, gitignored) must match their goldens: order ID and grand
 # total 100%, item fields >= 98%. Without samples (CI) it prints "SKIPPED: ..." and passes.
 uv run python -m app.tools.scorecard --gate
 
 cd "$repo_root"
 
-section "5/5 gitleaks"
+section "5/6 db: migrations, pgTAP, drift, immutability"
+if ! docker info >/dev/null 2>&1; then
+  echo "ERROR: Docker is not running. Start Docker Desktop and retry." >&2
+  exit 1
+fi
+# CI starts the stack itself with only the services the tests need; locally start it if it is down.
+if ! npx --no-install supabase status >/dev/null 2>&1; then
+  npx --no-install supabase start
+fi
+npm run db:reset
+npm run db:test
+# The live database (migrations + seed) must match a shadow built from the migrations alone.
+# Scoped to the schemas our migrations own objects in (public; storage and auth for policies and
+# triggers on platform tables). Unscoped, the diff also reports cluster roles, and the seed's
+# local-only login role fsa_api_local is intended drift. --agent no keeps the output plain text:
+# stdout carries only the diff SQL, progress goes to stderr.
+drift=$(npx --no-install supabase db diff --schema public,storage,auth --agent no)
+if [ -n "${drift//[[:space:]]/}" ]; then
+  echo "ERROR: the local database has schema changes that no migration contains:" >&2
+  printf '%s\n' "$drift" >&2
+  exit 1
+fi
+echo "db diff: no schema drift"
+bash scripts/check-migrations-immutable
+
+section "6/6 gitleaks"
 if command -v gitleaks >/dev/null 2>&1; then
   gitleaks git --no-banner
 else
