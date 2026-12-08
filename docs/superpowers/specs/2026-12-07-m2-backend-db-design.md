@@ -151,9 +151,14 @@ service-role key, via `httpx`, because Postgres cannot reach them.
 
 ### 7.3 Database access, ingest and order merging *(call)*
 
-**Roles.** Migrations create a login role `fsa_api` (password from env) with `USAGE` on
-`public` and only the DML grants the API needs; no DDL, not a superuser. It has `BYPASSRLS`
-because it writes for many users. Every query it runs carries an explicit `user_id` predicate.
+**Roles.** Migrations create a `NOLOGIN` group role `fsa_api` with `USAGE` on `public` and
+only the DML grants the API needs; no DDL, not a superuser. Each environment creates its own
+login role as a member that inherits it (local: `fsa_api_local` in `supabase/seed.sql`, a
+local-only test password; hosted: a secret password set outside the migrations), so no
+password lives in a migration. Because it writes for many users, every table has an explicit
+RLS policy `TO fsa_api USING (true) WITH CHECK (true)` instead of `BYPASSRLS`: that attribute
+is not inherited by member login roles, and policies are narrower (they cover only the tables
+that have them). Every query it runs carries an explicit `user_id` predicate.
 In addition, reads made *for* a user (export, PDF view ownership check, order reads used by
 correction) run inside a transaction that does `SET LOCAL ROLE authenticated` and sets
 `request.jwt.claims` to the verified token's claims, so RLS rejects another user's row even if
