@@ -24,6 +24,7 @@ __all__ = [
     "build_log_handler",
     "configure_logging",
     "redact",
+    "redact_value",
     "request_id_var",
 ]
 
@@ -48,6 +49,21 @@ def redact(text: str) -> str:
     return text
 
 
+def redact_value(value: object) -> object:
+    """``redact`` applied to every string inside ``value``, through nested lists, tuples and
+    dicts (keys too). Other values (numbers, None, ...) are returned unchanged."""
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, (list, tuple)):
+        return [redact_value(item) for item in cast(list[object] | tuple[object, ...], value)]
+    if isinstance(value, dict):
+        return {
+            redact_value(key): redact_value(item)
+            for key, item in cast(dict[object, object], value).items()
+        }
+    return value
+
+
 class RedactingFilter(logging.Filter):
     """Masks sensitive values in place. Attach it to every handler that writes app logs."""
 
@@ -55,11 +71,8 @@ class RedactingFilter(logging.Filter):
         record.msg = redact(record.getMessage())
         record.args = None
         fields = getattr(record, "fields", None)
-        if isinstance(fields, dict):
-            record.fields = {
-                key: redact(value) if isinstance(value, str) else value
-                for key, value in cast(dict[str, object], fields).items()
-            }
+        if fields is not None:
+            record.fields = redact_value(fields)
         # Exception messages and stack text can quote user data; callers log the type instead.
         record.exc_info = None
         record.exc_text = None

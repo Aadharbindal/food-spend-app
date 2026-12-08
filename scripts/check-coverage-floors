@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Per-package coverage floors, read from a coverage.py JSON report (used by scripts/check).
 
-Usage: check-coverage-floors <coverage.json> <package>=<floor> [<package>=<floor> ...]
-e.g.   check-coverage-floors .coverage.json app.parsers=95 app.api=90
+Usage: check-coverage-floors <coverage.json> <package>=<floor>[!] [<package>=<floor>[!] ...]
+e.g.   check-coverage-floors .coverage.json app.parsers=95! app.api=90! app.db=90
 
 Each package must reach its floor twice: in branch coverage, and in coverage.py's combined
 statement + branch percentage. A package with no measured files yet is skipped with a note, so a
-package a later task creates is held to its floor from its first file on. Standard library only.
+package a later task creates is held to its floor from its first file on. A floor ending in "!"
+marks a package that must exist: if it has no files (deleted, renamed or mistyped) the check
+fails instead of skipping. Standard library only.
 """
 
 from __future__ import annotations
@@ -14,7 +16,7 @@ from __future__ import annotations
 import json
 import sys
 
-USAGE = "usage: check-coverage-floors <coverage.json> <package>=<floor> ..."
+USAGE = "usage: check-coverage-floors <coverage.json> <package>=<floor>[!] ..."
 Totals = tuple[int, int, int, int]  # covered lines, statements, covered branches, branches
 
 
@@ -48,8 +50,13 @@ def main(argv: list[str]) -> int:
     failed = False
     for arg in argv[1:]:
         package, floor_text = arg.split("=", 1)
-        floor = float(floor_text)
+        required = floor_text.endswith("!")
+        floor = float(floor_text.removesuffix("!"))
         totals = package_totals(files, package)
+        if totals is None and required:
+            print(f"FAIL {package}: required, but the coverage report has no files for it")
+            failed = True
+            continue
         if totals is None:
             print(f"SKIPPED: {package} has no files yet (floor {floor:g}% applies once it does)")
             continue

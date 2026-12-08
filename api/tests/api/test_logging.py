@@ -7,13 +7,16 @@ import sys
 import uuid
 from collections.abc import Iterator
 
+import anyio
 import pytest
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
+from starlette.types import Message, Receive, Scope, Send
 from tests.api.support import CURRENT_VERSION
 
 from app.api.logging import JsonFormatter, RedactingFilter, request_id_var
+from app.api.middleware import RequestContextMiddleware
 
 # Fake values only. The JWT is deliberately short so that secret scanners do not flag it.
 SENSITIVE = [
@@ -39,6 +42,18 @@ def test_redacting_filter_masks(value: str) -> None:
     assert value not in format_record("lookup for %s failed", value)
     assert value not in format_record("plain message", fields={"detail": value})
     assert value not in format_record(f"inline {value} in the message")
+
+
+@pytest.mark.parametrize("value", SENSITIVE)
+def test_redacting_filter_masks_nested_fields(value: str) -> None:
+    fields: dict[str, object] = {
+        "stack": [f"file.py:1 {value}"],
+        "nested": {"inner": (value, 7), value: "as a key"},
+        "count": 3,
+    }
+    output = format_record("plain message", fields=fields)
+    assert value not in output
+    assert json.loads(output)["count"] == 3
 
 
 def test_redaction_keeps_ordinary_numbers() -> None:
@@ -106,9 +121,34 @@ def test_each_request_is_logged_once_with_its_id(
     assert "someone@example.com" not in log_output.getvalue()
 
 
-def test_request_id_is_cleared_after_the_request(client: TestClient) -> None:
-    client.get("/v1/health", headers=CURRENT_VERSION)
-    assert request_id_var.get() == "-"
+def test_request_id_is_set_during_and_cleared_after_the_request() -> None:
+    """Drives the middleware in this task's own context (TestClient would use another one)."""
+    seen: list[str] = []
+
+    async def endpoint(scope: Scope, receive: Receive, send: Send) -> None:
+        seen.append(request_id_var.get())
+        await send({"type": "http.response.start", "status": 204, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    async def receive() -> Message:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: Message) -> None:
+        pass
+
+    async def one_request() -> str:
+        scope = {
+            "type": "http",
+            "method": "GET",
+            "path": "/x",
+            "headers": [(b"x-request-id", b"req-42")],
+        }
+        await RequestContextMiddleware(endpoint)(scope, receive, send)
+        return request_id_var.get()
+
+    after = anyio.run(one_request)
+    assert seen == ["req-42"]
+    assert after == "-"
 
 
 def test_lifespan_events_pass_through(app: FastAPI) -> None:

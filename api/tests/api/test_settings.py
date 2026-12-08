@@ -2,6 +2,8 @@
 
 import base64
 import json
+import re
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -104,6 +106,13 @@ def test_get_settings_is_cached(env: dict[str, str], monkeypatch: pytest.MonkeyP
         assert get_settings() is get_settings()
     finally:
         get_settings.cache_clear()
+
+
+def test_env_example_lists_every_setting() -> None:
+    """Every field appears in api/.env.example, as a line or a commented default."""
+    example = (Path(__file__).resolve().parents[2] / ".env.example").read_text(encoding="utf-8")
+    names = re.findall(r"^#? ?([A-Z0-9_]+)=", example, flags=re.MULTILINE)
+    assert {name.lower() for name in names} == set(Settings.model_fields)
 
 
 def test_placeholder_holds_only_valid_non_secret_values() -> None:

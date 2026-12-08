@@ -56,12 +56,13 @@ section "5/7 pytest + coverage floors"
 # FSA_REQUIRE_DB=1: a db-marked test fails instead of skipping when the stack is unreachable.
 # Coverage is measured over all of app; the floors are per package (global constraints):
 # parsers >= 95%, the M2 server packages >= 90%, each in branch and in statement + branch terms.
-# A server package that does not exist yet is skipped with a note until its first file lands.
+# A server package that does not exist yet is skipped with a note until its first file lands;
+# "!" marks packages that must exist, so a rename or typo cannot skip their floor.
 coverage_json=".coverage.json"  # relative: Windows tools cannot open a Git Bash /tmp path
 FSA_REQUIRE_DB=1 uv run pytest --cov=app --cov-branch --cov-report=term \
   --cov-report="json:$coverage_json"
 uv run python -I "$repo_root/scripts/check-coverage-floors" "$coverage_json" \
-  app.parsers=95 app.api=90 app.db=90 app.crypto=90 app.storage=90
+  app.parsers=95! app.api=90! app.db=90 app.crypto=90 app.storage=90
 rm -f "$coverage_json"  # gitignored, so a leftover after a failure is harmless
 
 section "6/7 parser accuracy scorecard"

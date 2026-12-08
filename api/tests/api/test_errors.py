@@ -3,7 +3,7 @@
 import io
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, ConfigDict
 from tests.api.support import CURRENT_VERSION
@@ -121,8 +121,6 @@ def test_wrong_method_is_not_found_and_keeps_allow(client: TestClient) -> None:
     [(400, ApiErrorCode.VALIDATION_ERROR), (503, ApiErrorCode.INTERNAL_ERROR)],
 )
 def test_other_http_errors_keep_their_status(app: FastAPI, status: int, code: ApiErrorCode) -> None:
-    from fastapi import HTTPException
-
     @app.get("/test/http-error")
     def http_error() -> None:
         raise HTTPException(status_code=status, detail=ECHO_MARKER)

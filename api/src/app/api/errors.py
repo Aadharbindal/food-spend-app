@@ -127,7 +127,12 @@ def error_response(
 
 
 def _code_for_http_status(status: int) -> ApiErrorCode:
-    """Framework errors (unknown path, wrong method, ...) mapped onto our codes."""
+    """Framework errors (unknown path, wrong method, ...) mapped onto our codes.
+
+    Only for errors the framework raises itself. Anything that has its own code (401
+    unauthorized, 413 file_too_large, 429 rate_limited, ...) must be raised as ``ApiError``:
+    a plain ``HTTPException`` with those statuses would come out as ``validation_error``.
+    """
     if status in (404, 405):
         return ApiErrorCode.NOT_FOUND
     if status < 500:

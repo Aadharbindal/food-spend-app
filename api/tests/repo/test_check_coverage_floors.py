@@ -59,6 +59,14 @@ def test_skips_a_package_with_no_files(tmp_path: Path) -> None:
     assert "SKIPPED: app.db has no files yet" in result.stdout
 
 
+def test_required_package_with_no_files_fails(tmp_path: Path) -> None:
+    files = {"src/app/api/c.py": summary(1, 1, 0, 0)}
+    result = run(tmp_path, files, "app.api=90!", "app.parsers=95!")
+    assert result.returncode == 1
+    assert "FAIL app.parsers: required" in result.stdout
+    assert "ok   app.api" in result.stdout
+
+
 def test_rejects_bad_arguments(tmp_path: Path) -> None:
     assert run(tmp_path, {}, "app.api").returncode == 2
     assert run(tmp_path, {}).returncode == 2
