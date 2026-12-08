@@ -86,3 +86,26 @@ Branch `feat/m1-parser`. Quality gate (`bash scripts/check`) passes: format, lin
 - An item name joined from a continuation line that does not look like part of a dish name keeps no snapshot (the line could hold a customer instruction); it adds no review reason.
 - P1: 0 of 5 real samples skip their snapshot for wrapped names (5 stored, 0 other skips; all 5 `parsed`). The first, broader rule skipped 2 of 5.
 - P1 narrowed by owner decision 2026-12-08: a wrapped name blocks the snapshot only if a continuation line does not look like part of a dish name.
+
+## 2026-12-08 - M2a complete (data foundation)
+Branch `feat/m2a-data-foundation`. Quality gate (`bash scripts/check`) passes: format, lint, pyright strict, 1020 tests passed (3 POSIX-only skips) with 99.62% total coverage (parser branch coverage 98.81%, floor 95%), scorecard gate, database section (reset, 289 pgTAP tests, drift diff, migration immutability), gitleaks (no leaks). A full gate run takes about 4 to 5 minutes and needs Docker Desktop.
+
+**Delivered**
+- Local Supabase (CLI 3.5.0 pinned, `supabase/config.jsonc`) with `npm run db:start|stop|reset|test`.
+- Snapshot format v1 (`docs/parsers/snapshot-format.md`): `schema_version`, strict `from_json`, rounded coordinates, committed fixture.
+- `ParseOutcome.snapshot_status` and the P1 wrapped-name rule; parser `zomato-invoice-2.4.0`.
+- Parser hygiene: one shared "label: value" helper, whole-label block starts, ZWJ/ZWNJ as word characters.
+- Sandbox worker starts isolated (`-I`) in an empty temp working directory.
+- Tools cleanup: relative file names, shared console escaping, orphan goldens fail the gate, `--out` checked before parsing.
+- Database: 16 tables with row-level security, `fsa_api` NOLOGIN group role with per-table policies (no BYPASSRLS), default privileges that fail closed, 4 forward-only migrations plus functions, triggers and the private `invoices` bucket. Triggers: append-only `consent_audit`, snapshots only for `stored` invoices, atomic `take_rate_limit`.
+- pgTAP: 289 tests in `supabase/tests/001`-`004` (grants, RLS, functions and triggers, storage).
+- Gate and CI: database section in `scripts/check`, `scripts/check-migrations-immutable`, CI starts the db, auth and storage services; `api/tests/repo` pins the signed-push check and the enum match with the parser.
+
+**P1 measurement on the 5 real samples (counts only):** 5 stored, 0 skipped for wrapped names, 0 other skips, all 5 `parsed`. The first, broader rule skipped 2 of 5, which is why the owner narrowed it.
+
+**Known limitations**
+- The wrapped-name check is a heuristic that narrows P1 and does not close it.
+- CI for the database section has not run yet (no push so far).
+- No data is written yet: the upload pipeline and encryption are M2b, data rights and jobs are M2c.
+
+**Next:** M2b (upload pipeline). Open items and M2a hand-offs are in `docs/M2-backlog.md`.
