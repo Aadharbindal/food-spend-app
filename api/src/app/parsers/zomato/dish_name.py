@@ -27,6 +27,7 @@ def looks_like_dish_name(text: str) -> bool:
         return False
     if any(pattern.search(text) for pattern in labels.INSTRUCTION_PATTERNS):
         return False
-    # A typographic apostrophe is the same word as a plain one ("don’t").
-    words = {word.lower() for word in _WORD.findall(text.replace("’", "'"))}
+    # Typographic quotes are plain ones ("don’t"); quotes around a word do not hide it ("'no'").
+    plain = text.replace("’", "'").replace("‘", "'")
+    words = {word.strip("'").lower() for word in _WORD.findall(plain)}
     return words.isdisjoint(labels.INSTRUCTION_WORDS)

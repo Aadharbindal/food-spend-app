@@ -1,5 +1,7 @@
 """Tests for the check that a name's continuation line reads like part of a dish name."""
 
+import re
+
 import pytest
 
 from app.parsers.zomato import labels
@@ -16,6 +18,8 @@ from app.parsers.zomato.dish_name import looks_like_dish_name
         "पनीर टिक्का",
         "Chef's Special 2 Pc",
         "x" * 40,
+        "Noodles Nonveg",
+        "Nobu Gateau Platter",
     ],
 )
 def test_dish_like_lines_pass(text: str) -> None:
@@ -40,6 +44,10 @@ def test_dish_like_lines_pass(text: str) -> None:
         "Don’t add onion",
         "no onion",
         "Less oil, extra cheese",
+        "'no onion'",
+        "’no onion’",
+        "ghanti mat bajao",
+        "darwaze pe rakhdo",
     ],
     ids=[
         "too-long",
@@ -57,6 +65,10 @@ def test_dish_like_lines_pass(text: str) -> None:
         "word-dont-curly-apostrophe",
         "word-no",
         "words-less-extra",
+        "straight-quoted-no",
+        "curly-quoted-no",
+        "hinglish-ghanti-mat-bajao",
+        "hinglish-darwaze-rakhdo",
     ],
 )
 def test_instruction_like_lines_fail(text: str) -> None:
@@ -72,6 +84,11 @@ def test_instruction_words_match_whole_words_only() -> None:
     assert looks_like_dish_name("Nobu Gateau Platter")
 
 
-def test_the_redaction_instruction_patterns_are_reused_not_copied() -> None:
-    assert labels.INSTRUCTION_PATTERNS
-    assert labels.INSTRUCTION_WORDS[0] == "please"
+def test_the_redaction_instruction_patterns_are_reused_not_copied(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only the patterns in ``labels`` apply: swap them and the check follows."""
+    assert not looks_like_dish_name("Special Instructions")  # a default pattern
+    monkeypatch.setattr(labels, "INSTRUCTION_PATTERNS", (re.compile(r"zzsentinel"),))
+    assert not looks_like_dish_name("Paneer zzsentinel")
+    assert looks_like_dish_name("Special Instructions")  # the default no longer applies

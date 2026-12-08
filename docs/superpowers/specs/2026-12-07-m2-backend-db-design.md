@@ -207,6 +207,8 @@ snapshots):
   it is at most 40 characters, has no run of 5 or more digits, no `:`, matches no redaction
   instruction pattern (`labels.INSTRUCTION_PATTERNS`) and contains no whole word from
   `labels.INSTRUCTION_WORDS` (please, ring, bell, call, gate, floor, no, extra, ...).
+  The check is a heuristic that narrows, not closes, the P1 risk (an instruction with none of
+  the listed words can still pass); the owner accepted this.
 - The pipeline keeps no snapshot when it is true (same place as `all_table_lines_placed`), and
   the invoice is not flagged for that alone: `order_items.raw_name` is the user's own data,
   shown only to them under RLS. `snapshot_status` records `skipped_wrapped_name` (7.4).

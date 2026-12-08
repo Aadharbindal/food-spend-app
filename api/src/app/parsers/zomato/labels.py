@@ -322,6 +322,18 @@ INSTRUCTION_WORDS: tuple[str, ...] = (
     "cutlery",
     "note",
     "instruction",
+    # Hinglish
+    "kripya",
+    "bajao",
+    "bajana",
+    "ghanti",
+    "darwaza",
+    "darwaze",
+    "rakh",
+    "rakhna",
+    "rakhdo",
+    "bhaiya",
+    "mat",
 )
 
 REDACTION_LABELS = RedactionLabels(
