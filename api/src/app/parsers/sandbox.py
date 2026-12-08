@@ -129,8 +129,10 @@ def _run_worker(pdf_bytes: bytes, limits: SandboxLimits) -> bytes | None:
     buffer unbounded output.
     """
     # The worker runs in a fresh empty directory, so a relative path it opens finds nothing
-    # of ours; the directory is deleted when the parse ends.
-    with tempfile.TemporaryDirectory() as empty_cwd:
+    # of ours; the directory is deleted when the parse ends. A cleanup failure (Windows keeps a
+    # directory locked while any process still has it as its cwd) must not turn a finished
+    # parse into an exception, so it is ignored and the OS temp cleaner removes the leftover.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as empty_cwd:
         return _run_worker_in(empty_cwd, pdf_bytes, limits)
 
 
