@@ -44,6 +44,9 @@ from app.parsers.zomato.invoice import PARSER_VERSION, ZomatoInvoiceParser
 
 FIXTURES = sorted(SPECS)
 PARSER = ZomatoInvoiceParser()
+WRAPPED_NAMES = "zomato_wrapped_names"
+# The fixtures whose snapshot is stored (a wrapped item name skips it, design 7.5).
+STORED_FIXTURES = [name for name in FIXTURES if name != WRAPPED_NAMES]
 MISSING = [ReviewReason.MISSING_FIELD]
 MISMATCH = [ReviewReason.ARITHMETIC_MISMATCH]
 
@@ -106,14 +109,14 @@ def test_parser_metadata(name: str) -> None:
 
 @pytest.mark.parametrize("name", FIXTURES)
 def test_no_customer_pii_anywhere(name: str) -> None:
-    outcome = outcome_of(name)
-    assert outcome.snapshot is not None
-    dumped = outcome.model_dump_json()
+    """Checks the outcome and the redacted document, which is the snapshot even for a fixture
+    whose snapshot is skipped."""
+    dumped = outcome_of(name).model_dump_json() + redacted(name).to_json()
     for marker in FAKE_PII_MARKERS:
         assert marker not in dumped
 
 
-@pytest.mark.parametrize("name", FIXTURES)
+@pytest.mark.parametrize("name", STORED_FIXTURES)
 def test_snapshot_reparse_identical(name: str) -> None:
     outcome = outcome_of(name)
     assert outcome.snapshot is not None
@@ -163,6 +166,18 @@ def test_wrapped_names_joined_around_their_numbers() -> None:
         ("Paneer Butter Masala With Naan And Raita Combo", None),
         ("Veg Club Sandwich", "Half"),
     ]
+
+
+def test_wrapped_names_fixture_sets_wrapped_item_names() -> None:
+    assert PARSER.parse(extracted(WRAPPED_NAMES)).wrapped_item_names is True
+    assert outcome_of(WRAPPED_NAMES).snapshot_status == "skipped_wrapped_name"
+    assert outcome_of(WRAPPED_NAMES).snapshot is None
+    assert outcome_of(WRAPPED_NAMES).status == "parsed"
+
+
+@pytest.mark.parametrize("name", STORED_FIXTURES)
+def test_single_line_names_are_not_wrapped(name: str) -> None:
+    assert PARSER.parse(extracted(name)).wrapped_item_names is False
 
 
 def test_unicode_names_preserved() -> None:
@@ -832,8 +847,7 @@ def test_customer_state_line_is_reduced_to_its_label() -> None:
 
 @pytest.mark.parametrize("name", FIXTURES)
 def test_snapshot_holds_only_allow_listed_lines_outside_the_tables(name: str) -> None:
-    snapshot = outcome_of(name).snapshot
-    assert snapshot is not None
+    snapshot = redacted(name)
     for page in snapshot.pages:
         for line, region in zip(page.lines, regions(page), strict=True):
             if region is not Region.TABLE:
@@ -1326,9 +1340,7 @@ def test_fixtures_print_and_keep_every_footer_line_of_the_real_layout() -> None:
     patterns = (*labels.FOOTER_LINE_PATTERNS, *labels.FIXED_FOOTER_LINE_PATTERNS)
     kept: set[str] = set()
     for name in FIXTURES:
-        snapshot = outcome_of(name).snapshot
-        assert snapshot is not None
-        for page in snapshot.pages:
+        for page in redacted(name).pages:
             for line, region in zip(page.lines, regions(page), strict=True):
                 if region is Region.FOOTER:
                     kept |= {p.pattern for p in patterns if p.fullmatch(line.text)}

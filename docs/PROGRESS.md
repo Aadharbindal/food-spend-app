@@ -80,3 +80,8 @@ Branch `feat/m1-parser`. Quality gate (`bash scripts/check`) passes: format, lin
 - Sandbox: a worker that cannot start is a `pdf_unprocessable` outcome, not an exception.
 - Tools: one bounded PDF read (`read_pdf`) for the CLI, scorecard and label helper; the CLI skips parsing a duplicate; the label helper leaves `new_fingerprint` out of goldens; an unreadable golden fails only its own file.
 - Gate: `scripts/check` checks the 95% branch-coverage floor on its own; the signed-push check excludes only commits the destination remote already has.
+
+## 2026-12-08 - M2a Task 3 (snapshot status, wrapped-name rule)
+- `ParseOutcome.snapshot_status` (`stored`, `skipped_unverified_redaction`, `skipped_unplaced_line`, `skipped_wrapped_name`) says why a snapshot was skipped; `fsa-parse` reports it in JSON and CSV. Parser `zomato-invoice-2.4.0`.
+- An item name joined from several printed lines keeps no snapshot (a continuation line could hold a customer instruction); it adds no review reason.
+- P1: 2 of 5 real samples skip their snapshot for wrapped names (3 stored, 0 other skips; all 5 `parsed`). More than 1 of 5, so the owner decides before Task 8 (design 7.5).

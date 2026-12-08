@@ -8,7 +8,7 @@ import pytest
 from tests.fixtures.synth.generate import build_simple_pdf
 
 from app.parsers.models import ChargeKind, ParsedInvoice
-from app.parsers.pipeline import ErrorCode, ParseOutcome
+from app.parsers.pipeline import ErrorCode, ParseOutcome, SnapshotStatus
 from app.tools import scorecard
 from app.tools.expected import ExpectedInvoice
 from app.tools.scorecard import FieldScore, FileScore, gate, score_file, score_folder
@@ -31,7 +31,7 @@ def outcome_of(expected: ExpectedInvoice, **changes: object) -> ParseOutcome:
         "parser_version": "test",
     }
     invoice = ParsedInvoice.model_validate(fields | changes)
-    return ParseOutcome.from_invoice(invoice, None)
+    return ParseOutcome.from_invoice(invoice, None, SnapshotStatus.SKIPPED_UNPLACED_LINE)
 
 
 def ten_item_golden() -> ExpectedInvoice:

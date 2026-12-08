@@ -79,7 +79,7 @@ from app.parsers.zomato.tables import (
 
 __all__ = ["KNOWN_FINGERPRINTS", "PARSER_VERSION", "ROUND_OFF_LABEL", "ZomatoInvoiceParser"]
 
-PARSER_VERSION = "zomato-invoice-2.3.2"
+PARSER_VERSION = "zomato-invoice-2.4.0"
 
 # Layouts accepted without review: anchors + PDF producer + page sizes, so no personal data by
 # construction (see fingerprint.py). The real fingerprint is derived from 5 real samples (all
@@ -148,7 +148,11 @@ class ZomatoInvoiceParser:
         )
         # The table readers mark a table unreadable whenever one of its lines could not be
         # placed, so "readable" is exactly "every table line placed" (see tables.py).
-        return ParserResult(invoice, all_table_lines_placed=reading.tables_readable)
+        return ParserResult(
+            invoice,
+            all_table_lines_placed=reading.tables_readable,
+            wrapped_item_names=reading.wrapped_item_names,
+        )
 
     def redaction_labels(self) -> RedactionLabels:
         return labels.REDACTION_LABELS
@@ -259,6 +263,7 @@ class _Reading:
     missing_field: bool
     arithmetic_ok: bool
     tables_readable: bool  # every line of every table was placed in a row
+    wrapped_item_names: bool  # some item name was joined from several printed lines
 
     def reasons(
         self, *, redaction_verified: bool, header_fields_readable: bool
@@ -327,6 +332,7 @@ def _read(parts: _Parts) -> _Reading:
         ),
         arithmetic_ok=arithmetic_ok,
         tables_readable=tables_readable,
+        wrapped_item_names=any(row.wrapped for row in merchant_table.items),
     )
 
 

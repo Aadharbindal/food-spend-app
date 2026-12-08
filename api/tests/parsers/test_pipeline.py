@@ -8,7 +8,7 @@ from tests.parsers.test_redaction import CUSTOMER_LABELS, make_document
 from app.parsers.base import Detection, ParserResult, UnsupportedDocKind
 from app.parsers.document import ExtractedDocument
 from app.parsers.models import DocKind, ParsedInvoice, ReviewReason
-from app.parsers.pipeline import ErrorCode, ParseOutcome, parse_document
+from app.parsers.pipeline import ErrorCode, ParseOutcome, SnapshotStatus, parse_document
 from app.parsers.redaction import RedactionLabels
 from app.parsers.registry import ParserRegistry
 from app.parsers.validation import compute_confidence
@@ -32,10 +32,12 @@ class FakeParser:
         error: Exception | None = None,
         *,
         all_table_lines_placed: bool = True,
+        wrapped_item_names: bool = False,
     ):
         self._invoice = invoice
         self._error = error
         self._all_table_lines_placed = all_table_lines_placed
+        self._wrapped_item_names = wrapped_item_names
 
     def detect(self, doc: ExtractedDocument) -> Detection:
         return Detection(score=1.0, doc_kind=DocKind.MERCHANT_TAX_INVOICE)
@@ -44,7 +46,11 @@ class FakeParser:
         if self._error is not None:
             raise self._error
         assert self._invoice is not None
-        return ParserResult(self._invoice, all_table_lines_placed=self._all_table_lines_placed)
+        return ParserResult(
+            self._invoice,
+            all_table_lines_placed=self._all_table_lines_placed,
+            wrapped_item_names=self._wrapped_item_names,
+        )
 
     def redaction_labels(self) -> RedactionLabels:
         return CUSTOMER_LABELS
@@ -69,6 +75,7 @@ def test_no_matching_parser_is_not_supported() -> None:
     outcome = parse_document(INVOICE_DOCUMENT, ParserRegistry())
     assert outcome == ParseOutcome.failed(ErrorCode.NOT_SUPPORTED_INVOICE)
     assert (outcome.status, outcome.invoice, outcome.snapshot) == ("failed", None, None)
+    assert outcome.snapshot_status is None
 
 
 def test_clean_invoice_with_known_layout_is_parsed() -> None:
@@ -161,30 +168,47 @@ def test_outcome_json_round_trip_keeps_snapshot() -> None:
     assert ParseOutcome.model_validate_json(outcome.model_dump_json()) == outcome
 
 
+def outcome_fields(**overrides: object) -> dict[str, object]:
+    """Fields of a consistent, clean ``parsed`` outcome without snapshot, with ``overrides``."""
+    base: dict[str, object] = {
+        "status": "parsed",
+        "invoice": clean_invoice(),
+        "snapshot": None,
+        "snapshot_status": SnapshotStatus.SKIPPED_UNVERIFIED_REDACTION,
+        "error_code": None,
+    }
+    return base | overrides
+
+
 @pytest.mark.parametrize(
     "fields",
     [
-        {"status": "failed", "invoice": None, "snapshot": None, "error_code": None},
-        {
-            "status": "failed",
-            "invoice": make_invoice(),
-            "snapshot": None,
-            "error_code": "pdf_unprocessable",
-        },
-        {"status": "parsed", "invoice": None, "snapshot": None, "error_code": None},
-        {"status": "parsed", "invoice": make_invoice(), "snapshot": None, "error_code": None},
-        {
-            "status": "needs_review",
-            "invoice": clean_invoice(),
-            "snapshot": None,
-            "error_code": None,
-        },
-        {
-            "status": "failed",
-            "invoice": None,
-            "snapshot": INVOICE_DOCUMENT,
-            "error_code": ErrorCode.PDF_UNPROCESSABLE,
-        },
+        outcome_fields(status="failed", invoice=None, snapshot_status=None),
+        outcome_fields(
+            status="failed",
+            invoice=make_invoice(),
+            snapshot_status=None,
+            error_code="pdf_unprocessable",
+        ),
+        outcome_fields(invoice=None),
+        outcome_fields(invoice=make_invoice()),
+        outcome_fields(status="needs_review"),
+        outcome_fields(
+            status="failed",
+            invoice=None,
+            snapshot=INVOICE_DOCUMENT,
+            snapshot_status=None,
+            error_code=ErrorCode.PDF_UNPROCESSABLE,
+        ),
+        outcome_fields(
+            status="failed",
+            invoice=None,
+            snapshot_status=SnapshotStatus.STORED,
+            error_code=ErrorCode.PDF_UNPROCESSABLE,
+        ),
+        outcome_fields(snapshot_status=None),
+        outcome_fields(snapshot=INVOICE_DOCUMENT),
+        outcome_fields(snapshot_status=SnapshotStatus.STORED),
     ],
     ids=[
         "failed-without-code",
@@ -193,9 +217,58 @@ def test_outcome_json_round_trip_keeps_snapshot() -> None:
         "parsed-with-reasons",
         "needs-review-without-reasons",
         "failed-with-snapshot",
+        "failed-with-snapshot-status",
+        "parsed-without-snapshot-status",
+        "snapshot-with-skipped-status",
+        "stored-status-without-snapshot",
     ],
 )
 def test_inconsistent_outcomes_are_rejected(fields: dict[str, object]) -> None:
     """The parent validates the child's JSON, so contradictory outcomes must not load."""
     with pytest.raises(ValidationError):
         ParseOutcome.model_validate(fields)
+
+
+def test_snapshot_status_is_stored_when_snapshot_kept() -> None:
+    outcome = run(FakeParser(clean_invoice()))
+    assert outcome.snapshot is not None
+    assert outcome.snapshot_status == "stored"
+
+
+def test_unplaced_line_gives_skipped_unplaced_line() -> None:
+    outcome = run(FakeParser(flagged_invoice(), all_table_lines_placed=False))
+    assert outcome.snapshot is None
+    assert outcome.snapshot_status == "skipped_unplaced_line"
+
+
+def test_wrapped_item_names_give_skipped_wrapped_name_and_no_review_reason() -> None:
+    """A name joined from several printed lines could hide an instruction, but it is no reason
+    to doubt the parsed invoice itself (design 7.5)."""
+    outcome = run(FakeParser(clean_invoice(), wrapped_item_names=True))
+    assert outcome.status == "parsed"
+    assert outcome.snapshot is None
+    assert outcome.snapshot_status == "skipped_wrapped_name"
+
+
+def test_unverified_redaction_gives_skipped_unverified_redaction() -> None:
+    outcome = run(FakeParser(clean_invoice()), DRIFTED_DOCUMENT)
+    assert outcome.snapshot is None
+    assert outcome.snapshot_status == "skipped_unverified_redaction"
+
+
+def test_skip_reasons_follow_the_precedence_unplaced_wrapped_unverified() -> None:
+    both = FakeParser(flagged_invoice(), all_table_lines_placed=False, wrapped_item_names=True)
+    assert run(both, DRIFTED_DOCUMENT).snapshot_status == "skipped_unplaced_line"
+    wrapped = FakeParser(clean_invoice(), wrapped_item_names=True)
+    assert run(wrapped, DRIFTED_DOCUMENT).snapshot_status == "skipped_wrapped_name"
+
+
+def test_failed_outcome_has_no_snapshot_status() -> None:
+    assert ParseOutcome.failed(ErrorCode.PDF_UNPROCESSABLE).snapshot_status is None
+
+
+def test_outcome_with_snapshot_but_skipped_status_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        ParseOutcome.from_invoice(
+            clean_invoice(), INVOICE_DOCUMENT, SnapshotStatus.SKIPPED_WRAPPED_NAME
+        )

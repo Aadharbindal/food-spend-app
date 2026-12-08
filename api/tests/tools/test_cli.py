@@ -62,7 +62,15 @@ def test_json_output_schema_and_invoice_matches_the_golden(
     mixed_folder: Path, tmp_path: Path
 ) -> None:
     first = run_json(mixed_folder, tmp_path)[0]
-    assert set(first) == {"file", "sha256", "status", "error_code", "invoice", "duplicate_of"}
+    assert set(first) == {
+        "file",
+        "sha256",
+        "status",
+        "snapshot_status",
+        "error_code",
+        "invoice",
+        "duplicate_of",
+    }
     digest = hashlib.sha256((mixed_folder / "a_invoice.pdf").read_bytes()).hexdigest()
     assert first["sha256"] == digest
     invoice = ParsedInvoice.model_validate(first["invoice"])
@@ -101,6 +109,29 @@ def test_csv_has_item_and_charge_rows_with_rupees_from_paise(tmp_path: Path) -> 
     assert all(r["file"] == "zomato_single_item" and r["order_id"] == "8000000001" for r in rows)
     assert items[0]["doc_kind"] == "combined"
     assert items[0]["grand_total_rupees"] == f"{(golden.grand_total or 0) / 100:.2f}"
+
+
+def test_reports_say_why_a_snapshot_was_skipped(tmp_path: Path) -> None:
+    """The column and key come from the pipeline; a failed or duplicate file has no status."""
+    folder = tmp_path / "in"
+    copy_fixture(folder, "zomato_single_item", "a_ok")
+    copy_fixture(folder, "zomato_wrapped_names", "b_wrapped")
+    copy_fixture(folder, "zomato_single_item", "c_copy")
+    json_rows = run_json(folder, tmp_path)
+    assert [(r["file"], r["snapshot_status"]) for r in json_rows] == [
+        ("a_ok", "stored"),
+        ("b_wrapped", "skipped_wrapped_name"),
+        ("c_copy", None),
+    ]
+    out = tmp_path / "report.csv"
+    assert runner.invoke(cli.app, [str(folder), "--out", str(out)]).exit_code == 0
+    csv_rows = read_csv(out)
+    assert {r["file"]: r["snapshot_status"] for r in csv_rows} == {
+        "a_ok": "stored",
+        "b_wrapped": "skipped_wrapped_name",
+        "c_copy": "",
+    }
+    assert cli.CSV_COLUMNS.index("snapshot_status") == cli.CSV_COLUMNS.index("status") + 1
 
 
 def test_csv_line_total_of_25050_paise_shows_250_50() -> None:

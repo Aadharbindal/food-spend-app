@@ -27,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from app.parsers.models import ParsedInvoice
 from app.parsers.money import format_paise
-from app.parsers.pipeline import ErrorCode, ParseOutcome
+from app.parsers.pipeline import ErrorCode, ParseOutcome, SnapshotStatus
 from app.parsers.sandbox import parse_pdf_sandboxed
 from app.tools.pdf_files import find_pdfs, read_pdf
 
@@ -47,6 +47,7 @@ class FileReport(BaseModel):
     file: str
     sha256: str | None  # None when the file was not read (too large, or unreadable)
     status: ReportStatus
+    snapshot_status: SnapshotStatus | None  # None for a failed or duplicate file
     error_code: ErrorCode | None
     duplicate_of: str | None
     invoice: ParsedInvoice | None
@@ -79,6 +80,7 @@ def _report(file: str, digest: str | None, outcome: ParseOutcome) -> FileReport:
         file=file,
         sha256=digest,
         status=outcome.status,
+        snapshot_status=outcome.snapshot_status,
         error_code=outcome.error_code,
         duplicate_of=None,
         invoice=outcome.invoice,
@@ -90,6 +92,7 @@ def _duplicate_report(file: str, digest: str, original: str) -> FileReport:
         file=file,
         sha256=digest,
         status="duplicate",
+        snapshot_status=None,
         error_code=None,
         duplicate_of=original,
         invoice=None,
@@ -116,6 +119,7 @@ CSV_COLUMNS: tuple[str, ...] = (
     "file",
     "row_type",  # item | charge | file (a failed or duplicate file, or an invoice without rows)
     "status",
+    "snapshot_status",  # stored | skipped_*; empty for a failed or duplicate file
     "error_code",
     "duplicate_of",
     "review_reasons",
@@ -143,6 +147,7 @@ def csv_rows(report: FileReport) -> Iterator[dict[str, str]]:
     common = {
         "file": safe_cell(report.file),
         "status": report.status,
+        "snapshot_status": report.snapshot_status or "",
         "error_code": report.error_code or "",
         "duplicate_of": safe_cell(report.duplicate_of),
     }

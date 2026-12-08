@@ -88,6 +88,7 @@ class ItemRow(TaxedRow):
     """An item row: a taxed row with its printed quantity (a whole number, at least 1)."""
 
     quantity: Decimal
+    wrapped: bool  # the name was built from more than one printed line
 
 
 @dataclass(frozen=True)
@@ -251,7 +252,9 @@ def _read_item(
     if row is None:
         return None, False
     printed = {field.name: getattr(row, field.name) for field in fields(TaxedRow)}
-    return ItemRow(**printed, quantity=quantity), len(aligned) == len(continuations)
+    return ItemRow(**printed, quantity=quantity, wrapped=bool(aligned)), len(aligned) == len(
+        continuations
+    )
 
 
 def _centred(number_line: _Split, row_lines: Sequence[_Split]) -> bool:
