@@ -4,11 +4,14 @@ Most tests spawn the real worker process, because the limits only mean something
 """
 
 import io
+import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -141,28 +144,67 @@ def test_flate_bomb_is_contained() -> None:
 
 # A worker gone rogue: it applies the real limits, tries to leave a sleeping grandchild
 # holding the stdout pipe (blocked on Windows by the Job Object), then hangs itself.
+# It writes the grandchild's PID to the file named by argv[1] so the test can check it died.
 ROGUE_WORKER = """
 import subprocess, sys, time
 from app.parsers.worker import limit_memory
 limit_memory(512 * 1024 * 1024)
 try:
-    subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    grandchild = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    with open(sys.argv[1], "w") as pid_file:
+        pid_file.write(str(grandchild.pid))
 except OSError:
     pass
 time.sleep(120)
 """
 
 
+def pid_is_gone(pid: int) -> bool:
+    """True once the process no longer exists or is only a zombie.
+
+    A killed grandchild is reparented to init and stays a zombie (still visible to
+    `os.kill(pid, 0)`) until init reaps it, which may take a moment.
+    """
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:  # no /proc (macOS) or the process vanished between the two checks
+        return False
+    # The state letter follows the last ")" because the command name may contain anything.
+    return stat.rpartition(")")[2].split()[0] == "Z"
+
+
+def wait_until_gone(pid: int, deadline_s: float = 5.0) -> bool:
+    """Poll `pid_is_gone` until it holds or the deadline passes."""
+    deadline = time.monotonic() + deadline_s
+    while not pid_is_gone(pid):
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.05)
+    return True
+
+
 @pytest.mark.timeout(60)
-def test_grandchild_does_not_stretch_wall_time(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_grandchild_does_not_stretch_wall_time(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pid_file = tmp_path / "grandchild.pid"
     monkeypatch.setattr(
-        sandbox, "_worker_command", lambda limits: [sys.executable, "-c", ROGUE_WORKER]
+        sandbox,
+        "_worker_command",
+        lambda limits: [sys.executable, "-c", ROGUE_WORKER, str(pid_file)],
     )
     limits = SandboxLimits(timeout_s=3)
     started = time.monotonic()
     assert error_code_of(build.pages(1), limits) == ErrorCode.PDF_UNPROCESSABLE
     elapsed = time.monotonic() - started
     assert elapsed < limits.timeout_s + 5, f"took {elapsed:.1f}s: something outlived the kill"
+    if sys.platform != "win32":  # on Windows the Job Object forbids the grandchild outright
+        assert pid_file.exists(), "the rogue worker never started its grandchild"
+        assert wait_until_gone(int(pid_file.read_text())), "the grandchild outlived the kill"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX-only")
@@ -238,6 +280,41 @@ def test_output_at_cap_is_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
     assert error_code_of(build.pages(1), limits) == ErrorCode.TOO_MANY_PAGES
 
 
+# --- how the worker is started -------------------------------------------------------------
+
+# Records where the worker runs, then answers with a valid outcome.
+CWD_RECORDING_WORKER = """
+import json, os, sys
+with open(sys.argv[1], "w") as report:
+    json.dump({"cwd": os.getcwd(), "entries": os.listdir()}, report)
+sys.stdout.write(sys.argv[2])
+"""
+
+
+def test_worker_runs_isolated() -> None:
+    command = sandbox._worker_command(DEFAULT_LIMITS)
+    assert command[:4] == [sys.executable, "-I", "-m", "app.parsers.worker"]
+    assert "-P" not in command
+    assert "-s" not in command
+
+
+def test_worker_cwd_is_an_empty_temp_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    report_file = tmp_path / "cwd.json"
+    reply = ParseOutcome.failed(ErrorCode.TOO_MANY_PAGES).model_dump_json()
+    monkeypatch.setattr(
+        sandbox,
+        "_worker_command",
+        lambda limits: [sys.executable, "-c", CWD_RECORDING_WORKER, str(report_file), reply],
+    )
+    assert error_code_of(build.pages(1)) == ErrorCode.TOO_MANY_PAGES
+    report = json.loads(report_file.read_text())
+    worker_cwd = Path(report["cwd"]).resolve()
+    assert report["entries"] == []
+    assert worker_cwd != Path.cwd().resolve()
+    assert worker_cwd.parent == Path(tempfile.gettempdir()).resolve()
+    assert not worker_cwd.exists(), "the temp working directory must be removed after the parse"
+
+
 # --- the child environment -----------------------------------------------------------------
 
 
@@ -259,11 +336,14 @@ def test_child_env_drops_secrets_and_keeps_allow_list() -> None:
         **dict.fromkeys(SECRET_NAMES, "secret"),
         "PATH": "/usr/bin",
         "TMPDIR": "tmp-dir",
-        "PYTHONPATH": "src",
         "PYTHONSTARTUP": "evil.py",
     }
     env = build_child_env(parent, platform="linux")
-    assert env == {"PATH": "/usr/bin", "TMPDIR": "tmp-dir", "PYTHONPATH": "src"}
+    assert env == {"PATH": "/usr/bin", "TMPDIR": "tmp-dir"}
+
+
+def test_pythonpath_is_not_passed_to_the_worker() -> None:
+    assert build_child_env({"PYTHONPATH": "x", "PATH": "p"}, platform="linux") == {"PATH": "p"}
 
 
 def test_child_env_keys_are_case_insensitive_on_windows() -> None:

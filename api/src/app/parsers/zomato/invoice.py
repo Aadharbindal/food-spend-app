@@ -45,6 +45,7 @@ from app.parsers.base import Detection, ParserResult, UnsupportedDocKind
 from app.parsers.document import ExtractedDocument, Line
 from app.parsers.fingerprint import layout_fingerprint, present_anchors
 from app.parsers.gst import state_from_gstin
+from app.parsers.labelled import labelled_value
 from app.parsers.models import (
     ChargeKind,
     DiscountFunder,
@@ -79,7 +80,7 @@ from app.parsers.zomato.tables import (
 
 __all__ = ["KNOWN_FINGERPRINTS", "PARSER_VERSION", "ROUND_OFF_LABEL", "ZomatoInvoiceParser"]
 
-PARSER_VERSION = "zomato-invoice-2.3.2"
+PARSER_VERSION = "zomato-invoice-2.4.0"
 
 # Layouts accepted without review: anchors + PDF producer + page sizes, so no personal data by
 # construction (see fingerprint.py). The real fingerprint is derived from 5 real samples (all
@@ -95,8 +96,6 @@ KNOWN_FINGERPRINTS: frozenset[str] = frozenset(
     }
 )
 
-# The value of a labelled header field, "Restaurant Name: <value>": the colon is required.
-_FIELD_VALUE = r"\s*:\s*(?P<value>.+)"
 # "Masala Dosa (Large)": the bracketed tail of an item name is its variant.
 _VARIANT = re.compile(r"(?P<name>.+?)\s*\((?P<variant>[^()]+)\)")
 # ``label_raw`` of the derived round-off charge; nothing like it is printed on the invoice.
@@ -148,7 +147,11 @@ class ZomatoInvoiceParser:
         )
         # The table readers mark a table unreadable whenever one of its lines could not be
         # placed, so "readable" is exactly "every table line placed" (see tables.py).
-        return ParserResult(invoice, all_table_lines_placed=reading.tables_readable)
+        return ParserResult(
+            invoice,
+            all_table_lines_placed=reading.tables_readable,
+            suspect_wrapped_names=reading.suspect_wrapped_names,
+        )
 
     def redaction_labels(self) -> RedactionLabels:
         return labels.REDACTION_LABELS
@@ -259,6 +262,7 @@ class _Reading:
     missing_field: bool
     arithmetic_ok: bool
     tables_readable: bool  # every line of every table was placed in a row
+    suspect_wrapped_names: bool  # an item name joined a line that is no dish name
 
     def reasons(
         self, *, redaction_verified: bool, header_fields_readable: bool
@@ -327,6 +331,7 @@ def _read(parts: _Parts) -> _Reading:
         ),
         arithmetic_ok=arithmetic_ok,
         tables_readable=tables_readable,
+        suspect_wrapped_names=any(row.suspect_wrapped for row in merchant_table.items),
     )
 
 
@@ -408,12 +413,11 @@ def _settled_amounts_match(
 
 
 def _field(lines: Sequence[Line], label: str) -> str | None:
-    """The value after ``label:`` on the first line starting with it (any case)."""
-    pattern = re.compile(re.escape(label) + _FIELD_VALUE, re.IGNORECASE)
+    """The value after ``label:`` on the first line that has one (any case)."""
     for line in lines:
-        match = pattern.fullmatch(line.text.strip())
-        if match is not None:
-            return match["value"].strip()
+        value = labelled_value(line.text, label)
+        if value:
+            return value
     return None
 
 

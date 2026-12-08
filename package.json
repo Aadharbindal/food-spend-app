@@ -1,10 +1,17 @@
 {
   "name": "food-spend-app",
   "private": true,
-  "description": "Repo-level tooling only (git hooks, commit linting). No runtime dependencies.",
+  "description": "Repo-level tooling only (git hooks, commit linting, local Supabase CLI). No runtime dependencies.",
   "devDependencies": {
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
-    "lefthook": "^2.3.1"
+    "lefthook": "^2.3.1",
+    "supabase": "3.5.0"
+  },
+  "scripts": {
+    "db:start": "supabase start",
+    "db:stop": "supabase stop",
+    "db:reset": "supabase db reset",
+    "db:test": "supabase test db"
   }
 }

@@ -31,6 +31,7 @@ from app.parsers.document import Line
 from app.parsers.models import TaxComponent
 from app.parsers.money import parse_money_or_none
 from app.parsers.zomato import labels
+from app.parsers.zomato.dish_name import looks_like_dish_name
 
 __all__ = [
     "ItemRow",
@@ -88,6 +89,9 @@ class ItemRow(TaxedRow):
     """An item row: a taxed row with its printed quantity (a whole number, at least 1)."""
 
     quantity: Decimal
+    wrapped: bool  # the name was built from more than one printed line
+    # A continuation line does not look like part of a dish name (see ``dish_name``).
+    suspect_wrapped: bool
 
 
 @dataclass(frozen=True)
@@ -251,7 +255,10 @@ def _read_item(
     if row is None:
         return None, False
     printed = {field.name: getattr(row, field.name) for field in fields(TaxedRow)}
-    return ItemRow(**printed, quantity=quantity), len(aligned) == len(continuations)
+    placed = len(aligned) == len(continuations)
+    suspect = not all(looks_like_dish_name(split.text) for split in aligned)
+    item = ItemRow(**printed, quantity=quantity, wrapped=bool(aligned), suspect_wrapped=suspect)
+    return item, placed
 
 
 def _centred(number_line: _Split, row_lines: Sequence[_Split]) -> bool:

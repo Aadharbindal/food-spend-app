@@ -35,8 +35,9 @@ from app.parsers.registry import default_registry
 
 __all__ = ["MAX_EXTRACTED_CHARS", "limit_memory", "main", "outcome_for_pdf"]
 
-# A dense 10-page invoice holds roughly 50,000 characters; 2,000,000 leaves 40x headroom
-# while keeping the JSON on stdout (words carry geometry) to tens of megabytes at most.
+# Bounds the characters of text extracted across all pages of one PDF. 2,000,000 is about 400
+# dense pages, far above a 10-page invoice, while keeping the JSON on stdout (words carry
+# geometry) to tens of megabytes at most. A PDF that exceeds it yields ``pdf_unprocessable``.
 MAX_EXTRACTED_CHARS = 2_000_000
 
 _BYTES_PER_MB = 1024 * 1024

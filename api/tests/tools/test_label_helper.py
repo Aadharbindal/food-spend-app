@@ -16,7 +16,7 @@ from app.parsers.models import (
     Platform,
     ReviewReason,
 )
-from app.parsers.pipeline import ErrorCode, ParseOutcome
+from app.parsers.pipeline import ErrorCode, ParseOutcome, SnapshotStatus
 from app.parsers.timeutil import IST, Precision
 from app.tools import label_helper
 from app.tools.expected import ExpectedInvoice, expected_path
@@ -64,7 +64,10 @@ def stub_parse(monkeypatch: pytest.MonkeyPatch, outcome: ParseOutcome) -> None:
 
 
 def test_prefill_writes_schema_version(pdf_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    stub_parse(monkeypatch, ParseOutcome.from_invoice(make_invoice(), None))
+    stub_parse(
+        monkeypatch,
+        ParseOutcome.from_invoice(make_invoice(), None, SnapshotStatus.SKIPPED_UNPLACED_LINE),
+    )
     written = label_helper.prefill(pdf_path)
     assert written == expected_path(pdf_path)
     data = json.loads(written.read_text(encoding="utf-8"))
@@ -78,7 +81,10 @@ def test_prefill_writes_schema_version(pdf_path: Path, monkeypatch: pytest.Monke
 def test_prefill_never_overwrites(pdf_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     existing = expected_path(pdf_path)
     existing.write_bytes(b'{"hand": "checked"}\n')
-    stub_parse(monkeypatch, ParseOutcome.from_invoice(make_invoice(), None))
+    stub_parse(
+        monkeypatch,
+        ParseOutcome.from_invoice(make_invoice(), None, SnapshotStatus.SKIPPED_UNPLACED_LINE),
+    )
     with pytest.raises(FileExistsError):
         label_helper.prefill(pdf_path)
     assert existing.read_bytes() == b'{"hand": "checked"}\n'
@@ -97,7 +103,10 @@ def test_main_prefills_folder_and_skips_existing(
     for name in ("a", "b"):
         (tmp_path / f"{name}.pdf").write_bytes(build_simple_pdf([name]))
     (tmp_path / "a.expected.json").write_text("{}", encoding="utf-8")
-    stub_parse(monkeypatch, ParseOutcome.from_invoice(make_invoice(), None))
+    stub_parse(
+        monkeypatch,
+        ParseOutcome.from_invoice(make_invoice(), None, SnapshotStatus.SKIPPED_UNPLACED_LINE),
+    )
     assert label_helper.main([str(tmp_path)]) == 0
     assert (tmp_path / "b.expected.json").exists()
     assert (tmp_path / "a.expected.json").read_text(encoding="utf-8") == "{}"
@@ -125,7 +134,10 @@ def test_main_finds_pdfs_in_platform_subfolders(
     subfolder = tmp_path / "zomato"
     subfolder.mkdir()
     (subfolder / "a.pdf").write_bytes(build_simple_pdf(["a"]))
-    stub_parse(monkeypatch, ParseOutcome.from_invoice(make_invoice(), None))
+    stub_parse(
+        monkeypatch,
+        ParseOutcome.from_invoice(make_invoice(), None, SnapshotStatus.SKIPPED_UNPLACED_LINE),
+    )
     assert label_helper.main([str(tmp_path)]) == 0
     assert (subfolder / "a.expected.json").exists()
     assert "written 1, skipped 0, failed 0" in capsys.readouterr().out
@@ -137,7 +149,9 @@ def test_prefill_leaves_new_fingerprint_out_of_the_golden(
     """Whether a layout is new depends on the parser, not the document, and the comparison
     ignores it, so a pre-filled golden must not hold it either."""
     flagged = make_invoice().model_copy(update={"review_reasons": [ReviewReason.NEW_FINGERPRINT]})
-    stub_parse(monkeypatch, ParseOutcome.from_invoice(flagged, None))
+    stub_parse(
+        monkeypatch, ParseOutcome.from_invoice(flagged, None, SnapshotStatus.SKIPPED_UNPLACED_LINE)
+    )
     data = json.loads(label_helper.prefill(pdf_path).read_text(encoding="utf-8"))
     assert data["review_reasons"] == []
 

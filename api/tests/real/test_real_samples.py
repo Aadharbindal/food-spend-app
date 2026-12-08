@@ -3,8 +3,8 @@
 Each PDF (searched recursively, e.g. ``samples/invoices/zomato/``) needs a hand-checked golden
 ``<name>.expected.json`` next to it, written from the printed numbers and never from parser
 output. Every sample must parse with status ``parsed`` (its layout fingerprint is known, so no
-review reason at all), match its golden field by field, keep a snapshot, and re-parse from that
-snapshot to the identical invoice.
+review reason at all), match its golden field by field, and keep a snapshot that re-parses to the
+identical invoice. A snapshot skipped only for a wrapped item name is accepted (design 7.5).
 
 The PDFs are never copied into ``tests/``, and neither their content nor their file names are
 printed: test ids are sample numbers, and a mismatch names only the differing fields. With no
@@ -18,7 +18,8 @@ from tests.golden import load_expected
 from tests.zomato_regions import Region, allow_listed, regions
 
 from app.parsers.document import ExtractedDocument, Line, load_document
-from app.parsers.pipeline import ParseOutcome, parse_document
+from app.parsers.pipeline import ParseOutcome, SnapshotStatus, parse_document
+from app.parsers.redaction import redact_document
 from app.parsers.registry import default_registry
 from app.parsers.sandbox import parse_pdf_sandboxed
 from app.parsers.words import significant_words
@@ -49,9 +50,11 @@ def sample_failures(pdf: Path) -> list[str]:
 
 
 def snapshot_failures(outcome: ParseOutcome) -> list[str]:
-    """A real sample must keep its snapshot, and re-parsing it must give the same invoice."""
+    """A real sample must keep its snapshot (unless a wrapped item name skips it), and
+    re-parsing it must give the same invoice."""
     if outcome.snapshot is None:
-        return ["no snapshot"]
+        skipped_for_wrapped_name = outcome.snapshot_status is SnapshotStatus.SKIPPED_WRAPPED_NAME
+        return [] if skipped_for_wrapped_name else ["no snapshot"]
     reparsed = parse_document(outcome.snapshot, default_registry())
     return [] if reparsed.invoice == outcome.invoice else ["snapshot re-parse differs"]
 
@@ -157,17 +160,22 @@ def test_real_samples_leak_no_customer_data() -> None:
     failures: dict[str, str] = {}
     for index, pdf in enumerate(SAMPLES, start=1):
         outcome = parse_pdf_sandboxed(pdf.read_bytes())
-        tokens = personal_tokens(load_document(pdf.read_bytes()))
+        document = load_document(pdf.read_bytes())
+        tokens = personal_tokens(document)
         # The merchant state is derived from the restaurant's own GSTIN code; it may name the
         # same state as the customer's place of supply without coming from it.
         merchant = outcome.invoice.merchant if outcome.invoice else None
         tokens -= significant_words(merchant.state or "") if merchant else set()
-        stored = outcome_texts(outcome)
+        # The redacted document is checked even when its snapshot was skipped.
+        stored = (
+            outcome_texts(outcome) + redact_document(document, labels.REDACTION_LABELS).to_json()
+        )
         # Compared word by word with the same tokeniser, so a Devanagari word is matched whole.
         leaked = tokens & significant_words(stored)
         order_id = outcome.invoice.external_order_id if outcome.invoice else ""
         snapshot_text = outcome.snapshot.text if outcome.snapshot else ""
-        kept_order = bool(order_id) and order_id in snapshot_text
+        # A skipped snapshot has no order ID to keep; its outcome is still checked for leaks.
+        kept_order = outcome.snapshot is None or (bool(order_id) and order_id in snapshot_text)
         if not tokens or leaked or not kept_order:
             failures[f"sample-{index}"] = (
                 f"tokens={len(tokens)} leaked={len(leaked)} order_id_kept={kept_order}"

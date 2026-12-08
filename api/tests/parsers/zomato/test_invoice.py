@@ -44,6 +44,7 @@ from app.parsers.zomato.invoice import PARSER_VERSION, ZomatoInvoiceParser
 
 FIXTURES = sorted(SPECS)
 PARSER = ZomatoInvoiceParser()
+WRAPPED_NAMES = "zomato_wrapped_names"
 MISSING = [ReviewReason.MISSING_FIELD]
 MISMATCH = [ReviewReason.ARITHMETIC_MISMATCH]
 
@@ -106,9 +107,9 @@ def test_parser_metadata(name: str) -> None:
 
 @pytest.mark.parametrize("name", FIXTURES)
 def test_no_customer_pii_anywhere(name: str) -> None:
-    outcome = outcome_of(name)
-    assert outcome.snapshot is not None
-    dumped = outcome.model_dump_json()
+    """Checks the outcome and the redacted document, which is the snapshot even for a fixture
+    whose snapshot is skipped."""
+    dumped = outcome_of(name).model_dump_json() + redacted(name).to_json()
     for marker in FAKE_PII_MARKERS:
         assert marker not in dumped
 
@@ -119,6 +120,28 @@ def test_snapshot_reparse_identical(name: str) -> None:
     assert outcome.snapshot is not None
     snapshot = ExtractedDocument.from_json(outcome.snapshot.to_json())
     assert parse_document(snapshot, default_registry()).invoice == outcome.invoice
+
+
+V1_SNAPSHOT = Path(__file__).parents[2] / "fixtures" / "snapshots" / "v1_zomato_single_item.json"
+
+
+def redacted(name: str) -> ExtractedDocument:
+    return redact_document(extracted(name), labels.REDACTION_LABELS)
+
+
+def test_v1_snapshot_fixture_reparses_to_the_same_invoice() -> None:
+    """The committed v1 file must stay loadable: it is what stored snapshots look like."""
+    stored = ExtractedDocument.from_json(V1_SNAPSHOT.read_text(encoding="utf-8"))
+    expected = PARSER.parse(redacted("zomato_single_item")).invoice
+    assert PARSER.parse(stored).invoice.model_dump() == expected.model_dump()
+
+
+@pytest.mark.parametrize("name", FIXTURES)
+def test_snapshot_json_round_trip_does_not_change_the_invoice(name: str) -> None:
+    """Rounding coordinates to 2 decimals must not move any parse result."""
+    snapshot = redacted(name)
+    stored = ExtractedDocument.from_json(snapshot.to_json())
+    assert PARSER.parse(stored).invoice.model_dump() == PARSER.parse(snapshot).invoice.model_dump()
 
 
 # --- What the fixtures exercise ---------------------------------------------------------------
@@ -400,6 +423,34 @@ def invoice_after(name: str, edit: LineEdit) -> ParsedInvoice:
 SINGLE = "zomato_single_item"
 PACKAGING = "zomato_packaging_charge"
 SETTLED = "Amount of"
+
+
+def rewrite_line(old: str, new: str) -> LineEdit:
+    """Replace the whole line ``old`` with ``new`` at the same place."""
+
+    def edit(_page: int, lines: list[Line]) -> list[Line]:
+        return [
+            make_line(new, line.top, line.words[0].x0) if line.text == old else line
+            for line in lines
+        ]
+
+    return edit
+
+
+@pytest.mark.parametrize("name", FIXTURES)
+def test_fixture_names_never_look_suspect(name: str) -> None:
+    """Even the wrapped-names fixture: its continuation lines read like dish names."""
+    assert PARSER.parse(extracted(name)).suspect_wrapped_names is False
+    assert outcome_of(name).snapshot_status == "stored"
+
+
+def test_wrapped_name_with_an_instruction_like_continuation_skips_the_snapshot() -> None:
+    edit = rewrite_line("Biryani Family Pack", "please ring bell")
+    outcome = outcome_after(WRAPPED_NAMES, edit)
+    assert PARSER.parse(edit_lines(WRAPPED_NAMES, edit)).suspect_wrapped_names is True
+    assert outcome.status == "parsed"  # no review reason for this alone
+    assert outcome.snapshot is None
+    assert outcome.snapshot_status == "skipped_wrapped_name"
 
 
 @pytest.mark.parametrize(
@@ -810,8 +861,7 @@ def test_customer_state_line_is_reduced_to_its_label() -> None:
 
 @pytest.mark.parametrize("name", FIXTURES)
 def test_snapshot_holds_only_allow_listed_lines_outside_the_tables(name: str) -> None:
-    snapshot = outcome_of(name).snapshot
-    assert snapshot is not None
+    snapshot = redacted(name)
     for page in snapshot.pages:
         for line, region in zip(page.lines, regions(page), strict=True):
             if region is not Region.TABLE:
@@ -1304,9 +1354,7 @@ def test_fixtures_print_and_keep_every_footer_line_of_the_real_layout() -> None:
     patterns = (*labels.FOOTER_LINE_PATTERNS, *labels.FIXED_FOOTER_LINE_PATTERNS)
     kept: set[str] = set()
     for name in FIXTURES:
-        snapshot = outcome_of(name).snapshot
-        assert snapshot is not None
-        for page in snapshot.pages:
+        for page in redacted(name).pages:
             for line, region in zip(page.lines, regions(page), strict=True):
                 if region is Region.FOOTER:
                     kept |= {p.pattern for p in patterns if p.fullmatch(line.text)}

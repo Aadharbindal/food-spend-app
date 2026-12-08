@@ -5,7 +5,7 @@ from pathlib import Path
 from app.parsers.pipeline import ErrorCode
 from app.parsers.sandbox import DEFAULT_LIMITS
 
-__all__ = ["find_pdfs", "read_pdf"]
+__all__ = ["find_pdfs", "read_pdf", "relative_name"]
 
 
 def find_pdfs(folder: Path) -> list[Path]:
@@ -16,6 +16,14 @@ def find_pdfs(folder: Path) -> list[Path]:
     return sorted(
         path for path in folder.rglob("*") if path.suffix.lower() == ".pdf" and path.is_file()
     )
+
+
+def relative_name(pdf: Path, folder: Path) -> str:
+    """The file's name for reports: POSIX path relative to ``folder``, without the ``.pdf``.
+
+    A bare stem is ambiguous when two subfolders hold a file of the same name.
+    """
+    return pdf.relative_to(folder).with_suffix("").as_posix()
 
 
 def read_pdf(path: Path, max_bytes: int = DEFAULT_LIMITS.max_bytes) -> bytes | ErrorCode:

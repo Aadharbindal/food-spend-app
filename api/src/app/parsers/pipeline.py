@@ -17,7 +17,7 @@ from app.parsers.redaction import RedactionLabels, redact_document, redaction_ve
 from app.parsers.registry import ParserRegistry
 from app.parsers.validation import compute_confidence
 
-__all__ = ["ErrorCode", "OutcomeStatus", "ParseOutcome", "parse_document"]
+__all__ = ["ErrorCode", "OutcomeStatus", "ParseOutcome", "SnapshotStatus", "parse_document"]
 
 OutcomeStatus = Literal["parsed", "needs_review", "failed"]
 
@@ -34,10 +34,21 @@ class ErrorCode(StrEnum):
     TOO_MANY_PAGES = "too_many_pages"
 
 
+class SnapshotStatus(StrEnum):
+    """Whether the redacted snapshot was kept, and if not, why. The strings are copied into a
+    database enum, so they are part of the public contract."""
+
+    STORED = "stored"
+    SKIPPED_UNVERIFIED_REDACTION = "skipped_unverified_redaction"
+    SKIPPED_UNPLACED_LINE = "skipped_unplaced_line"
+    SKIPPED_WRAPPED_NAME = "skipped_wrapped_name"
+
+
 class ParseOutcome(BaseModel):
     """Result of parsing one PDF; it is also the JSON the sandbox worker prints.
 
     ``snapshot`` is the *redacted* document, kept so the order can be re-parsed later.
+    ``snapshot_status`` says why there is no snapshot; it is ``None`` only for a failed outcome.
     The validator rejects contradictory outcomes, because the parent process loads this
     model from the child's untrusted stdout.
     """
@@ -47,29 +58,50 @@ class ParseOutcome(BaseModel):
     status: OutcomeStatus
     invoice: ParsedInvoice | None
     snapshot: ExtractedDocument | None
+    snapshot_status: SnapshotStatus | None
     error_code: ErrorCode | None
 
     @classmethod
     def failed(cls, error_code: ErrorCode) -> ParseOutcome:
-        return cls(status="failed", invoice=None, snapshot=None, error_code=error_code)
+        return cls(
+            status="failed",
+            invoice=None,
+            snapshot=None,
+            snapshot_status=None,
+            error_code=error_code,
+        )
 
     @classmethod
     def from_invoice(
-        cls, invoice: ParsedInvoice, snapshot: ExtractedDocument | None
+        cls,
+        invoice: ParsedInvoice,
+        snapshot: ExtractedDocument | None,
+        snapshot_status: SnapshotStatus,
     ) -> ParseOutcome:
         status: OutcomeStatus = "needs_review" if invoice.review_reasons else "parsed"
-        return cls(status=status, invoice=invoice, snapshot=snapshot, error_code=None)
+        return cls(
+            status=status,
+            invoice=invoice,
+            snapshot=snapshot,
+            snapshot_status=snapshot_status,
+            error_code=None,
+        )
 
     @model_validator(mode="after")
     def _check_consistent(self) -> Self:
         if self.status == "failed":
             consistent = (
-                self.error_code is not None and self.invoice is None and self.snapshot is None
+                self.error_code is not None
+                and self.invoice is None
+                and self.snapshot is None
+                and self.snapshot_status is None
             )
         else:
             consistent = (
                 self.error_code is None
                 and self.invoice is not None
+                and self.snapshot_status is not None
+                and (self.snapshot is not None) == (self.snapshot_status is SnapshotStatus.STORED)
                 and (self.status == "needs_review") == bool(self.invoice.review_reasons)
             )
         if not consistent:
@@ -80,8 +112,9 @@ class ParseOutcome(BaseModel):
 def parse_document(doc: ExtractedDocument, registry: ParserRegistry) -> ParseOutcome:
     """Pick a parser, parse, flag unknown layouts for review and attach the snapshot.
 
-    No snapshot is attached when the parser left a table line unplaced (see ``ParserResult``)
-    or when redaction cannot be verified (see ``_redacted_snapshot``).
+    No snapshot is attached when the parser left a table line unplaced or joined an item name
+    from several lines (see ``ParserResult``), or when redaction cannot be verified (see
+    ``_redacted_snapshot``). ``snapshot_status`` names the first of these reasons that holds.
     """
     selected = registry.select(doc)
     if selected is None:
@@ -92,12 +125,14 @@ def parse_document(doc: ExtractedDocument, registry: ParserRegistry) -> ParseOut
     except UnsupportedDocKind:
         return ParseOutcome.failed(ErrorCode.UNSUPPORTED_INVOICE_TYPE)
     invoice = _flag_new_fingerprint(result.invoice, parser.known_fingerprints)
-    snapshot = (
-        _redacted_snapshot(doc, parser.redaction_labels())
-        if result.all_table_lines_placed
-        else None
-    )
-    return ParseOutcome.from_invoice(invoice, snapshot)
+    if not result.all_table_lines_placed:
+        return ParseOutcome.from_invoice(invoice, None, SnapshotStatus.SKIPPED_UNPLACED_LINE)
+    if result.suspect_wrapped_names:
+        return ParseOutcome.from_invoice(invoice, None, SnapshotStatus.SKIPPED_WRAPPED_NAME)
+    snapshot = _redacted_snapshot(doc, parser.redaction_labels())
+    if snapshot is None:
+        return ParseOutcome.from_invoice(invoice, None, SnapshotStatus.SKIPPED_UNVERIFIED_REDACTION)
+    return ParseOutcome.from_invoice(invoice, snapshot, SnapshotStatus.STORED)
 
 
 def _flag_new_fingerprint(invoice: ParsedInvoice, known: frozenset[str]) -> ParsedInvoice:

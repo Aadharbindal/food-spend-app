@@ -20,16 +20,17 @@ import csv
 import hashlib
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NoReturn
 
 import typer
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from app.parsers.models import ParsedInvoice
 from app.parsers.money import format_paise
-from app.parsers.pipeline import ErrorCode, ParseOutcome
+from app.parsers.pipeline import ErrorCode, ParseOutcome, SnapshotStatus
 from app.parsers.sandbox import parse_pdf_sandboxed
-from app.tools.pdf_files import find_pdfs, read_pdf
+from app.tools.console import console_name
+from app.tools.pdf_files import find_pdfs, read_pdf, relative_name
 
 __all__ = ["app", "main", "rupees", "safe_cell"]
 
@@ -40,13 +41,14 @@ app = typer.Typer(add_completion=False, help="Parse a folder of invoice PDFs int
 
 
 class FileReport(BaseModel):
-    """What happened to one PDF. ``file`` is the file name without its extension."""
+    """What happened to one PDF. ``file`` is its path in the folder, without the ``.pdf``."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     file: str
     sha256: str | None  # None when the file was not read (too large, or unreadable)
     status: ReportStatus
+    snapshot_status: SnapshotStatus | None  # None for a failed or duplicate file
     error_code: ErrorCode | None
     duplicate_of: str | None
     invoice: ParsedInvoice | None
@@ -55,22 +57,23 @@ class FileReport(BaseModel):
 # --- parsing ----------------------------------------------------------------------------------
 
 
-def build_reports(pdfs: list[Path]) -> list[FileReport]:
+def build_reports(pdfs: list[Path], folder: Path) -> list[FileReport]:
     """Parse each PDF once. A file whose bytes were already seen is reported as a duplicate of
     the first without being parsed again (a slow PDF would otherwise cost its timeout twice)."""
     first_with_hash: dict[str, str] = {}
     reports: list[FileReport] = []
     for pdf in pdfs:
+        name = relative_name(pdf, folder)
         data = read_pdf(pdf)
         if isinstance(data, ErrorCode):  # too large or unreadable: not hashed, not parsed
-            reports.append(_report(pdf.stem, None, ParseOutcome.failed(data)))
+            reports.append(_report(name, None, ParseOutcome.failed(data)))
             continue
         digest = hashlib.sha256(data).hexdigest()
         if digest in first_with_hash:
-            reports.append(_duplicate_report(pdf.stem, digest, first_with_hash[digest]))
+            reports.append(_duplicate_report(name, digest, first_with_hash[digest]))
             continue
-        first_with_hash[digest] = pdf.stem
-        reports.append(_report(pdf.stem, digest, parse_pdf_sandboxed(data)))
+        first_with_hash[digest] = name
+        reports.append(_report(name, digest, parse_pdf_sandboxed(data)))
     return reports
 
 
@@ -79,6 +82,7 @@ def _report(file: str, digest: str | None, outcome: ParseOutcome) -> FileReport:
         file=file,
         sha256=digest,
         status=outcome.status,
+        snapshot_status=outcome.snapshot_status,
         error_code=outcome.error_code,
         duplicate_of=None,
         invoice=outcome.invoice,
@@ -90,6 +94,7 @@ def _duplicate_report(file: str, digest: str, original: str) -> FileReport:
         file=file,
         sha256=digest,
         status="duplicate",
+        snapshot_status=None,
         error_code=None,
         duplicate_of=original,
         invoice=None,
@@ -116,6 +121,7 @@ CSV_COLUMNS: tuple[str, ...] = (
     "file",
     "row_type",  # item | charge | file (a failed or duplicate file, or an invoice without rows)
     "status",
+    "snapshot_status",  # stored | skipped_*; empty for a failed or duplicate file
     "error_code",
     "duplicate_of",
     "review_reasons",
@@ -143,6 +149,7 @@ def csv_rows(report: FileReport) -> Iterator[dict[str, str]]:
     common = {
         "file": safe_cell(report.file),
         "status": report.status,
+        "snapshot_status": report.snapshot_status or "",
         "error_code": report.error_code or "",
         "duplicate_of": safe_cell(report.duplicate_of),
     }
@@ -181,6 +188,31 @@ def csv_rows(report: FileReport) -> Iterator[dict[str, str]]:
         yield {**common, "row_type": "file"}
 
 
+def check_out_writable(out: Path) -> None:
+    """Exit 2 now if the report cannot be written, instead of crashing after the whole run.
+
+    The file is really opened for appending (``os.access`` is unreliable on Windows), which
+    leaves an existing report untouched; a file created only for the probe is removed again.
+    """
+    if not out.parent.is_dir():
+        _cannot_write(f"{out.parent} is not a folder")
+    if out.is_dir():
+        _cannot_write(f"{out} is a folder")
+    existed = out.exists()
+    try:
+        with out.open("ab"):
+            pass
+    except OSError:
+        _cannot_write(f"{out} is not writable")
+    if not existed:
+        out.unlink()
+
+
+def _cannot_write(reason: str) -> NoReturn:
+    typer.echo(f"cannot write the report: {reason}", err=True)
+    raise typer.Exit(NOT_FOUND_EXIT_CODE)
+
+
 def write_report(reports: list[FileReport], out: Path) -> None:
     if out.suffix.lower() == ".json":
         payload = TypeAdapter(list[FileReport]).dump_json(reports, indent=2)
@@ -193,15 +225,10 @@ def write_report(reports: list[FileReport], out: Path) -> None:
             writer.writerows(csv_rows(report))
 
 
-def _console_name(name: str) -> str:
-    """A file name safe to print: non-ASCII and control characters are escaped."""
-    return ascii(name)[1:-1]
-
-
 def summary_lines(reports: list[FileReport]) -> list[str]:
     """A short table (file, status, detail) and the totals; no customer data in it."""
-    width = max(len(_console_name(report.file)) for report in reports)
-    lines = [f"{_console_name(r.file):<{width}}  {r.status:<12}  {_detail(r)}" for r in reports]
+    width = max(len(console_name(report.file)) for report in reports)
+    lines = [f"{console_name(r.file):<{width}}  {r.status:<12}  {_detail(r)}" for r in reports]
     counts = {
         status: sum(report.status == status for report in reports)
         for status in ("parsed", "needs_review", "failed", "duplicate")
@@ -212,11 +239,12 @@ def summary_lines(reports: list[FileReport]) -> list[str]:
 
 def _detail(report: FileReport) -> str:
     if report.duplicate_of is not None:
-        return f"duplicate_of={_console_name(report.duplicate_of)}"
+        return f"duplicate_of={console_name(report.duplicate_of)}"
     if report.error_code is not None:
         return report.error_code
     invoice = report.invoice
-    assert invoice is not None  # a parsed or needs_review outcome always has its invoice  # noqa: S101
+    if invoice is None:  # a parsed or needs_review outcome always has its invoice
+        raise RuntimeError(f"report for {console_name(report.file)} has no invoice")
     reasons = f" [{', '.join(invoice.review_reasons)}]" if invoice.review_reasons else ""
     return (
         f"order {invoice.external_order_id or '?'}, {len(invoice.items)} items, "
@@ -235,17 +263,22 @@ def parse_folder(
         typer.Option("--out", help="Write a report: .json (full invoices) or .csv (rows)."),
     ] = None,
 ) -> None:
-    """Parse every PDF in FOLDER. Exit 0 even if some files fail; exit 2 if FOLDER is missing."""
+    """Parse every PDF in FOLDER. Exit 0 even if some files fail.
+
+    Exit 2 if FOLDER is missing or the --out folder cannot be written.
+    """
     if out is not None and out.suffix.lower() not in (".json", ".csv"):
         raise typer.BadParameter("must end in .json or .csv", param_hint="--out")
     if not folder.is_dir():
         typer.echo(f"not a folder: {folder}", err=True)
         raise typer.Exit(NOT_FOUND_EXIT_CODE)
+    if out is not None:
+        check_out_writable(out)
     pdfs = find_pdfs(folder)
     if not pdfs:
         typer.echo("no PDF files found")
         return
-    reports = build_reports(pdfs)
+    reports = build_reports(pdfs, folder)
     for line in summary_lines(reports):
         typer.echo(line)
     if out is not None:

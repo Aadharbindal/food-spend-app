@@ -9,6 +9,7 @@ from enum import Enum, auto
 from functools import cache
 
 from app.parsers.document import ExtractedDocument, Line, Page, Word
+from app.parsers.labelled import labelled_value
 from app.parsers.money import PRINTED_AMOUNT_WITH_PAISE
 from app.parsers.words import significant_words
 
@@ -174,7 +175,7 @@ def _redact_line(
         if closed_by is None:
             return None, True
         return _stub_line(line, closed_by), False
-    opened_by = _matching_prefix(line, labels.block_start_labels)
+    opened_by = _opening_label(line, labels)
     if opened_by is not None:
         return _stub_line(line, opened_by), True
     if _matches_drop_pattern(line, labels):
@@ -260,11 +261,11 @@ def _allowed_header_line(
     for field in allow.header_fields:
         if text.casefold() == field.label.casefold():
             return line  # a stub from an earlier redaction
-        match = re.match(re.escape(field.label) + r"\.?\s*:\s*(?P<value>.*)", text, re.IGNORECASE)
-        if match is not None:
-            fits = field.value.fullmatch(match["value"]) and not _two_columns(line, allow)
+        value = labelled_value(text, field.label)
+        if value is not None:
+            fits = field.value.fullmatch(value) and not _two_columns(line, allow)
             if fits and field.free_text:
-                fits = not significant_words(match["value"]) & context.customer_words and not (
+                fits = not significant_words(value) & context.customer_words and not (
                     _continues(context.next_line, allow, labels)
                 )
             return line if fits else _stub_line(line, field.label)
@@ -282,16 +283,9 @@ def _continues(next_line: Line | None, allow: AllowList, labels: RedactionLabels
     text = next_line.text.strip()
     labelled = (*(field.label for field in allow.header_fields), *allow.known_header_labels)
     known = any(pattern.fullmatch(text) for pattern in allow.header_lines) or any(
-        _starts_with_label(text, label) for label in labelled
+        labelled_value(text, label) is not None for label in labelled
     )
     return not known and not _opens_block(next_line, labels)
-
-
-def _starts_with_label(text: str, label: str) -> bool:
-    """Whether ``text`` is ``<label>: ...`` or the bare label (a stub), in any case, with an
-    optional ``.`` after the label. "Owner Kitchen: ..." does not start with the label
-    "Owner": a continuation may begin with a label's first word."""
-    return re.match(re.escape(label) + r"\.?\s*(?::|$)", text, re.IGNORECASE) is not None
 
 
 def _allowed_footer_line(line: Line, allow: AllowList) -> bool:
@@ -328,7 +322,21 @@ def _customer_name_words(doc: ExtractedDocument, allow: AllowList | None) -> fro
 
 
 def _opens_block(line: Line, labels: RedactionLabels) -> bool:
-    return _matching_prefix(line, labels.block_start_labels) is not None
+    return _opening_label(line, labels) is not None
+
+
+def _opening_label(line: Line, labels: RedactionLabels) -> str | None:
+    """The block start label the line is, as a whole label: "Delivery Addressing Pvt" does not
+    open a "Delivery Address" block (it would otherwise swallow the lines down to the next end
+    label), while "Delivery Address: ..." and the bare label do."""
+    return next(
+        (
+            label
+            for label in labels.block_start_labels
+            if labelled_value(line.text, label) is not None
+        ),
+        None,
+    )
 
 
 def _matching_prefix(line: Line, prefixes: Sequence[str]) -> str | None:

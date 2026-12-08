@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Migrations are forward-only and immutable once on main: a migration file that exists on main
+# may never be modified, renamed or deleted. New files (status A) are the only allowed change.
+#
+# Base: the merge-base of origin/main and HEAD, i.e. main as this branch last saw it. Diffing
+# against the tip of origin/main instead would flag a migration added to main after this branch
+# was cut as "deleted here". The comparison runs against the working tree, so uncommitted edits
+# to an old migration fail too. --no-renames reports a rename as D + A, so the D fails.
+#
+# CI checks out with fetch-depth 0, so origin/main always exists there; a missing base fails.
+# Locally a missing origin/main (no remote, or never fetched) only warns: CI still enforces it,
+# the same split as the gitleaks section of scripts/check.
+set -euo pipefail
+
+base_ref="origin/main"
+migrations_dir="supabase/migrations"
+
+if ! git rev-parse --verify --quiet "$base_ref^{commit}" >/dev/null; then
+  if [ -n "${CI:-}" ]; then
+    echo "ERROR: $base_ref not found. Check out with fetch-depth: 0 (or fetch main) in CI." >&2
+    exit 1
+  fi
+  echo "WARNING: $base_ref not found locally; migration immutability not checked (run 'git fetch origin main')."
+  exit 0
+fi
+
+if ! base=$(git merge-base "$base_ref" HEAD 2>&1); then
+  echo "ERROR: cannot find a merge-base of $base_ref and HEAD: $base" >&2
+  exit 1
+fi
+
+# Capture first so a failing git diff is not mistaken for "no changes".
+changes=$(git diff --no-renames --name-status "$base" -- "$migrations_dir")
+
+# Any status but A means a file that exists on the base was changed (M, T) or removed (D).
+offending=$(printf '%s\n' "$changes" | awk -F '\t' 'NF && $1 != "A"')
+
+if [ -n "$offending" ]; then
+  echo "ERROR: migrations already on main were changed (base $(git rev-parse --short "$base")):" >&2
+  printf '%s\n' "$offending" | sed 's/^/  /' >&2
+  echo "Migrations are immutable once on main: add a new forward migration instead." >&2
+  exit 1
+fi
+
+echo "migrations immutable: OK (base $(git rev-parse --short "$base"), $(printf '%s\n' "$changes" | awk 'NF' | wc -l | tr -d ' ') new)"

@@ -29,6 +29,7 @@ __all__ = [
     "HEADER_FIELDS",
     "HEADER_LINE_PATTERNS",
     "INSTRUCTION_PATTERNS",
+    "INSTRUCTION_WORDS",
     "INVOICE_DATE_LABEL",
     "INVOICE_NO_LABEL",
     "KNOWN_HEADER_LABELS",
@@ -290,6 +291,49 @@ INSTRUCTION_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"^\s*(phone|mobile|mob\.?|contact|tel\.?|e-?mail)\b", re.IGNORECASE),
     re.compile(_MOBILE_OUTSIDE_ID_LABELS, re.IGNORECASE),
     re.compile(_EMAIL),
+)
+
+# Whole words (any case) that make a name's continuation line look like a customer's
+# instruction rather than part of a dish name; see ``dish_name.looks_like_dish_name``.
+INSTRUCTION_WORDS: tuple[str, ...] = (
+    "please",
+    "pls",
+    "plz",
+    "ring",
+    "bell",
+    "call",
+    "phone",
+    "gate",
+    "floor",
+    "flat",
+    "door",
+    "deliver",
+    "delivery",
+    "address",
+    "landmark",
+    "near",
+    "less",
+    "extra",
+    "spicy",
+    "no",
+    "dont",
+    "don't",
+    "without",
+    "cutlery",
+    "note",
+    "instruction",
+    # Hinglish
+    "kripya",
+    "bajao",
+    "bajana",
+    "ghanti",
+    "darwaza",
+    "darwaze",
+    "rakh",
+    "rakhna",
+    "rakhdo",
+    "bhaiya",
+    "mat",
 )
 
 REDACTION_LABELS = RedactionLabels(

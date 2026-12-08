@@ -4,16 +4,19 @@ import csv
 import hashlib
 import json
 import shutil
+import stat
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 from tests.fixtures.synth.generate import FAKE_PII_MARKERS
 from tests.golden import comparable, load_expected
+from tests.parsers.test_models import make_invoice
 from typer.testing import CliRunner
 
 from app.parsers.models import ParsedInvoice
-from app.parsers.pipeline import ParseOutcome
+from app.parsers.pipeline import ErrorCode, ParseOutcome, SnapshotStatus
 from app.tools import cli
 
 SYNTH = Path(__file__).resolve().parents[1] / "fixtures" / "synth"
@@ -62,7 +65,15 @@ def test_json_output_schema_and_invoice_matches_the_golden(
     mixed_folder: Path, tmp_path: Path
 ) -> None:
     first = run_json(mixed_folder, tmp_path)[0]
-    assert set(first) == {"file", "sha256", "status", "error_code", "invoice", "duplicate_of"}
+    assert set(first) == {
+        "file",
+        "sha256",
+        "status",
+        "snapshot_status",
+        "error_code",
+        "invoice",
+        "duplicate_of",
+    }
     digest = hashlib.sha256((mixed_folder / "a_invoice.pdf").read_bytes()).hexdigest()
     assert first["sha256"] == digest
     invoice = ParsedInvoice.model_validate(first["invoice"])
@@ -100,11 +111,47 @@ def test_csv_has_item_and_charge_rows_with_rupees_from_paise(tmp_path: Path) -> 
     assert {r["amount_rupees"] for r in charges} >= {"-96.00", "3.60", "12.00"}
     assert all(r["file"] == "zomato_single_item" and r["order_id"] == "8000000001" for r in rows)
     assert items[0]["doc_kind"] == "combined"
-    assert items[0]["grand_total_rupees"] == f"{(golden.grand_total or 0) / 100:.2f}"
+    assert items[0]["grand_total_rupees"] == cli.rupees(golden.grand_total)
 
 
-def test_csv_line_total_of_25050_paise_shows_250_50() -> None:
+def test_reports_say_why_a_snapshot_was_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The column and key come from the pipeline; a failed or duplicate file has no status.
+    The wrapped-names fixture keeps its snapshot, so its outcome is stubbed as skipped."""
+    real_parse = cli.parse_pdf_sandboxed
+    skipped = ParseOutcome.from_invoice(make_invoice(), None, SnapshotStatus.SKIPPED_WRAPPED_NAME)
+    wrapped_bytes = (SYNTH / "zomato_wrapped_names.pdf").read_bytes()
+    monkeypatch.setattr(
+        cli,
+        "parse_pdf_sandboxed",
+        lambda data: skipped if data == wrapped_bytes else real_parse(data),
+    )
+    folder = tmp_path / "in"
+    copy_fixture(folder, "zomato_single_item", "a_ok")
+    copy_fixture(folder, "zomato_wrapped_names", "b_wrapped")
+    copy_fixture(folder, "zomato_single_item", "c_copy")
+    json_rows = run_json(folder, tmp_path)
+    assert [(r["file"], r["snapshot_status"]) for r in json_rows] == [
+        ("a_ok", "stored"),
+        ("b_wrapped", "skipped_wrapped_name"),
+        ("c_copy", None),
+    ]
+    out = tmp_path / "report.csv"
+    assert runner.invoke(cli.app, [str(folder), "--out", str(out)]).exit_code == 0
+    csv_rows = read_csv(out)
+    assert {r["file"]: r["snapshot_status"] for r in csv_rows} == {
+        "a_ok": "stored",
+        "b_wrapped": "skipped_wrapped_name",
+        "c_copy": "",
+    }
+    assert cli.CSV_COLUMNS.index("snapshot_status") == cli.CSV_COLUMNS.index("status") + 1
+
+
+def test_rupees_exact() -> None:
+    assert cli.rupees(5) == "0.05"
     assert cli.rupees(25050) == "250.50"
+    assert cli.rupees(-12345) == "-123.45"
     assert cli.rupees(None) == ""
 
 
@@ -134,11 +181,13 @@ def test_csv_text_cannot_start_a_spreadsheet_formula() -> None:
 def test_summary_table_without_out(mixed_folder: Path) -> None:
     result = runner.invoke(cli.app, [str(mixed_folder)])
     assert result.exit_code == 0
-    assert "a_invoice" in result.output
-    assert "duplicate_of=a_invoice" in result.output
-    assert "not_supported_invoice" in result.output
-    assert "1 parsed" in result.output and "1 duplicate" in result.output
-    assert "2 failed" in result.output
+    lines = result.output.splitlines()
+    assert lines[1] == f"{'b_copy_of_invoice':<17}  {'duplicate':<12}  duplicate_of=a_invoice"
+    assert lines[2] == f"{'c_notes':<17}  {'failed':<12}  not_supported_invoice"
+    assert lines[3] == f"{'d_truncated':<17}  {'failed':<12}  pdf_unprocessable"
+    assert lines[0].startswith(f"{'a_invoice':<17}  {'parsed':<12}  order 8000000001, ")
+    assert lines[4] == "4 files: 1 parsed, 0 needs_review, 2 failed, 1 duplicate"
+    assert len(lines) == 5
 
 
 def test_subfolders_are_searched_and_uppercase_extension_is_a_pdf(tmp_path: Path) -> None:
@@ -148,7 +197,9 @@ def test_subfolders_are_searched_and_uppercase_extension_is_a_pdf(tmp_path: Path
     )
     result = runner.invoke(cli.app, [str(folder)])
     assert result.exit_code == 0
-    assert "INVOICE" in result.output and "1 parsed" in result.output
+    lines = result.output.splitlines()
+    assert lines[0].startswith(f"{'zomato/INVOICE':<14}  {'parsed':<12}  order ")
+    assert lines[1] == "1 files: 1 parsed, 0 needs_review, 0 failed, 0 duplicate"
 
 
 def test_empty_folder_exits_0_with_a_note(tmp_path: Path) -> None:
@@ -224,7 +275,80 @@ def test_console_summary_escapes_odd_file_names(tmp_path: Path) -> None:
     folder = tmp_path / "in"
     copy_fixture(folder, "zomato_single_item", "bill \u0915\u0916")
     result = runner.invoke(cli.app, [str(folder)])
-    assert "bill \\u0915\\u0916" in result.output
+    assert result.output.splitlines()[0].startswith("bill \\u0915\\u0916  parsed")
+
+
+def test_same_stem_in_two_subfolders_is_reported_by_relative_path(tmp_path: Path) -> None:
+    folder = tmp_path / "in"
+    copy_fixture(folder / "zomato", "zomato_single_item", "a")
+    copy_fixture(folder / "other", "zomato_single_item", "a")
+    rows = run_json(folder, tmp_path)
+    assert [(r["file"], r["status"], r["duplicate_of"]) for r in rows] == [
+        ("other/a", "parsed", None),
+        ("zomato/a", "duplicate", "other/a"),
+    ]
+    result = runner.invoke(cli.app, [str(folder)])
+    assert "zomato/a" in result.output.splitlines()[1]
+    assert "duplicate_of=other/a" in result.output
+
+
+def test_unwritable_out_parent_fails_before_parsing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "in"
+    copy_fixture(folder, "zomato_single_item")
+    parsed: list[bytes] = []
+
+    def spy(data: bytes) -> ParseOutcome:
+        parsed.append(data)
+        return ParseOutcome.failed(ErrorCode.PDF_UNPROCESSABLE)
+
+    monkeypatch.setattr(cli, "parse_pdf_sandboxed", spy)
+    missing_parent = tmp_path / "no_such_folder"
+    result = runner.invoke(cli.app, [str(folder), "--out", str(missing_parent / "r.json")])
+    assert result.exit_code == 2
+    assert str(missing_parent) in result.output
+    assert parsed == []
+    assert not missing_parent.exists()
+
+
+def _out_is_a_folder(tmp_path: Path) -> Path:
+    out = tmp_path / "r.json"
+    out.mkdir()
+    return out
+
+
+def _out_is_read_only(tmp_path: Path) -> Path:
+    out = tmp_path / "r.json"
+    out.write_text("old report", encoding="utf-8")
+    out.chmod(stat.S_IREAD)
+    return out
+
+
+@pytest.mark.parametrize("make_out", [_out_is_a_folder, _out_is_read_only])
+def test_unwritable_out_file_fails_before_parsing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_out: Callable[[Path], Path]
+) -> None:
+    folder = tmp_path / "in"
+    copy_fixture(folder, "zomato_single_item")
+    out = make_out(tmp_path)
+
+    def must_not_parse(data: bytes) -> ParseOutcome:
+        raise AssertionError("the parser ran before the --out check")
+
+    monkeypatch.setattr(cli, "parse_pdf_sandboxed", must_not_parse)
+    try:
+        result = runner.invoke(cli.app, [str(folder), "--out", str(out)])
+    finally:
+        out.chmod(stat.S_IREAD | stat.S_IWRITE)
+    assert result.exit_code == 2
+    assert str(out) in result.output
+
+
+def test_out_check_leaves_no_file_behind(tmp_path: Path) -> None:
+    out = tmp_path / "r.json"
+    cli.check_out_writable(out)
+    assert not out.exists()
 
 
 def test_a_duplicate_is_not_parsed_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
