@@ -93,8 +93,8 @@ service-role key, via `httpx`, because Postgres cannot reach them.
 ### 7.1 Sub-milestones and their done criteria
 
 **M2a: data foundation** (no API endpoints yet)
-- Local Supabase: `supabase/` with `config.toml` (only the services M2 needs: db, auth,
-  storage, rest, studio, mailpit; realtime, edge runtime, analytics and vector off), Supabase
+- Local Supabase: `supabase/` with `config.jsonc` (CLI 3.5.0; only the services M2 needs: db, auth,
+  storage, rest, studio and the `local_smtp` email testing server (Mailpit); realtime, edge runtime, analytics and vector off), Supabase
   CLI pinned as an npm devDependency (no global install), `npm run db:start` / `db:reset`.
 - Migrations for every table, enum, index, grant and policy in foundation 7.4, plus the tables
   this document adds (7.4 below). `supabase db reset` from zero, then `supabase db diff` empty.

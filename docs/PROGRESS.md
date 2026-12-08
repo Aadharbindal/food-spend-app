@@ -97,7 +97,7 @@ Branch `feat/m2a-data-foundation`. Quality gate (`bash scripts/check`) passes: f
 - Parser hygiene: one shared "label: value" helper, whole-label block starts, ZWJ/ZWNJ as word characters.
 - Sandbox worker starts isolated (`-I`) in an empty temp working directory.
 - Tools cleanup: relative file names, shared console escaping, orphan goldens fail the gate, `--out` checked before parsing.
-- Database: 16 tables with row-level security, `fsa_api` NOLOGIN group role with per-table policies (no BYPASSRLS), default privileges that fail closed, 4 forward-only migrations plus functions, triggers and the private `invoices` bucket. Triggers: append-only `consent_audit`, snapshots only for `stored` invoices, atomic `take_rate_limit`.
+- Database: 16 tables with row-level security, `fsa_api` NOLOGIN group role with per-table policies (no BYPASSRLS), default privileges that fail closed, 6 forward-only migrations (functions, triggers and the private `invoices` bucket included). Triggers: append-only `consent_audit`, snapshots only for `stored` invoices, atomic `take_rate_limit`.
 - pgTAP: 289 tests in `supabase/tests/001`-`004` (grants, RLS, functions and triggers, storage).
 - Gate and CI: database section in `scripts/check`, `scripts/check-migrations-immutable`, CI starts the db, auth and storage services; `api/tests/repo` pins the signed-push check and the enum match with the parser.
 

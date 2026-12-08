@@ -42,7 +42,7 @@ is below. Line numbers are as of the M1 final fix wave and may have moved.
 
 | ID | Where | Recommendation |
 |---|---|---|
-| Spec / pipeline | `parse_document` in `api/src/app/parsers/pipeline.py` | "No snapshot implies needs_review" is not a rule: M2a records the reason in `snapshot_status` instead, and a `skipped_wrapped_name` invoice stays `parsed`. Decide whether the app must surface a skipped snapshot as a review state, and state the answer in the spec. |
+| Spec / pipeline | `parse_document` in `api/src/app/parsers/pipeline.py` | Decided (M2 design 7.4 and 8, foundation A8): "no snapshot implies needs_review" is not a rule. M2a records the reason in `snapshot_status`, and a `skipped_wrapped_name` invoice stays `parsed`. What stays open is only how the app (M3) shows a skipped snapshot to the user. |
 
 ## Operations and tooling hand-offs from M2a
 
@@ -53,3 +53,5 @@ is below. Line numbers are as of the M1 final fix wave and may have moved.
 | Seed on hosted | `supabase/seed.sql`, `supabase db push` | Never run `--include-seed` (or the seed) against a hosted project: the seed creates a login role with a published password. The seed refuses to run unless TLS is off and the JWT secret is the CLI's local default, but do not rely on that guard. |
 | Branch protection | GitHub repository settings (before the first merge) | `scripts/check-migrations-immutable` compares against the merge-base with `origin/main`, so a direct push to `main` cannot be checked. Turn on branch protection on `main` (pull requests required, CI required) so applied migrations stay immutable. |
 | Gate needs Docker | `scripts/check`, `.github/workflows/ci.yml`, lefthook pre-push | The gate now runs the database section (reset, pgTAP, drift diff, immutability) and needs Docker Desktop running; a full run takes about 4 to 5 minutes. CI starts only the db, auth and storage services and is unverified until the first push. The drift diff is scoped to `public,storage,auth`, so role attributes are covered by pgTAP 001 only. |
+| Hosted password policy | `supabase/config.jsonc` (`minimum_password_length` is 6), hosted Auth settings (M4) | Local config keeps the CLI default of 6. Before launch, set the hosted auth minimum password length well above 6, or disable password sign-in if only email OTP is used. |
+| First hosted `db push` | Hosted Supabase project (M4 ops step) | Hosted privileges differ from local. Verify that the migration role (`postgres`) can run `grant authenticated to fsa_api ... with set true`, insert into `storage.buckets`, and revoke USAGE on schema `public` from PUBLIC. Reading the push output is not enough: re-run the grant and bucket checks of pgTAP 001 and 004 against the hosted database. |
