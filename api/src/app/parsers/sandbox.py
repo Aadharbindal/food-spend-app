@@ -23,6 +23,7 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -49,7 +50,6 @@ _CHILD_ENV_ALLOWLIST = frozenset(
     {
         "PATH",  # lets native extension modules find their dependent DLLs / shared libs
         "SYSTEMROOT",  # Windows: required by Python for random numbers and Winsock init
-        "PYTHONPATH",  # only if the deployment relies on it to find the app package
         "TEMP",  # Windows temp dir (tempfile); otherwise it falls back to the cwd
         "TMP",  # Windows temp dir, second choice
         "TMPDIR",  # POSIX temp dir (tempfile)
@@ -104,12 +104,12 @@ def _reject_before_spawn(pdf_bytes: bytes, limits: SandboxLimits) -> ErrorCode |
 
 
 def _worker_command(limits: SandboxLimits) -> list[str]:
-    # -P: do not put the working directory on sys.path (no planted modules);
-    # -s: ignore the user site-packages directory.
+    # -I (isolated mode) implies -E (ignore PYTHON* variables such as PYTHONPATH), -s (no user
+    # site-packages) and -P (no working directory on sys.path), so nothing planted outside the
+    # installed packages can be imported. The app is found because it is installed in the venv.
     return [
         sys.executable,
-        "-P",
-        "-s",
+        "-I",
         "-m",
         "app.parsers.worker",
         "--max-pages",
@@ -128,6 +128,13 @@ def _run_worker(pdf_bytes: bytes, limits: SandboxLimits) -> bytes | None:
     ``max_output_bytes + 1`` bytes are read, so a misbehaving child cannot make the parent
     buffer unbounded output.
     """
+    # The worker runs in a fresh empty directory, so a relative path it opens finds nothing
+    # of ours; the directory is deleted when the parse ends.
+    with tempfile.TemporaryDirectory() as empty_cwd:
+        return _run_worker_in(empty_cwd, pdf_bytes, limits)
+
+
+def _run_worker_in(cwd: str, pdf_bytes: bytes, limits: SandboxLimits) -> bytes | None:
     timed_out = threading.Event()
     try:
         process = subprocess.Popen(  # noqa: S603 - fixed argv, no shell, PDF goes via stdin
@@ -136,6 +143,7 @@ def _run_worker(pdf_bytes: bytes, limits: SandboxLimits) -> bytes | None:
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             env=build_child_env(os.environ),
+            cwd=cwd,
             # POSIX: own session and process group, so _kill_process_tree reaches
             # grandchildren. Ignored on Windows, where the worker's Job Object does that job.
             start_new_session=True,
