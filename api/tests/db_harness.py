@@ -33,6 +33,8 @@ STACK_UNREACHABLE = "local Supabase not reachable"
 REQUIRE_DB_ENV = "FSA_REQUIRE_DB"
 STATUS_TIMEOUT_SECONDS = 120
 HTTP_TIMEOUT_SECONDS = 10
+# The status keys the harness reads, as printed by Supabase CLI 3.5.0.
+STATUS_KEYS = ("API_URL", "DB_URL", "PUBLISHABLE_KEY", "SECRET_KEY", "JWT_SECRET")
 
 
 @dataclass(frozen=True)
@@ -111,18 +113,18 @@ def load_stack() -> Stack | None:
     status = _supabase_status()
     if status is None:
         return None
-    try:
-        stack = Stack(
-            # Key names as printed by Supabase CLI 3.5.0.
-            api_url=str(status["API_URL"]).rstrip("/"),
-            postgres_url=str(status["DB_URL"]),
-            api_database_url=_api_database_url(),
-            publishable_key=str(status["PUBLISHABLE_KEY"]),
-            service_role_key=str(status["SECRET_KEY"]),
-            legacy_jwt_secret=str(status["JWT_SECRET"]),
-        )
-    except KeyError:
-        return None
+    missing = [key for key in STATUS_KEYS if key not in status]
+    if missing:
+        # The stack is up, so this is a CLI change, not an outage: name the keys.
+        raise RuntimeError(f"`supabase status -o json` no longer prints {', '.join(missing)}")
+    stack = Stack(
+        api_url=str(status["API_URL"]).rstrip("/"),
+        postgres_url=str(status["DB_URL"]),
+        api_database_url=_api_database_url(),
+        publishable_key=str(status["PUBLISHABLE_KEY"]),
+        service_role_key=str(status["SECRET_KEY"]),
+        legacy_jwt_secret=str(status["JWT_SECRET"]),
+    )
     try:
         httpx.get(stack.jwks_url, timeout=HTTP_TIMEOUT_SECONDS).raise_for_status()
     except httpx.HTTPError:
@@ -135,7 +137,7 @@ def require_stack() -> Stack:
     stack = load_stack()
     if stack is not None:
         return stack
-    if os.environ.get(REQUIRE_DB_ENV):
+    if os.environ.get(REQUIRE_DB_ENV) == "1":
         pytest.fail(
             f"{STACK_UNREACHABLE}, and {REQUIRE_DB_ENV} is set: start Docker Desktop and run "
             "`npm run db:start`",

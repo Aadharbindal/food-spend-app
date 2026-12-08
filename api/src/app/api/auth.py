@@ -18,7 +18,7 @@ import logging
 import threading
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from types import MappingProxyType
 from typing import Annotated, Any, cast
@@ -37,6 +37,7 @@ from app.db.security_events import record_security_event
 
 __all__ = [
     "ALLOWED_ALGORITHMS",
+    "IAT_FUTURE_SKEW",
     "JWKS_CACHE_TTL",
     "JWKS_REFRESH_INTERVAL",
     "Caller",
@@ -58,6 +59,8 @@ ALLOWED_ALGORITHMS = frozenset(
 )
 JWKS_REFRESH_INTERVAL = timedelta(seconds=60)
 JWKS_CACHE_TTL = timedelta(minutes=10)
+# Tolerated clock skew for a token issued "in the future" (iat ahead of our clock).
+IAT_FUTURE_SKEW = timedelta(seconds=60)
 JWKS_TIMEOUT_SECONDS = 5.0
 DB_CONNECT_TIMEOUT_SECONDS = 5
 AUTH_FAILED_EVENT = "auth_failed"
@@ -79,8 +82,9 @@ class JwksUnavailableError(Exception):
 @dataclass(frozen=True)
 class Caller:
     user_id: uuid.UUID
-    email: str
-    claims: Mapping[str, object]
+    # Kept out of repr so a Caller in a traceback or test failure never prints personal data.
+    email: str = field(repr=False)
+    claims: Mapping[str, object] = field(repr=False)
     issued_at: datetime
 
 
@@ -99,12 +103,14 @@ def _numeric_date(claims: Mapping[str, object], name: str) -> float:
 
 
 def check_time_claims(claims: Mapping[str, object], now: datetime) -> None:
-    """``exp`` is required and must be in the future (zero leeway); ``iat`` is required and
-    numeric; ``nbf``, when present, must not be in the future."""
+    """``exp`` is required and must be in the future (zero leeway); ``iat`` is required and at
+    most ``IAT_FUTURE_SKEW`` ahead of ``now`` (it dates the sign-in for recent-sign-in checks);
+    ``nbf``, when present, must not be in the future."""
     timestamp = now.timestamp()
     if timestamp >= _numeric_date(claims, "exp"):
         raise TokenRejectedError("expired")
-    _numeric_date(claims, "iat")
+    if _numeric_date(claims, "iat") > timestamp + IAT_FUTURE_SKEW.total_seconds():
+        raise TokenRejectedError("iat_in_future")
     if "nbf" in claims and timestamp < _numeric_date(claims, "nbf"):
         raise TokenRejectedError("not_yet_valid")
 
@@ -135,6 +141,7 @@ class JwksVerifier:
         self._lock = threading.Lock()
         self._keys: dict[str, jwt.PyJWK] = {}
         self._fetched_at: datetime | None = None
+        self._last_fetch_failed = False
         self._fetch_count = 0
 
     @property
@@ -166,6 +173,8 @@ class JwksVerifier:
                 # Time claims are checked below against our clock: PyJWT reads the system time.
                 options={
                     "require": ["exp", "iat", "sub", "iss", "aud"],
+                    # aud must be exactly the string, not a list that contains it.
+                    "strict_aud": True,
                     "verify_exp": False,
                     "verify_iat": False,
                     "verify_nbf": False,
@@ -179,12 +188,20 @@ class JwksVerifier:
         return MappingProxyType(claims)
 
     def _key_for(self, kid: str) -> jwt.PyJWK:
+        # The fetch runs under the lock: requests wait for an in-flight fetch (at most the 5 s
+        # timeout, at most once per refresh interval or TTL) rather than all fetching at once.
+        # If that wait matters, fetch outside the lock behind a single-flight flag.
         with self._lock:
             now = self._clock()
             if self._needs_fetch(kid, now):
                 self._fetch(now)
             key = self._keys.get(kid)
+            last_fetch_failed = self._last_fetch_failed
         if key is None:
+            # After a failed fetch an uncached kid may be valid: that is our outage (500), not
+            # the caller's bad token (401 and an auth_failed event), until a fetch succeeds.
+            if last_fetch_failed:
+                raise JwksUnavailableError("last JWKS fetch failed")
             raise TokenRejectedError("unknown_kid")
         return key
 
@@ -201,6 +218,7 @@ class JwksVerifier:
         fails, so an outage is not hammered by every request."""
         self._fetched_at = now
         self._fetch_count += 1
+        self._last_fetch_failed = True  # until the new keys are in place
         try:
             response = httpx.get(self._jwks_url, timeout=JWKS_TIMEOUT_SECONDS)
             response.raise_for_status()
@@ -218,6 +236,7 @@ class JwksVerifier:
         if not keys:
             raise JwksUnavailableError("no usable signing key")
         self._keys = keys
+        self._last_fetch_failed = False
 
 
 _bearer = HTTPBearer(

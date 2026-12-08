@@ -1,14 +1,23 @@
-"""Claim checks and JWKS failures that need no signed token (no stack required)."""
+"""Claim checks and JWKS behaviour that need no local stack."""
 
 from __future__ import annotations
 
+import base64
+import json
+import threading
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import ec
+from jwt.algorithms import ECAlgorithm
 from tests.fake_clock import FakeClock
 
 from app.api.auth import (
+    IAT_FUTURE_SKEW,
     JwksUnavailableError,
     JwksVerifier,
     TokenRejectedError,
@@ -19,6 +28,15 @@ from app.api.auth import (
 
 NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
 TS = NOW.timestamp()
+
+
+def _unsigned(header: dict[str, str]) -> str:
+    """A token with this header, empty claims and no signature (never verifiable)."""
+    encoded = base64.urlsafe_b64encode(json.dumps(header).encode()).rstrip(b"=").decode()
+    return f"{encoded}.e30."
+
+
+KID_K_TOKEN = _unsigned({"alg": "ES256", "kid": "k"})
 GOOD = {"sub": str(uuid.uuid4()), "email": "a@example.com", "iat": TS - 10, "exp": TS + 10}
 
 
@@ -87,7 +105,86 @@ def test_unparseable_tokens_are_rejected_before_any_fetch(token: str, reason: st
 
 def test_unreachable_jwks_is_a_server_error() -> None:
     verifier = JwksVerifier("http://127.0.0.1:1/jwks", "iss", clock=FakeClock())
-    # header {"alg":"ES256","kid":"k"}
     with pytest.raises(JwksUnavailableError):
-        verifier.verify("eyJhbGciOiJFUzI1NiIsImtpZCI6ImsifQ.e30.")
+        verifier.verify(KID_K_TOKEN)
     assert verifier.fetch_count == 1
+
+
+def test_failed_fetch_keeps_unknown_kids_a_server_error_for_the_refresh_window() -> None:
+    clock = FakeClock()
+    clock.freeze(NOW)
+    verifier = JwksVerifier("http://127.0.0.1:1/jwks", "iss", clock=clock)
+
+    with pytest.raises(JwksUnavailableError):
+        verifier.verify(KID_K_TOKEN)
+    clock.advance(timedelta(seconds=10))
+    with pytest.raises(JwksUnavailableError):  # not TokenRejectedError("unknown_kid")
+        verifier.verify(KID_K_TOKEN)
+    assert verifier.fetch_count == 1
+
+
+@pytest.mark.parametrize(
+    ("iat_offset", "accepted"),
+    [(IAT_FUTURE_SKEW.total_seconds(), True), (IAT_FUTURE_SKEW.total_seconds() + 1, False)],
+)
+def test_iat_far_in_the_future_is_rejected(iat_offset: float, accepted: bool) -> None:
+    claims = {**GOOD, "iat": TS + iat_offset, "exp": TS + 3600}
+    if accepted:
+        check_time_claims(claims, NOW)
+        return
+    with pytest.raises(TokenRejectedError) as raised:
+        check_time_claims(claims, NOW)
+    assert raised.value.reason == "iat_in_future"
+
+
+def test_caller_repr_hides_email_and_claims() -> None:
+    caller = caller_from_claims(GOOD)
+    assert "a@example.com" not in repr(caller)
+    assert "claims" not in repr(caller)
+
+
+# --- signature-level checks with a JWKS served from this test --------------------------------
+
+
+@pytest.fixture
+def local_jwks() -> Iterator[tuple[str, ec.EllipticCurvePrivateKey]]:
+    """A JWKS holding one test key, served on 127.0.0.1 for the length of the test. Used only
+    for claims the local Auth cannot be made to issue (e.g. a list `aud`)."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    jwk = json.loads(ECAlgorithm.to_jwk(key.public_key()))
+    body = json.dumps({"keys": [{**jwk, "kid": "test", "alg": "ES256", "use": "sig"}]}).encode()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:  # quiet
+            return
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}/jwks", key
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_list_aud_is_rejected(local_jwks: tuple[str, ec.EllipticCurvePrivateKey]) -> None:
+    url, key = local_jwks
+    clock = FakeClock()
+    clock.freeze(NOW)
+    verifier = JwksVerifier(url, "iss", clock=clock)
+    claims = {**GOOD, "iss": "iss", "role": "authenticated"}
+
+    good = jwt.encode({**claims, "aud": "authenticated"}, key, "ES256", headers={"kid": "test"})
+    assert verifier.verify(good)["aud"] == "authenticated"
+    listed = jwt.encode(
+        {**claims, "aud": ["authenticated", "other"]}, key, "ES256", headers={"kid": "test"}
+    )
+    with pytest.raises(TokenRejectedError):
+        verifier.verify(listed)
