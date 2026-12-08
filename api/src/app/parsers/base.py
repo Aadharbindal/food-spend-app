@@ -36,10 +36,10 @@ class ParserResult:
     instruction. Then ``all_table_lines_placed`` is False, and the pipeline stores no snapshot,
     because the snapshot would keep that line verbatim.
 
-    ``wrapped_item_names`` is True when an item name was joined from several printed lines.
-    The continuation line of a name is free text too (a customer's instruction can sit there),
-    so the pipeline stores no snapshot for such an invoice either. Unlike an unplaced line it
-    does not put the invoice itself in doubt, so it never needs a review reason.
+    ``suspect_wrapped_names`` is True when an item name joined a continuation line that does not
+    look like part of a dish name. That line is free text (a customer's instruction can sit
+    there), so the pipeline stores no snapshot for such an invoice either. Unlike an unplaced
+    line it does not put the invoice itself in doubt, so it never needs a review reason.
 
     The flags live here, not on ``ParsedInvoice``: they are about what may be stored, not about
     the order. Each parser decides which lines are its table lines; the rule stays generic.
@@ -47,7 +47,7 @@ class ParserResult:
 
     invoice: ParsedInvoice
     all_table_lines_placed: bool
-    wrapped_item_names: bool = False
+    suspect_wrapped_names: bool = False
 
     def __post_init__(self) -> None:
         # An unplaced line means part of the invoice may be missing: never "parsed" silently.

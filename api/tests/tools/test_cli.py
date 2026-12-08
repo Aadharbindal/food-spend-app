@@ -10,10 +10,11 @@ from typing import Any
 import pytest
 from tests.fixtures.synth.generate import FAKE_PII_MARKERS
 from tests.golden import comparable, load_expected
+from tests.parsers.test_models import make_invoice
 from typer.testing import CliRunner
 
 from app.parsers.models import ParsedInvoice
-from app.parsers.pipeline import ParseOutcome
+from app.parsers.pipeline import ParseOutcome, SnapshotStatus
 from app.tools import cli
 
 SYNTH = Path(__file__).resolve().parents[1] / "fixtures" / "synth"
@@ -111,8 +112,19 @@ def test_csv_has_item_and_charge_rows_with_rupees_from_paise(tmp_path: Path) -> 
     assert items[0]["grand_total_rupees"] == f"{(golden.grand_total or 0) / 100:.2f}"
 
 
-def test_reports_say_why_a_snapshot_was_skipped(tmp_path: Path) -> None:
-    """The column and key come from the pipeline; a failed or duplicate file has no status."""
+def test_reports_say_why_a_snapshot_was_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The column and key come from the pipeline; a failed or duplicate file has no status.
+    The wrapped-names fixture keeps its snapshot, so its outcome is stubbed as skipped."""
+    real_parse = cli.parse_pdf_sandboxed
+    skipped = ParseOutcome.from_invoice(make_invoice(), None, SnapshotStatus.SKIPPED_WRAPPED_NAME)
+    wrapped_bytes = (SYNTH / "zomato_wrapped_names.pdf").read_bytes()
+    monkeypatch.setattr(
+        cli,
+        "parse_pdf_sandboxed",
+        lambda data: skipped if data == wrapped_bytes else real_parse(data),
+    )
     folder = tmp_path / "in"
     copy_fixture(folder, "zomato_single_item", "a_ok")
     copy_fixture(folder, "zomato_wrapped_names", "b_wrapped")

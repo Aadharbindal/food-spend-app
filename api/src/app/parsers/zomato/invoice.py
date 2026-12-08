@@ -151,7 +151,7 @@ class ZomatoInvoiceParser:
         return ParserResult(
             invoice,
             all_table_lines_placed=reading.tables_readable,
-            wrapped_item_names=reading.wrapped_item_names,
+            suspect_wrapped_names=reading.suspect_wrapped_names,
         )
 
     def redaction_labels(self) -> RedactionLabels:
@@ -263,7 +263,7 @@ class _Reading:
     missing_field: bool
     arithmetic_ok: bool
     tables_readable: bool  # every line of every table was placed in a row
-    wrapped_item_names: bool  # some item name was joined from several printed lines
+    suspect_wrapped_names: bool  # an item name joined a line that is no dish name
 
     def reasons(
         self, *, redaction_verified: bool, header_fields_readable: bool
@@ -332,7 +332,7 @@ def _read(parts: _Parts) -> _Reading:
         ),
         arithmetic_ok=arithmetic_ok,
         tables_readable=tables_readable,
-        wrapped_item_names=any(row.wrapped for row in merchant_table.items),
+        suspect_wrapped_names=any(row.suspect_wrapped for row in merchant_table.items),
     )
 
 

@@ -198,16 +198,20 @@ a query forgets its predicate.
 ### 7.5 P1: customer text inside wrapped item names *(call)*
 
 The parser joins an item name printed over several lines. A customer instruction aligned like
-such a line would be kept in the name and in the snapshot. Rule for M2, fail closed:
+such a line would be kept in the name and in the snapshot. Rule for M2, fail closed, narrowed
+by the owner's decision of 2026-12-08 (the first rule, any wrapped name, skipped 2 of 5 real
+snapshots):
 
-- `ParserResult` gains `wrapped_item_names: bool` (any item name built from more than one
-  printed line).
+- `ParserResult` gains `suspect_wrapped_names: bool` (an item name joined a continuation line
+  that does not look like part of a dish name). A continuation line looks like a dish name iff
+  it is at most 40 characters, has no run of 5 or more digits, no `:`, matches no redaction
+  instruction pattern (`labels.INSTRUCTION_PATTERNS`) and contains no whole word from
+  `labels.INSTRUCTION_WORDS` (please, ring, bell, call, gate, floor, no, extra, ...).
 - The pipeline keeps no snapshot when it is true (same place as `all_table_lines_placed`), and
   the invoice is not flagged for that alone: `order_items.raw_name` is the user's own data,
   shown only to them under RLS. `snapshot_status` records `skipped_wrapped_name` (7.4).
-- M2a measures how many real samples this affects and records it in `docs/PROGRESS.md`. If it
-  drops more than 1 in 5 real snapshots, the owner is asked before M2b whether to keep the rule
-  or add a narrower check.
+- M2a measured the effect on the real samples and recorded it in `docs/PROGRESS.md`: with the
+  narrowed rule 0 of 5 real snapshots are skipped.
 - Note for SP3 (normalisation): wrapped names never train or feed any cross-user table.
 
 ### 7.6 API conventions *(call)*

@@ -83,5 +83,6 @@ Branch `feat/m1-parser`. Quality gate (`bash scripts/check`) passes: format, lin
 
 ## 2026-12-08 - M2a Task 3 (snapshot status, wrapped-name rule)
 - `ParseOutcome.snapshot_status` (`stored`, `skipped_unverified_redaction`, `skipped_unplaced_line`, `skipped_wrapped_name`) says why a snapshot was skipped; `fsa-parse` reports it in JSON and CSV. Parser `zomato-invoice-2.4.0`.
-- An item name joined from several printed lines keeps no snapshot (a continuation line could hold a customer instruction); it adds no review reason.
-- P1: 2 of 5 real samples skip their snapshot for wrapped names (3 stored, 0 other skips; all 5 `parsed`). More than 1 of 5, so the owner decides before Task 8 (design 7.5).
+- An item name joined from a continuation line that does not look like part of a dish name keeps no snapshot (the line could hold a customer instruction); it adds no review reason.
+- P1: 0 of 5 real samples skip their snapshot for wrapped names (5 stored, 0 other skips; all 5 `parsed`). The first, broader rule skipped 2 of 5.
+- P1 narrowed by owner decision 2026-12-08: a wrapped name blocks the snapshot only if a continuation line does not look like part of a dish name.

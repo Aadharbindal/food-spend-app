@@ -32,12 +32,12 @@ class FakeParser:
         error: Exception | None = None,
         *,
         all_table_lines_placed: bool = True,
-        wrapped_item_names: bool = False,
+        suspect_wrapped_names: bool = False,
     ):
         self._invoice = invoice
         self._error = error
         self._all_table_lines_placed = all_table_lines_placed
-        self._wrapped_item_names = wrapped_item_names
+        self._suspect_wrapped_names = suspect_wrapped_names
 
     def detect(self, doc: ExtractedDocument) -> Detection:
         return Detection(score=1.0, doc_kind=DocKind.MERCHANT_TAX_INVOICE)
@@ -49,7 +49,7 @@ class FakeParser:
         return ParserResult(
             self._invoice,
             all_table_lines_placed=self._all_table_lines_placed,
-            wrapped_item_names=self._wrapped_item_names,
+            suspect_wrapped_names=self._suspect_wrapped_names,
         )
 
     def redaction_labels(self) -> RedactionLabels:
@@ -241,10 +241,10 @@ def test_unplaced_line_gives_skipped_unplaced_line() -> None:
     assert outcome.snapshot_status == "skipped_unplaced_line"
 
 
-def test_wrapped_item_names_give_skipped_wrapped_name_and_no_review_reason() -> None:
+def test_suspect_wrapped_names_give_skipped_wrapped_name_and_no_review_reason() -> None:
     """A name joined from several printed lines could hide an instruction, but it is no reason
     to doubt the parsed invoice itself (design 7.5)."""
-    outcome = run(FakeParser(clean_invoice(), wrapped_item_names=True))
+    outcome = run(FakeParser(clean_invoice(), suspect_wrapped_names=True))
     assert outcome.status == "parsed"
     assert outcome.snapshot is None
     assert outcome.snapshot_status == "skipped_wrapped_name"
@@ -257,9 +257,9 @@ def test_unverified_redaction_gives_skipped_unverified_redaction() -> None:
 
 
 def test_skip_reasons_follow_the_precedence_unplaced_wrapped_unverified() -> None:
-    both = FakeParser(flagged_invoice(), all_table_lines_placed=False, wrapped_item_names=True)
+    both = FakeParser(flagged_invoice(), all_table_lines_placed=False, suspect_wrapped_names=True)
     assert run(both, DRIFTED_DOCUMENT).snapshot_status == "skipped_unplaced_line"
-    wrapped = FakeParser(clean_invoice(), wrapped_item_names=True)
+    wrapped = FakeParser(clean_invoice(), suspect_wrapped_names=True)
     assert run(wrapped, DRIFTED_DOCUMENT).snapshot_status == "skipped_wrapped_name"
 
 

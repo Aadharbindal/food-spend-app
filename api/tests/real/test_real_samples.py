@@ -19,6 +19,7 @@ from tests.zomato_regions import Region, allow_listed, regions
 
 from app.parsers.document import ExtractedDocument, Line, load_document
 from app.parsers.pipeline import ParseOutcome, SnapshotStatus, parse_document
+from app.parsers.redaction import redact_document
 from app.parsers.registry import default_registry
 from app.parsers.sandbox import parse_pdf_sandboxed
 from app.parsers.words import significant_words
@@ -159,12 +160,16 @@ def test_real_samples_leak_no_customer_data() -> None:
     failures: dict[str, str] = {}
     for index, pdf in enumerate(SAMPLES, start=1):
         outcome = parse_pdf_sandboxed(pdf.read_bytes())
-        tokens = personal_tokens(load_document(pdf.read_bytes()))
+        document = load_document(pdf.read_bytes())
+        tokens = personal_tokens(document)
         # The merchant state is derived from the restaurant's own GSTIN code; it may name the
         # same state as the customer's place of supply without coming from it.
         merchant = outcome.invoice.merchant if outcome.invoice else None
         tokens -= significant_words(merchant.state or "") if merchant else set()
-        stored = outcome_texts(outcome)
+        # The redacted document is checked even when its snapshot was skipped.
+        stored = (
+            outcome_texts(outcome) + redact_document(document, labels.REDACTION_LABELS).to_json()
+        )
         # Compared word by word with the same tokeniser, so a Devanagari word is matched whole.
         leaked = tokens & significant_words(stored)
         order_id = outcome.invoice.external_order_id if outcome.invoice else ""

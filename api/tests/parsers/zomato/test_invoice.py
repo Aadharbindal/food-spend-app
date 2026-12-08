@@ -45,8 +45,6 @@ from app.parsers.zomato.invoice import PARSER_VERSION, ZomatoInvoiceParser
 FIXTURES = sorted(SPECS)
 PARSER = ZomatoInvoiceParser()
 WRAPPED_NAMES = "zomato_wrapped_names"
-# The fixtures whose snapshot is stored (a wrapped item name skips it, design 7.5).
-STORED_FIXTURES = [name for name in FIXTURES if name != WRAPPED_NAMES]
 MISSING = [ReviewReason.MISSING_FIELD]
 MISMATCH = [ReviewReason.ARITHMETIC_MISMATCH]
 
@@ -116,7 +114,7 @@ def test_no_customer_pii_anywhere(name: str) -> None:
         assert marker not in dumped
 
 
-@pytest.mark.parametrize("name", STORED_FIXTURES)
+@pytest.mark.parametrize("name", FIXTURES)
 def test_snapshot_reparse_identical(name: str) -> None:
     outcome = outcome_of(name)
     assert outcome.snapshot is not None
@@ -166,18 +164,6 @@ def test_wrapped_names_joined_around_their_numbers() -> None:
         ("Paneer Butter Masala With Naan And Raita Combo", None),
         ("Veg Club Sandwich", "Half"),
     ]
-
-
-def test_wrapped_names_fixture_sets_wrapped_item_names() -> None:
-    assert PARSER.parse(extracted(WRAPPED_NAMES)).wrapped_item_names is True
-    assert outcome_of(WRAPPED_NAMES).snapshot_status == "skipped_wrapped_name"
-    assert outcome_of(WRAPPED_NAMES).snapshot is None
-    assert outcome_of(WRAPPED_NAMES).status == "parsed"
-
-
-@pytest.mark.parametrize("name", STORED_FIXTURES)
-def test_single_line_names_are_not_wrapped(name: str) -> None:
-    assert PARSER.parse(extracted(name)).wrapped_item_names is False
 
 
 def test_unicode_names_preserved() -> None:
@@ -437,6 +423,34 @@ def invoice_after(name: str, edit: LineEdit) -> ParsedInvoice:
 SINGLE = "zomato_single_item"
 PACKAGING = "zomato_packaging_charge"
 SETTLED = "Amount of"
+
+
+def rewrite_line(old: str, new: str) -> LineEdit:
+    """Replace the whole line ``old`` with ``new`` at the same place."""
+
+    def edit(_page: int, lines: list[Line]) -> list[Line]:
+        return [
+            make_line(new, line.top, line.words[0].x0) if line.text == old else line
+            for line in lines
+        ]
+
+    return edit
+
+
+@pytest.mark.parametrize("name", FIXTURES)
+def test_fixture_names_never_look_suspect(name: str) -> None:
+    """Even the wrapped-names fixture: its continuation lines read like dish names."""
+    assert PARSER.parse(extracted(name)).suspect_wrapped_names is False
+    assert outcome_of(name).snapshot_status == "stored"
+
+
+def test_wrapped_name_with_an_instruction_like_continuation_skips_the_snapshot() -> None:
+    edit = rewrite_line("Biryani Family Pack", "please ring bell")
+    outcome = outcome_after(WRAPPED_NAMES, edit)
+    assert PARSER.parse(edit_lines(WRAPPED_NAMES, edit)).suspect_wrapped_names is True
+    assert outcome.status == "parsed"  # no review reason for this alone
+    assert outcome.snapshot is None
+    assert outcome.snapshot_status == "skipped_wrapped_name"
 
 
 @pytest.mark.parametrize(

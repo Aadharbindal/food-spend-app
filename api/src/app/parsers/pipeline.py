@@ -127,7 +127,7 @@ def parse_document(doc: ExtractedDocument, registry: ParserRegistry) -> ParseOut
     invoice = _flag_new_fingerprint(result.invoice, parser.known_fingerprints)
     if not result.all_table_lines_placed:
         return ParseOutcome.from_invoice(invoice, None, SnapshotStatus.SKIPPED_UNPLACED_LINE)
-    if result.wrapped_item_names:
+    if result.suspect_wrapped_names:
         return ParseOutcome.from_invoice(invoice, None, SnapshotStatus.SKIPPED_WRAPPED_NAME)
     snapshot = _redacted_snapshot(doc, parser.redaction_labels())
     if snapshot is None:
