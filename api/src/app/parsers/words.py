@@ -21,9 +21,9 @@ MIN_WORD_LENGTH = 3
 # Python's ``\w`` misses the marks, so it splits "राजेश" into single letters at every vowel
 # sign and virama, and no Devanagari word would ever be 3 characters long.
 _WORD_CATEGORIES = frozenset("LNM")
-# Zero-width joiner and non-joiner (category Cf) shape Indic conjuncts ("क्‍ष"), so they stay
+# Zero-width joiner and non-joiner (category Cf) shape Indic conjuncts ("क्\u200dष"), so they stay
 # inside a word instead of splitting a name in two.
-_WORD_JOINERS = frozenset("‌‍")
+_WORD_JOINERS = frozenset("\u200c\u200d")
 
 
 def significant_words(text: str) -> set[str]:
