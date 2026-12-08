@@ -160,11 +160,31 @@ time.sleep(120)
 
 
 def pid_is_gone(pid: int) -> bool:
+    """True once the process no longer exists or is only a zombie.
+
+    A killed grandchild is reparented to init and stays a zombie (still visible to
+    `os.kill(pid, 0)`) until init reaps it, which may take a moment.
+    """
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return True
-    return False
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:  # no /proc (macOS) or the process vanished between the two checks
+        return False
+    # The state letter follows the last ")" because the command name may contain anything.
+    return stat.rpartition(")")[2].split()[0] == "Z"
+
+
+def wait_until_gone(pid: int, deadline_s: float = 5.0) -> bool:
+    """Poll `pid_is_gone` until it holds or the deadline passes."""
+    deadline = time.monotonic() + deadline_s
+    while not pid_is_gone(pid):
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.05)
+    return True
 
 
 @pytest.mark.timeout(60)
@@ -184,7 +204,7 @@ def test_grandchild_does_not_stretch_wall_time(
     assert elapsed < limits.timeout_s + 5, f"took {elapsed:.1f}s: something outlived the kill"
     if sys.platform != "win32":  # on Windows the Job Object forbids the grandchild outright
         assert pid_file.exists(), "the rogue worker never started its grandchild"
-        assert pid_is_gone(int(pid_file.read_text()))
+        assert wait_until_gone(int(pid_file.read_text())), "the grandchild outlived the kill"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX-only")
