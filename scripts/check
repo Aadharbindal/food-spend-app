@@ -41,7 +41,7 @@ cd "$repo_root"
 
 section "5/5 gitleaks"
 if command -v gitleaks >/dev/null 2>&1; then
-  gitleaks detect --no-banner
+  gitleaks git --no-banner
 else
   # CI always runs the gitleaks job, so a local skip is not a bypass.
   echo "WARNING: gitleaks not installed"
