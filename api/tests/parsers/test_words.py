@@ -40,3 +40,7 @@ def test_zwj_and_zwnj_stay_inside_a_word(joiner: str) -> None:
     """ZWJ/ZWNJ (category Cf) shape Indic conjuncts: they must not split a name in two."""
     word = f"क्{joiner}षम"
     assert significant_words(f"Test {word}") == {"test", word}
+
+
+def test_a_run_of_joiners_alone_is_not_a_word() -> None:
+    assert significant_words("ab ‌‍‌‍ cd") == set()

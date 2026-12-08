@@ -32,6 +32,7 @@ Line numbers are as of the M1 final fix wave.
 | T6 | `api/tests/parsers/test_sandbox.py:157` | The rogue-grandchild test can pass vacuously if the rogue script fails before spawning; have the script prove the grandchild started (e.g. write its PID to a temp file) and assert it is gone. |
 | T9R | `api/src/app/parsers/redaction.py:322` (`_opens_block`) | It prefix-matches, so "Delivery Addressing Pvt" under a restaurant name counts as a block start. Match block starts with `_starts_with_label` semantics (whole label followed by `:` or the line end). |
 | T9R | `api/src/app/parsers/words.py:23` (`_WORD_CATEGORIES`) | Treat ZWJ (U+200D) and ZWNJ (U+200C) as word characters, so Devanagari words written with them are not split into shorter tokens. |
+| T4R | `api/src/app/parsers/labelled.py` (block starts) | Whole-label block starts mean a start label followed by text with no colon ("Delivery Address Flat 4") does not open a block. Header and footer allow-lists still drop such a line, but inside the TABLE region it would be kept. Revisit with SP2/SP5 layouts: if any invoice prints a start label without a colon, add that layout's exact form as a label. |
 | m1 | `api/src/app/parsers/redaction.py:255` and `api/src/app/parsers/zomato/invoice.py:99` / `:399` | "Label: value" parsing is written twice. Move one helper (label, optional `.`, colon, value) into a shared module and use it from both. |
 
 ## CLI and scorecard (Tasks 11 and 12)

@@ -488,6 +488,10 @@ def test_redact_keeps_only_a_known_producer() -> None:
         ("Delivery Address: x", True),
         ("DELIVERY ADDRESS", True),
         ("Name: Someone", True),
+        # "Name:" configured with its colon still matches the bare label (fails closed).
+        ("Name", True),
+        # Whole-label semantics: without a colon, trailing text means it is not a block start.
+        ("Delivery Address Flat 4", False),
     ],
 )
 def test_block_start_needs_the_whole_label(line: str, opens: bool) -> None:

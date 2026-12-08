@@ -40,7 +40,8 @@ def significant_words(text: str) -> set[str]:
         if unicodedata.category(char)[0] in _WORD_CATEGORIES or char in _WORD_JOINERS:
             current.append(char)
             continue
-        if len(current) >= MIN_WORD_LENGTH:
+        # A run of joiners alone is not a word: it needs at least one letter, digit or mark.
+        if len(current) >= MIN_WORD_LENGTH and not _WORD_JOINERS.issuperset(current):
             words.add("".join(current))
         current = []
     return words
