@@ -8,15 +8,21 @@
 -- `npm run db:reset` runs this after the migrations.
 --
 -- fsa_api_local: the login role the API uses on the local stack, a member of the fsa_api group
--- role (inherits its grants and RLS policies). The password is a fixed local test value, also
--- recorded in api/.env.example; each hosted environment creates its own member role with a
--- secret password outside the migrations. Roles are cluster-wide and survive a reset, hence
--- the existence check.
+-- role (inherits its grants and RLS policies). The password is a fixed local test value; each
+-- hosted environment creates its own member role with a secret password outside the
+-- migrations. Roles are cluster-wide and survive a reset, hence the existence check.
+--
+-- The same local test password is also in these tracked files; change all of them together:
+-- * api/.env.example (DATABASE_URL)
+-- * supabase/tests/002_rls_test.sql (the dblink login as fsa_api_local)
 do $$
 begin
   -- Guard: refuse to run anywhere but the Supabase CLI's local stack. That stack runs without
   -- TLS and sets app.settings.jwt_secret to the CLI's published default secret (compared by
   -- its MD5 so the value is not repeated here). A hosted project has TLS on and its own secret.
+  -- The hash depends on the CLI's default local JWT secret (CLI pinned in package.json). A CLI
+  -- upgrade that changes that default, or stops setting app.settings.jwt_secret, makes
+  -- `db:reset` fail here: then update the hash to the MD5 of the new default.
   if current_setting('ssl') <> 'off'
     or md5(coalesce(current_setting('app.settings.jwt_secret', true), ''))
       <> '2a60121f68a3f2b1fb7de7040cb89646'

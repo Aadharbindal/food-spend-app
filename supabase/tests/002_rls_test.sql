@@ -230,14 +230,33 @@ reset role;
 
 -- A real second session, logged in as fsa_api_local (the seed's local-only password) the way
 -- the API connects, switches itself. It cannot see this transaction's uncommitted rows: it
--- proves the login, the switch and the claims; the row filtering is proven above.
-do $$
+-- proves the login, the switch and the claims; the row filtering is proven above (3 tests).
+--
+-- dblink needs a password login, which pg_hba only asks for on the container's network
+-- address. `supabase test db` connects over TCP to that address today; over a unix socket
+-- (no server address) or loopback (trusted, no password) the 3 tests are skipped instead of
+-- aborting the whole file.
+create function pg_temp.fsa_api_local_login_tests() returns setof text
+language plpgsql
+as $$
+declare
+  server_addr inet := inet_server_addr();
 begin
+  if server_addr is null or server_addr <<= inet '127.0.0.0/8' or server_addr = inet '::1' then
+    return next diag(format(
+      'skipping the fsa_api_local login tests: the test session uses %s, where pg_hba does '
+      'not ask for a password',
+      coalesce('loopback address ' || host(server_addr), 'a unix socket')
+    ));
+    return next skip('no password login possible over this connection', 3);
+    return;
+  end if;
+
   perform extensions.dblink_connect(
     'fsa_api_local',
     format(
       'host=%s dbname=%s user=fsa_api_local password=fsa-api-local-only',
-      host(inet_server_addr()),
+      host(server_addr),
       current_database()
     )
   );
@@ -247,33 +266,36 @@ begin
     'fsa_api_local',
     $sql$set local request.jwt.claims = '{"sub": "11111111-1111-4111-8111-111111111111"}'$sql$
   );
+
+  return next results_eq(
+    $sql$
+      select * from extensions.dblink(
+        'fsa_api_local', 'select current_user::text, auth.uid()::text'
+      ) as t(role_name text, uid text)
+    $sql$,
+    $sql$values ('authenticated', '11111111-1111-4111-8111-111111111111')$sql$,
+    'a session logged in as fsa_api_local switches to authenticated with A''s claims'
+  );
+  return next results_eq(
+    $sql$
+      select * from extensions.dblink(
+        'fsa_api_local', 'select count(*) from public.invoices'
+      ) as t(n bigint)
+    $sql$,
+    'values (0::bigint)',
+    'that session reads invoices through RLS (no committed rows are visible)'
+  );
+  return next throws_ok(
+    $sql$select extensions.dblink_exec('fsa_api_local', 'set local role anon')$sql$,
+    '42501',
+    null,
+    'fsa_api_local cannot switch to any other client role (anon)'
+  );
+
+  perform extensions.dblink_disconnect('fsa_api_local');
 end
 $$;
-select results_eq(
-  $$
-    select * from extensions.dblink(
-      'fsa_api_local', 'select current_user::text, auth.uid()::text'
-    ) as t(role_name text, uid text)
-  $$,
-  $$values ('authenticated', '11111111-1111-4111-8111-111111111111')$$,
-  'a session logged in as fsa_api_local switches to authenticated with A''s claims'
-);
-select results_eq(
-  $$
-    select * from extensions.dblink(
-      'fsa_api_local', 'select count(*) from public.invoices'
-    ) as t(n bigint)
-  $$,
-  'values (0::bigint)',
-  'that session reads invoices through RLS (no committed rows are visible)'
-);
-select throws_ok(
-  $$select extensions.dblink_exec('fsa_api_local', 'set local role anon')$$,
-  '42501',
-  null,
-  'fsa_api_local cannot switch to any other client role (anon)'
-);
-do $$ begin perform extensions.dblink_disconnect('fsa_api_local'); end $$;
+select * from pg_temp.fsa_api_local_login_tests();
 
 -- ---------------------------------------------------------------------------------------
 -- anon: no access to anything in public (16 tests).
