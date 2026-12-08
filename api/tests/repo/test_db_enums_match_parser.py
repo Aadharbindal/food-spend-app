@@ -61,6 +61,39 @@ def test_db_enum_matches_parser(name: str) -> None:
     assert _db_enums().get(name) == EXPECTED[name]
 
 
+# Types are defined only in the enums migration, which the pin above reads. A later migration
+# that creates a type or adds an enum value fails this guard on purpose: extend the pin to read
+# it (and update the parser enum) in the same change, so no value slips in unpinned.
+TYPE_CHANGE = re.compile(r"\b(create\s+type|alter\s+type\s+\S+\s+add\s+value)\b", re.I)
+LINE_COMMENT = re.compile(r"--[^\n]*")
+
+
+def type_changes_outside_enums(migrations: dict[str, str]) -> list[str]:
+    """Names of the migrations, other than the enums one, that create a type or add an enum
+    value (SQL line comments ignored)."""
+    return sorted(
+        name
+        for name, sql in migrations.items()
+        if not name.endswith("_enums.sql") and TYPE_CHANGE.search(LINE_COMMENT.sub("", sql))
+    )
+
+
+def test_no_migration_but_the_enums_one_changes_types() -> None:
+    migrations = {path.name: path.read_text(encoding="utf-8") for path in MIGRATIONS.glob("*.sql")}
+    assert type_changes_outside_enums(migrations) == []
+
+
+def test_type_change_guard_flags_create_and_add_value_only() -> None:
+    migrations = {
+        "1_enums.sql": "create type public.platform as enum ('zomato');",
+        "2_tables.sql": "create table public.t (id int); -- create type in a comment is fine",
+        "3_add.sql": "ALTER TYPE public.platform\n  ADD VALUE 'swiggy';",
+        "4_new.sql": "create type public.colour as enum ('red');",
+        "5_domain.sql": "create domain public.d as text;",
+    }
+    assert type_changes_outside_enums(migrations) == ["3_add.sql", "4_new.sql"]
+
+
 def test_parser_has_no_conflicting_invoice_yet() -> None:
     # If the parser ever gains this reason, drop the manual addition in EXPECTED.
     assert "conflicting_invoice" not in _values(ReviewReason)

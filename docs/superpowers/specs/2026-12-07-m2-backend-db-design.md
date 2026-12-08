@@ -162,7 +162,12 @@ that have them). Every query it runs carries an explicit `user_id` predicate.
 In addition, reads made *for* a user (export, PDF view ownership check, order reads used by
 correction) run inside a transaction that does `SET LOCAL ROLE authenticated` and sets
 `request.jwt.claims` to the verified token's claims, so RLS rejects another user's row even if
-a query forgets its predicate.
+a query forgets its predicate. For that, `fsa_api` is a member of `authenticated` with
+`INHERIT FALSE, SET TRUE`: it may switch to the role but never holds its privileges.
+`USAGE` on `public` is granted by name (`authenticated`, `service_role`, `fsa_api`) and
+revoked from `PUBLIC` and `anon`, and `PUBLIC` has no `USAGE` on the app's types, so `anon`
+holds no privilege on anything in `public`; Auth, Storage and PostgREST were checked to work
+with this on the local stack.
 
 **Ingest transaction** (foundation 7.3 step 8), one transaction:
 1. Upsert the merchant by (`platform`, GSTIN, or FSSAI when unregistered); `name_raw` stays

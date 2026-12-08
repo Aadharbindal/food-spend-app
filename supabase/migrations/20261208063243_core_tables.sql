@@ -85,11 +85,11 @@ create table public.orders (
   ordered_at_precision public.time_precision not null,
   currency text not null default 'INR' check (currency ~ '^[A-Z]{3}$'),
   completeness public.order_completeness not null,
-  item_total bigint not null,
+  item_total bigint not null check (item_total >= 0),
   discount_total bigint not null check (discount_total <= 0),
   fee_total bigint not null,
   tax_total bigint not null,
-  grand_total bigint not null,
+  grand_total bigint not null check (grand_total >= 0),
   created_at timestamptz not null default now(),
   constraint orders_user_order_key unique (user_id, platform, external_order_id),
   -- Target of the (order_id, user_id) foreign keys below.
@@ -128,6 +128,9 @@ create table public.invoices (
   -- (user_id, platform, external_order_id, doc_kind): re-downloads are normal (M2 design 7.4).
   constraint invoices_user_sha256_key unique (user_id, sha256),
   constraint invoices_id_user_key unique (id, user_id),
+  -- Target of the order_items/order_charges source foreign keys: a source invoice must belong
+  -- to the same order (and user) as its children.
+  constraint invoices_id_order_user_key unique (id, order_id, user_id),
   constraint invoices_order_fk foreign key (order_id, user_id)
     references public.orders (id, user_id) on delete cascade,
   constraint invoices_error_code_iff_failed check ((status = 'failed') = (error_code is not null)),
@@ -176,6 +179,7 @@ create index merchant_name_reports_user_id_idx on public.merchant_name_reports (
 
 -- Children of an order come from exactly one source invoice. An invoice that is still a
 -- source cannot be deleted until its children are replaced (no action), see M2 design 7.9.
+-- The source foreign keys include order_id, so the source is always an invoice of that order.
 create table public.order_items (
   id uuid primary key default gen_random_uuid(),
   order_id uuid not null,
@@ -190,8 +194,8 @@ create table public.order_items (
   is_veg boolean,
   quantity numeric not null check (quantity > 0),
   quantity_unit text,
-  unit_price bigint not null,
-  line_total bigint not null,
+  unit_price bigint not null check (unit_price >= 0),
+  line_total bigint not null check (line_total >= 0),
   -- Filled by normalisation (sub-project 3), which adds the foreign key with its table.
   normalised_item_id uuid,
   created_at timestamptz not null default now(),
@@ -200,8 +204,8 @@ create table public.order_items (
   constraint order_items_id_order_key unique (id, order_id),
   constraint order_items_order_fk foreign key (order_id, user_id)
     references public.orders (id, user_id) on delete cascade,
-  constraint order_items_source_invoice_fk foreign key (source_invoice_id, user_id)
-    references public.invoices (id, user_id) on delete no action,
+  constraint order_items_source_invoice_fk foreign key (source_invoice_id, order_id, user_id)
+    references public.invoices (id, order_id, user_id) on delete no action,
   -- An add-on or combo component goes with its parent line, inside the same order.
   constraint order_items_parent_fk foreign key (parent_item_id, order_id)
     references public.order_items (id, order_id) on delete cascade,
@@ -209,7 +213,7 @@ create table public.order_items (
 );
 create index order_items_order_id_user_id_idx on public.order_items (order_id, user_id);
 create index order_items_source_invoice_id_user_id_idx
-  on public.order_items (source_invoice_id, user_id);
+  on public.order_items (source_invoice_id, order_id, user_id);
 create index order_items_parent_item_id_idx on public.order_items (parent_item_id, order_id);
 create index order_items_user_id_idx on public.order_items (user_id);
 
@@ -228,8 +232,8 @@ create table public.order_charges (
   created_at timestamptz not null default now(),
   constraint order_charges_order_fk foreign key (order_id, user_id)
     references public.orders (id, user_id) on delete cascade,
-  constraint order_charges_source_invoice_fk foreign key (source_invoice_id, user_id)
-    references public.invoices (id, user_id) on delete no action,
+  constraint order_charges_source_invoice_fk foreign key (source_invoice_id, order_id, user_id)
+    references public.invoices (id, order_id, user_id) on delete no action,
   constraint order_charges_discount_not_positive check (kind <> 'discount' or amount <= 0),
   constraint order_charges_tax_fields_only_on_tax check (
     kind = 'tax' or (tax_component is null and tax_rate_bp is null and taxed_charge_kind is null)
@@ -239,7 +243,7 @@ create table public.order_charges (
 );
 create index order_charges_order_id_user_id_idx on public.order_charges (order_id, user_id);
 create index order_charges_source_invoice_id_user_id_idx
-  on public.order_charges (source_invoice_id, user_id);
+  on public.order_charges (source_invoice_id, order_id, user_id);
 create index order_charges_user_id_idx on public.order_charges (user_id);
 
 -- "Something's wrong" reports; feeds the accuracy dataset.

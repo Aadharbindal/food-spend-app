@@ -8,9 +8,11 @@
 -- `anon`, `service_role` and PUBLIC get nothing.
 begin;
 
+-- `supabase test db` installs pgTAP; this line only makes the file runnable on its own.
+set local client_min_messages = warning;
 create extension if not exists pgtap with schema extensions;
 
-select plan(81);
+select plan(84);
 
 -- The table list is pinned first, so the per-table checks below cover every table.
 create temporary table expected_tables (name text primary key, client_read boolean not null)
@@ -103,16 +105,32 @@ select is(
   'PUBLIC has no privilege on any public table'
 );
 
--- anon keeps USAGE through PUBLIC (platform roles rely on it), which reaches no data; the
--- direct grant Supabase gives anon is removed.
+select ok(
+  not has_schema_privilege('anon', 'public', 'USAGE'),
+  'anon cannot use the public schema (not even through PUBLIC)'
+);
+
 select is(
   (
-    select count(*)
-    from aclexplode((select nspacl from pg_namespace where nspname = 'public'))
-    where grantee = 'anon'::regrole
+    select array_agg(t.typname::text order by t.typname)
+    from pg_type t
+    where t.typnamespace = 'public'::regnamespace
+      and t.typtype in ('e', 'd')
+      and has_type_privilege('anon', t.oid, 'USAGE')
   ),
-  0::bigint,
-  'anon holds no direct grant on the public schema'
+  null::text[],
+  'anon has no USAGE on any public enum or domain'
+);
+
+-- fsa_api may switch to `authenticated` for reads made for a user (M2 design 7.3), but never
+-- inherits its privileges.
+select ok(
+  pg_has_role('fsa_api', 'authenticated', 'MEMBER'),
+  'fsa_api is a member of authenticated (SET ROLE allowed)'
+);
+select ok(
+  not pg_has_role('fsa_api', 'authenticated', 'USAGE'),
+  'fsa_api does not inherit the privileges of authenticated'
 );
 
 select ok(

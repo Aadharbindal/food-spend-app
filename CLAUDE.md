@@ -80,6 +80,7 @@ Run from the repo root unless noted. uv and Python 3.13 are required (the machin
 - `api/tests/real` reads the gitignored `samples/` folder and runs locally only (skips when it is absent)
 - Tests only: `cd api && uv run pytest -q`
 - Local Supabase (Docker Desktop must be running; CLI pinned in `package.json`): `npm run db:start` / `db:stop` / `db:reset` (re-applies migrations + `supabase/seed.sql`) / `db:test` (pgTAP tests in `supabase/tests`)
+- `supabase/seed.sql` is local-only (it creates a login role with a published password): never run `supabase db push --include-seed` or the seed against a hosted project
 
 ## Structure
 - `api/` Python package (src layout): `src/app/parsers/` invoice parsers (`zomato/` holds the Zomato COMBINED parser), `src/app/tools/` CLI, scorecard and label helper, `tests/` (`tests/real` is local-only)

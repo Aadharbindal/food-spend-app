@@ -50,6 +50,8 @@ Line numbers are as of the M1 final fix wave.
 
 | ID | Where | Recommendation |
 |---|---|---|
+| T8R key id | `user_keys`, `invoice_snapshots`, Storage blobs (M2b) | The AAD `invoice_id\|user_id\|key_id` needs a DEK id: a master kid would break every AAD on rewrap. Decide in M2b with a forward migration (e.g. `user_keys.dek_id` plus a per-blob key id, or a versioned envelope header inside `ciphertext`). |
+| T8R pin time | `parse_feedback` (M2c) | The 60-day feedback-pin cap (M2 design 7.9) needs a pin timestamp; add a nullable column in a forward migration with `POST /v1/feedback` pinning. |
 | m9 | `samples/invoices/` (gitignored) | Grow the real sample set beyond 5 invoices from one city and one month: other cities, an unregistered restaurant, discounts, packaging, pay-on-delivery, multi-page tables, and Swiggy for SP2. Every new layout gets a hand-written golden and is added to `KNOWN_FINGERPRINTS` deliberately. |
 
 ## Spec leftovers (`docs/superpowers/specs/2026-12-06-foundation-zomato-parser-design.md`)
