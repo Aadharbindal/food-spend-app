@@ -82,14 +82,19 @@ class ExtractedDocument:
             data = json.loads(raw)
         except json.JSONDecodeError as error:
             raise SnapshotFormatError(f"snapshot is not valid JSON: {error}") from error
-        document = _expect_keys(data, {"schema_version", "producer", "pages"}, "document")
-        version = document["schema_version"]
+        # Version first: a future format has different keys and must fail as "unsupported version".
+        if not isinstance(data, dict):
+            raise SnapshotFormatError("snapshot document must be an object")
+        version = cast("dict[str, Any]", data).get("schema_version")
         # bool is an int subclass; True == 1 must not pass as version 1.
         if type(version) is not int or version != SNAPSHOT_SCHEMA_VERSION:
             raise SnapshotFormatError(f"unsupported snapshot schema_version: {version!r}")
+        document = _expect_keys(
+            cast("dict[str, Any]", data), {"schema_version", "producer", "pages"}, "document"
+        )
         return cls(
             pages=tuple(_page_from_dict(page) for page in _expect_list(document["pages"])),
-            producer=document["producer"],
+            producer=_optional_str(document["producer"], "producer"),
         )
 
 
@@ -102,6 +107,28 @@ def _expect_keys(value: object, keys: set[str], where: str) -> dict[str, Any]:
         problems = sorted(found ^ keys)
         raise SnapshotFormatError(f"snapshot {where} has unknown or missing keys: {problems}")
     return cast("dict[str, Any]", value)
+
+
+def _text(value: object, name: str) -> str:
+    if not isinstance(value, str):
+        raise SnapshotFormatError(f"snapshot {name} must be a string")
+    return value
+
+
+def _optional_str(value: object, name: str) -> str | None:
+    return None if value is None else _text(value, name)
+
+
+def _integer(value: object, name: str) -> int:
+    if type(value) is not int:  # bool is an int subclass and is not a number here
+        raise SnapshotFormatError(f"snapshot {name} must be an integer")
+    return value
+
+
+def _coordinate(value: object, name: str) -> float:
+    if type(value) not in (int, float):
+        raise SnapshotFormatError(f"snapshot {name} must be a number")
+    return float(cast("float", value))
 
 
 def _expect_list(value: object) -> list[Any]:
@@ -143,9 +170,9 @@ def _round(value: float) -> float:
 def _page_from_dict(raw: object) -> Page:
     data = _expect_keys(raw, {"number", "width", "height", "lines"}, "page")
     return Page(
-        number=data["number"],
-        width=data["width"],
-        height=data["height"],
+        number=_integer(data["number"], "number"),
+        width=_coordinate(data["width"], "width"),
+        height=_coordinate(data["height"], "height"),
         lines=tuple(_line_from_dict(line) for line in _expect_list(data["lines"])),
     )
 
@@ -153,16 +180,22 @@ def _page_from_dict(raw: object) -> Page:
 def _line_from_dict(raw: object) -> Line:
     data = _expect_keys(raw, {"text", "top", "bottom", "words"}, "line")
     return Line(
-        text=data["text"],
+        text=_text(data["text"], "text"),
         words=tuple(_word_from_dict(word) for word in _expect_list(data["words"])),
-        top=data["top"],
-        bottom=data["bottom"],
+        top=_coordinate(data["top"], "top"),
+        bottom=_coordinate(data["bottom"], "bottom"),
     )
 
 
 def _word_from_dict(raw: object) -> Word:
     data = _expect_keys(raw, {"text", "x0", "top", "x1", "bottom"}, "word")
-    return Word(data["text"], data["x0"], data["top"], data["x1"], data["bottom"])
+    return Word(
+        _text(data["text"], "text"),
+        _coordinate(data["x0"], "x0"),
+        _coordinate(data["top"], "top"),
+        _coordinate(data["x1"], "x1"),
+        _coordinate(data["bottom"], "bottom"),
+    )
 
 
 def load_document(pdf_bytes: bytes) -> ExtractedDocument:

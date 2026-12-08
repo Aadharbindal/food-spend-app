@@ -32,14 +32,17 @@ can be re-parsed when the parser improves. `ExtractedDocument.to_json()` writes 
 
 - `number` is 1-based. Words are objects, never arrays.
 - Every float (`width`, `height`, `top`, `bottom`, `x0`, `x1`) is rounded to 2 decimals on write.
-  Rounding never changes a parse result; a test proves it on every synthetic fixture.
+  Rounding never changes a parse result; a test covers every synthetic fixture.
 
 ## Refusal rules
 
 `from_json` raises `SnapshotFormatError` (a `ValueError`) when:
 
 - the text is not JSON, or any level is not the expected type (object or list);
-- `schema_version` is missing or is not exactly the integer `1`;
+- `schema_version` is missing or is not exactly the integer `1` (checked first, so a future
+  format fails as an unsupported version);
+- a leaf has the wrong type (`text` and `producer` strings, `producer` may be null, `number`
+  an integer, coordinates int or float; booleans never count as numbers);
 - any object at any level (document, page, line, word) has an unknown or a missing key.
 
 Refusing loudly is deliberate: a stored snapshot that cannot be read exactly must not be

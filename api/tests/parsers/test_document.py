@@ -133,3 +133,38 @@ def test_missing_key_is_refused(level: str) -> None:
 def test_non_object_snapshot_is_refused(raw: str) -> None:
     with pytest.raises(SnapshotFormatError):
         ExtractedDocument.from_json(raw)
+
+
+def test_future_version_is_refused_by_version_before_keys() -> None:
+    raw = json.dumps({"schema_version": 2, "something_new": []})
+    with pytest.raises(SnapshotFormatError, match="schema_version.*2"):
+        ExtractedDocument.from_json(raw)
+
+
+@pytest.mark.parametrize(
+    ("level", "key", "value"),
+    [
+        ("word", "x0", "abc"),
+        ("word", "text", 5),
+        ("word", "top", True),
+        ("line", "text", 5),
+        ("line", "bottom", None),
+        ("line", "top", True),
+        ("page", "number", None),
+        ("page", "number", True),
+        ("page", "number", 1.5),
+        ("page", "width", "612"),
+        ("document", "producer", 5),
+    ],
+)
+def test_wrong_leaf_type_is_refused(level: str, key: str, value: object) -> None:
+    data = _sample_data()
+    _node(data, level)[key] = value
+    with pytest.raises(SnapshotFormatError):
+        ExtractedDocument.from_json(json.dumps(data))
+
+
+def test_null_producer_is_accepted() -> None:
+    data = _sample_data()
+    data["producer"] = None
+    assert ExtractedDocument.from_json(json.dumps(data)).producer is None
