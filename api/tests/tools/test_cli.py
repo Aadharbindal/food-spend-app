@@ -4,6 +4,8 @@ import csv
 import hashlib
 import json
 import shutil
+import stat
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -308,6 +310,45 @@ def test_unwritable_out_parent_fails_before_parsing(
     assert str(missing_parent) in result.output
     assert parsed == []
     assert not missing_parent.exists()
+
+
+def _out_is_a_folder(tmp_path: Path) -> Path:
+    out = tmp_path / "r.json"
+    out.mkdir()
+    return out
+
+
+def _out_is_read_only(tmp_path: Path) -> Path:
+    out = tmp_path / "r.json"
+    out.write_text("old report", encoding="utf-8")
+    out.chmod(stat.S_IREAD)
+    return out
+
+
+@pytest.mark.parametrize("make_out", [_out_is_a_folder, _out_is_read_only])
+def test_unwritable_out_file_fails_before_parsing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_out: Callable[[Path], Path]
+) -> None:
+    folder = tmp_path / "in"
+    copy_fixture(folder, "zomato_single_item")
+    out = make_out(tmp_path)
+
+    def must_not_parse(data: bytes) -> ParseOutcome:
+        raise AssertionError("the parser ran before the --out check")
+
+    monkeypatch.setattr(cli, "parse_pdf_sandboxed", must_not_parse)
+    try:
+        result = runner.invoke(cli.app, [str(folder), "--out", str(out)])
+    finally:
+        out.chmod(stat.S_IREAD | stat.S_IWRITE)
+    assert result.exit_code == 2
+    assert str(out) in result.output
+
+
+def test_out_check_leaves_no_file_behind(tmp_path: Path) -> None:
+    out = tmp_path / "r.json"
+    cli.check_out_writable(out)
+    assert not out.exists()
 
 
 def test_a_duplicate_is_not_parsed_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

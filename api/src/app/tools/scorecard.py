@@ -137,7 +137,9 @@ def _orphan_goldens(pdfs: Sequence[Path], folder: Path) -> list[Path]:
 
 
 def _orphan_golden(golden: Path, folder: Path) -> FileScore:
-    name = golden.relative_to(folder).as_posix().removesuffix(GOLDEN_SUFFIX)
+    # Named after the PDF it is missing, exactly as that PDF would be named in the report.
+    missing_pdf = golden.with_name(golden.name.removesuffix(GOLDEN_SUFFIX) + ".pdf")
+    name = relative_name(missing_pdf, folder)
     return _unscorable(name, "no PDF next to the expected.json")
 
 

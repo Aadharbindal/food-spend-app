@@ -18,10 +18,9 @@ from __future__ import annotations
 
 import csv
 import hashlib
-import os
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NoReturn
 
 import typer
 from pydantic import BaseModel, ConfigDict, TypeAdapter
@@ -189,12 +188,29 @@ def csv_rows(report: FileReport) -> Iterator[dict[str, str]]:
         yield {**common, "row_type": "file"}
 
 
-def check_out_parent(out: Path) -> None:
-    """Exit 2 now if the report cannot be written, instead of crashing after the whole run."""
-    parent = out.parent
-    if not parent.is_dir() or not os.access(parent, os.W_OK):
-        typer.echo(f"cannot write the report: {parent} is not a writable folder", err=True)
-        raise typer.Exit(NOT_FOUND_EXIT_CODE)
+def check_out_writable(out: Path) -> None:
+    """Exit 2 now if the report cannot be written, instead of crashing after the whole run.
+
+    The file is really opened for appending (``os.access`` is unreliable on Windows), which
+    leaves an existing report untouched; a file created only for the probe is removed again.
+    """
+    if not out.parent.is_dir():
+        _cannot_write(f"{out.parent} is not a folder")
+    if out.is_dir():
+        _cannot_write(f"{out} is a folder")
+    existed = out.exists()
+    try:
+        with out.open("ab"):
+            pass
+    except OSError:
+        _cannot_write(f"{out} is not writable")
+    if not existed:
+        out.unlink()
+
+
+def _cannot_write(reason: str) -> NoReturn:
+    typer.echo(f"cannot write the report: {reason}", err=True)
+    raise typer.Exit(NOT_FOUND_EXIT_CODE)
 
 
 def write_report(reports: list[FileReport], out: Path) -> None:
@@ -257,7 +273,7 @@ def parse_folder(
         typer.echo(f"not a folder: {folder}", err=True)
         raise typer.Exit(NOT_FOUND_EXIT_CODE)
     if out is not None:
-        check_out_parent(out)
+        check_out_writable(out)
     pdfs = find_pdfs(folder)
     if not pdfs:
         typer.echo("no PDF files found")
