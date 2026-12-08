@@ -20,9 +20,10 @@ from app.parsers.models import (
 )
 from app.parsers.timeutil import Precision
 
-__all__ = ["SCHEMA_VERSION", "ExpectedInvoice", "comparable", "expected_path"]
+__all__ = ["GOLDEN_SUFFIX", "SCHEMA_VERSION", "ExpectedInvoice", "comparable", "expected_path"]
 
 SCHEMA_VERSION = 1
+GOLDEN_SUFFIX = ".expected.json"
 
 # Fields of ParsedInvoice that describe the parser, not the invoice: never part of the truth.
 _PARSER_ONLY_FIELDS = {"confidence", "layout_fingerprint", "parser_version"}
@@ -58,7 +59,7 @@ class ExpectedInvoice(BaseModel):
 
 def expected_path(pdf_path: Path) -> Path:
     """``order.pdf`` -> ``order.expected.json`` next to it."""
-    return pdf_path.with_suffix(".expected.json")
+    return pdf_path.with_suffix(GOLDEN_SUFFIX)
 
 
 def comparable(invoice: ParsedInvoice) -> ExpectedInvoice:

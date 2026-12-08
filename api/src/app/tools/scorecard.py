@@ -8,9 +8,10 @@ the ``<name>.expected.json`` next to it, using the same comparison form as the g
 With ``--gate`` the exit code is 1 unless order IDs and grand totals are 100% exact and at
 least 98% of item-line fields are exact (the release gate of the parser spec).
 
-The real samples are user data, so the report shows field paths, values and file stems only:
-no PDF text, and no customer data (the parser output has none). Without any PDF (as on CI)
-it prints a loud ``SKIPPED`` line and exits 0: a visible skip, never a silent pass.
+The real samples are user data, so the report shows field paths, values and relative file
+names only: no PDF text, and no customer data (the parser output has none). Without any PDF
+or golden (as on CI) it prints a loud ``SKIPPED`` line and exits 0: a visible skip, never a
+silent pass.
 """
 
 from __future__ import annotations
@@ -28,8 +29,9 @@ from pydantic_core import to_jsonable_python
 from app.parsers.models import ChargeKind, ParsedCharge, ParsedItem
 from app.parsers.pipeline import ErrorCode, ParseOutcome
 from app.parsers.sandbox import parse_pdf_sandboxed
-from app.tools.expected import ExpectedInvoice, comparable, expected_path
-from app.tools.pdf_files import find_pdfs, read_pdf
+from app.tools.console import console_name
+from app.tools.expected import GOLDEN_SUFFIX, ExpectedInvoice, comparable, expected_path
+from app.tools.pdf_files import find_pdfs, read_pdf, relative_name
 
 __all__ = [
     "DEFAULT_FOLDER",
@@ -79,7 +81,7 @@ class FileScore:
 
 
 def score_file(name: str, expected: ExpectedInvoice, actual: ParseOutcome) -> FileScore:
-    """Compare one parse outcome with its golden. ``name`` is the file stem."""
+    """Compare one parse outcome with its golden. ``name`` is the path relative to the folder."""
     if actual.invoice is None:
         return _failed_parse_score(name, expected, f"parse failed: error_code={actual.error_code}")
     parsed = comparable(actual.invoice)
@@ -103,8 +105,12 @@ def score_file(name: str, expected: ExpectedInvoice, actual: ParseOutcome) -> Fi
 
 
 def score_folder(folder: Path) -> list[FileScore]:
-    """Score every PDF under ``folder``. A PDF that cannot be scored fails the gate loudly."""
-    return [_score_pdf(pdf) for pdf in find_pdfs(folder)]
+    """Score every PDF under ``folder``. A PDF that cannot be scored, and a golden with no PDF
+    beside it, fail the gate loudly."""
+    pdfs = find_pdfs(folder)
+    scores = [_score_pdf(pdf, folder) for pdf in pdfs]
+    scores += [_orphan_golden(golden, folder) for golden in _orphan_goldens(pdfs, folder)]
+    return scores
 
 
 def gate(scores: Sequence[FileScore]) -> bool:
@@ -120,8 +126,23 @@ def gate(scores: Sequence[FileScore]) -> bool:
 # --- scoring ----------------------------------------------------------------------------------
 
 
-def _score_pdf(pdf: Path) -> FileScore:
-    name = pdf.stem
+def _orphan_goldens(pdfs: Sequence[Path], folder: Path) -> list[Path]:
+    """The ``*.expected.json`` files under ``folder`` that no PDF claims, sorted."""
+    claimed = {expected_path(pdf) for pdf in pdfs}
+    return sorted(
+        golden
+        for golden in folder.rglob(f"*{GOLDEN_SUFFIX}")
+        if golden.is_file() and golden not in claimed
+    )
+
+
+def _orphan_golden(golden: Path, folder: Path) -> FileScore:
+    name = golden.relative_to(folder).as_posix().removesuffix(GOLDEN_SUFFIX)
+    return _unscorable(name, "no PDF next to the expected.json")
+
+
+def _score_pdf(pdf: Path, folder: Path) -> FileScore:
+    name = relative_name(pdf, folder)
     golden_file = expected_path(pdf)
     if not golden_file.is_file():
         return _unscorable(name, "no expected.json next to the PDF")
@@ -239,19 +260,19 @@ def _worst(ratios: dict[ChargeKind, float]) -> str:
 
 def format_report(scores: Sequence[FileScore]) -> str:
     """The per-file table, the diffs and the overall verdict."""
-    width = max([len("file"), *(len(score.name) for score in scores)])
+    width = max([len("file"), *(len(console_name(score.name)) for score in scores)])
     lines = [
         f"{'file':<{width}}  order_id  grand_total  item_fields  charge_prec  charge_recall",
     ]
     for score in scores:
         item = score.item_fields
         lines.append(
-            f"{score.name:<{width}}  {'ok' if score.order_id_ok else 'FAIL':<8}  "
+            f"{console_name(score.name):<{width}}  {'ok' if score.order_id_ok else 'FAIL':<8}  "
             f"{'ok' if score.grand_total_ok else 'FAIL':<11}  "
             f"{f'{item.exact}/{item.total}':<11}  {_worst(score.charge_precision):<11}  "
             f"{_worst(score.charge_recall)}"
         )
-    lines += [f"  {score.name}: {diff}" for score in scores for diff in score.diffs]
+    lines += [f"  {console_name(score.name)}: {diff}" for score in scores for diff in score.diffs]
     total = sum(score.item_fields.total for score in scores)
     exact = sum(score.item_fields.exact for score in scores)
     lines.append(f"item fields: {exact}/{total} ({_percent(exact, total)})")
