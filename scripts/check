@@ -10,36 +10,22 @@ section() { printf '\n==> %s\n' "$1"; }
 
 cd "$repo_root/api"
 
-section "1/6 ruff: format and lint"
+section "1/7 ruff: format and lint"
 uv run ruff format --check .
 uv run ruff check .
 
-section "2/6 pyright (strict)"
+section "2/7 pyright (strict)"
 uv run pyright
 
-section "3/6 pytest + coverage"
-# Coverage floors for the parsers package (global constraint: >= 95%). --cov-fail-under checks
-# statements and branches combined, so the branch total is checked on its own as well.
-coverage_json=".coverage.json"  # relative: Windows tools cannot open a Git Bash /tmp path
-uv run pytest --cov=app.parsers --cov-branch --cov-fail-under=95 --cov-report=term --cov-report="json:$coverage_json"
-uv run python -I -c '
-import json, sys
-totals = json.load(open(sys.argv[1], encoding="utf-8"))["totals"]
-covered, total = totals["covered_branches"], totals["num_branches"]
-percent = 100 * covered / total if total else 100.0
-print(f"branch coverage: {covered}/{total} = {percent:.2f}% (floor 95%)")
-sys.exit(0 if percent >= 95 else "FAIL: branch coverage is below 95%")
-' "$coverage_json"
-rm -f "$coverage_json"  # gitignored, so a leftover after a failure is harmless
+section "3/7 OpenAPI document is current"
+# api/openapi.json must match the app: run `cd api && uv run fsa-api-openapi` after an endpoint
+# change and commit the result with it.
+uv run fsa-api-openapi --check
 
-section "4/6 parser accuracy scorecard"
-# Real samples (samples/invoices, gitignored) must match their goldens: order ID and grand
-# total 100%, item fields >= 98%. Without samples (CI) it prints "SKIPPED: ..." and passes.
-uv run python -m app.tools.scorecard --gate
-
+# The database comes up before pytest: the db-marked API tests run against it.
 cd "$repo_root"
 
-section "5/6 db: migrations, pgTAP, drift, immutability"
+section "4/7 db: migrations, pgTAP, drift, immutability"
 if ! docker info >/dev/null 2>&1; then
   echo "ERROR: Docker is not running. Start Docker Desktop and retry." >&2
   exit 1
@@ -64,7 +50,28 @@ fi
 echo "db diff: no schema drift"
 bash scripts/check-migrations-immutable
 
-section "6/6 gitleaks"
+cd "$repo_root/api"
+
+section "5/7 pytest + coverage floors"
+# FSA_REQUIRE_DB=1: a db-marked test fails instead of skipping when the stack is unreachable.
+# Coverage is measured over all of app; the floors are per package (global constraints):
+# parsers >= 95%, the M2 server packages >= 90%, each in branch and in statement + branch terms.
+# A server package that does not exist yet is skipped with a note until its first file lands.
+coverage_json=".coverage.json"  # relative: Windows tools cannot open a Git Bash /tmp path
+FSA_REQUIRE_DB=1 uv run pytest --cov=app --cov-branch --cov-report=term \
+  --cov-report="json:$coverage_json"
+uv run python -I "$repo_root/scripts/check-coverage-floors" "$coverage_json" \
+  app.parsers=95 app.api=90 app.db=90 app.crypto=90 app.storage=90
+rm -f "$coverage_json"  # gitignored, so a leftover after a failure is harmless
+
+section "6/7 parser accuracy scorecard"
+# Real samples (samples/invoices, gitignored) must match their goldens: order ID and grand
+# total 100%, item fields >= 98%. Without samples (CI) it prints "SKIPPED: ..." and passes.
+uv run python -m app.tools.scorecard --gate
+
+cd "$repo_root"
+
+section "7/7 gitleaks"
 if command -v gitleaks >/dev/null 2>&1; then
   gitleaks git --no-banner
 else

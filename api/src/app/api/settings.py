@@ -1,0 +1,127 @@
+"""Runtime configuration, read from the environment and ``api/.env``.
+
+Every secret is required: the app refuses to start rather than run half-configured. Key maps
+(``INVOICE_MASTER_KEYS``, ``CONSENT_HMAC_KEYS``) are JSON objects of key id to a base64
+32-byte key, e.g. ``{"m1": "<base64>"}``; ``api/.env.example`` shows how to generate one.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import re
+from functools import cache
+from pathlib import Path
+from typing import Any, Self, cast
+
+from fastapi import Request
+from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.api.version import parse_version
+
+__all__ = ["ENV_FILE", "Settings", "get_settings", "settings_of"]
+
+# api/.env, found from this file so the working directory does not matter.
+ENV_FILE: Path | None = Path(__file__).resolve().parents[3] / ".env"
+KEY_BYTES = 32
+SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+
+
+def _default_jwt_issuer(validated: dict[str, Any]) -> str:
+    """Supabase Auth issues tokens as ``<project url>/auth/v1``."""
+    supabase_url = str(validated.get("supabase_url", "")).rstrip("/")
+    return f"{supabase_url}/auth/v1"
+
+
+def _check_key_map(
+    name: str, keys: dict[str, SecretStr], active_name: str, active_kid: str
+) -> None:
+    """The active kid must exist and every key must be base64 for exactly 32 bytes.
+
+    Messages name the setting and key id only, never the key itself.
+    """
+    if active_kid not in keys:
+        raise ValueError(f"{active_name} is not a key id in {name}")
+    for kid, key in keys.items():
+        try:
+            raw = base64.b64decode(key.get_secret_value(), validate=True)
+        except binascii.Error:
+            raw = b""
+        if len(raw) != KEY_BYTES:
+            raise ValueError(f"{name}[{kid}] must be base64 for exactly {KEY_BYTES} bytes")
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=ENV_FILE,
+        env_file_encoding="utf-8",
+        extra="ignore",  # api/.env may hold variables for other tools
+        # A validation error must never print a secret it was given.
+        hide_input_in_errors=True,
+    )
+
+    database_url: SecretStr
+    supabase_url: AnyHttpUrl
+    supabase_service_role_key: SecretStr
+    jwt_issuer: str = Field(default_factory=_default_jwt_issuer)
+    invoice_master_keys: dict[str, SecretStr]
+    active_master_kid: str
+    consent_hmac_keys: dict[str, SecretStr]
+    active_hmac_kid: str
+    consent_notice_version: str
+    consent_notice_sha256: str
+    min_app_version: str
+    max_concurrent_parses: int = Field(default=2, ge=1)
+    stale_processing_seconds: int = Field(default=120, ge=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        _check_key_map(
+            "invoice_master_keys",
+            self.invoice_master_keys,
+            "active_master_kid",
+            self.active_master_kid,
+        )
+        _check_key_map(
+            "consent_hmac_keys", self.consent_hmac_keys, "active_hmac_kid", self.active_hmac_kid
+        )
+        if not SHA256_HEX.fullmatch(self.consent_notice_sha256):
+            raise ValueError("consent_notice_sha256 must be 64 lowercase hex characters")
+        if parse_version(self.min_app_version) is None:
+            raise ValueError("min_app_version must be MAJOR.MINOR.PATCH")
+        return self
+
+    @classmethod
+    def placeholder(cls) -> Settings:
+        """Valid settings holding no secret, for tests and for generating the OpenAPI document.
+
+        Never used to serve requests: the keys are all zero bytes and nothing is reachable.
+        """
+        zero_key = base64.b64encode(bytes(KEY_BYTES)).decode()
+        return cls(
+            _env_file=None,  # pyright: ignore[reportCallIssue] - pydantic-settings init option
+            database_url=SecretStr("postgresql://placeholder@127.0.0.1:1/placeholder"),
+            supabase_url=AnyHttpUrl("http://127.0.0.1:1"),
+            supabase_service_role_key=SecretStr("placeholder"),
+            invoice_master_keys={"placeholder": SecretStr(zero_key)},
+            active_master_kid="placeholder",
+            consent_hmac_keys={"placeholder": SecretStr(zero_key)},
+            active_hmac_kid="placeholder",
+            consent_notice_version="placeholder",
+            consent_notice_sha256="0" * 64,
+            min_app_version="0.0.0",
+            max_concurrent_parses=2,
+            stale_processing_seconds=120,
+        )
+
+
+@cache
+def get_settings() -> Settings:
+    """The process settings, loaded once. Raises if any secret is missing or malformed."""
+    return Settings(_env_file=ENV_FILE)  # pyright: ignore[reportCallIssue]
+
+
+def settings_of(request: Request) -> Settings:
+    """The settings the running app was created with (``create_app`` stores them)."""
+    return cast(Settings, request.app.state.settings)

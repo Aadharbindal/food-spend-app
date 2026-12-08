@@ -232,7 +232,8 @@ snapshots):
 - Errors: HTTP status plus `{"error": {"code": "<stable_code>", "message": "<safe text>",
   "request_id": "<id>"}}`. Codes are an enum shared with the parser's `ErrorCode` and listed in
   the OpenAPI document. Messages never echo input.
-- `X-App-Version` required on every request; unknown or too-old versions get `upgrade_required`.
+- `X-App-Version` required on every request; unknown or too-old versions get 426
+  `app_update_required` (foundation 7.10's code; earlier drafts here said `upgrade_required`).
 - Every endpoint other than consent returns `consent_required` until consent is current.
 - OpenAPI dumped to `api/openapi.json` by a command; `scripts/check` fails if it is stale.
 

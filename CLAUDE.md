@@ -72,18 +72,20 @@ Source of truth: `docs/superpowers/specs/2026-12-06-foundation-zomato-parser-des
 Run from the repo root unless noted. uv and Python 3.13 are required (the machine default Python must not be used).
 - Install API deps: `cd api && uv sync`
 - Install git hooks and repo tooling: `npm install && npx lefthook install`
-- Full quality gate (format, lint, types, tests + coverage, scorecard, database reset + pgTAP + drift + migration immutability, gitleaks): `bash scripts/check` (needs Docker Desktop running; takes about 4 to 5 minutes)
+- Full quality gate (format, lint, types, OpenAPI freshness, database reset + pgTAP + drift + migration immutability, tests + per-package coverage floors, scorecard, gitleaks): `bash scripts/check` (needs Docker Desktop running; takes about 4 to 5 minutes)
 - Parse invoices: `cd api && uv run fsa-parse <folder>`
 - Parse invoices to a report: `cd api && uv run fsa-parse <folder> --out ../samples/report.csv` (or `.json`). Reports hold real order data: write them under `samples/` (gitignored); `report.csv`/`report.json` and `*.report.csv`/`*.report.json` are gitignored anywhere as a backstop
 - Accuracy scorecard on real samples: `cd api && uv run python -m app.tools.scorecard [--gate]` (`--gate` fails on any miss)
 - Golden-file helper: `cd api && uv run python -m app.tools.label_helper`
 - `api/tests/real` reads the gitignored `samples/` folder and runs locally only (skips when it is absent)
 - Tests only: `cd api && uv run pytest -q`
+- Run the API locally (needs `api/.env`, see `.env.example`): `cd api && uv run uvicorn app.api.app:create_app --factory`
+- Regenerate `api/openapi.json` after any endpoint change (the gate fails when it is stale): `cd api && uv run fsa-api-openapi`
 - Local Supabase (Docker Desktop must be running; CLI pinned in `package.json`): `npm run db:start` / `db:stop` / `db:reset` (re-applies migrations + `supabase/seed.sql`) / `db:test` (pgTAP tests in `supabase/tests`)
 - `supabase/seed.sql` is local-only (it creates a login role with a published password): never run `supabase db push --include-seed` or the seed against a hosted project
 
 ## Structure
-- `api/` Python package (src layout): `src/app/parsers/` invoice parsers (`zomato/` holds the Zomato COMBINED parser), `src/app/tools/` CLI, scorecard and label helper, `tests/` (`tests/real` is local-only, `tests/repo` pins repo tooling and the DB enums), `.env.example` (local `DATABASE_URL`)
+- `api/` Python package (src layout): `src/app/parsers/` invoice parsers (`zomato/` holds the Zomato COMBINED parser), `src/app/tools/` CLI, scorecard and label helper, `src/app/api/` FastAPI service (`create_app`, settings, error model, request logging, `/v1` routers), `openapi.json` (generated), `tests/` (`tests/real` is local-only, `tests/repo` pins repo tooling and the DB enums, `tests/api` the API), `.env.example` (every API setting, local values)
 - `supabase/` local Supabase project: `config.jsonc`, `migrations/` (forward-only, never edited once merged), `tests/` (pgTAP `001`-`004`: grants, RLS, functions, storage), `seed.sql` (local only)
 - `scripts/check` the single quality gate used by the pre-push hook and CI (includes the db section); `scripts/check-migrations-immutable` fails if a migration already on `main` changes
 - `lefthook.yml`, `commitlint.config.cjs` git hooks and Conventional Commit linting
@@ -94,7 +96,7 @@ Run from the repo root unless noted. uv and Python 3.13 are required (the machin
 ## Rules
 - Commits: Conventional Commits, signed (SSH), no AI attribution lines.
 - Python 3.13 pinned in `api/.python-version`; money is integer paise (never float); customer personal data never enters parsed output, snapshots or logs.
-- Coverage floor for `app.parsers`: 95% branch (enforced in `scripts/check` from Task 2).
+- Coverage floors (`scripts/check-coverage-floors`, run by `scripts/check`): `app.parsers` 95%; `app.api`, `app.db`, `app.crypto`, `app.storage` 90% (branch, and statements + branches).
 
 ## Data we store (minimise!)
 Order date, platform, restaurant/store, item name (raw + normalised), quantity, unit price,

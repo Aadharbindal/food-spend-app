@@ -4,15 +4,26 @@ version = "0.1.0"
 description = "Food spending intelligence: invoice parsers and API"
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "cryptography>=51.0.1",
+    "fastapi>=0.165.2",
+    "httpx>=0.29.0",
     "pdfplumber>=0.11.11",
+    "psycopg-pool>=3.3.4",
+    "psycopg[binary]>=3.3.10",
     "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "pyjwt[crypto]>=2.15.1",
+    "python-multipart>=0.0.34",
     "typer>=0.29.3",
     "tzdata>=2025.2",
+    "uvicorn>=0.56.0",
 ]
 
 [project.scripts]
 # Batch invoice report for concierge users (app/tools/cli.py).
 fsa-parse = "app.tools.cli:main"
+# Regenerates api/openapi.json; `--check` fails when it is stale (app/api/openapi_dump.py).
+fsa-api-openapi = "app.api.openapi_dump:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -26,6 +37,9 @@ testpaths = ["tests"]
 pythonpath = ["src", "."]
 # -rs: print every skip reason, so "SKIPPED: no real samples" is never silent.
 addopts = "-rs"
+markers = [
+    "db: needs the local Supabase stack (skips without it; fails under FSA_REQUIRE_DB=1)",
+]
 
 [tool.coverage.run]
 branch = true
