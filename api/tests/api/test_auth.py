@@ -17,7 +17,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
-from tests.db_harness import Stack, TestUser
+from tests.db_harness import MakeUser, Stack, TestUser
 from tests.fake_clock import FakeClock
 
 from app.api.app import create_app
@@ -31,11 +31,11 @@ from app.api.auth import (
     current_caller,
 )
 from app.api.settings import Settings
+from app.db.pool import Pool
 
 pytestmark = pytest.mark.db
 
 PROBE_PATH = "/probe/caller"
-MakeUser = Callable[..., TestUser]
 
 
 # --- token helpers -------------------------------------------------------------------------
@@ -127,9 +127,21 @@ def _auth_failed_events(stack: Stack, request_id: str) -> int:
     return int(row[0])
 
 
-def _assert_rejected(probe: Probe, stack: Stack, headers: dict[str, str]) -> None:
+def _pool_checkouts(probe: Probe) -> int:
+    """How many connections the app's pool has handed out so far."""
+    pool: Pool = probe.app.state.pool
+    return pool.get_stats().get("requests_num", 0)
+
+
+def _assert_rejected(
+    probe: Probe, stack: Stack, headers: dict[str, str], *, checkouts: int = 1
+) -> None:
+    """401 with one auth_failed event. The token is judged before any database work, so a bad
+    token costs one pool checkout (the event); a verified but tombstoned caller costs two."""
     request_id = str(uuid.uuid4())
+    checkouts_before = _pool_checkouts(probe)
     response = probe.get(headers, request_id)
+    assert _pool_checkouts(probe) - checkouts_before == checkouts
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "unauthorized"
     assert response.json()["error"]["request_id"] == request_id
@@ -289,7 +301,7 @@ def test_tombstoned_user_is_rejected(
         )
     probe = make_probe(stack_settings, clock)
 
-    _assert_rejected(probe, stack, _bearer(user.token))
+    _assert_rejected(probe, stack, _bearer(user.token), checkouts=2)
 
 
 def test_profile_without_tombstone_is_accepted(
@@ -357,9 +369,12 @@ def test_jwks_outage_is_a_500_not_a_401(
     probe = make_probe(stack_settings, clock)
     probe.app.state.jwks_verifier = JwksVerifier("http://127.0.0.1:1/jwks", "iss", clock)
     request_id = str(uuid.uuid4())
+    checkouts_before = _pool_checkouts(probe)
 
     response = probe.get(_bearer(user.token), request_id)
 
     assert response.status_code == 500
     assert response.json()["error"]["code"] == "internal_error"
     assert _auth_failed_events(stack, request_id) == 0
+    # The token could not be judged, so the database was never touched.
+    assert _pool_checkouts(probe) == checkouts_before

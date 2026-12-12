@@ -3,19 +3,19 @@
 from __future__ import annotations
 
 import os
+import time
 import uuid
-from collections.abc import Callable
 
 import psycopg
 import pytest
 from psycopg import pq
-from tests.db_harness import TestUser
+from tests.db_harness import MakeUser, Stack
 
-from app.db.pool import Pool, as_user
+from app.api.settings import Settings
+from app.db.pool import Pool, as_user, open_pool
 
 pytestmark = pytest.mark.db
 
-MakeUser = Callable[..., TestUser]
 API_LOGIN_ROLE = "fsa_api_local"
 
 
@@ -99,3 +99,32 @@ def test_as_user_refuses_a_connection_inside_a_transaction(
         with pytest.raises(RuntimeError, match="idle connection"), as_user(conn, user.caller()):
             pass  # never runs: as_user refuses before the body
         assert _role_and_claims(conn) == (API_LOGIN_ROLE, "")
+
+
+def _terminate_backend(stack: Stack, pid: int) -> None:
+    """Kills one server process as the superuser and waits until it is gone."""
+    with psycopg.connect(stack.postgres_url, autocommit=True) as admin:
+        admin.execute("select pg_terminate_backend(%s)", (pid,))
+        for _ in range(100):
+            row = admin.execute(
+                "select count(*) from pg_stat_activity where pid = %s", (pid,)
+            ).fetchone()
+            if row == (0,):
+                return
+            time.sleep(0.05)
+    raise AssertionError("the terminated backend did not exit")
+
+
+def test_pool_replaces_a_connection_the_server_closed(
+    stack: Stack, stack_settings: Settings
+) -> None:
+    """After a database restart or an idle kill, the next checkout still works: the pool
+    checks a connection before handing it out and replaces a dead one."""
+    with open_pool(stack_settings) as pool:
+        with pool.connection() as conn:
+            row = conn.execute("select pg_backend_pid()").fetchone()
+        assert row is not None
+        _terminate_backend(stack, int(row[0]))
+
+        with pool.connection() as conn:
+            assert conn.execute("select 1").fetchone() == (1,)

@@ -3,21 +3,20 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable
 from datetime import timedelta
 from typing import Annotated
 
-import psycopg
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
+from psycopg_pool import ConnectionPool
 from tests.conftest import STACK_APP_VERSION
-from tests.db_harness import TestUser
+from tests.db_harness import MakeUser, Stack, TestUser
 
-from app.api.dependencies import enforce_rate_limit
-from app.db.pool import get_conn
+from app.api.auth import Caller, current_caller
+from app.api.dependencies import enforce_rate_limit, get_conn
+from app.db.pool import Conn
 
-MakeUser = Callable[..., TestUser]
 LIMITED_PATH = "/probe/limited"
 
 
@@ -41,16 +40,57 @@ def _limited_route(
 
 @pytest.mark.db
 def test_get_conn_is_a_pool_connection_as_the_api_role(
-    api_app: FastAPI, api_client: TestClient
+    api_app: FastAPI, api_client: TestClient, make_user: MakeUser
 ) -> None:
     @api_app.get("/probe/conn")
-    def probe(conn: Annotated[psycopg.Connection[tuple[object, ...]], Depends(get_conn)]) -> str:
+    def probe(conn: Annotated[Conn, Depends(get_conn)]) -> str:
         row = conn.execute("select current_user").fetchone()
         return str(row[0] if row else None)
 
-    response = api_client.get("/probe/conn")
+    response = api_client.get("/probe/conn", headers=_headers(make_user()))
 
     assert response.json() == "fsa_api_local"
+
+
+@pytest.mark.db
+def test_get_conn_needs_a_signed_in_caller(api_app: FastAPI, api_client: TestClient) -> None:
+    @api_app.get("/probe/conn")
+    def probe(conn: Annotated[Conn, Depends(get_conn)]) -> None:  # never runs
+        raise AssertionError("reached the route without a caller")
+
+    response = api_client.get("/probe/conn", headers={"X-App-Version": STACK_APP_VERSION})
+
+    assert response.status_code == 401
+
+
+@pytest.mark.db
+def test_a_request_holds_one_pooled_connection_at_a_time(
+    stack: Stack, api_app: FastAPI, api_client: TestClient, make_user: MakeUser
+) -> None:
+    """`get_conn` is declared before `current_caller` here on purpose. With a one-connection
+    pool, taking the request's connection before the caller's tombstone check would wait for
+    a second connection and time out (500)."""
+
+    @api_app.get("/probe/one-connection")
+    def probe(
+        conn: Annotated[Conn, Depends(get_conn)],
+        caller: Annotated[Caller, Depends(current_caller)],
+    ) -> str:
+        return str(caller.user_id)
+
+    user = make_user()
+    with ConnectionPool(
+        stack.api_database_url,
+        kwargs={"autocommit": True},
+        min_size=1,
+        max_size=1,
+        timeout=2,
+    ) as single_connection_pool:
+        api_app.state.pool = single_connection_pool  # replaces the lifespan's pool
+        response = api_client.get("/probe/one-connection", headers=_headers(user))
+
+    assert response.status_code == 200
+    assert response.json() == str(user.id)
 
 
 @pytest.mark.db

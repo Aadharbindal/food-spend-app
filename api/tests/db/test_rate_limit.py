@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from urllib.parse import quote
@@ -11,7 +11,7 @@ from urllib.parse import quote
 import psycopg
 import pytest
 from pydantic import SecretStr
-from tests.db_harness import Stack, TestUser
+from tests.db_harness import MakeUser, Stack, TestUser
 
 from app.api.settings import Settings
 from app.db.pool import Pool, open_pool
@@ -19,7 +19,6 @@ from app.db.rate_limit import BUCKETS, RateLimit, take_rate_limit
 
 pytestmark = pytest.mark.db
 
-MakeUser = Callable[..., TestUser]
 HOUR = timedelta(hours=1)
 THREADS = 20
 
@@ -44,11 +43,8 @@ def serializable_pool(stack_settings: Settings) -> Iterator[Pool]:
     fail with 40001 unless take_rate_limit sets READ COMMITTED for its own transaction."""
     options = quote("-c default_transaction_isolation=serializable")
     url = f"{stack_settings.database_url.get_secret_value()}?options={options}"
-    pool = open_pool(stack_settings.model_copy(update={"database_url": SecretStr(url)}))
-    try:
+    with open_pool(stack_settings.model_copy(update={"database_url": SecretStr(url)})) as pool:
         yield pool
-    finally:
-        pool.close()
 
 
 def test_buckets() -> None:

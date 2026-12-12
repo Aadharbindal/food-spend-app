@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Generator, Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, cast
 
@@ -24,7 +24,7 @@ from app.api.settings import Settings
 if TYPE_CHECKING:  # only for annotations: app.api.auth imports this module
     from app.api.auth import Caller
 
-__all__ = ["Conn", "Pool", "as_user", "get_conn", "open_pool", "pool_of"]
+__all__ = ["Conn", "Pool", "as_user", "open_pool", "pool_of"]
 
 type Conn = Connection[TupleRow]
 type Pool = ConnectionPool[Conn]
@@ -39,13 +39,18 @@ CONNECT_TIMEOUT_SECONDS = 5
 
 def open_pool(settings: Settings) -> Pool:
     """Opens the pool without waiting for its first connection: the app starts even while the
-    database is briefly down, and requests wait up to ``POOL_TIMEOUT_SECONDS`` for one."""
+    database is briefly down, and requests wait up to ``POOL_TIMEOUT_SECONDS`` for one.
+
+    Requests take their connection through ``app.api.dependencies.get_conn``."""
     pool: Pool = ConnectionPool(
         settings.database_url.get_secret_value(),
         kwargs={"autocommit": True, "connect_timeout": CONNECT_TIMEOUT_SECONDS},
         min_size=POOL_MIN_SIZE,
         max_size=POOL_MAX_SIZE,
         timeout=POOL_TIMEOUT_SECONDS,
+        # Checks each connection before handing it out and replaces a dead one, so a database
+        # restart or an idle-connection kill does not fail the next requests.
+        check=ConnectionPool.check_connection,
         name=POOL_NAME,
         open=False,
     )
@@ -56,17 +61,6 @@ def open_pool(settings: Settings) -> Pool:
 def pool_of(request: Request) -> Pool:
     """The pool of the running app (the lifespan in ``create_app`` stores it)."""
     return cast(Pool, request.app.state.pool)
-
-
-def get_conn(request: Request) -> Iterator[Conn]:
-    """Dependency: one pooled connection for the request, returned when the request ends.
-
-    Dependencies that take a short connection of their own (``current_caller``,
-    ``enforce_rate_limit``) should be declared before it, so a request does not hold two
-    connections at once.
-    """
-    with pool_of(request).connection() as conn:
-        yield conn
 
 
 @contextmanager

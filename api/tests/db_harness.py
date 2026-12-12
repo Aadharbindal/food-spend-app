@@ -16,6 +16,7 @@ import secrets
 import shutil
 import subprocess
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -82,6 +83,10 @@ class TestUser:
         comes straight from local Auth, so its signature is not checked here)."""
         claims = jwt.decode(self.token, options={"verify_signature": False})
         return caller_from_claims(claims)
+
+
+# The `make_user` fixture: `make_user(aud=None, role=None) -> TestUser`.
+type MakeUser = Callable[..., TestUser]
 
 
 def _api_database_url() -> str:

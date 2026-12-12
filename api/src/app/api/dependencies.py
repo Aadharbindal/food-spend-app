@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import timedelta
 from typing import Annotated
 
@@ -12,10 +12,10 @@ from app.api.auth import Caller, current_caller
 from app.api.errors import ApiError, ApiErrorCode
 from app.api.settings import settings_of
 from app.api.version import parse_version
-from app.db.pool import pool_of
+from app.db.pool import Conn, pool_of
 from app.db.rate_limit import BUCKETS, RateLimit, take_rate_limit
 
-__all__ = ["enforce_rate_limit", "require_app_version"]
+__all__ = ["enforce_rate_limit", "get_conn", "require_app_version"]
 
 UPGRADE_REQUIRED = 426
 TOO_MANY_REQUESTS = 429
@@ -60,3 +60,17 @@ def enforce_rate_limit(
             raise ApiError(ApiErrorCode.RATE_LIMITED, TOO_MANY_REQUESTS, retry_after)
 
     return rate_limited
+
+
+def get_conn(
+    request: Request, _caller: Annotated[Caller, Depends(current_caller)]
+) -> Iterator[Conn]:
+    """Dependency: one pooled connection for the signed-in caller's request, returned when the
+    request ends.
+
+    It depends on ``current_caller`` so FastAPI always resolves the caller (and returns its
+    short tombstone-check connection) before this one is taken, whatever order a route declares
+    its parameters in: a request never holds two pooled connections at once.
+    """
+    with pool_of(request).connection() as conn:
+        yield conn

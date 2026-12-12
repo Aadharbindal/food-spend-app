@@ -13,13 +13,13 @@ from __future__ import annotations
 import base64
 import hashlib
 import os
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import AnyHttpUrl, SecretStr
-from tests.db_harness import AuthAdmin, Stack, TestUser, require_stack
+from tests.db_harness import AuthAdmin, MakeUser, Stack, TestUser, require_stack
 from tests.fake_clock import FakeClock
 
 from app.api.app import create_app
@@ -66,11 +66,8 @@ def stack_settings(stack: Stack) -> Settings:
 
 @pytest.fixture(scope="session")
 def db_pool(stack_settings: Settings) -> Iterator[Pool]:
-    pool = open_pool(stack_settings)
-    try:
+    with open_pool(stack_settings) as pool:
         yield pool
-    finally:
-        pool.close()
 
 
 @pytest.fixture(scope="session")
@@ -83,7 +80,7 @@ def auth_admin(stack: Stack) -> Iterator[AuthAdmin]:
 
 
 @pytest.fixture
-def make_user(auth_admin: AuthAdmin) -> Iterator[Callable[..., TestUser]]:
+def make_user(auth_admin: AuthAdmin) -> Iterator[MakeUser]:
     """`make_user(aud=None, role=None) -> TestUser`; every user is deleted after the test."""
     created: list[TestUser] = []
 
