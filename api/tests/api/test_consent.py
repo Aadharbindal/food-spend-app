@@ -11,12 +11,18 @@ from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from typing import Annotated, Any
 
-import psycopg
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-from tests.db_harness import MakeUser, Stack, TestUser, auth_headers, single_connection_pool
+from tests.db_harness import (
+    MakeUser,
+    Stack,
+    TestUser,
+    admin_rows,
+    auth_headers,
+    single_connection_pool,
+)
 
 from app.api.consent import require_consent, subject_hash
 from app.api.dependencies import enforce_rate_limit, get_conn
@@ -45,15 +51,9 @@ def _consent(client: TestClient, user: TestUser, body: dict[str, Any]) -> Any:
     return client.post(CONSENT_PATH, json=body, headers=auth_headers(user))
 
 
-def _rows(stack: Stack, query: str, params: tuple[object, ...]) -> list[tuple[Any, ...]]:
-    """Rows read as the superuser (the tests' view of what the API wrote)."""
-    with psycopg.connect(stack.postgres_url) as conn:
-        return conn.execute(query, params).fetchall()  # pyright: ignore[reportArgumentType]
-
-
 def _audit_rows(stack: Stack, settings: Settings, user: TestUser) -> list[tuple[Any, ...]]:
     expected_hash = _hmac_hex(settings.consent_hmac_keys[settings.active_hmac_kid], user.email)
-    return _rows(
+    return admin_rows(
         stack,
         "select to_jsonb(a)::text, hmac_key_id, notice_version, age_confirmed, granted_at"
         " from public.consent_audit a where subject_hash = %s order by created_at",
@@ -139,7 +139,7 @@ def test_consent_creates_profile_event_and_audit(
     assert body["consent_version"] == stack_settings.consent_notice_version
     consented_at = datetime.fromisoformat(body["consented_at"])
 
-    [(version, profile_consented_at, last_active_at)] = _rows(
+    [(version, profile_consented_at, last_active_at)] = admin_rows(
         stack,
         "select consent_version, consented_at, last_active_at from public.profiles where id = %s",
         (user.id,),
@@ -150,7 +150,7 @@ def test_consent_creates_profile_event_and_audit(
         consented_at,
     )
 
-    assert _rows(
+    assert admin_rows(
         stack,
         "select purpose::text, action::text, notice_version, notice_sha256, age_confirmed, at"
         " from public.consent_events where user_id = %s",
@@ -193,12 +193,12 @@ def test_consent_is_idempotent_per_version(
     assert second.status_code == 200
     # Re-accepting the same notice keeps the time it was first accepted.
     assert second.json() == first.json()
-    [(events,)] = _rows(
+    [(events,)] = admin_rows(
         stack, "select count(*) from public.consent_events where user_id = %s", (user.id,)
     )
     assert events == 2
     assert len(_audit_rows(stack, stack_settings, user)) == 2
-    [(profiles, last_active_at)] = _rows(
+    [(profiles, last_active_at)] = admin_rows(
         stack,
         "select count(*), max(last_active_at) from public.profiles where id = %s",
         (user.id,),
@@ -255,8 +255,11 @@ def test_wrong_notice_is_refused(
 
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "validation_error"
-    assert _rows(stack, "select 1 from public.profiles where id = %s", (user.id,)) == []
-    assert _rows(stack, "select 1 from public.consent_events where user_id = %s", (user.id,)) == []
+    assert admin_rows(stack, "select 1 from public.profiles where id = %s", (user.id,)) == []
+    assert (
+        admin_rows(stack, "select 1 from public.consent_events where user_id = %s", (user.id,))
+        == []
+    )
     assert _audit_rows(stack, stack_settings, user) == []
 
 
@@ -278,7 +281,7 @@ def test_age_not_confirmed_is_refused(
 
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "validation_error"
-    assert _rows(stack, "select 1 from public.profiles where id = %s", (user.id,)) == []
+    assert admin_rows(stack, "select 1 from public.profiles where id = %s", (user.id,)) == []
 
 
 @pytest.mark.db
@@ -332,8 +335,11 @@ def test_consent_failure_leaves_no_partial_rows(
     response = _consent(api_client, user, _valid_body(stack_settings))
 
     assert response.status_code == 500
-    assert _rows(stack, "select 1 from public.profiles where id = %s", (user.id,)) == []
-    assert _rows(stack, "select 1 from public.consent_events where user_id = %s", (user.id,)) == []
+    assert admin_rows(stack, "select 1 from public.profiles where id = %s", (user.id,)) == []
+    assert (
+        admin_rows(stack, "select 1 from public.consent_events where user_id = %s", (user.id,))
+        == []
+    )
 
 
 @pytest.mark.db

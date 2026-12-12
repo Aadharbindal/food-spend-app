@@ -119,6 +119,13 @@ def single_connection_pool(stack: Stack, app: FastAPI) -> Iterator[None]:
         yield
 
 
+def admin_rows(stack: Stack, query: str, params: tuple[Any, ...]) -> list[tuple[Any, ...]]:
+    """Committed rows read as the superuser on a connection of their own: the tests' view of
+    what the API wrote."""
+    with psycopg.connect(stack.postgres_url) as admin:
+        return admin.execute(query, params).fetchall()  # pyright: ignore[reportArgumentType]
+
+
 def connect_as_api(stack: Stack) -> Conn:
     """A connection of its own as the API's login role, in autocommit mode like pooled ones."""
     return psycopg.connect(stack.api_database_url, autocommit=True)

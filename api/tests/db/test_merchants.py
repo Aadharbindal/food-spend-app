@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import random
 import string
+import sys
 import threading
+import unicodedata
 import uuid
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -20,17 +22,22 @@ from tests.db_harness import (
     MakeUser,
     Stack,
     TestUser,
+    admin_rows,
     connect_as_api,
     wait_until_blocked_on_a_lock,
 )
 
-from app.db.merchants import normalise_merchant_name, upsert_merchant
+from app.db.merchants import MAX_MERCHANT_NAME_CHARS, normalise_merchant_name, upsert_merchant
 from app.db.pool import Conn
 from app.parsers.models import Merchant, Platform
 
 PLATFORM = Platform.ZOMATO
 # Rajasthan's GST state code; `random_gstin` keeps it so the derived state is known.
 GSTIN_STATE = "Rajasthan"
+# The domain of merchants.name_raw and merchant_name_reports.name_normalised.
+DOMAIN = "public.merchant_name"
+# How long an ingest that takes no lock may take while another transaction holds the lock.
+NO_WAIT_SECONDS = 5
 
 
 def random_gstin() -> str:
@@ -54,12 +61,6 @@ def merchant(
 # `merchant_key()` -> (gstin, fssai) for a merchant keyed on a fresh GSTIN; `merchant_key(
 # gstin=False)` -> (None, fssai) for an unregistered one. Both are cleaned up after the test.
 type MerchantKey = Callable[..., tuple[str | None, str]]
-
-
-def _admin_rows(stack: Stack, query: str, params: tuple[Any, ...]) -> list[tuple[Any, ...]]:
-    """Committed rows, read as the superuser on another connection."""
-    with psycopg.connect(stack.postgres_url) as admin:
-        return admin.execute(query, params).fetchall()  # pyright: ignore[reportArgumentType]
 
 
 @pytest.fixture
@@ -102,7 +103,7 @@ def _upsert_on_own_connection(stack: Stack, user: TestUser, printed: Merchant) -
 
 
 def _merchant_row(stack: Stack, merchant_id: uuid.UUID | None) -> tuple[Any, ...]:
-    [row] = _admin_rows(
+    [row] = admin_rows(
         stack,
         "select platform::text, name_raw, gstin, fssai, city, state from public.merchants"
         " where id = %s",
@@ -116,7 +117,7 @@ def _name_raw(stack: Stack, merchant_id: uuid.UUID | None) -> str | None:
 
 
 def _reports(stack: Stack, merchant_id: uuid.UUID | None) -> list[tuple[Any, ...]]:
-    return _admin_rows(
+    return admin_rows(
         stack,
         "select user_id, name_normalised from public.merchant_name_reports"
         " where merchant_id = %s order by name_normalised, user_id",
@@ -132,10 +133,10 @@ def _reports(stack: Stack, merchant_id: uuid.UUID | None) -> list[tuple[Any, ...
     [
         ("Biryani  Blues", "biryani blues"),
         ("  BIRYANI\tBlues\n", "biryani blues"),
-        ("Biryani Blues", "biryani blues"),  # a no-break space is whitespace too
-        ("Café Mocha", "café mocha"),  # decomposed e + acute -> NFC
-        ("CAFÉ MOCHA", "café mocha"),
-        ("Straße Grill", "strasse grill"),  # casefold, not lower
+        ("Biryani\u00a0Blues", "biryani blues"),  # a no-break space is whitespace too
+        ("Cafe\u0301 Mocha", "caf\u00e9 mocha"),  # decomposed e + acute -> NFC
+        ("CAF\u00c9 MOCHA", "caf\u00e9 mocha"),
+        ("Stra\u00dfe Grill", "strasse grill"),  # casefold, not lower
         (" \t\n ", ""),
     ],
 )
@@ -189,7 +190,7 @@ def test_no_key_returns_none(stack: Stack, api_conn: Conn, make_user: MakeUser) 
     user = make_user()
     assert _upsert(api_conn, user, merchant("Street Stall")) is None
     assert (
-        _admin_rows(
+        admin_rows(
             stack, "select 1 from public.merchant_name_reports where user_id = %s", (user.id,)
         )
         == []
@@ -224,13 +225,13 @@ def test_name_published_only_after_two_users(
     assert _name_raw(stack, merchant_id) is None
 
     # A third user printing the first one's name differently: the printed name of the report
-    # that reached 2 users is published as printed.
-    _upsert(api_conn, third, merchant("BIRYANI  blues", gstin=gstin))
-    assert _name_raw(stack, merchant_id) == "BIRYANI  blues"
+    # that reached 2 users is published, with its whitespace collapsed.
+    _upsert(api_conn, third, merchant(" BIRYANI \t blues ", gstin=gstin))
+    assert _name_raw(stack, merchant_id) == "BIRYANI blues"
 
     # Never overwritten afterwards, even when another name reaches 2 users.
     _upsert(api_conn, first, merchant("Blues Kitchen", gstin=gstin))
-    assert _name_raw(stack, merchant_id) == "BIRYANI  blues"
+    assert _name_raw(stack, merchant_id) == "BIRYANI blues"
 
 
 @pytest.mark.db
@@ -249,15 +250,74 @@ def test_a_later_report_replaces_the_users_earlier_one(
 
 
 @pytest.mark.db
-def test_a_blank_name_is_not_reported(
+@pytest.mark.parametrize(
+    "printed",
+    [
+        " \t ",  # blank: nothing to count
+        "x" * (MAX_MERCHANT_NAME_CHARS + 1),  # too long
+        "\u00df" * 60,  # 60 characters, but casefolds to 120 ("ss" each)
+        "Cafe\u202eacoM",  # bidi override (Cf)
+        "Cafe\u200dMocha",  # zero-width joiner (Cf)
+        "Cafe\x07Mocha",  # control character (Cc)
+        "Cafe\ue000Mocha",  # private use (Co)
+        "Cafe\U000e0041Mocha",  # tag character (Cf, outside the BMP)
+        "Cafe\u0378Mocha",  # unassigned (Cn)
+    ],
+    ids=[
+        "blank",
+        "long",
+        "long-casefolded",
+        "bidi",
+        "zwj",
+        "control",
+        "private",
+        "tag",
+        "unassigned",
+    ],
+)
+def test_an_unpublishable_name_is_not_reported(
+    stack: Stack, api_conn: Conn, make_user: MakeUser, merchant_key: MerchantKey, printed: str
+) -> None:
+    """Two users print the same unsafe name: nothing is reported or published, but the merchant
+    is still keyed and the ingest goes on."""
+    gstin, _ = merchant_key()
+    merchant_id = _upsert(api_conn, make_user(), merchant(printed, gstin=gstin))
+    assert merchant_id is not None
+    assert _upsert(api_conn, make_user(), merchant(printed, gstin=gstin)) == merchant_id
+    assert _reports(stack, merchant_id) == []
+    assert _name_raw(stack, merchant_id) is None
+
+
+@pytest.mark.db
+def test_a_name_of_the_maximum_length_is_published(
     stack: Stack, api_conn: Conn, make_user: MakeUser, merchant_key: MerchantKey
 ) -> None:
-    """A name that normalises to '' has nothing to count: the merchant is still keyed and the
-    ingest goes on, without a report."""
     gstin, _ = merchant_key()
-    merchant_id = _upsert(api_conn, make_user(), merchant(" \t ", gstin=gstin))
-    assert merchant_id is not None
-    assert _reports(stack, merchant_id) == []
+    printed = "x" * MAX_MERCHANT_NAME_CHARS
+    merchant_id = _upsert(api_conn, make_user(), merchant(printed, gstin=gstin))
+    _upsert(api_conn, make_user(), merchant(printed, gstin=gstin))
+    assert _name_raw(stack, merchant_id) == printed
+
+
+@pytest.mark.db
+def test_the_database_refuses_every_character_the_name_rule_refuses(stack: Stack) -> None:
+    """Defence in depth: the `merchant_name` domain on both name columns refuses each code
+    point of the categories it can express (Cc, Cf, Co, Zl, Zp; NUL cannot be in text at all),
+    and accepts the names the rule accepts."""
+    refused = [
+        f"a{chr(cp)}"
+        for cp in range(1, sys.maxunicode + 1)
+        if unicodedata.category(chr(cp)) in {"Cc", "Cf", "Co", "Zl", "Zp"}
+    ]
+    accepted = [
+        "Biryani Blues",
+        "Caf\u00e9 \u0915\u093e\u092b\u0940",
+        "x" * MAX_MERCHANT_NAME_CHARS,
+    ]
+    query = "select count(*) from unnest(%s::text[]) name where pg_input_is_valid(name, %s)"
+    assert admin_rows(stack, query, (refused, DOMAIN)) == [(0,)]
+    assert admin_rows(stack, query, (accepted, DOMAIN)) == [(len(accepted),)]
+    assert admin_rows(stack, query, (["", "x" * (MAX_MERCHANT_NAME_CHARS + 1)], DOMAIN)) == [(0,)]
 
 
 @pytest.mark.db
@@ -270,7 +330,7 @@ def test_upsert_does_not_commit(
     with api_conn.transaction(force_rollback=True):
         merchant_id = upsert_merchant(api_conn, PLATFORM, merchant("Cafe", gstin=gstin), user.id)
         assert merchant_id is not None
-    assert _admin_rows(stack, "select 1 from public.merchants where gstin = %s", (gstin,)) == []
+    assert admin_rows(stack, "select 1 from public.merchants where gstin = %s", (gstin,)) == []
 
 
 @pytest.mark.db
@@ -320,7 +380,7 @@ def test_concurrent_first_reports_make_one_merchant_and_publish(
 
     assert first is not None
     assert first == second
-    assert _admin_rows(stack, "select 1 from public.merchants where gstin = %s", (gstin,)) == [(1,)]
+    assert admin_rows(stack, "select 1 from public.merchants where gstin = %s", (gstin,)) == [(1,)]
     assert _name_raw(stack, first) == "Cafe Mocha"
 
 
@@ -368,3 +428,24 @@ def test_a_concurrent_report_of_the_same_name_is_counted(
         assert second_future.result() == merchant_id
 
     assert _name_raw(stack, merchant_id) == "Cafe Mocha"
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("case", ["published", "nothing-to-report"])
+def test_an_ingest_that_cannot_publish_takes_no_lock(
+    stack: Stack, api_conn: Conn, make_user: MakeUser, merchant_key: MerchantKey, case: str
+) -> None:
+    """With the name already published, or no publishable name to report, the ingest does not
+    wait behind another transaction holding the merchant's lock."""
+    gstin, _ = merchant_key()
+    merchant_id = _upsert(api_conn, make_user(), merchant("Cafe Mocha", gstin=gstin))
+    if case == "published":
+        _upsert(api_conn, make_user(), merchant("Cafe Mocha", gstin=gstin))
+        assert _name_raw(stack, merchant_id) == "Cafe Mocha"
+    printed = merchant("Another Name" if case == "published" else " ", gstin=gstin)
+    with ThreadPoolExecutor(max_workers=1) as executor, api_conn.transaction():
+        api_conn.execute(
+            "select 1 from public.merchants where id = %s for no key update", (merchant_id,)
+        )
+        ingest = executor.submit(_upsert_on_own_connection, stack, make_user(), printed)
+        assert ingest.result(timeout=NO_WAIT_SECONDS) == merchant_id
