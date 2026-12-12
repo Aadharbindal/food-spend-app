@@ -3,6 +3,7 @@
 - `stack`: the running stack's URLs and keys (see `tests/db_harness.py`).
 - `make_user`: creates signed-in users and deletes them when the test ends.
 - `db_pool`: a connection pool as the API's own login role (`fsa_api_local`).
+- `api_conn`: one connection of its own as that role, in autocommit mode like pooled ones.
 - `api_client`: a `TestClient` for an app configured for the local stack, with master and HMAC
   keys generated for this session only (never written anywhere). The client runs the app's
   lifespan, so the app has its pool.
@@ -25,13 +26,14 @@ from tests.db_harness import (
     MakeUser,
     Stack,
     TestUser,
+    connect_as_api,
     require_stack,
 )
 from tests.fake_clock import FakeClock
 
 from app.api.app import create_app
 from app.api.settings import KEY_BYTES, Settings
-from app.db.pool import Pool, open_pool
+from app.db.pool import Conn, Pool, open_pool
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
@@ -72,6 +74,12 @@ def stack_settings(stack: Stack) -> Settings:
 def db_pool(stack_settings: Settings) -> Iterator[Pool]:
     with open_pool(stack_settings) as pool:
         yield pool
+
+
+@pytest.fixture
+def api_conn(stack: Stack) -> Iterator[Conn]:
+    with connect_as_api(stack) as conn:
+        yield conn
 
 
 @pytest.fixture(scope="session")

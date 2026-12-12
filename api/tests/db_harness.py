@@ -15,6 +15,7 @@ import os
 import secrets
 import shutil
 import subprocess
+import time
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -25,11 +26,13 @@ from typing import Any
 
 import httpx
 import jwt
+import psycopg
 import pytest
 from fastapi import FastAPI
 from psycopg_pool import ConnectionPool
 
 from app.api.auth import Caller, caller_from_claims
+from app.db.pool import Conn
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # The API's local login role (created by supabase/seed.sql) is read from the env template, so its
@@ -44,6 +47,8 @@ STATUS_TIMEOUT_SECONDS = 120
 HTTP_TIMEOUT_SECONDS = 10
 # The status keys the harness reads, as printed by Supabase CLI 3.5.0.
 STATUS_KEYS = ("API_URL", "DB_URL", "PUBLISHABLE_KEY", "SECRET_KEY", "JWT_SECRET")
+# How long a race test waits for a session to block on another one's lock.
+LOCK_WAIT_SECONDS = 10
 
 
 @dataclass(frozen=True)
@@ -112,6 +117,29 @@ def single_connection_pool(stack: Stack, app: FastAPI) -> Iterator[None]:
     ) as pool:
         app.state.pool = pool  # replaces the lifespan's pool
         yield
+
+
+def connect_as_api(stack: Stack) -> Conn:
+    """A connection of its own as the API's login role, in autocommit mode like pooled ones."""
+    return psycopg.connect(stack.api_database_url, autocommit=True)
+
+
+def wait_until_blocked_on_a_lock(stack: Stack, query_like: str) -> None:
+    """Returns once some session waits on a lock in a query matching `query_like` (an ILIKE
+    pattern); fails the test after `LOCK_WAIT_SECONDS`. Race tests use it to hold the second
+    caller inside its statement while the first one's transaction is still open."""
+    deadline = time.monotonic() + LOCK_WAIT_SECONDS
+    with psycopg.connect(stack.postgres_url, autocommit=True) as admin:
+        while time.monotonic() < deadline:
+            [(waiting,)] = admin.execute(
+                "select count(*) from pg_stat_activity"
+                " where wait_event_type = 'Lock' and query ilike %s",
+                (query_like,),
+            ).fetchall()
+            if waiting:
+                return
+            time.sleep(0.05)
+    pytest.fail(f"no session waited on a lock in a query like {query_like!r}")
 
 
 def _api_database_url() -> str:

@@ -5,15 +5,13 @@ from __future__ import annotations
 import base64
 import os
 import threading
-import time
 import uuid
-from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 
 import psycopg
 import pytest
 from pydantic import SecretStr
-from tests.db_harness import MakeUser, Stack
+from tests.db_harness import MakeUser, Stack, connect_as_api, wait_until_blocked_on_a_lock
 
 from app.api.settings import Settings
 from app.crypto.envelope import DecryptError, open_sealed, seal
@@ -24,8 +22,6 @@ MASTER = os.urandom(32)
 DEK = os.urandom(32)
 USER_ID = uuid.UUID("22222222-2222-4222-8222-222222222222")
 OTHER_USER_ID = uuid.UUID("44444444-4444-4444-8444-444444444444")
-# How long the race test waits for the second insert to block on the first one's row.
-LOCK_WAIT_SECONDS = 10
 
 
 # --- wrapping (no database) ----------------------------------------------------------------
@@ -97,20 +93,9 @@ def keyring(stack_settings: Settings) -> Settings:
     )
 
 
-def _connect(stack: Stack) -> Conn:
-    """A connection of its own as the API's login role, in autocommit mode like pooled ones."""
-    return psycopg.connect(stack.api_database_url, autocommit=True)
-
-
 def _get_on_own_connection(stack: Stack, settings: Settings, user_id: uuid.UUID) -> UserKey:
-    with _connect(stack) as own_conn:
+    with connect_as_api(stack) as own_conn:
         return get_or_create_user_key(own_conn, settings, user_id)
-
-
-@pytest.fixture
-def conn(stack: Stack) -> Iterator[Conn]:
-    with _connect(stack) as connection:
-        yield connection
 
 
 def _rows(stack: Stack, user_id: uuid.UUID) -> list[tuple[uuid.UUID, bytes, str]]:
@@ -128,11 +113,11 @@ def _rows(stack: Stack, user_id: uuid.UUID) -> list[tuple[uuid.UUID, bytes, str]
 
 @pytest.mark.db
 def test_get_or_create_creates_once_then_returns_the_same_key(
-    stack: Stack, conn: Conn, keyring: Settings, make_user: MakeUser
+    stack: Stack, api_conn: Conn, keyring: Settings, make_user: MakeUser
 ) -> None:
     user = make_user()
-    first = get_or_create_user_key(conn, keyring, user.id)
-    second = get_or_create_user_key(conn, keyring, user.id)
+    first = get_or_create_user_key(api_conn, keyring, user.id)
+    second = get_or_create_user_key(api_conn, keyring, user.id)
     assert first == second
     assert len(first.dek) == 32
     [(dek_id, wrapped, kid)] = _rows(stack, user.id)
@@ -141,41 +126,41 @@ def test_get_or_create_creates_once_then_returns_the_same_key(
 
 
 @pytest.mark.db
-def test_users_get_different_keys(conn: Conn, keyring: Settings, make_user: MakeUser) -> None:
-    first = get_or_create_user_key(conn, keyring, make_user().id)
-    second = get_or_create_user_key(conn, keyring, make_user().id)
+def test_users_get_different_keys(api_conn: Conn, keyring: Settings, make_user: MakeUser) -> None:
+    first = get_or_create_user_key(api_conn, keyring, make_user().id)
+    second = get_or_create_user_key(api_conn, keyring, make_user().id)
     assert first.dek_id != second.dek_id
     assert first.dek != second.dek
 
 
 @pytest.mark.db
 def test_unwrap_with_old_master_kid(
-    stack: Stack, conn: Conn, keyring: Settings, make_user: MakeUser
+    stack: Stack, api_conn: Conn, keyring: Settings, make_user: MakeUser
 ) -> None:
     old_user = make_user()
-    created = get_or_create_user_key(conn, keyring, old_user.id)
+    created = get_or_create_user_key(api_conn, keyring, old_user.id)
     rotated = keyring.model_copy(update={"active_master_kid": "k2"})
     # The existing key still opens under its own kid, and is not re-wrapped.
-    assert get_or_create_user_key(conn, rotated, old_user.id) == created
+    assert get_or_create_user_key(api_conn, rotated, old_user.id) == created
     assert [kid for _, _, kid in _rows(stack, old_user.id)] == ["k1"]
     # A new user's key is wrapped under the new active kid.
     new_user = make_user()
-    get_or_create_user_key(conn, rotated, new_user.id)
+    get_or_create_user_key(api_conn, rotated, new_user.id)
     assert [kid for _, _, kid in _rows(stack, new_user.id)] == ["k2"]
 
 
 @pytest.mark.db
 def test_a_kid_missing_from_the_keyring_is_named_without_key_material(
-    conn: Conn, keyring: Settings, make_user: MakeUser
+    api_conn: Conn, keyring: Settings, make_user: MakeUser
 ) -> None:
     user = make_user()
-    get_or_create_user_key(conn, keyring, user.id)
+    get_or_create_user_key(api_conn, keyring, user.id)
     k2 = keyring.invoice_master_keys["k2"]
     without_k1 = keyring.model_copy(
         update={"invoice_master_keys": {"k2": k2}, "active_master_kid": "k2"}
     )
     with pytest.raises(LookupError, match="'k1'") as caught:
-        get_or_create_user_key(conn, without_k1, user.id)
+        get_or_create_user_key(api_conn, without_k1, user.id)
     assert k2.get_secret_value() not in str(caught.value)
 
 
@@ -189,7 +174,7 @@ def test_concurrent_get_or_create_makes_one_key(
     def create() -> UserKey:
         # Both connections are open before the barrier, so the two calls really overlap
         # instead of one finishing while the other is still connecting.
-        with _connect(stack) as own_conn:
+        with connect_as_api(stack) as own_conn:
             start.wait()
             return get_or_create_user_key(own_conn, keyring, user.id)
 
@@ -199,35 +184,19 @@ def test_concurrent_get_or_create_makes_one_key(
     assert len(_rows(stack, user.id)) == 1
 
 
-def _wait_until_blocked_on_a_lock(stack: Stack) -> None:
-    """Returns once some session of the API's role waits on a lock in an insert into user_keys."""
-    deadline = time.monotonic() + LOCK_WAIT_SECONDS
-    with psycopg.connect(stack.postgres_url, autocommit=True) as admin:
-        while time.monotonic() < deadline:
-            [(waiting,)] = admin.execute(
-                "select count(*) from pg_stat_activity"
-                " where wait_event_type = 'Lock' and query ilike %s",
-                ("%insert into public.user_keys%",),
-            ).fetchall()
-            if waiting:
-                return
-            time.sleep(0.05)
-    pytest.fail("the second get_or_create_user_key never waited on the first one's row")
-
-
 @pytest.mark.db
 @pytest.mark.parametrize("first_commits", [True, False], ids=["commit", "rollback"])
 def test_get_or_create_inside_a_caller_transaction(
-    stack: Stack, conn: Conn, keyring: Settings, make_user: MakeUser, first_commits: bool
+    stack: Stack, api_conn: Conn, keyring: Settings, make_user: MakeUser, first_commits: bool
 ) -> None:
     """Under READ COMMITTED a second caller waits for the first one's uncommitted row: it gets
     that key if the first commits, and makes its own if the first rolls back."""
     user = make_user()
     with ThreadPoolExecutor(max_workers=1) as executor:
-        with conn.transaction(force_rollback=not first_commits):
-            first = get_or_create_user_key(conn, keyring, user.id)
+        with api_conn.transaction(force_rollback=not first_commits):
+            first = get_or_create_user_key(api_conn, keyring, user.id)
             second_future = executor.submit(_get_on_own_connection, stack, keyring, user.id)
-            _wait_until_blocked_on_a_lock(stack)
+            wait_until_blocked_on_a_lock(stack, "%insert into public.user_keys%")
         second = second_future.result()
     [(dek_id, _, _)] = _rows(stack, user.id)
     assert dek_id == second.dek_id

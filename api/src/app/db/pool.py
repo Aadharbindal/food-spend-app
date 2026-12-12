@@ -24,7 +24,15 @@ from app.api.settings import Settings
 if TYPE_CHECKING:  # only for annotations: app.api.auth imports this module
     from app.api.auth import Caller
 
-__all__ = ["Conn", "Pool", "as_user", "open_pool", "pool_of", "require_idle_autocommit"]
+__all__ = [
+    "Conn",
+    "Pool",
+    "as_user",
+    "open_pool",
+    "pool_of",
+    "require_idle_autocommit",
+    "require_read_committed_transaction",
+]
 
 type Conn = Connection[TupleRow]
 type Pool = ConnectionPool[Conn]
@@ -69,6 +77,18 @@ def require_idle_autocommit(conn: Conn, user: str) -> None:
     own that commits or rolls back with its block, never joining someone else's."""
     if not conn.autocommit or conn.info.transaction_status != pq.TransactionStatus.IDLE:
         raise RuntimeError(f"{user} needs an idle connection in autocommit mode")
+
+
+def require_read_committed_transaction(conn: Conn, user: str) -> None:
+    """Raises unless ``conn`` is inside a READ COMMITTED transaction, for writes that join the
+    caller's transaction and rely on each statement taking a fresh snapshot (for example a
+    count made after waiting on a row lock must see what the lock holder committed)."""
+    in_transaction = conn.info.transaction_status == pq.TransactionStatus.INTRANS
+    if in_transaction:
+        [(level,)] = conn.execute("select current_setting('transaction_isolation')").fetchall()
+        if level == "read committed":
+            return
+    raise RuntimeError(f"{user} needs a READ COMMITTED transaction")
 
 
 @contextmanager
