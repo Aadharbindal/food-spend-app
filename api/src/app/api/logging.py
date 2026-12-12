@@ -29,6 +29,8 @@ __all__ = [
 ]
 
 NO_REQUEST = "-"
+# Libraries whose INFO/DEBUG lines name request URLs (configure_logging holds them at WARNING).
+QUIET_LIBRARIES = ("httpx", "httpcore")
 request_id_var: ContextVar[str] = ContextVar("request_id", default=NO_REQUEST)
 
 # Applied in order: whole credentials first, so a later pattern cannot leave half a token.
@@ -104,7 +106,12 @@ def build_log_handler(stream: TextIO | None = None) -> logging.Handler:
 
 
 def configure_logging() -> None:
-    """Sends the ``app`` loggers to stderr as JSON. Safe to call more than once."""
+    """Sends the ``app`` loggers to stderr as JSON, and keeps the HTTP client libraries at
+    WARNING. Safe to call more than once."""
+    # httpx logs every request's method and URL at INFO, and Storage URLs carry the user and
+    # invoice ids. Their own level holds even if the root logger is set to INFO or DEBUG.
+    for library in QUIET_LIBRARIES:
+        logging.getLogger(library).setLevel(logging.WARNING)
     logger = logging.getLogger("app")
     if any(isinstance(handler.formatter, JsonFormatter) for handler in logger.handlers):
         return

@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from starlette.types import Message, Receive, Scope, Send
 from tests.api.support import CURRENT_VERSION
 
-from app.api.logging import JsonFormatter, RedactingFilter, request_id_var
+from app.api.logging import JsonFormatter, RedactingFilter, configure_logging, request_id_var
 from app.api.middleware import RequestContextMiddleware
 
 # Fake values only. The JWT is deliberately short so that secret scanners do not flag it.
@@ -175,3 +175,22 @@ def test_error_after_the_response_started_is_not_masked(
     assert [line["message"] for line in lines] == ["unhandled error", "request"]
     assert lines[0]["error_type"] == "RuntimeError"
     assert lines[1]["status"] == 200
+
+
+@pytest.mark.parametrize("library", ["httpx", "httpcore"])
+def test_http_client_libraries_log_warnings_only(library: str) -> None:
+    configure_logging()
+    # Its own level, so a root logger set to INFO or DEBUG cannot lower it.
+    assert logging.getLogger(library).level == logging.WARNING
+
+
+def test_httpx_does_not_log_request_urls_at_info(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """httpx logs every request's URL at INFO; Storage URLs hold user and invoice ids. Even
+    with the root logger at INFO (a uvicorn log config, say) that line must not appear."""
+    configure_logging()
+    marker = uuid.uuid4().hex
+    with caplog.at_level(logging.INFO):
+        client.get(f"/v1/health?probe={marker}", headers=CURRENT_VERSION)
+    assert marker not in caplog.text

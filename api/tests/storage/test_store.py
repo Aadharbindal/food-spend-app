@@ -11,6 +11,7 @@ import uuid
 from collections.abc import Callable, Iterator
 
 import httpx
+import psycopg
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -19,6 +20,8 @@ from tests.db_harness import Stack
 
 from app.api.settings import Settings
 from app.crypto.envelope import invoice_aad, seal
+from app.parsers import limits
+from app.parsers.sandbox import DEFAULT_LIMITS
 from app.storage import (
     BUCKET,
     MAX_OBJECT_BYTES,
@@ -77,6 +80,22 @@ def test_object_limit_is_the_pdf_cap_plus_the_seal_overhead() -> None:
     assert BUCKET == "invoices"
     assert MAX_PDF_BYTES == 5 * 1024 * 1024
     assert MAX_OBJECT_BYTES == MAX_PDF_BYTES + 32
+
+
+def test_the_pdf_cap_is_the_parser_sandboxs_cap() -> None:
+    """One source for the 5 MiB cap: the upload cap, the sandbox's and the bucket's agree."""
+    assert MAX_PDF_BYTES is limits.MAX_PDF_BYTES
+    assert DEFAULT_LIMITS.max_bytes == MAX_PDF_BYTES
+
+
+@pytest.mark.db
+def test_the_bucket_limit_in_the_database_is_max_object_bytes(stack: Stack) -> None:
+    """Pins the SQL literal in the bucket migration to the Python constant."""
+    with psycopg.connect(stack.postgres_url) as admin:
+        [(limit,)] = admin.execute(
+            "select file_size_limit from storage.buckets where id = %s", (BUCKET,)
+        ).fetchall()
+    assert limit == MAX_OBJECT_BYTES
 
 
 @pytest.mark.parametrize(
@@ -147,6 +166,17 @@ def test_delete_missing_is_ok(store: InvoiceStore) -> None:
     path = storage_path(uuid.uuid4(), uuid.uuid4())
     store.delete(path)
     store.delete(path)
+
+
+@pytest.mark.db
+def test_delete_raises_on_any_error_but_a_missing_object(stack: Stack) -> None:
+    """Only NoSuchKey counts as already gone: a refused delete must not pass as done, or a
+    cleanup would silently leave the blob behind."""
+    with httpx.Client(timeout=10) as http:
+        wrong_key = InvoiceStore(stack.api_url, SecretStr(FAKE_KEY), http)
+        with pytest.raises(StorageError) as caught:
+            wrong_key.delete(storage_path(uuid.uuid4(), uuid.uuid4()))
+    assert caught.value.code == "AccessDenied"
 
 
 @pytest.mark.db

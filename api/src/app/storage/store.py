@@ -30,6 +30,7 @@ from pydantic import SecretStr
 
 from app.api.settings import Settings
 from app.crypto.envelope import SEAL_OVERHEAD_BYTES
+from app.parsers.limits import MAX_PDF_BYTES
 
 __all__ = [
     "BUCKET",
@@ -42,10 +43,9 @@ __all__ = [
 ]
 
 BUCKET = "invoices"
-# The hard cap on an uploaded PDF (global constraints); the upload endpoint enforces it.
-MAX_PDF_BYTES = 5 * 1024 * 1024
-# The largest object the bucket takes: a 5 MiB PDF once sealed. Must equal the bucket's
-# file_size_limit (migration 20261213120000_invoices_bucket_sealed_size.sql).
+# The largest object the bucket takes: a PDF at the cap (MAX_PDF_BYTES, re-exported from
+# app.parsers.limits) once sealed. Must equal the bucket's file_size_limit (migration
+# 20261213120000_invoices_bucket_sealed_size.sql); a db test compares the two.
 MAX_OBJECT_BYTES = MAX_PDF_BYTES + SEAL_OVERHEAD_BYTES
 
 # Storage's "no object at this path" error code (GET and DELETE).
@@ -56,9 +56,11 @@ _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _STORAGE_PATH = re.compile(f"{_UUID}/{_UUID}")
 
 # A 5 MiB upload to a local or same-region Storage takes well under a second; these bound a hung
-# connection, not a slow one.
+# connection, not a slow one. The read/write timeout applies to each socket read or write (and
+# to waiting for a pooled connection), not to the whole request: there is no total deadline, so
+# a server that keeps trickling bytes can hold a call longer than this.
 CONNECT_TIMEOUT_SECONDS = 5.0
-REQUEST_TIMEOUT_SECONDS = 30.0
+READ_WRITE_TIMEOUT_SECONDS = 30.0
 
 
 def storage_path(user_id: uuid.UUID, invoice_id: uuid.UUID) -> str:
@@ -163,6 +165,6 @@ class InvoiceStore:
 def open_invoice_store(settings: Settings) -> Generator[InvoiceStore]:
     """An ``InvoiceStore`` for ``settings`` on an HTTP client of its own, closed with the block.
     The app lifespan opens one per app, like the database pool."""
-    timeout = httpx.Timeout(REQUEST_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS)
+    timeout = httpx.Timeout(READ_WRITE_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS)
     with httpx.Client(timeout=timeout) as http:
         yield InvoiceStore(str(settings.supabase_url), settings.supabase_service_role_key, http)

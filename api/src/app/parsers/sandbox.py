@@ -30,6 +30,7 @@ from dataclasses import dataclass
 
 from pydantic import ValidationError
 
+from app.parsers.limits import MAX_PDF_BYTES
 from app.parsers.pipeline import ErrorCode, ParseOutcome
 
 __all__ = [
@@ -59,7 +60,7 @@ _CHILD_ENV_ALLOWLIST = frozenset(
 
 @dataclass(frozen=True)
 class SandboxLimits:
-    max_bytes: int = 5 * 1024 * 1024
+    max_bytes: int = MAX_PDF_BYTES
     max_pages: int = 10
     max_memory_mb: int = 512
     timeout_s: float = 15
