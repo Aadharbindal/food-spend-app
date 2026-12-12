@@ -1,0 +1,87 @@
+"""The API's connection pool, the per-request connection and reads made as the caller.
+
+- One pool per app, opened in the app lifespan, as the API's login role (a member of
+  ``fsa_api``). Connections are in autocommit mode: a write that needs several statements opens
+  ``conn.transaction()`` itself, and a single statement commits on its own.
+- ``as_user`` runs a block as the ``authenticated`` role with the caller's verified claims, so
+  RLS hides other users' rows even if a query forgets its ``user_id`` predicate (M2 design 7.3).
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, cast
+
+from fastapi import Request
+from psycopg import Connection, pq
+from psycopg.rows import TupleRow
+from psycopg_pool import ConnectionPool
+
+from app.api.settings import Settings
+
+if TYPE_CHECKING:  # only for annotations: app.api.auth imports this module
+    from app.api.auth import Caller
+
+__all__ = ["Conn", "Pool", "as_user", "get_conn", "open_pool", "pool_of"]
+
+type Conn = Connection[TupleRow]
+type Pool = ConnectionPool[Conn]
+
+POOL_NAME = "fsa_api"
+POOL_MIN_SIZE = 1
+POOL_MAX_SIZE = 10
+# How long a request waits for a free connection before PoolTimeout (a 500).
+POOL_TIMEOUT_SECONDS = 10.0
+CONNECT_TIMEOUT_SECONDS = 5
+
+
+def open_pool(settings: Settings) -> Pool:
+    """Opens the pool without waiting for its first connection: the app starts even while the
+    database is briefly down, and requests wait up to ``POOL_TIMEOUT_SECONDS`` for one."""
+    pool: Pool = ConnectionPool(
+        settings.database_url.get_secret_value(),
+        kwargs={"autocommit": True, "connect_timeout": CONNECT_TIMEOUT_SECONDS},
+        min_size=POOL_MIN_SIZE,
+        max_size=POOL_MAX_SIZE,
+        timeout=POOL_TIMEOUT_SECONDS,
+        name=POOL_NAME,
+        open=False,
+    )
+    pool.open()
+    return pool
+
+
+def pool_of(request: Request) -> Pool:
+    """The pool of the running app (the lifespan in ``create_app`` stores it)."""
+    return cast(Pool, request.app.state.pool)
+
+
+def get_conn(request: Request) -> Iterator[Conn]:
+    """Dependency: one pooled connection for the request, returned when the request ends.
+
+    Dependencies that take a short connection of their own (``current_caller``,
+    ``enforce_rate_limit``) should be declared before it, so a request does not hold two
+    connections at once.
+    """
+    with pool_of(request).connection() as conn:
+        yield conn
+
+
+@contextmanager
+def as_user(conn: Conn, caller: Caller) -> Generator[Conn]:
+    """Runs the block in a transaction as ``authenticated``, with ``request.jwt.claims`` set to
+    the caller's verified claims (what ``auth.uid()`` and the RLS policies read).
+
+    Both are transaction-local (``set local`` / ``set_config(..., true)``), so they end with the
+    block. The connection must be idle: inside an outer transaction they would outlive it.
+    """
+    if conn.info.transaction_status != pq.TransactionStatus.IDLE:
+        raise RuntimeError("as_user needs an idle connection, not one inside a transaction")
+    with conn.transaction():
+        conn.execute("set local role authenticated")
+        conn.execute(
+            "select set_config('request.jwt.claims', %s, true)", (json.dumps(dict(caller.claims)),)
+        )
+        yield conn

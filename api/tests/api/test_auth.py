@@ -5,7 +5,8 @@ from __future__ import annotations
 import base64
 import json
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
@@ -90,17 +91,29 @@ class Probe:
         return verifier
 
 
-def _probe(settings: Settings, clock: FakeClock) -> Probe:
-    """The real app plus one route that needs a caller and records it."""
-    app = create_app(settings, clock=clock)
-    probe = Probe(app=app, client=TestClient(app))
+MakeProbe = Callable[[Settings, FakeClock], Probe]
 
-    @app.get(PROBE_PATH)
-    def caller_probe(caller: Annotated[Caller, Depends(current_caller)]) -> dict[str, str]:
-        probe.callers.append(caller)
-        return {"user_id": str(caller.user_id)}
 
-    return probe
+@pytest.fixture
+def make_probe() -> Iterator[MakeProbe]:
+    """`make_probe(settings, clock)`: the real app plus one route that needs a caller and
+    records it. The client runs the app's lifespan (its pool) until the test ends."""
+    with ExitStack() as clients:
+
+        def make(settings: Settings, clock: FakeClock) -> Probe:
+            app = create_app(settings, clock=clock)
+            probe = Probe(app=app, client=clients.enter_context(TestClient(app)))
+
+            @app.get(PROBE_PATH)
+            def caller_probe(
+                caller: Annotated[Caller, Depends(current_caller)],
+            ) -> dict[str, str]:
+                probe.callers.append(caller)
+                return {"user_id": str(caller.user_id)}
+
+            return probe
+
+        yield make
 
 
 def _auth_failed_events(stack: Stack, request_id: str) -> int:
@@ -129,10 +142,14 @@ def _assert_rejected(probe: Probe, stack: Stack, headers: dict[str, str]) -> Non
 
 
 def test_valid_token_yields_caller(
-    stack: Stack, stack_settings: Settings, clock: FakeClock, make_user: MakeUser
+    stack: Stack,
+    stack_settings: Settings,
+    clock: FakeClock,
+    make_user: MakeUser,
+    make_probe: MakeProbe,
 ) -> None:
     user = make_user()
-    probe = _probe(stack_settings, clock)
+    probe = make_probe(stack_settings, clock)
     request_id = str(uuid.uuid4())
 
     response = probe.get(_bearer(user.token), request_id)
@@ -230,9 +247,10 @@ def test_token_rejections(
     stack_settings: Settings,
     clock: FakeClock,
     make_user: MakeUser,
+    make_probe: MakeProbe,
 ) -> None:
     user = make_user(**case.user_overrides)
-    probe = _probe(stack_settings.model_copy(update=case.settings_update), clock)
+    probe = make_probe(stack_settings.model_copy(update=case.settings_update), clock)
     ctx = Context(stack=stack, user=user, probe=probe, clock=clock, make_user=make_user)
 
     headers = case.headers(ctx)
@@ -241,10 +259,14 @@ def test_token_rejections(
 
 
 def test_unknown_kid_refetches_the_jwks(
-    stack: Stack, stack_settings: Settings, clock: FakeClock, make_user: MakeUser
+    stack: Stack,
+    stack_settings: Settings,
+    clock: FakeClock,
+    make_user: MakeUser,
+    make_probe: MakeProbe,
 ) -> None:
     user = make_user()
-    probe = _probe(stack_settings, clock)
+    probe = make_probe(stack_settings, clock)
     ctx = Context(stack=stack, user=user, probe=probe, clock=clock, make_user=make_user)
 
     headers = _unknown_kid_after_refresh(ctx)
@@ -254,25 +276,33 @@ def test_unknown_kid_refetches_the_jwks(
 
 
 def test_tombstoned_user_is_rejected(
-    stack: Stack, stack_settings: Settings, clock: FakeClock, make_user: MakeUser
+    stack: Stack,
+    stack_settings: Settings,
+    clock: FakeClock,
+    make_user: MakeUser,
+    make_probe: MakeProbe,
 ) -> None:
     user = make_user()
     with psycopg.connect(stack.postgres_url) as conn:
         conn.execute(
             "insert into public.profiles (id, tombstoned_at) values (%s, now())", (user.id,)
         )
-    probe = _probe(stack_settings, clock)
+    probe = make_probe(stack_settings, clock)
 
     _assert_rejected(probe, stack, _bearer(user.token))
 
 
 def test_profile_without_tombstone_is_accepted(
-    stack: Stack, stack_settings: Settings, clock: FakeClock, make_user: MakeUser
+    stack: Stack,
+    stack_settings: Settings,
+    clock: FakeClock,
+    make_user: MakeUser,
+    make_probe: MakeProbe,
 ) -> None:
     user = make_user()
     with psycopg.connect(stack.postgres_url) as conn:
         conn.execute("insert into public.profiles (id) values (%s)", (user.id,))
-    probe = _probe(stack_settings, clock)
+    probe = make_probe(stack_settings, clock)
 
     assert probe.get(_bearer(user.token)).status_code == 200
 
@@ -317,10 +347,14 @@ def test_endpoint_without_keys_is_a_server_error(
 
 
 def test_jwks_outage_is_a_500_not_a_401(
-    stack: Stack, stack_settings: Settings, clock: FakeClock, make_user: MakeUser
+    stack: Stack,
+    stack_settings: Settings,
+    clock: FakeClock,
+    make_user: MakeUser,
+    make_probe: MakeProbe,
 ) -> None:
     user = make_user()
-    probe = _probe(stack_settings, clock)
+    probe = make_probe(stack_settings, clock)
     probe.app.state.jwks_verifier = JwksVerifier("http://127.0.0.1:1/jwks", "iss", clock)
     request_id = str(uuid.uuid4())
 

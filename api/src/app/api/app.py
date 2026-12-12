@@ -5,6 +5,8 @@ Run locally with ``uv run uvicorn app.api.app:create_app --factory``.
 
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from importlib.metadata import version
 
 from fastapi import FastAPI
@@ -16,6 +18,7 @@ from app.api.logging import configure_logging
 from app.api.middleware import RequestContextMiddleware
 from app.api.routers import build_v1_router
 from app.api.settings import Settings, get_settings
+from app.db.pool import open_pool
 
 __all__ = ["create_app"]
 
@@ -25,7 +28,15 @@ def create_app(settings: Settings | None = None, *, clock: Clock = utc_now) -> F
     or malformed secret stops startup here. ``clock`` is the time source (tests freeze it)."""
     settings = settings if settings is not None else get_settings()
     configure_logging()
-    app = FastAPI(title="Food Spend API", version=version("food-spend-api"))
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+        # The database pool lives as long as the app; requests take connections from it.
+        with open_pool(settings) as pool:
+            app.state.pool = pool
+            yield
+
+    app = FastAPI(title="Food Spend API", version=version("food-spend-api"), lifespan=lifespan)
     app.state.settings = settings
     # Fetches the JWKS lazily, on the first authenticated request.
     app.state.jwks_verifier = JwksVerifier(

@@ -2,8 +2,10 @@
 
 - `stack`: the running stack's URLs and keys (see `tests/db_harness.py`).
 - `make_user`: creates signed-in users and deletes them when the test ends.
+- `db_pool`: a connection pool as the API's own login role (`fsa_api_local`).
 - `api_client`: a `TestClient` for an app configured for the local stack, with master and HMAC
-  keys generated for this session only (never written anywhere).
+  keys generated for this session only (never written anywhere). The client runs the app's
+  lifespan, so the app has its pool.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from tests.fake_clock import FakeClock
 
 from app.api.app import create_app
 from app.api.settings import KEY_BYTES, Settings
+from app.db.pool import Pool, open_pool
 
 # The app version the stack settings require; send it as X-App-Version.
 STACK_APP_VERSION = "1.0.0"
@@ -62,6 +65,15 @@ def stack_settings(stack: Stack) -> Settings:
 
 
 @pytest.fixture(scope="session")
+def db_pool(stack_settings: Settings) -> Iterator[Pool]:
+    pool = open_pool(stack_settings)
+    try:
+        yield pool
+    finally:
+        pool.close()
+
+
+@pytest.fixture(scope="session")
 def auth_admin(stack: Stack) -> Iterator[AuthAdmin]:
     admin = AuthAdmin(stack)
     try:
@@ -98,5 +110,6 @@ def api_app(stack_settings: Settings, clock: FakeClock) -> FastAPI:
 
 
 @pytest.fixture
-def api_client(api_app: FastAPI) -> TestClient:
-    return TestClient(api_app)
+def api_client(api_app: FastAPI) -> Iterator[TestClient]:
+    with TestClient(api_app) as client:  # entering runs the lifespan, which opens the pool
+        yield client

@@ -2,17 +2,23 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from datetime import timedelta
 from typing import Annotated
 
-from fastapi import Header, Request
+from fastapi import Depends, Header, Request
 
+from app.api.auth import Caller, current_caller
 from app.api.errors import ApiError, ApiErrorCode
 from app.api.settings import settings_of
 from app.api.version import parse_version
+from app.db.pool import pool_of
+from app.db.rate_limit import BUCKETS, RateLimit, take_rate_limit
 
-__all__ = ["require_app_version"]
+__all__ = ["enforce_rate_limit", "require_app_version"]
 
 UPGRADE_REQUIRED = 426
+TOO_MANY_REQUESTS = 429
 
 
 def require_app_version(
@@ -30,3 +36,27 @@ def require_app_version(
     minimum = parse_version(settings_of(request).min_app_version) or (0, 0, 0)
     if version is None or version < minimum:
         raise ApiError(ApiErrorCode.APP_UPDATE_REQUIRED, UPGRADE_REQUIRED)
+
+
+def enforce_rate_limit(
+    bucket: str, limit: int | None = None, window: timedelta | None = None
+) -> Callable[..., None]:
+    """A dependency that counts one call of the signed-in caller in ``bucket``; past the limit
+    it answers 429 ``rate_limited`` with ``Retry-After`` (seconds until the window ends).
+
+    ``limit`` and ``window`` default to the bucket's entry in ``BUCKETS`` (an unknown bucket
+    fails here, when the route is declared); give both to use an ad-hoc bucket.
+    """
+    if (limit is None) != (window is None):
+        raise ValueError("give limit and window together, or neither")
+    rule = BUCKETS[bucket] if limit is None or window is None else RateLimit(limit, window)
+
+    def rate_limited(request: Request, caller: Annotated[Caller, Depends(current_caller)]) -> None:
+        decision = take_rate_limit(
+            pool_of(request), caller.user_id, bucket, rule.limit, rule.window
+        )
+        if not decision.allowed:
+            retry_after = {"Retry-After": str(decision.retry_after_seconds)}
+            raise ApiError(ApiErrorCode.RATE_LIMITED, TOO_MANY_REQUESTS, retry_after)
+
+    return rate_limited

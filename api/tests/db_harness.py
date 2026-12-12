@@ -22,7 +22,10 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import jwt
 import pytest
+
+from app.api.auth import Caller, caller_from_claims
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # The API's local login role (created by supabase/seed.sql) is read from the env template, so its
@@ -73,6 +76,12 @@ class TestUser:
 
     def __repr__(self) -> str:  # keep the token and email out of failure output
         return f"TestUser(id={self.id})"
+
+    def caller(self) -> Caller:
+        """The Caller that `current_caller` would build from this user's token (the token
+        comes straight from local Auth, so its signature is not checked here)."""
+        claims = jwt.decode(self.token, options={"verify_signature": False})
+        return caller_from_claims(claims)
 
 
 def _api_database_url() -> str:

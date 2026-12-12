@@ -25,14 +25,13 @@ from typing import Annotated, Any, cast
 
 import httpx
 import jwt
-import psycopg
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.api.clock import Clock
 from app.api.errors import ApiError, ApiErrorCode
 from app.api.logging import request_id_var
-from app.api.settings import Settings, settings_of
+from app.db.pool import Conn, pool_of
 from app.db.security_events import record_security_event
 
 __all__ = [
@@ -62,7 +61,6 @@ JWKS_CACHE_TTL = timedelta(minutes=10)
 # Tolerated clock skew for a token issued "in the future" (iat ahead of our clock).
 IAT_FUTURE_SKEW = timedelta(seconds=60)
 JWKS_TIMEOUT_SECONDS = 5.0
-DB_CONNECT_TIMEOUT_SECONDS = 5
 AUTH_FAILED_EVENT = "auth_failed"
 UNAUTHORIZED = 401
 
@@ -246,7 +244,7 @@ _bearer = HTTPBearer(
 )
 
 
-def _is_tombstoned(conn: psycopg.Connection[Any], user_id: uuid.UUID) -> bool:
+def _is_tombstoned(conn: Conn, user_id: uuid.UUID) -> bool:
     """True if the user's profile is tombstoned. No profile yet is fine: consent creates it."""
     row = conn.execute(
         "select tombstoned_at is not null from public.profiles where id = %s", (user_id,)
@@ -260,31 +258,27 @@ def _caller(verifier: JwksVerifier, credentials: HTTPAuthorizationCredentials | 
     return caller_from_claims(verifier.verify(credentials.credentials))
 
 
-def _connect(settings: Settings) -> psycopg.Connection[Any]:
-    # A short-lived connection until the app has a pool (M2b Task 3 replaces this).
-    return psycopg.connect(
-        settings.database_url.get_secret_value(),
-        autocommit=True,
-        connect_timeout=DB_CONNECT_TIMEOUT_SECONDS,
-    )
-
-
 def current_caller(
     request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> Caller:
     """The verified, non-tombstoned caller. Otherwise 401 ``unauthorized``, and the failure is
-    recorded as an ``auth_failed`` security event (no subject: the token is not trusted)."""
+    recorded as an ``auth_failed`` security event (no subject: the token is not trusted).
+
+    The token is verified before any database work, and the pooled connection for the tombstone
+    check is returned before the route runs."""
     verifier = cast(JwksVerifier, request.app.state.jwks_verifier)
-    with _connect(settings_of(request)) as conn:
-        try:
-            caller = _caller(verifier, credentials)
-            if _is_tombstoned(conn, caller.user_id):
-                raise TokenRejectedError("tombstoned")
-        except TokenRejectedError as rejection:
-            logger.info("auth rejected", extra={"fields": {"reason": rejection.reason}})
-            record_security_event(conn, AUTH_FAILED_EVENT, request_id_var.get())
-            raise ApiError(
-                ApiErrorCode.UNAUTHORIZED, UNAUTHORIZED, {"WWW-Authenticate": "Bearer"}
-            ) from None
+    pool = pool_of(request)
+    try:
+        caller = _caller(verifier, credentials)
+        with pool.connection() as conn:
+            tombstoned = _is_tombstoned(conn, caller.user_id)
+        if tombstoned:
+            raise TokenRejectedError("tombstoned")
+    except TokenRejectedError as rejection:
+        logger.info("auth rejected", extra={"fields": {"reason": rejection.reason}})
+        record_security_event(pool, AUTH_FAILED_EVENT, request_id_var.get())
+        raise ApiError(
+            ApiErrorCode.UNAUTHORIZED, UNAUTHORIZED, {"WWW-Authenticate": "Bearer"}
+        ) from None
     return caller

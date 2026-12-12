@@ -1,0 +1,101 @@
+"""The connection pool and `as_user` against the real database, as the API's own login role."""
+
+from __future__ import annotations
+
+import os
+import uuid
+from collections.abc import Callable
+
+import psycopg
+import pytest
+from psycopg import pq
+from tests.db_harness import TestUser
+
+from app.db.pool import Pool, as_user
+
+pytestmark = pytest.mark.db
+
+MakeUser = Callable[..., TestUser]
+API_LOGIN_ROLE = "fsa_api_local"
+
+
+def _insert_invoice(pool: Pool, user_id: uuid.UUID) -> None:
+    """One minimal invoice row, written as fsa_api (the API's write path)."""
+    with pool.connection() as conn:
+        conn.execute(
+            "insert into public.invoices (user_id, sha256) values (%s, %s)",
+            (user_id, os.urandom(32).hex()),
+        )
+
+
+def _role_and_claims(conn: psycopg.Connection[tuple[object, ...]]) -> tuple[object, ...] | None:
+    return conn.execute(
+        "select current_user, coalesce(current_setting('request.jwt.claims', true), '')"
+    ).fetchone()
+
+
+def test_pool_connections_are_autocommit(db_pool: Pool) -> None:
+    with db_pool.connection() as conn:
+        assert conn.autocommit
+        assert _role_and_claims(conn) == (API_LOGIN_ROLE, "")
+
+
+def test_as_user_sees_only_own_rows(db_pool: Pool, make_user: MakeUser) -> None:
+    owner, other = make_user(), make_user()
+    _insert_invoice(db_pool, owner.id)
+    _insert_invoice(db_pool, other.id)
+
+    with db_pool.connection() as conn, as_user(conn, owner.caller()) as user_conn:
+        # No user_id predicate on purpose: RLS alone must hide the other user's row.
+        rows = user_conn.execute("select user_id from public.invoices").fetchall()
+
+    assert rows == [(owner.id,)]
+
+
+def test_as_user_runs_as_authenticated_with_the_callers_claims(
+    db_pool: Pool, make_user: MakeUser
+) -> None:
+    user = make_user()
+    with db_pool.connection() as conn, as_user(conn, user.caller()) as user_conn:
+        row = user_conn.execute("select current_user, auth.uid()").fetchone()
+    assert row == ("authenticated", user.id)
+
+
+def test_as_user_cannot_write(db_pool: Pool, make_user: MakeUser) -> None:
+    user = make_user()
+    with (
+        db_pool.connection() as conn,
+        pytest.raises(psycopg.errors.InsufficientPrivilege),
+        as_user(conn, user.caller()) as user_conn,
+    ):
+        user_conn.execute(
+            "insert into public.invoices (user_id, sha256) values (%s, %s)",
+            (user.id, os.urandom(32).hex()),
+        )
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["after success", "after an error"])
+def test_as_user_ends_with_its_transaction(db_pool: Pool, make_user: MakeUser, fails: bool) -> None:
+    """The role and claims are transaction-local: the connection goes back to the pool as
+    fsa_api, idle, with no claims, whether the block succeeded or raised."""
+    user = make_user()
+    with db_pool.connection() as conn:
+        try:
+            with as_user(conn, user.caller()):
+                if fails:
+                    raise LookupError("fault injected inside as_user")
+        except LookupError:
+            pass
+        assert conn.info.transaction_status == pq.TransactionStatus.IDLE
+        assert _role_and_claims(conn) == (API_LOGIN_ROLE, "")
+
+
+def test_as_user_refuses_a_connection_inside_a_transaction(
+    db_pool: Pool, make_user: MakeUser
+) -> None:
+    """Inside an outer transaction `set local` would outlive the block, so it is refused."""
+    user = make_user()
+    with db_pool.connection() as conn, conn.transaction():
+        with pytest.raises(RuntimeError, match="idle connection"), as_user(conn, user.caller()):
+            pass  # never runs: as_user refuses before the body
+        assert _role_and_claims(conn) == (API_LOGIN_ROLE, "")
