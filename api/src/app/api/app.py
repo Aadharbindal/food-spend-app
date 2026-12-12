@@ -19,6 +19,7 @@ from app.api.middleware import RequestContextMiddleware
 from app.api.routers import build_v1_router
 from app.api.settings import Settings, get_settings
 from app.db.pool import open_pool
+from app.storage import open_invoice_store
 
 __all__ = ["create_app"]
 
@@ -31,9 +32,11 @@ def create_app(settings: Settings | None = None, *, clock: Clock = utc_now) -> F
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-        # The database pool lives as long as the app; requests take connections from it.
-        with open_pool(settings) as pool:
+        # The database pool and the Storage client live as long as the app: requests take
+        # connections from the pool and share the store's HTTP client.
+        with open_pool(settings) as pool, open_invoice_store(settings) as invoice_store:
             app.state.pool = pool
+            app.state.invoice_store = invoice_store
             yield
 
     app = FastAPI(title="Food Spend API", version=version("food-spend-api"), lifespan=lifespan)

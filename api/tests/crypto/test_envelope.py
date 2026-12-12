@@ -8,7 +8,13 @@ from collections.abc import Callable
 
 import pytest
 
-from app.crypto.envelope import DecryptError, invoice_aad, open_sealed, seal
+from app.crypto.envelope import (
+    SEAL_OVERHEAD_BYTES,
+    DecryptError,
+    invoice_aad,
+    open_sealed,
+    seal,
+)
 
 DEK = os.urandom(32)
 INVOICE_ID = uuid.UUID("11111111-1111-4111-8111-111111111111")
@@ -38,6 +44,12 @@ def test_format_is_header_nonce_then_ciphertext_and_tag() -> None:
     # 4-byte header + 12-byte nonce + ciphertext (same length as the plaintext) + 16-byte tag.
     assert len(blob) == 4 + 12 + len(PLAINTEXT) + 16
     assert PLAINTEXT not in blob
+
+
+def test_seal_overhead_is_header_nonce_and_tag() -> None:
+    # The invoices bucket's size limit is the 5 MiB PDF cap plus this overhead (32 bytes).
+    assert SEAL_OVERHEAD_BYTES == 4 + 12 + 16
+    assert len(seal(DEK, PLAINTEXT, AAD)) == len(PLAINTEXT) + SEAL_OVERHEAD_BYTES
 
 
 @pytest.mark.parametrize(

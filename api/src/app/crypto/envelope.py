@@ -17,11 +17,13 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from app.api.settings import KEY_BYTES
 
-__all__ = ["HEADER", "DecryptError", "invoice_aad", "open_sealed", "seal"]
+__all__ = ["HEADER", "SEAL_OVERHEAD_BYTES", "DecryptError", "invoice_aad", "open_sealed", "seal"]
 
 HEADER = b"FSA1"
 NONCE_BYTES = 12
 TAG_BYTES = 16
+# How many bytes sealing adds to a plaintext (32): the invoices bucket's size limit allows for it.
+SEAL_OVERHEAD_BYTES = len(HEADER) + NONCE_BYTES + TAG_BYTES
 
 
 class DecryptError(Exception):

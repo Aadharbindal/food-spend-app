@@ -187,8 +187,11 @@ def test_concurrent_get_or_create_makes_one_key(
     start = threading.Barrier(2)
 
     def create() -> UserKey:
-        start.wait()
-        return _get_on_own_connection(stack, keyring, user.id)
+        # Both connections are open before the barrier, so the two calls really overlap
+        # instead of one finishing while the other is still connecting.
+        with _connect(stack) as own_conn:
+            start.wait()
+            return get_or_create_user_key(own_conn, keyring, user.id)
 
     with ThreadPoolExecutor(max_workers=2) as executor:
         first, second = [future.result() for future in [executor.submit(create) for _ in "ab"]]
