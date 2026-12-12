@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import binascii
 import re
+from collections.abc import Mapping
 from functools import cache
 from pathlib import Path
 from typing import Any, Self, cast
@@ -20,7 +21,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.api.version import parse_version
 
-__all__ = ["ENV_FILE", "Settings", "get_settings", "settings_of"]
+__all__ = ["ENV_FILE", "Settings", "get_settings", "key_bytes", "settings_of"]
 
 # api/.env, found from this file so the working directory does not matter.
 ENV_FILE: Path | None = Path(__file__).resolve().parents[3] / ".env"
@@ -34,6 +35,19 @@ def _default_jwt_issuer(validated: dict[str, Any]) -> str:
     return f"{supabase_url}/auth/v1"
 
 
+def key_bytes(keys: Mapping[str, SecretStr], kid: str) -> bytes:
+    """The raw bytes of key ``kid`` in a key map. Raises ``ValueError`` (without the key) unless
+    it is strict base64 for exactly ``KEY_BYTES`` bytes; settings validation calls this for
+    every key, so later calls on loaded settings succeed."""
+    try:
+        raw = base64.b64decode(keys[kid].get_secret_value(), validate=True)
+    except binascii.Error:
+        raw = b""
+    if len(raw) != KEY_BYTES:
+        raise ValueError("not base64 for a key of the right length")
+    return raw
+
+
 def _check_key_map(
     name: str, keys: dict[str, SecretStr], active_name: str, active_kid: str
 ) -> None:
@@ -43,13 +57,13 @@ def _check_key_map(
     """
     if active_kid not in keys:
         raise ValueError(f"{active_name} is not a key id in {name}")
-    for kid, key in keys.items():
+    for kid in keys:
         try:
-            raw = base64.b64decode(key.get_secret_value(), validate=True)
-        except binascii.Error:
-            raw = b""
-        if len(raw) != KEY_BYTES:
-            raise ValueError(f"{name}[{kid}] must be base64 for exactly {KEY_BYTES} bytes")
+            key_bytes(keys, kid)
+        except ValueError:
+            raise ValueError(
+                f"{name}[{kid}] must be base64 for exactly {KEY_BYTES} bytes"
+            ) from None
 
 
 class Settings(BaseSettings):

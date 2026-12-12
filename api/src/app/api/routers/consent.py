@@ -59,7 +59,7 @@ def give_consent(
     body: ConsentIn,
     request: Request,
     caller: Annotated[Caller, Depends(current_caller)],
-    # Last, after the rate limit's own short connection (one pooled connection at a time).
+    # The request's one connection, shared with the rate limit.
     conn: Annotated[Conn, Depends(get_conn)],
 ) -> ConsentOut:
     """Records consent to the notice the API currently serves. Sending any other version or

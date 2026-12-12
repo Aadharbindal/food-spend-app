@@ -7,19 +7,19 @@ import hashlib
 import hmac
 import unicodedata
 import uuid
-from datetime import datetime
+from collections.abc import Callable, Sequence
+from datetime import datetime, timedelta
 from typing import Annotated, Any
 
 import psycopg
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
-from psycopg import sql
 from pydantic import SecretStr
 from tests.db_harness import MakeUser, Stack, TestUser, auth_headers, single_connection_pool
 
 from app.api.consent import require_consent, subject_hash
-from app.api.dependencies import get_conn
+from app.api.dependencies import enforce_rate_limit, get_conn
 from app.api.settings import KEY_BYTES, Settings
 from app.db.pool import Conn
 
@@ -61,11 +61,21 @@ def _audit_rows(stack: Stack, settings: Settings, user: TestUser) -> list[tuple[
     )
 
 
-def _guarded_route(app: FastAPI) -> None:
-    """A test-only data route behind `require_consent` that also uses the request's
+HOUR = timedelta(hours=1)
+# A route guarded by consent only, and one per declaration order of consent and a rate limit
+# (ad-hoc bucket): every order must hold one pooled connection at a time.
+CONSENT_ONLY: Sequence[Callable[..., None]] = (require_consent,)
+GUARD_ORDERS = {
+    "rate limit first": lambda bucket: (enforce_rate_limit(bucket, 5, HOUR), require_consent),
+    "consent first": lambda bucket: (require_consent, enforce_rate_limit(bucket, 5, HOUR)),
+}
+
+
+def _guarded_route(app: FastAPI, guards: Sequence[Callable[..., None]] = CONSENT_ONLY) -> None:
+    """A test-only data route behind `guards`, in that order, that also uses the request's
     connection, like the real data routes will."""
 
-    @app.get(GUARDED_PATH, dependencies=[Depends(require_consent)])
+    @app.get(GUARDED_PATH, dependencies=[Depends(guard) for guard in guards])
     def guarded(conn: Annotated[Conn, Depends(get_conn)]) -> dict[str, bool]:
         conn.execute("select 1")
         return {"ok": True}
@@ -305,23 +315,21 @@ def test_consent_rate_limited_after_10(
 
 @pytest.mark.db
 def test_consent_failure_leaves_no_partial_rows(
-    stack: Stack, stack_settings: Settings, api_client: TestClient, make_user: MakeUser
+    stack: Stack,
+    stack_settings: Settings,
+    api_client: TestClient,
+    make_user: MakeUser,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The three writes are one transaction: when the last one (the audit insert) fails, the
-    profile and the event are rolled back too. A temporary check constraint makes it fail."""
+    profile and the event are rolled back too. A subject hash that is not hex makes it fail:
+    only consent_audit stores it, and its sha256_hex domain refuses the value."""
     user = make_user()
-    constraint = sql.Identifier(f"test_reject_{uuid.uuid4().hex}")
-    add = sql.SQL(
-        "alter table public.consent_audit add constraint {} check (hmac_key_id <> {}) not valid"
-    ).format(constraint, sql.Literal(stack_settings.active_hmac_kid))
-    with psycopg.connect(stack.postgres_url, autocommit=True) as admin:
-        admin.execute(add)
-        try:
-            response = _consent(api_client, user, _valid_body(stack_settings))
-        finally:
-            admin.execute(
-                sql.SQL("alter table public.consent_audit drop constraint {}").format(constraint)
-            )
+    monkeypatch.setattr(
+        "app.api.consent.subject_hash", lambda settings, _email: (settings.active_hmac_kid, "x")
+    )
+
+    response = _consent(api_client, user, _valid_body(stack_settings))
 
     assert response.status_code == 500
     assert _rows(stack, "select 1 from public.profiles where id = %s", (user.id,)) == []
@@ -382,18 +390,20 @@ def test_require_consent_needs_a_signed_in_caller(
 
 
 @pytest.mark.db
+@pytest.mark.parametrize("order", GUARD_ORDERS)
 def test_guarded_route_holds_one_pooled_connection_at_a_time(
     stack: Stack,
     stack_settings: Settings,
     api_app: FastAPI,
     api_client: TestClient,
     make_user: MakeUser,
+    order: str,
 ) -> None:
-    _guarded_route(api_app)
+    _guarded_route(api_app, GUARD_ORDERS[order](f"test-{uuid.uuid4().hex}"))
     user = make_user()
     assert _consent(api_client, user, _valid_body(stack_settings)).status_code == 200
 
     with single_connection_pool(stack, api_app):
-        response = api_client.get(GUARDED_PATH, headers=auth_headers(user))
+        responses = [api_client.get(GUARDED_PATH, headers=auth_headers(user)) for _ in range(6)]
 
-    assert response.status_code == 200
+    assert [response.status_code for response in responses] == [200] * 5 + [429]

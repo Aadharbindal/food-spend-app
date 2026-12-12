@@ -22,6 +22,7 @@ from app.api.dependencies import enforce_rate_limit, get_conn
 from app.db.pool import Conn
 
 LIMITED_PATH = "/probe/limited"
+HOUR = timedelta(hours=1)
 
 
 def _limited_route(
@@ -87,7 +88,7 @@ def test_rate_limited_request_gets_429_with_retry_after(
     api_app: FastAPI, api_client: TestClient, make_user: MakeUser
 ) -> None:
     user = make_user()
-    _limited_route(api_app, f"test-{uuid.uuid4().hex}", 1, timedelta(hours=1))
+    _limited_route(api_app, f"test-{uuid.uuid4().hex}", 1, HOUR)
     assert api_client.get(LIMITED_PATH, headers=auth_headers(user)).status_code == 200
 
     request_id = str(uuid.uuid4())
@@ -117,6 +118,33 @@ def test_named_bucket_uses_its_limit(
     ]
 
     assert statuses == [200] * 10 + [429]
+
+
+@pytest.mark.db
+def test_a_failed_route_still_counts_against_the_limit(
+    stack: Stack, api_app: FastAPI, api_client: TestClient, make_user: MakeUser
+) -> None:
+    """The rate limit runs on the request's connection but commits on its own: a route whose
+    write transaction on that connection fails does not roll the count back. One connection
+    in the pool, so the route really reuses the rate limit's connection."""
+
+    @api_app.get(
+        "/probe/limited-write",
+        dependencies=[Depends(enforce_rate_limit(f"test-{uuid.uuid4().hex}", 1, HOUR))],
+    )
+    def limited_write(conn: Annotated[Conn, Depends(get_conn)]) -> None:
+        with conn.transaction():
+            conn.execute("select 1")
+            raise LookupError("fault injected inside the route's transaction")
+
+    user = make_user()
+    with single_connection_pool(stack, api_app):
+        statuses = [
+            api_client.get("/probe/limited-write", headers=auth_headers(user)).status_code
+            for _ in range(2)
+        ]
+
+    assert statuses == [500, 429]
 
 
 @pytest.mark.db

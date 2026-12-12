@@ -46,15 +46,20 @@ def enforce_rate_limit(
 
     ``limit`` and ``window`` default to the bucket's entry in ``BUCKETS`` (an unknown bucket
     fails here, when the route is declared); give both to use an ad-hoc bucket.
+
+    It counts on the request's own connection (``get_conn``, cached per request) in a
+    transaction that commits at once, so it can be declared before or after other dependencies
+    that use that connection, and a route that fails afterwards still counts.
     """
     if (limit is None) != (window is None):
         raise ValueError("give limit and window together, or neither")
     rule = BUCKETS[bucket] if limit is None or window is None else RateLimit(limit, window)
 
-    def rate_limited(request: Request, caller: Annotated[Caller, Depends(current_caller)]) -> None:
-        decision = take_rate_limit(
-            pool_of(request), caller.user_id, bucket, rule.limit, rule.window
-        )
+    def rate_limited(
+        caller: Annotated[Caller, Depends(current_caller)],
+        conn: Annotated[Conn, Depends(get_conn)],
+    ) -> None:
+        decision = take_rate_limit(conn, caller.user_id, bucket, rule.limit, rule.window)
         if not decision.allowed:
             retry_after = {"Retry-After": str(decision.retry_after_seconds)}
             raise ApiError(ApiErrorCode.RATE_LIMITED, TOO_MANY_REQUESTS, retry_after)

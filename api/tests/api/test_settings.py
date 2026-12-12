@@ -6,10 +6,10 @@ import re
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
 from app.api import settings as settings_module
-from app.api.settings import Settings, get_settings
+from app.api.settings import KEY_BYTES, Settings, get_settings, key_bytes
 
 KEY = base64.b64encode(bytes(range(32))).decode()
 OTHER_KEY = base64.b64encode(bytes(range(32, 64))).decode()
@@ -119,3 +119,23 @@ def test_placeholder_holds_only_valid_non_secret_values() -> None:
     placeholder = Settings.placeholder()
     assert placeholder.active_master_kid in placeholder.invoice_master_keys
     assert placeholder.jwt_issuer.endswith("/auth/v1")
+
+
+def test_key_bytes_decodes_a_key_of_the_right_length() -> None:
+    raw = bytes(range(KEY_BYTES))
+    assert key_bytes({"k": SecretStr(base64.b64encode(raw).decode())}, "k") == raw
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        base64.b64encode(bytes(KEY_BYTES - 1)).decode(),
+        base64.b64encode(bytes(KEY_BYTES)).decode().replace("=", "") + "*=",
+        "not base64!",
+    ],
+    ids=["short", "not strict base64", "garbage"],
+)
+def test_key_bytes_refuses_a_malformed_key_without_showing_it(value: str) -> None:
+    with pytest.raises(ValueError, match="base64") as refused:
+        key_bytes({"k": SecretStr(value)}, "k")
+    assert value.strip() not in str(refused.value)

@@ -1,6 +1,7 @@
 """Per-user rate limits, counted in Postgres by ``public.take_rate_limit`` (a fixed window).
 
-Each call runs in its own short READ COMMITTED transaction (global constraints): the SQL
+Each call runs in its own short READ COMMITTED transaction (global constraints), committed before
+it returns: a request refused or failed later still counts, even on the same connection. The SQL
 function reads ``now()``, which is the transaction start, and under REPEATABLE READ or
 SERIALIZABLE concurrent calls for one bucket would fail with 40001 instead of queueing on the
 row lock.
@@ -16,7 +17,7 @@ from datetime import timedelta
 from types import MappingProxyType
 from typing import LiteralString, NamedTuple, cast
 
-from app.db.pool import Conn, Pool
+from app.db.pool import Conn, require_idle_autocommit
 
 __all__ = ["BUCKETS", "RateLimit", "RateLimitDecision", "take_rate_limit"]
 
@@ -66,10 +67,14 @@ def _scalar(
 
 
 def take_rate_limit(
-    pool: Pool, user_id: uuid.UUID, bucket: str, limit: int, window: timedelta
+    conn: Conn, user_id: uuid.UUID, bucket: str, limit: int, window: timedelta
 ) -> RateLimitDecision:
-    """Counts one call for ``(user_id, bucket)``; allowed while within ``limit`` per ``window``."""
-    with pool.connection() as conn, conn.transaction():
+    """Counts one call for ``(user_id, bucket)``; allowed while within ``limit`` per ``window``.
+
+    ``conn`` must be idle and in autocommit mode (a request's ``get_conn`` connection before the
+    route writes): the count commits on its own and never joins the caller's transaction."""
+    require_idle_autocommit(conn, "take_rate_limit")
+    with conn.transaction():
         # First statement of the transaction: pins the level whatever the session default is.
         conn.execute("set transaction isolation level read committed")
         if _scalar(conn, _TAKE, (user_id, bucket, limit, window)) is True:

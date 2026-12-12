@@ -24,7 +24,7 @@ from app.api.settings import Settings
 if TYPE_CHECKING:  # only for annotations: app.api.auth imports this module
     from app.api.auth import Caller
 
-__all__ = ["Conn", "Pool", "as_user", "open_pool", "pool_of"]
+__all__ = ["Conn", "Pool", "as_user", "open_pool", "pool_of", "require_idle_autocommit"]
 
 type Conn = Connection[TupleRow]
 type Pool = ConnectionPool[Conn]
@@ -63,16 +63,24 @@ def pool_of(request: Request) -> Pool:
     return cast(Pool, request.app.state.pool)
 
 
+def require_idle_autocommit(conn: Conn, user: str) -> None:
+    """Raises unless ``conn`` is in autocommit mode and not inside a transaction (as pooled
+    connections are between statements). ``conn.transaction()`` then opens a transaction of its
+    own that commits or rolls back with its block, never joining someone else's."""
+    if not conn.autocommit or conn.info.transaction_status != pq.TransactionStatus.IDLE:
+        raise RuntimeError(f"{user} needs an idle connection in autocommit mode")
+
+
 @contextmanager
 def as_user(conn: Conn, caller: Caller) -> Generator[Conn]:
     """Runs the block in a transaction as ``authenticated``, with ``request.jwt.claims`` set to
     the caller's verified claims (what ``auth.uid()`` and the RLS policies read).
 
     Both are transaction-local (``set local`` / ``set_config(..., true)``), so they end with the
-    block. The connection must be idle: inside an outer transaction they would outlive it.
+    block. The connection must be idle and in autocommit mode: inside an outer transaction they
+    would outlive it.
     """
-    if conn.info.transaction_status != pq.TransactionStatus.IDLE:
-        raise RuntimeError("as_user needs an idle connection, not one inside a transaction")
+    require_idle_autocommit(conn, "as_user")
     with conn.transaction():
         conn.execute("set local role authenticated")
         conn.execute(

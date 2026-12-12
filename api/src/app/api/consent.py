@@ -16,7 +16,6 @@ email and its hash are never logged.
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import hmac
 import unicodedata
@@ -29,7 +28,7 @@ from fastapi import Depends, Request
 from app.api.auth import Caller, current_caller
 from app.api.dependencies import get_conn
 from app.api.errors import ApiError, ApiErrorCode
-from app.api.settings import Settings, settings_of
+from app.api.settings import Settings, key_bytes, settings_of
 from app.db.pool import Conn
 
 __all__ = [
@@ -62,8 +61,7 @@ def normalise_email(email: str) -> str:
 def subject_hash(settings: Settings, email: str) -> tuple[str, str]:
     """``(key id, hex HMAC-SHA256 of the normalised email)`` under the active HMAC key."""
     kid = settings.active_hmac_kid
-    # Settings validation guarantees base64 for exactly 32 bytes.
-    key = base64.b64decode(settings.consent_hmac_keys[kid].get_secret_value())
+    key = key_bytes(settings.consent_hmac_keys, kid)
     digest = hmac.new(key, normalise_email(email).encode("utf-8"), hashlib.sha256).hexdigest()
     return kid, digest
 
@@ -123,10 +121,9 @@ def require_consent(
     """Dependency: 403 ``consent_required`` unless the caller's profile holds the notice
     version the settings name (no profile yet means no consent).
 
-    It reads on the request's own connection (``get_conn``, shared with the route), so a guarded
-    route still holds one pooled connection. Declare it in the route's ``dependencies`` after
-    any ``enforce_rate_limit``: the rate limit takes a short connection of its own, which must
-    happen before this one is held."""
+    It reads on the request's own connection (``get_conn``, shared with the route and with
+    ``enforce_rate_limit``), so a guarded route holds one pooled connection whatever order its
+    dependencies are declared in."""
     row = conn.execute(
         "select consent_version from public.profiles where id = %s", (caller.user_id,)
     ).fetchone()
