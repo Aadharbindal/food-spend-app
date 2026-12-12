@@ -27,6 +27,7 @@ __all__ = [
     "ApiErrorCode",
     "ErrorResponse",
     "error_body",
+    "error_responses",
     "error_response",
     "install_error_handlers",
 ]
@@ -91,15 +92,27 @@ class ErrorResponse(BaseModel):
     error: ErrorDetail
 
 
-# Documented on every /v1 route; also replaces FastAPI's default 422 schema.
-ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
-    status: {"model": ErrorResponse, "description": description}
-    for status, description in [
-        (422, "The request is not valid (`validation_error`)."),
-        (426, "The app is too old or sent no version (`app_update_required`)."),
-        (500, "Unexpected error (`internal_error`)."),
-    ]
+# The OpenAPI description of each error status a route can document.
+_ERROR_DESCRIPTIONS: dict[int, str] = {
+    401: "No valid access token (`unauthorized`).",
+    403: "The current privacy notice has not been accepted (`consent_required`).",
+    422: "The request is not valid (`validation_error`).",
+    426: "The app is too old or sent no version (`app_update_required`).",
+    429: "Too many requests; see `Retry-After` (`rate_limited`).",
+    500: "Unexpected error (`internal_error`).",
 }
+
+
+def error_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
+    """The ``responses`` entry documenting these error statuses with the error body."""
+    return {
+        status: {"model": ErrorResponse, "description": _ERROR_DESCRIPTIONS[status]}
+        for status in statuses
+    }
+
+
+# Documented on every /v1 route; also replaces FastAPI's default 422 schema.
+ERROR_RESPONSES = error_responses(422, 426, 500)
 
 
 class ApiError(Exception):

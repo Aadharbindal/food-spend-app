@@ -24,6 +24,55 @@
         "title": "ApiErrorCode",
         "type": "string"
       },
+      "ConsentIn": {
+        "additionalProperties": false,
+        "properties": {
+          "age_confirmed": {
+            "const": true,
+            "description": "The user confirmed they are 18 or older. Must be true.",
+            "title": "Age Confirmed",
+            "type": "boolean"
+          },
+          "notice_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Notice Sha256",
+            "type": "string"
+          },
+          "notice_version": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Notice Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "notice_version",
+          "notice_sha256",
+          "age_confirmed"
+        ],
+        "title": "ConsentIn",
+        "type": "object"
+      },
+      "ConsentOut": {
+        "additionalProperties": false,
+        "properties": {
+          "consent_version": {
+            "title": "Consent Version",
+            "type": "string"
+          },
+          "consented_at": {
+            "format": "date-time",
+            "title": "Consented At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "consent_version",
+          "consented_at"
+        ],
+        "title": "ConsentOut",
+        "type": "object"
+      },
       "ErrorDetail": {
         "additionalProperties": false,
         "properties": {
@@ -75,6 +124,13 @@
         "title": "HealthOut",
         "type": "object"
       }
+    },
+    "securitySchemes": {
+      "SupabaseAccessToken": {
+        "description": "A Supabase Auth access token.",
+        "scheme": "bearer",
+        "type": "http"
+      }
     }
   },
   "info": {
@@ -83,6 +139,113 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/v1/consent": {
+      "post": {
+        "description": "Records consent to the notice the API currently serves. Sending any other version or\nhash is a 422 ``validation_error``: the app must show the current notice first.",
+        "operationId": "give_consent_v1_consent_post",
+        "parameters": [
+          {
+            "description": "The app's version, MAJOR.MINOR.PATCH.",
+            "in": "header",
+            "name": "x-app-version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The app's version, MAJOR.MINOR.PATCH.",
+              "title": "X-App-Version"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid access token (`unauthorized`)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid (`validation_error`)."
+          },
+          "426": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The app is too old or sent no version (`app_update_required`)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests; see `Retry-After` (`rate_limited`)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unexpected error (`internal_error`)."
+          }
+        },
+        "security": [
+          {
+            "SupabaseAccessToken": []
+          }
+        ],
+        "summary": "Give Consent",
+        "tags": [
+          "consent"
+        ]
+      }
+    },
     "/v1/health": {
       "get": {
         "operationId": "health_v1_health_get",

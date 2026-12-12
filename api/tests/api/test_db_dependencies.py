@@ -9,23 +9,19 @@ from typing import Annotated
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
-from psycopg_pool import ConnectionPool
-from tests.conftest import STACK_APP_VERSION
-from tests.db_harness import MakeUser, Stack, TestUser
+from tests.db_harness import (
+    STACK_APP_VERSION,
+    MakeUser,
+    Stack,
+    auth_headers,
+    single_connection_pool,
+)
 
 from app.api.auth import Caller, current_caller
 from app.api.dependencies import enforce_rate_limit, get_conn
 from app.db.pool import Conn
 
 LIMITED_PATH = "/probe/limited"
-
-
-def _headers(user: TestUser, request_id: str | None = None) -> dict[str, str]:
-    return {
-        "Authorization": f"Bearer {user.token}",
-        "X-App-Version": STACK_APP_VERSION,
-        "X-Request-ID": request_id or str(uuid.uuid4()),
-    }
 
 
 def _limited_route(
@@ -47,7 +43,7 @@ def test_get_conn_is_a_pool_connection_as_the_api_role(
         row = conn.execute("select current_user").fetchone()
         return str(row[0] if row else None)
 
-    response = api_client.get("/probe/conn", headers=_headers(make_user()))
+    response = api_client.get("/probe/conn", headers=auth_headers(make_user()))
 
     assert response.json() == "fsa_api_local"
 
@@ -79,15 +75,8 @@ def test_a_request_holds_one_pooled_connection_at_a_time(
         return str(caller.user_id)
 
     user = make_user()
-    with ConnectionPool(
-        stack.api_database_url,
-        kwargs={"autocommit": True},
-        min_size=1,
-        max_size=1,
-        timeout=2,
-    ) as single_connection_pool:
-        api_app.state.pool = single_connection_pool  # replaces the lifespan's pool
-        response = api_client.get("/probe/one-connection", headers=_headers(user))
+    with single_connection_pool(stack, api_app):
+        response = api_client.get("/probe/one-connection", headers=auth_headers(user))
 
     assert response.status_code == 200
     assert response.json() == str(user.id)
@@ -99,10 +88,10 @@ def test_rate_limited_request_gets_429_with_retry_after(
 ) -> None:
     user = make_user()
     _limited_route(api_app, f"test-{uuid.uuid4().hex}", 1, timedelta(hours=1))
-    assert api_client.get(LIMITED_PATH, headers=_headers(user)).status_code == 200
+    assert api_client.get(LIMITED_PATH, headers=auth_headers(user)).status_code == 200
 
     request_id = str(uuid.uuid4())
-    response = api_client.get(LIMITED_PATH, headers=_headers(user, request_id))
+    response = api_client.get(LIMITED_PATH, headers=auth_headers(user, request_id))
 
     assert response.status_code == 429
     assert response.json() == {
@@ -123,7 +112,9 @@ def test_named_bucket_uses_its_limit(
     user = make_user()
     _limited_route(api_app, "consent")  # 10 per hour
 
-    statuses = [api_client.get(LIMITED_PATH, headers=_headers(user)).status_code for _ in range(11)]
+    statuses = [
+        api_client.get(LIMITED_PATH, headers=auth_headers(user)).status_code for _ in range(11)
+    ]
 
     assert statuses == [200] * 10 + [429]
 

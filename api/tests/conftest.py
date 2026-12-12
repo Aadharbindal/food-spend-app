@@ -19,15 +19,19 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import AnyHttpUrl, SecretStr
-from tests.db_harness import AuthAdmin, MakeUser, Stack, TestUser, require_stack
+from tests.db_harness import (
+    STACK_APP_VERSION,
+    AuthAdmin,
+    MakeUser,
+    Stack,
+    TestUser,
+    require_stack,
+)
 from tests.fake_clock import FakeClock
 
 from app.api.app import create_app
 from app.api.settings import KEY_BYTES, Settings
 from app.db.pool import Pool, open_pool
-
-# The app version the stack settings require; send it as X-App-Version.
-STACK_APP_VERSION = "1.0.0"
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:

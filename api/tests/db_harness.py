@@ -16,7 +16,8 @@ import secrets
 import shutil
 import subprocess
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -25,6 +26,8 @@ from typing import Any
 import httpx
 import jwt
 import pytest
+from fastapi import FastAPI
+from psycopg_pool import ConnectionPool
 
 from app.api.auth import Caller, caller_from_claims
 
@@ -33,6 +36,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 # local-only password stays in the files the seed's comment lists.
 ENV_EXAMPLE = REPO_ROOT / "api" / ".env.example"
 
+# The app version the stack settings (`tests/conftest.py`) require; send it as X-App-Version.
+STACK_APP_VERSION = "1.0.0"
 STACK_UNREACHABLE = "local Supabase not reachable"
 REQUIRE_DB_ENV = "FSA_REQUIRE_DB"
 STATUS_TIMEOUT_SECONDS = 120
@@ -87,6 +92,26 @@ class TestUser:
 
 # The `make_user` fixture: `make_user(aud=None, role=None) -> TestUser`.
 type MakeUser = Callable[..., TestUser]
+
+
+def auth_headers(user: TestUser, request_id: str | None = None) -> dict[str, str]:
+    """Headers for a signed-in /v1 request as `user`, with a fresh request ID by default."""
+    return {
+        "Authorization": f"Bearer {user.token}",
+        "X-App-Version": STACK_APP_VERSION,
+        "X-Request-ID": request_id or str(uuid.uuid4()),
+    }
+
+
+@contextmanager
+def single_connection_pool(stack: Stack, app: FastAPI) -> Iterator[None]:
+    """Replaces the app's pool with a one-connection pool (2 s timeout) for the block. A request
+    that holds two pooled connections at once then times out (500) instead of passing."""
+    with ConnectionPool(
+        stack.api_database_url, kwargs={"autocommit": True}, min_size=1, max_size=1, timeout=2
+    ) as pool:
+        app.state.pool = pool  # replaces the lifespan's pool
+        yield
 
 
 def _api_database_url() -> str:
