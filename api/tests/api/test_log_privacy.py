@@ -18,7 +18,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from tests.db_harness import Stack, TestUser, auth_headers
-from tests.fixtures.synth.generate import CUSTOMER_NAME, FAKE_PII_MARKERS
+from tests.fixtures.synth.generate import FAKE_PII_MARKERS
 from tests.upload_support import (
     FAKE_UPLOAD_FILE_NAME,
     PARSED_PDF,
@@ -38,6 +38,8 @@ pytestmark = pytest.mark.db
 # Libraries that log request URLs, headers or SQL when asked to: all held at DEBUG, so a leak
 # at any level shows up here even though production keeps them quiet.
 CHATTY_LIBRARIES = ("httpx", "httpcore", "uvicorn", "psycopg", "psycopg.pool")
+# Words too common to prove a leak ("Test" is inside "testserver").
+COMMON_WORDS = {"Test", "at", "1"}
 # A real database error's text: its DETAIL line quotes the row's values (here a dish name).
 DB_ERROR_TEXT = (
     'duplicate key value violates unique constraint "x"\n'
@@ -86,12 +88,12 @@ def forbidden_texts(stack: Stack, user: TestUser) -> dict[str, str]:
     assert parsed.merchant is not None
     texts["merchant name"] = parsed.merchant.name_raw
     texts |= {f"dish {i}": item.raw_name for i, item in enumerate(parsed.items)}
-    # Every printed customer detail whole, and each word of the file name and the customer's
-    # name (the other markers' words are common English: "at", "Test").
+    # Every printed customer detail whole, and each distinctive word of it, of the file name and
+    # of the customer's name (a log line could carry a fragment).
     texts |= {f"marker {i}": marker for i, marker in enumerate(FAKE_PII_MARKERS)}
-    name_words = [*FAKE_UPLOAD_FILE_NAME.removesuffix(".pdf").split()]
-    name_words += CUSTOMER_NAME.split()
-    texts |= {f"word {i}": word for i, word in enumerate(name_words)}
+    sources = [*FAKE_PII_MARKERS, FAKE_UPLOAD_FILE_NAME.removesuffix(".pdf")]
+    words = {word for source in sources for word in source.split()} - COMMON_WORDS
+    texts |= {f"word {i}": word for i, word in enumerate(sorted(words))}
     return texts
 
 
