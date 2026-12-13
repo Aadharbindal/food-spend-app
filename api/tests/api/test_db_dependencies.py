@@ -7,7 +7,7 @@ from datetime import timedelta
 from typing import Annotated
 
 import pytest
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.testclient import TestClient
 from tests.db_harness import (
     STACK_APP_VERSION,
@@ -18,8 +18,8 @@ from tests.db_harness import (
 )
 
 from app.api.auth import Caller, current_caller
-from app.api.dependencies import enforce_rate_limit, get_conn
-from app.db.pool import Conn
+from app.api.dependencies import enforce_rate_limit, get_conn, release_conn
+from app.db.pool import Conn, pool_of
 
 LIMITED_PATH = "/probe/limited"
 HOUR = timedelta(hours=1)
@@ -81,6 +81,40 @@ def test_a_request_holds_one_pooled_connection_at_a_time(
 
     assert response.status_code == 200
     assert response.json() == str(user.id)
+
+
+@pytest.mark.db
+def test_release_conn_returns_the_request_connection_early(
+    stack: Stack, api_app: FastAPI, api_client: TestClient, make_user: MakeUser
+) -> None:
+    """After `release_conn` the one connection of a one-connection pool is free again inside
+    the same request; releasing twice, and the request's own end, do nothing more."""
+
+    @api_app.get("/probe/release", dependencies=[Depends(get_conn)])
+    def probe(request: Request) -> bool:
+        release_conn(request)
+        release_conn(request)
+        with pool_of(request).connection(timeout=1) as conn:
+            return conn.execute("select true").fetchone() == (True,)
+
+    with single_connection_pool(stack, api_app):
+        response = api_client.get("/probe/release", headers=auth_headers(make_user()))
+
+    assert response.json() is True
+
+
+@pytest.mark.db
+def test_release_conn_without_a_request_connection_does_nothing(
+    api_app: FastAPI, api_client: TestClient
+) -> None:
+    @api_app.get("/probe/release-none")
+    def probe(request: Request) -> bool:
+        release_conn(request)
+        return True
+
+    response = api_client.get("/probe/release-none", headers={"X-App-Version": STACK_APP_VERSION})
+
+    assert response.json() is True
 
 
 @pytest.mark.db

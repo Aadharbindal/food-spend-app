@@ -5,6 +5,7 @@ Run locally with ``uv run uvicorn app.api.app:create_app --factory``.
 
 from __future__ import annotations
 
+import threading
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from importlib.metadata import version
@@ -41,6 +42,9 @@ def create_app(settings: Settings | None = None, *, clock: Clock = utc_now) -> F
 
     app = FastAPI(title="Food Spend API", version=version("food-spend-api"), lifespan=lifespan)
     app.state.settings = settings
+    app.state.clock = clock
+    # At most this many sandboxed parses run at once; further uploads wait for a slot.
+    app.state.parse_slots = threading.BoundedSemaphore(settings.max_concurrent_parses)
     # Fetches the JWKS lazily, on the first authenticated request.
     app.state.jwks_verifier = JwksVerifier(
         jwks_url_for(str(settings.supabase_url)), settings.jwt_issuer, clock

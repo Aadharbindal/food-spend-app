@@ -21,12 +21,14 @@ from typing import Any
 import pytest
 from tests.db_harness import (
     LOCK_WAIT_SECONDS,
+    InjectedFault,
     MakeUser,
     MerchantKey,
     Stack,
     TestUser,
     admin_rows,
     connect_as_api,
+    give_consent,
     wait_until_blocked_on_a_lock,
 )
 
@@ -55,10 +57,6 @@ COMBINED = "zomato_single_item"  # parsed; same merchant-table totals as MERCHAN
 COMBINED_OTHER_TOTALS = "zomato_packaging_charge"  # parsed; other merchant-table totals
 COMBINED_NEEDS_REVIEW = "zomato_unknown_charge_label"
 MERCHANT_ONLY = "zomato_merchant_only"  # parsed
-
-
-class InjectedFault(Exception):
-    """Raised by a test's fault hook at a named ingest step."""
 
 
 @cache
@@ -100,12 +98,7 @@ def printed_merchant(merchant_key: MerchantKey) -> Callable[[], Merchant]:
 def user(stack: Stack, make_user: MakeUser) -> TestUser:
     """A user with a consented profile, as the upload route requires."""
     created = make_user()
-    admin_rows(
-        stack,
-        "insert into public.profiles (id, consent_version, consented_at) values (%s, 'test', now())"
-        " returning id",
-        (created.id,),
-    )
+    give_consent(stack, created)
     return created
 
 
@@ -544,6 +537,37 @@ def test_better_ranked_invoice_replaces_children(
     assert order["grand_total"] == second_outcome.invoice.grand_total
     # The replaced invoice stays an invoice of the order.
     assert invoice_state(stack, first_id)["order_id"] == str(first.order_id)
+
+
+@pytest.mark.db
+def test_a_better_source_without_a_merchant_keeps_the_known_merchant(
+    stack: Stack,
+    api_conn: Conn,
+    user: TestUser,
+    key: UserKey,
+    printed_merchant: Callable[[], Merchant],
+) -> None:
+    """A combined invoice whose header did not read outranks a parsed merchant-only one and
+    becomes the source, but it prints no merchant: the order keeps the one it knew."""
+    merchant, order_id = printed_merchant(), new_order_id()
+    first_id, second_id = invoice_row(stack, user), invoice_row(stack, user)
+    first = run_ingest(api_conn, user, first_id, outcome_of(MERCHANT_ONLY, merchant, order_id), key)
+    before = order_row(stack, first.order_id)
+    no_merchant = outcome_of(
+        COMBINED, None, order_id, review_reasons=[ReviewReason.MISSING_FIELD], confidence=0.7
+    )
+
+    second = run_ingest(api_conn, user, second_id, no_merchant, key)
+
+    assert second.order_id == first.order_id
+    assert children_sources(stack, first.order_id) == {str(second_id)}
+    after = order_row(stack, first.order_id)
+    assert after["completeness"] == "complete"
+    assert (after["merchant_id"], after["merchant_name_raw"]) == (
+        before["merchant_id"],
+        before["merchant_name_raw"],
+    )
+    assert before["merchant_id"] is not None
 
 
 @pytest.mark.db

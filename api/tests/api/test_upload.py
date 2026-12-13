@@ -1,0 +1,849 @@
+"""`POST /v1/invoices`: the atomic, idempotent, encrypted upload (foundation 7.3, M2 design 7.9).
+
+Everything runs against the local stack: the real sandboxed parser, Postgres and Storage. The
+only fakes are the clock and fault injection (a parse stub that fails or spies, a fault hook
+that raises at a named step). PDFs are the synthetic fixtures; nothing comes from `samples/`.
+Every blob a test's users stored is deleted afterwards (`uploader`).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import threading
+import uuid
+from collections.abc import AsyncIterator, Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
+from typing import Any
+
+import anyio
+import httpx
+import psycopg
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from tests.db_harness import (
+    LOCK_WAIT_SECONDS,
+    InjectedFault,
+    MakeUser,
+    Stack,
+    TestUser,
+    admin_rows,
+    auth_headers,
+    connect_as_api,
+    give_consent,
+    single_connection_pool,
+)
+from tests.fake_clock import FakeClock
+from tests.fixtures.hostile.build import not_a_pdf, oversized, pages
+from tests.fixtures.synth.build_all import FIXTURE_DIR
+from tests.fixtures.synth.generate import build_simple_pdf
+
+from app.api import upload as flow
+from app.api.settings import Settings
+from app.crypto.envelope import invoice_aad, open_sealed
+from app.crypto.keys import get_or_create_user_key
+from app.db.ingest import FAULT_POINTS, PDF_RETENTION
+from app.parsers.pipeline import ErrorCode, ParseOutcome
+from app.parsers.sandbox import PDF_MAGIC, parse_pdf_sandboxed
+from app.storage import (
+    BUCKET,
+    MAX_PDF_BYTES,
+    InvoiceStore,
+    StorageError,
+    open_invoice_store,
+    storage_path,
+)
+
+UPLOAD_PATH = "/v1/invoices"
+# A parsed combined invoice (tests/fixtures/synth/specs.py).
+PARSED_PDF = (FIXTURE_DIR / "zomato_single_item.pdf").read_bytes()
+RESPONSE_FIELDS = {"invoice_id", "status", "error_code", "review_reasons", "order_id", "duplicate"}
+BOUNDARY = "fsa-test-boundary"
+CHUNK_BYTES = 64 * 1024
+
+type Uploader = Callable[[], TestUser]
+
+
+# --- fixtures and helpers ------------------------------------------------------------------
+
+
+@pytest.fixture
+def uploader(stack: Stack, stack_settings: Settings, make_user: MakeUser) -> Iterator[Uploader]:
+    """`uploader()`: a signed-in user who accepted the current notice. Every blob stored under
+    these users' prefixes is deleted after the test (deleting a user leaves Storage alone)."""
+    users: list[TestUser] = []
+
+    def make() -> TestUser:
+        user = make_user()
+        give_consent(stack, user)
+        users.append(user)
+        return user
+
+    try:
+        yield make
+    finally:
+        with open_invoice_store(stack_settings) as store:
+            for user in users:
+                for name in stored_blobs(stack, user):
+                    store.delete(name)
+
+
+def upload(
+    client: TestClient,
+    user: TestUser,
+    pdf: bytes = PARSED_PDF,
+    content_type: str = "application/pdf",
+    request_id: str | None = None,
+) -> httpx.Response:
+    return client.post(
+        UPLOAD_PATH,
+        files={"file": ("Ravi Kumar 9876543210.pdf", pdf, content_type)},
+        headers=auth_headers(user, request_id),
+    )
+
+
+def stored_blobs(stack: Stack, user: TestUser) -> list[str]:
+    rows = admin_rows(
+        stack,
+        "select name from storage.objects where bucket_id = %s and name like %s",
+        (BUCKET, f"{user.id}/%"),
+    )
+    return [row[0] for row in rows]
+
+
+def invoices_of(stack: Stack, user: TestUser) -> list[dict[str, Any]]:
+    rows = admin_rows(
+        stack, "select to_jsonb(i) from public.invoices i where user_id = %s", (user.id,)
+    )
+    return [row[0] for row in rows]
+
+
+def count_for_user(stack: Stack, table: str, user: TestUser) -> int:
+    [(count,)] = admin_rows(
+        stack,
+        f"select count(*) from public.{table} where user_id = %s",  # noqa: S608 - fixed names
+        (user.id,),
+    )
+    return count
+
+
+def store_of(app: FastAPI) -> InvoiceStore:
+    return app.state.invoice_store
+
+
+def postgrest(stack: Stack, user: TestUser, table: str, row_id: str) -> list[dict[str, Any]]:
+    """Rows of `table` with this id, as the user's own token sees them through PostgREST."""
+    response = httpx.get(
+        f"{stack.api_url}/rest/v1/{table}",
+        params={"id": f"eq.{row_id}", "select": "*"},
+        headers={"apikey": stack.publishable_key, "Authorization": f"Bearer {user.token}"},
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def frozen_now(clock: FakeClock) -> datetime:
+    """Freezes the clock at the current instant. Not earlier: the test users' tokens were
+    issued just now, and a token issued after the clock's time is refused."""
+    now = clock()
+    clock.freeze(now)
+    return now
+
+
+def assert_error(response: httpx.Response, status: int, code: str) -> None:
+    assert response.status_code == status
+    body = response.json()
+    assert body["error"]["code"] == code
+    assert body["error"]["request_id"] == response.headers["X-Request-ID"]
+
+
+@pytest.fixture
+def parse_stub(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Callable[[Callable[[bytes], ParseOutcome]], None]:
+    """`parse_stub(fn)`: the upload parses with `fn` instead of the sandbox (fault injection)."""
+
+    def install(fn: Callable[[bytes], ParseOutcome]) -> None:
+        monkeypatch.setattr(flow, "parse_pdf_sandboxed", fn)
+
+    return install
+
+
+def fault_at(monkeypatch: pytest.MonkeyPatch, point: str) -> None:
+    """The upload's fault hook raises `InjectedFault` at `point` and nowhere else."""
+
+    def fault(name: str) -> None:
+        if name == point:
+            raise InjectedFault(f"secret dish name at {name}")
+
+    monkeypatch.setattr(flow, "inject_fault", fault)
+
+
+class CountingBody:
+    """A request body streamed in `CHUNK_BYTES` chunks that counts what the server pulled."""
+
+    def __init__(self, *parts: bytes) -> None:
+        self._data = b"".join(parts)
+        self.sent = 0
+
+    @property
+    def size(self) -> int:
+        return len(self._data)
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        for start in range(0, len(self._data), CHUNK_BYTES):
+            chunk = self._data[start : start + CHUNK_BYTES]
+            self.sent += len(chunk)
+            yield chunk
+
+
+def part_head(name: str = "file", content_type: str = "application/pdf") -> bytes:
+    return (
+        f"--{BOUNDARY}\r\n"
+        f'Content-Disposition: form-data; name="{name}"; filename="invoice.pdf"\r\n'
+        f"Content-Type: {content_type}\r\n\r\n"
+    ).encode()
+
+
+# Ends the last part's content and closes the body.
+CLOSING = f"\r\n--{BOUNDARY}--\r\n".encode()
+
+
+def multipart(*parts: tuple[str, bytes]) -> bytes:
+    """A complete multipart body with these (field name, content) parts."""
+    body = b"\r\n".join(part_head(name) + data for name, data in parts)
+    return body + CLOSING
+
+
+def stream_upload(
+    app: FastAPI, user: TestUser, body: CountingBody, headers: dict[str, str] | None = None
+) -> httpx.Response:
+    """Posts `body` through httpx's ASGI transport, which pulls one chunk per `receive`, so
+    `body.sent` is what the app read (TestClient reads the whole body before the app runs)."""
+
+    async def run() -> httpx.Response:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            return await client.post(
+                UPLOAD_PATH,
+                content=body,
+                headers={
+                    **auth_headers(user),
+                    "Content-Type": f"multipart/form-data; boundary={BOUNDARY}",
+                    **(headers or {}),
+                },
+            )
+
+    return anyio.run(run)
+
+
+# --- the golden path -----------------------------------------------------------------------
+
+
+@pytest.mark.db
+def test_upload_parsed_end_to_end(
+    stack: Stack,
+    stack_settings: Settings,
+    api_app: FastAPI,
+    api_client: TestClient,
+    uploader: Uploader,
+    clock: FakeClock,
+) -> None:
+    user = uploader()
+    now = frozen_now(clock)
+
+    response = upload(api_client, user)
+
+    assert response.status_code == 201
+    body = response.json()
+    assert set(body) == RESPONSE_FIELDS
+    assert (body["status"], body["error_code"], body["duplicate"]) == ("parsed", None, False)
+    assert body["review_reasons"] == []
+    invoice_id = uuid.UUID(body["invoice_id"])
+    # The order is the user's own, readable with their token through PostgREST.
+    [order] = postgrest(stack, user, "orders", body["order_id"])
+    assert order["user_id"] == str(user.id)
+    [invoice] = invoices_of(stack, user)
+    path = storage_path(user.id, invoice_id)
+    assert (invoice["id"], invoice["status"], invoice["storage_path"]) == (
+        str(invoice_id),
+        "parsed",
+        path,
+    )
+    assert invoice["sha256"] == hashlib.sha256(PARSED_PDF).hexdigest()
+    assert datetime.fromisoformat(invoice["uploaded_at"]) == now
+    assert datetime.fromisoformat(invoice["pdf_expires_at"]) == now + PDF_RETENTION
+    assert stored_blobs(stack, user) == [path]
+    # The stored object is the PDF sealed under the user's key, bound to this invoice.
+    blob = store_of(api_app).get(path)
+    assert not blob.startswith(PDF_MAGIC)
+    with connect_as_api(stack) as conn:
+        key = get_or_create_user_key(conn, stack_settings, user.id)
+    assert open_sealed(key.dek, blob, invoice_aad(invoice_id, user.id, key.dek_id)) == PARSED_PDF
+    assert count_for_user(stack, "invoice_snapshots", user) == 1
+
+
+@pytest.mark.db
+def test_duplicate_returns_stored_result(
+    stack: Stack, api_client: TestClient, uploader: Uploader
+) -> None:
+    user = uploader()
+    first = upload(api_client, user).json()
+
+    second = upload(api_client, user)
+
+    assert second.status_code == 200
+    assert second.json() == first | {"duplicate": True}
+    assert len(invoices_of(stack, user)) == 1
+
+
+@pytest.mark.db
+def test_retryable_failure_is_reparsed(
+    stack: Stack,
+    api_client: TestClient,
+    uploader: Uploader,
+    parse_stub: Callable[[Callable[[bytes], ParseOutcome]], None],
+) -> None:
+    """A timeout or crash (`pdf_unprocessable`) is not the file's fault: the same bytes are
+    parsed again on the same row."""
+    user = uploader()
+    parse_stub(lambda _pdf: ParseOutcome.failed(ErrorCode.PDF_UNPROCESSABLE))
+    first = upload(api_client, user).json()
+    assert (first["status"], first["error_code"]) == ("failed", "pdf_unprocessable")
+    parse_stub(parse_pdf_sandboxed)
+
+    second = upload(api_client, user)
+
+    assert second.status_code == 201
+    body = second.json()
+    assert (body["invoice_id"], body["status"], body["duplicate"]) == (
+        first["invoice_id"],
+        "parsed",
+        False,
+    )
+    [invoice] = invoices_of(stack, user)
+    assert (invoice["status"], invoice["error_code"]) == ("parsed", None)
+
+
+@pytest.mark.db
+def test_deterministic_failure_is_returned(
+    stack: Stack, api_client: TestClient, uploader: Uploader
+) -> None:
+    user = uploader()
+    too_many_pages = pages(11)
+
+    first = upload(api_client, user, too_many_pages)
+    second = upload(api_client, user, too_many_pages)
+
+    assert first.status_code == 201
+    assert first.json() == {
+        "invoice_id": first.json()["invoice_id"],
+        "status": "failed",
+        "error_code": "too_many_pages",
+        "review_reasons": [],
+        "order_id": None,
+        "duplicate": False,
+    }
+    assert second.status_code == 200
+    assert second.json() == first.json() | {"duplicate": True}
+    [invoice] = invoices_of(stack, user)
+    assert invoice["storage_path"] is None
+    assert stored_blobs(stack, user) == []
+
+
+@pytest.mark.db
+def test_failed_invoice_stores_no_pdf(
+    stack: Stack, api_client: TestClient, uploader: Uploader
+) -> None:
+    user = uploader()
+
+    response = upload(api_client, user, build_simple_pdf(["Not an invoice at all"]))
+
+    assert response.status_code == 201
+    assert (response.json()["status"], response.json()["error_code"]) == (
+        "failed",
+        "not_supported_invoice",
+    )
+    [invoice] = invoices_of(stack, user)
+    assert (invoice["status"], invoice["storage_path"], invoice["pdf_expires_at"]) == (
+        "failed",
+        None,
+        None,
+    )
+    assert stored_blobs(stack, user) == []
+    assert count_for_user(stack, "invoice_snapshots", user) == 0
+    assert count_for_user(stack, "orders", user) == 0
+
+
+# --- size, type and body shape ---------------------------------------------------------------
+
+
+@pytest.mark.db
+def test_file_too_large_is_rejected_before_buffering(
+    stack: Stack, api_app: FastAPI, api_client: TestClient, uploader: Uploader
+) -> None:
+    user = uploader()
+    head = part_head()
+    # More than the server should ever pull: the whole body is 1 MiB past the cap.
+    body = CountingBody(head, oversized(MAX_PDF_BYTES + 1), b"\x00" * (1024 * 1024), CLOSING)
+
+    response = stream_upload(api_app, user, body)
+
+    assert_error(response, 413, "file_too_large")
+    assert body.sent <= flow.MAX_REQUEST_BYTES + CHUNK_BYTES
+    assert body.sent < body.size
+    assert invoices_of(stack, user) == []
+
+
+@pytest.mark.db
+def test_declared_content_length_over_the_cap_is_rejected_unread(
+    stack: Stack, api_app: FastAPI, api_client: TestClient, uploader: Uploader
+) -> None:
+    user = uploader()
+    body = CountingBody(part_head(), PARSED_PDF, CLOSING)
+
+    response = stream_upload(
+        api_app, user, body, {"Content-Length": str(flow.MAX_REQUEST_BYTES + 1)}
+    )
+
+    assert_error(response, 413, "file_too_large")
+    assert body.sent == 0
+    assert invoices_of(stack, user) == []
+
+
+@pytest.mark.db
+def test_request_over_the_cap_is_rejected_while_streaming(
+    stack: Stack, api_app: FastAPI, api_client: TestClient, uploader: Uploader
+) -> None:
+    """The file part is small, but the request goes on past the request cap (an epilogue after
+    the closing boundary): the server stops reading there."""
+    user = uploader()
+    epilogue = b"x" * (flow.MAX_REQUEST_BYTES + 1024 * 1024)
+    body = CountingBody(part_head(), PARSED_PDF, CLOSING, epilogue)
+
+    response = stream_upload(api_app, user, body)
+
+    assert_error(response, 413, "file_too_large")
+    assert body.sent <= flow.MAX_REQUEST_BYTES + CHUNK_BYTES
+    assert invoices_of(stack, user) == []
+
+
+@pytest.mark.db
+def test_exactly_5_mib_is_accepted_for_size(
+    stack: Stack, api_client: TestClient, uploader: Uploader
+) -> None:
+    user = uploader()
+
+    response = upload(api_client, user, oversized(MAX_PDF_BYTES))
+
+    # Not refused for its size; the parser then cannot read it, which is fine.
+    assert response.status_code == 201
+    assert response.json()["status"] == "failed"
+    assert response.json()["error_code"] != "file_too_large"
+
+
+@pytest.mark.db
+def test_not_a_pdf_is_415_and_creates_no_row(
+    stack: Stack, api_client: TestClient, uploader: Uploader
+) -> None:
+    user = uploader()
+    request_id = str(uuid.uuid4())
+
+    response = upload(api_client, user, not_a_pdf(), request_id=request_id)
+
+    assert_error(response, 415, "not_a_pdf")
+    assert invoices_of(stack, user) == []
+    [(event, subject_hash)] = admin_rows(
+        stack,
+        "select event, subject_hash from public.security_events where request_id = %s",
+        (request_id,),
+    )
+    assert event == "pdf_rejected"
+    assert subject_hash is not None
+
+
+@pytest.mark.db
+def test_octet_stream_with_pdf_magic_is_accepted(
+    api_client: TestClient, uploader: Uploader
+) -> None:
+    response = upload(api_client, uploader(), content_type="application/octet-stream")
+    assert response.status_code == 201
+    assert response.json()["status"] == "parsed"
+
+
+def _json_body(client: TestClient, user: TestUser) -> httpx.Response:
+    return client.post(UPLOAD_PATH, json={"file": "x"}, headers=auth_headers(user))
+
+
+def _multipart_body(client: TestClient, user: TestUser, body: bytes) -> httpx.Response:
+    headers = {
+        **auth_headers(user),
+        "Content-Type": f"multipart/form-data; boundary={BOUNDARY}",
+    }
+    return client.post(UPLOAD_PATH, content=body, headers=headers)
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
+    "send",
+    [
+        _json_body,
+        lambda client, user: _multipart_body(client, user, multipart(("other", PARSED_PDF))),
+        lambda client, user: _multipart_body(
+            client, user, multipart(("file", PARSED_PDF), ("file", PARSED_PDF))
+        ),
+        lambda client, user: _multipart_body(
+            client, user, multipart(("file", PARSED_PDF), ("note", b"hi"))
+        ),
+        # The closing boundary never comes: the body was cut short.
+        lambda client, user: _multipart_body(client, user, part_head() + PARSED_PDF),
+        # A part without a Content-Disposition name.
+        lambda client, user: _multipart_body(
+            client,
+            user,
+            f"--{BOUNDARY}\r\nContent-Type: application/pdf\r\n\r\n".encode()
+            + PARSED_PDF
+            + CLOSING,
+        ),
+        lambda client, user: _multipart_body(client, user, b"garbage without boundaries"),
+        lambda client, user: client.post(
+            UPLOAD_PATH,
+            content=multipart(("file", PARSED_PDF)),
+            headers={**auth_headers(user), "Content-Type": "multipart/form-data"},
+        ),
+        lambda client, user: client.post(
+            UPLOAD_PATH,
+            content=multipart(("file", PARSED_PDF)),
+            headers={
+                **auth_headers(user),
+                "Content-Type": f"multipart/form-data; boundary={'b' * 300}",
+            },
+        ),
+    ],
+    ids=[
+        "json",
+        "no file part",
+        "two file parts",
+        "extra part",
+        "truncated",
+        "unnamed part",
+        "malformed",
+        "no boundary",
+        "boundary too long",
+    ],
+)
+def test_a_body_that_is_not_one_file_part_is_refused(
+    stack: Stack,
+    api_client: TestClient,
+    uploader: Uploader,
+    send: Callable[[TestClient, TestUser], httpx.Response],
+) -> None:
+    user = uploader()
+    assert_error(send(api_client, user), 422, "validation_error")
+    assert invoices_of(stack, user) == []
+
+
+# --- guards --------------------------------------------------------------------------------
+
+
+@pytest.mark.db
+def test_upload_requires_consent(stack: Stack, api_client: TestClient, make_user: MakeUser) -> None:
+    user = make_user()  # signed in, no consent
+    assert_error(upload(api_client, user), 403, "consent_required")
+    assert invoices_of(stack, user) == []
+
+
+@pytest.mark.db
+def test_upload_needs_a_signed_in_caller(api_client: TestClient) -> None:
+    response = api_client.post(
+        UPLOAD_PATH,
+        files={"file": ("invoice.pdf", PARSED_PDF, "application/pdf")},
+        headers={"X-App-Version": "1.0.0"},
+    )
+    assert_error(response, 401, "unauthorized")
+
+
+@pytest.mark.db
+def test_upload_rate_limited_after_30(
+    stack: Stack, api_client: TestClient, uploader: Uploader
+) -> None:
+    user = uploader()
+    # 30 uploads already counted in the current window (faked through the row).
+    admin_rows(
+        stack,
+        "insert into public.rate_limits (user_id, bucket, window_start, count)"
+        " values (%s, 'upload', now(), 30) returning count",
+        (user.id,),
+    )
+
+    response = upload(api_client, user)
+
+    assert_error(response, 429, "rate_limited")
+    assert int(response.headers["Retry-After"]) > 0
+    assert invoices_of(stack, user) == []
+
+
+@pytest.mark.db
+def test_a_rejected_upload_counts_against_the_limit(
+    stack: Stack, api_client: TestClient, uploader: Uploader
+) -> None:
+    user = uploader()
+    assert upload(api_client, user, not_a_pdf()).status_code == 415
+    [(count,)] = admin_rows(
+        stack,
+        "select count from public.rate_limits where user_id = %s and bucket = 'upload'",
+        (user.id,),
+    )
+    assert count == 1
+
+
+# --- isolation and concurrency -------------------------------------------------------------
+
+
+@pytest.mark.db
+def test_user_b_cannot_see_user_a_upload(
+    stack: Stack, api_client: TestClient, uploader: Uploader
+) -> None:
+    user_a, user_b = uploader(), uploader()
+    a = upload(api_client, user_a).json()
+
+    b = upload(api_client, user_b)
+
+    # The same bytes from B are B's own new invoice, not A's stored result.
+    assert b.status_code == 201
+    assert b.json()["duplicate"] is False
+    assert b.json()["invoice_id"] != a["invoice_id"]
+    assert b.json()["order_id"] != a["order_id"]
+    assert postgrest(stack, user_b, "invoices", a["invoice_id"]) == []
+    assert postgrest(stack, user_b, "orders", a["order_id"]) == []
+    assert len(postgrest(stack, user_a, "invoices", a["invoice_id"])) == 1
+
+
+@pytest.mark.db
+def test_concurrent_same_bytes_create_one_invoice(
+    stack: Stack,
+    api_client: TestClient,
+    uploader: Uploader,
+    parse_stub: Callable[[Callable[[bytes], ParseOutcome]], None],
+) -> None:
+    """The second request finds the first one's row still processing and gets 409; the parse
+    is held until then, so the two requests overlap whichever claims the row first."""
+    user = uploader()
+    one_finished = threading.Event()
+
+    def slow_parse(pdf: bytes) -> ParseOutcome:
+        one_finished.wait(LOCK_WAIT_SECONDS)
+        return parse_pdf_sandboxed(pdf)
+
+    parse_stub(slow_parse)
+
+    def post() -> int:
+        status = upload(api_client, user).status_code
+        one_finished.set()
+        return status
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        statuses = sorted(executor.map(lambda _: post(), range(2)))
+
+    assert statuses == [201, 409]
+    [invoice] = invoices_of(stack, user)
+    assert invoice["status"] == "parsed"
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
+    ("age_seconds", "reparsed"), [(0, True), (-1, False)], ids=["stale", "young"]
+)
+def test_stale_processing_row_is_reparsed(
+    stack: Stack,
+    stack_settings: Settings,
+    api_client: TestClient,
+    uploader: Uploader,
+    clock: FakeClock,
+    age_seconds: int,
+    reparsed: bool,
+) -> None:
+    """A row left `processing` (its request died) is parsed again once it is
+    `stale_processing_seconds` old; younger, it is an upload in progress."""
+    user = uploader()
+    now = frozen_now(clock)
+    started = now - timedelta(seconds=stack_settings.stale_processing_seconds + age_seconds)
+    [(stuck_id,)] = admin_rows(
+        stack,
+        "insert into public.invoices (user_id, sha256, status, uploaded_at)"
+        " values (%s, %s, 'processing', %s) returning id",
+        (user.id, hashlib.sha256(PARSED_PDF).hexdigest(), started),
+    )
+
+    response = upload(api_client, user)
+
+    [invoice] = invoices_of(stack, user)
+    if not reparsed:
+        assert_error(response, 409, "upload_in_progress")
+        assert invoice["status"] == "processing"
+        return
+    assert response.status_code == 201
+    assert response.json()["invoice_id"] == str(stuck_id)
+    assert response.json()["status"] == "parsed"
+    # The retry is the upload now: the PDF is kept 30 days from it.
+    assert datetime.fromisoformat(invoice["uploaded_at"]) == now
+    assert datetime.fromisoformat(invoice["pdf_expires_at"]) == now + PDF_RETENTION
+
+
+# --- connections ---------------------------------------------------------------------------
+
+
+@pytest.mark.db
+def test_upload_holds_one_pooled_connection_at_a_time(
+    stack: Stack, api_app: FastAPI, api_client: TestClient, uploader: Uploader
+) -> None:
+    user = uploader()
+    with single_connection_pool(stack, api_app):
+        response = upload(api_client, user)
+    assert response.status_code == 201
+
+
+@pytest.mark.db
+def test_no_pooled_connection_is_held_while_the_parse_runs(
+    stack: Stack,
+    api_app: FastAPI,
+    api_client: TestClient,
+    uploader: Uploader,
+    parse_stub: Callable[[Callable[[bytes], ParseOutcome]], None],
+) -> None:
+    """With a one-connection pool, the parse can only take a connection if the request has
+    given its own back (the guards' and the claim's)."""
+    user = uploader()
+    checkouts: list[bool] = []
+
+    def parse_with_checkout(pdf: bytes) -> ParseOutcome:
+        with api_app.state.pool.connection(timeout=1) as conn:
+            checkouts.append(conn.execute("select true").fetchone() == (True,))
+        return parse_pdf_sandboxed(pdf)
+
+    parse_stub(parse_with_checkout)
+    with single_connection_pool(stack, api_app):
+        response = upload(api_client, user)
+
+    assert response.status_code == 201
+    assert checkouts == [True]
+
+
+# --- faults --------------------------------------------------------------------------------
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("point", ["after_put", *FAULT_POINTS])
+def test_fault_at_each_step_leaves_no_partial_order(
+    stack: Stack,
+    api_client: TestClient,
+    uploader: Uploader,
+    monkeypatch: pytest.MonkeyPatch,
+    log_output: io.StringIO,
+    point: str,
+) -> None:
+    user = uploader()
+    fault_at(monkeypatch, point)
+
+    response = upload(api_client, user)
+
+    assert_error(response, 500, "internal_error")
+    [invoice] = invoices_of(stack, user)
+    assert (invoice["status"], invoice["error_code"], invoice["storage_path"]) == (
+        "failed",
+        "pdf_unprocessable",
+        None,
+    )
+    for table in ("orders", "order_items", "order_charges", "invoice_snapshots"):
+        assert count_for_user(stack, table, user) == 0
+    assert stored_blobs(stack, user) == []
+    logs = log_output.getvalue()
+    assert "InjectedFault" in logs
+    assert "secret dish name" not in logs
+
+    monkeypatch.setattr(flow, "inject_fault", lambda _point: None)
+    again = upload(api_client, user)
+    assert again.status_code == 201
+    assert again.json()["invoice_id"] == invoice["id"]
+    assert again.json()["status"] == "parsed"
+
+
+@pytest.mark.db
+def test_a_fault_after_the_commit_keeps_the_committed_upload(
+    stack: Stack, api_client: TestClient, uploader: Uploader, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Once ingest committed, the order, snapshot and blob belong together: the recovery must
+    not mark the row failed or delete the blob. A retry gets the stored result."""
+    user = uploader()
+    fault_at(monkeypatch, "after_commit")
+
+    response = upload(api_client, user)
+
+    assert_error(response, 500, "internal_error")
+    [invoice] = invoices_of(stack, user)
+    assert invoice["status"] == "parsed"
+    assert stored_blobs(stack, user) == [invoice["storage_path"]]
+    assert count_for_user(stack, "invoice_snapshots", user) == 1
+    again = upload(api_client, user)
+    assert again.status_code == 200
+    assert again.json()["duplicate"] is True
+
+
+@pytest.mark.db
+def test_a_failed_blob_delete_is_logged_and_the_row_still_failed(
+    stack: Stack,
+    api_app: FastAPI,
+    api_client: TestClient,
+    uploader: Uploader,
+    monkeypatch: pytest.MonkeyPatch,
+    log_output: io.StringIO,
+) -> None:
+    user = uploader()
+    fault_at(monkeypatch, "after_put")
+    store = store_of(api_app)
+
+    def failing_delete(_path: str) -> None:
+        raise StorageError("delete", 503, "SlowDown")
+
+    monkeypatch.setattr(store, "delete", failing_delete)
+
+    response = upload(api_client, user)
+
+    assert_error(response, 500, "internal_error")
+    [invoice] = invoices_of(stack, user)
+    assert (invoice["status"], invoice["error_code"]) == ("failed", "pdf_unprocessable")
+    records = [json.loads(line) for line in log_output.getvalue().splitlines()]
+    [deleted] = [r for r in records if r["message"] == "invoice blob delete failed"]
+    assert (deleted["operation"], deleted["status"]) == ("delete", 503)
+    assert str(user.id) not in log_output.getvalue()
+
+
+@pytest.mark.db
+def test_when_the_row_cannot_be_marked_failed_the_blob_stays(
+    stack: Stack,
+    api_client: TestClient,
+    uploader: Uploader,
+    monkeypatch: pytest.MonkeyPatch,
+    log_output: io.StringIO,
+) -> None:
+    """If the database is unreachable during recovery, whether ingest committed is unknown, so
+    the blob is kept (the orphan sweep removes it if no row names it) and the row stays
+    `processing` until it is stale, when a retry parses it again."""
+    user = uploader()
+    fault_at(monkeypatch, "after_put")
+
+    def unreachable(*_args: object) -> bool:
+        raise psycopg.OperationalError("connection lost")
+
+    monkeypatch.setattr(flow, "mark_failed", unreachable)
+
+    response = upload(api_client, user)
+
+    assert_error(response, 500, "internal_error")
+    [invoice] = invoices_of(stack, user)
+    assert invoice["status"] == "processing"
+    assert len(stored_blobs(stack, user)) == 1
+    assert "invoice recovery failed" in log_output.getvalue()

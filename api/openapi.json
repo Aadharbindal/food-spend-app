@@ -73,6 +73,20 @@
         "title": "ConsentOut",
         "type": "object"
       },
+      "ErrorCode": {
+        "description": "Why a document could not be parsed. The strings are part of the public contract.",
+        "enum": [
+          "not_supported_invoice",
+          "unsupported_invoice_type",
+          "image_pdf_unsupported",
+          "pdf_unprocessable",
+          "password_protected_pdf",
+          "file_too_large",
+          "too_many_pages"
+        ],
+        "title": "ErrorCode",
+        "type": "string"
+      },
       "ErrorDetail": {
         "additionalProperties": false,
         "properties": {
@@ -123,6 +137,84 @@
         ],
         "title": "HealthOut",
         "type": "object"
+      },
+      "InvoiceOut": {
+        "additionalProperties": false,
+        "description": "The result of an upload: a new one, or the stored one when ``duplicate``.",
+        "properties": {
+          "duplicate": {
+            "description": "The same file was uploaded before: the stored result.",
+            "title": "Duplicate",
+            "type": "boolean"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorCode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why parsing failed; set only if failed."
+          },
+          "invoice_id": {
+            "format": "uuid",
+            "title": "Invoice Id",
+            "type": "string"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The order this invoice belongs to; none if it has no order ID, date or total, or failed.",
+            "title": "Order Id"
+          },
+          "review_reasons": {
+            "description": "Why the result needs a look; set only if needs_review.",
+            "items": {
+              "$ref": "#/components/schemas/ReviewReason"
+            },
+            "title": "Review Reasons",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "parsed",
+              "needs_review",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invoice_id",
+          "status",
+          "error_code",
+          "review_reasons",
+          "order_id",
+          "duplicate"
+        ],
+        "title": "InvoiceOut",
+        "type": "object"
+      },
+      "ReviewReason": {
+        "enum": [
+          "arithmetic_mismatch",
+          "unknown_charge_label",
+          "new_fingerprint",
+          "missing_field",
+          "conflicting_invoice"
+        ],
+        "title": "ReviewReason",
+        "type": "string"
       }
     },
     "securitySchemes": {
@@ -314,6 +406,174 @@
         "summary": "Health",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/v1/invoices": {
+      "post": {
+        "description": "Parses one invoice PDF (multipart field `file`) and adds it to the caller's orders.\n\nThe same bytes again return the stored result (200, `duplicate`), unless the earlier\nattempt timed out or crashed (`pdf_unprocessable`): then it is parsed again. A file that\ncannot be parsed is a `failed` invoice with its `error_code`, and its PDF is not kept.",
+        "operationId": "upload_invoice_v1_invoices_post",
+        "parameters": [
+          {
+            "description": "The app's version, MAJOR.MINOR.PATCH.",
+            "in": "header",
+            "name": "x-app-version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The app's version, MAJOR.MINOR.PATCH.",
+              "title": "X-App-Version"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "description": "The invoice PDF, at most 5 MiB (5,242,880 bytes).",
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceOut"
+                }
+              }
+            },
+            "description": "The same file was uploaded before."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceOut"
+                }
+              }
+            },
+            "description": "A new result: a new invoice, or one parsed again after a timeout or crash."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid access token (`unauthorized`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The current privacy notice has not been accepted (`consent_required`)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The same file is being uploaded by another request (`upload_in_progress`)."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The file is larger than 5 MiB (`file_too_large`)."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The file is not a PDF (`not_a_pdf`)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid (`validation_error`)."
+          },
+          "426": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The app is too old or sent no version (`app_update_required`)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests; see `Retry-After` (`rate_limited`)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unexpected error (`internal_error`)."
+          }
+        },
+        "security": [
+          {
+            "SupabaseAccessToken": []
+          }
+        ],
+        "summary": "Upload Invoice",
+        "tags": [
+          "invoices"
         ]
       }
     }

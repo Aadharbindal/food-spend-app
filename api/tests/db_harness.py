@@ -97,6 +97,11 @@ class TestUser:
         return caller_from_claims(claims)
 
 
+class InjectedFault(Exception):
+    """Raised by a test's fault hook at a named step (fault injection is one of the two fakes
+    the global constraints allow)."""
+
+
 # The `make_user` fixture: `make_user(aud=None, role=None) -> TestUser`.
 type MakeUser = Callable[..., TestUser]
 
@@ -126,6 +131,17 @@ def admin_rows(stack: Stack, query: str, params: tuple[Any, ...]) -> list[tuple[
     what the API wrote."""
     with psycopg.connect(stack.postgres_url) as admin:
         return admin.execute(query, params).fetchall()  # pyright: ignore[reportArgumentType]
+
+
+def give_consent(stack: Stack, user: TestUser) -> None:
+    """Gives `user` a profile that accepted the stack settings' notice ("test"), as
+    `POST /v1/consent` would, without the API round trip or its rate limit."""
+    admin_rows(
+        stack,
+        "insert into public.profiles (id, consent_version, consented_at) values (%s, 'test', now())"
+        " returning id",
+        (user.id,),
+    )
 
 
 def connect_as_api(stack: Stack) -> Conn:

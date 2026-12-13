@@ -439,10 +439,12 @@ values (
   %(tax_component)s, %(tax_rate_bp)s, %(taxed_charge_kind)s, %(discount_funder)s
 )
 """
+# A source that prints no merchant (its header did not read) keeps the merchant the order knew:
+# a missing merchant is not a different one.
 _TAKE_SOURCE_FIELDS: LiteralString = """
 update public.orders set
-  merchant_id = %(merchant_id)s,
-  merchant_name_raw = %(merchant_name_raw)s,
+  merchant_id = coalesce(%(merchant_id)s, merchant_id),
+  merchant_name_raw = coalesce(%(merchant_name_raw)s, merchant_name_raw),
   ordered_at = %(ordered_at)s,
   ordered_at_precision = %(ordered_at_precision)s,
   completeness = %(completeness)s

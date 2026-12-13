@@ -183,6 +183,11 @@ with this on the local stack.
    invoices of the same order disagree on a field both print (order date, merchant, merchant
    table totals), the newer one is `needs_review` with reason `conflicting_invoice` and
    replaces nothing.
+   *Note (M2b):* "merchant table totals" means `(item_total, discount_total)`. Discounts come
+   only from the merchant table, while fee and tax rows can come from either table, so the
+   order row cannot give back merchant-only fees or taxes. The order date agrees when both
+   invoices print a time and it is the same minute, or otherwise when both fall on the same
+   IST date (a date-only invoice says nothing about the time of day).
    An order is created only from an invoice that has an order ID, an order date and a grand
    total; an invoice missing any of them stays invoice-only (`needs_review`, visible in the app
    as "could not read this invoice") and creates no order.

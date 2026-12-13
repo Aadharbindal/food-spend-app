@@ -35,6 +35,7 @@ from app.parsers.pipeline import ErrorCode, ParseOutcome
 
 __all__ = [
     "DEFAULT_LIMITS",
+    "PDF_MAGIC",
     "SandboxLimits",
     "SandboxResult",
     "build_child_env",
@@ -43,7 +44,8 @@ __all__ = [
 
 SandboxResult = ParseOutcome
 
-_PDF_MAGIC = b"%PDF-"
+# Every PDF starts with these bytes. The upload endpoint refuses anything else as not a PDF.
+PDF_MAGIC = b"%PDF-"
 
 # The only parent variables the worker receives. Compared case-insensitively on Windows,
 # where environment variable names are case-insensitive.
@@ -99,7 +101,7 @@ def build_child_env(parent_env: Mapping[str, str], platform: str = sys.platform)
 def _reject_before_spawn(pdf_bytes: bytes, limits: SandboxLimits) -> ErrorCode | None:
     if len(pdf_bytes) > limits.max_bytes:
         return ErrorCode.FILE_TOO_LARGE
-    if not pdf_bytes.startswith(_PDF_MAGIC):
+    if not pdf_bytes.startswith(PDF_MAGIC):
         return ErrorCode.NOT_SUPPORTED_INVOICE
     return None
 

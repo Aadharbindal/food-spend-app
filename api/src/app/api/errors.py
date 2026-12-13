@@ -96,6 +96,9 @@ class ErrorResponse(BaseModel):
 _ERROR_DESCRIPTIONS: dict[int, str] = {
     401: "No valid access token (`unauthorized`).",
     403: "The current privacy notice has not been accepted (`consent_required`).",
+    409: "The same file is being uploaded by another request (`upload_in_progress`).",
+    413: "The file is larger than 5 MiB (`file_too_large`).",
+    415: "The file is not a PDF (`not_a_pdf`).",
     422: "The request is not valid (`validation_error`).",
     426: "The app is too old or sent no version (`app_update_required`).",
     429: "Too many requests; see `Retry-After` (`rate_limited`).",

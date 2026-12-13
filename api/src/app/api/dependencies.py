@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from contextlib import ExitStack
 from datetime import timedelta
 from typing import Annotated
 
@@ -15,7 +16,7 @@ from app.api.version import parse_version
 from app.db.pool import Conn, pool_of
 from app.db.rate_limit import BUCKETS, RateLimit, take_rate_limit
 
-__all__ = ["enforce_rate_limit", "get_conn", "require_app_version"]
+__all__ = ["enforce_rate_limit", "get_conn", "release_conn", "require_app_version"]
 
 UPGRADE_REQUIRED = 426
 TOO_MANY_REQUESTS = 429
@@ -71,11 +72,26 @@ def get_conn(
     request: Request, _caller: Annotated[Caller, Depends(current_caller)]
 ) -> Iterator[Conn]:
     """Dependency: one pooled connection for the signed-in caller's request, returned when the
-    request ends.
+    request ends, or earlier by ``release_conn``.
 
     It depends on ``current_caller`` so FastAPI always resolves the caller (and returns its
     short tombstone-check connection) before this one is taken, whatever order a route declares
     its parameters in: a request never holds two pooled connections at once.
     """
-    with pool_of(request).connection() as conn:
+    with ExitStack() as lease:
+        conn = lease.enter_context(pool_of(request).connection())
+        request.state.conn_lease = lease
         yield conn
+
+
+def release_conn(request: Request) -> None:
+    """Returns the request's ``get_conn`` connection to the pool now, if it took one.
+
+    For a long route whose dependencies (consent, rate limit) are the only users of that
+    connection: it does not hold a pooled connection while it streams a body or waits on other
+    work. The route must not use that connection afterwards (another request may hold it); it
+    takes short connections of its own instead. Calling it again does nothing.
+    """
+    lease: ExitStack | None = getattr(request.state, "conn_lease", None)
+    if lease is not None:
+        lease.close()
