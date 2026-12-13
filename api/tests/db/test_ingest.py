@@ -146,7 +146,7 @@ def run_ingest(
             invoice_id=invoice_id,
             outcome=outcome,
             key=key,
-            storage_path=storage_path(user.id, invoice_id),
+            storage_path=storage_path(user.id, invoice_id, CLAIMED_AT),
             now=NOW,
             claimed_at=CLAIMED_AT,
             fault=fault,
@@ -336,7 +336,7 @@ def test_parsed_invoice_creates_order_children_snapshot(
         "review_reasons": [],
         "snapshot_status": "stored",
         "order_id": str(result.order_id),
-        "storage_path": storage_path(user.id, invoice_id),
+        "storage_path": storage_path(user.id, invoice_id, CLAIMED_AT),
     }
     assert datetime.fromisoformat(state["pdf_expires_at"]) == NOW + timedelta(days=30)
     assert admin_rows(

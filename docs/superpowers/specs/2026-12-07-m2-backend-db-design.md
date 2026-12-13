@@ -199,7 +199,10 @@ with this on the local stack.
 5. The snapshot row is written only if `ParseOutcome.snapshot` is set (7.5); nothing else ever
    creates one.
 6. Invoice status and fields set; commit. Storage upload happens before the transaction
-   (step 7); the orphan sweep removes blobs whose transaction never committed.
+   (step 7); the orphan sweep removes blobs whose transaction never committed. *(M2b note:
+   each upload attempt stores at its own path `{user_id}/{invoice_id}/{attempt}`, the claim
+   token in UTC; the sweep must spare objects younger than `stale_processing_seconds`, which
+   in-flight uploads hold between their put and their commit.)*
 
 ### 7.4 Schema additions to foundation 7.4 *(call)*
 

@@ -27,12 +27,17 @@ The router stays thin; the flow is here, one small function per step:
 5. The sandbox parses, at most ``max_concurrent_parses`` at a time. Waiting for a slot is
    asynchronous and holds no worker thread, so queued uploads never starve the other routes
    of the threads their sync code runs on.
-6. A failed outcome marks the row ``failed`` with its code, keeping no PDF (201): on a re-parse
-   the blob an earlier attempt may have left is deleted too (best effort, like the recovery's).
-7. A parsed or needs-review outcome: the user's key, the PDF sealed and put to Storage, then
-   one ingest transaction (201). If anything fails after the claim, the row is marked
-   ``failed`` / ``pdf_unprocessable`` if it is still ``processing`` (so the ingest did not
-   commit) and only then is the blob deleted; the answer is 500 ``internal_error``.
+6. A failed outcome marks the row ``failed`` with its code, naming no PDF (201).
+7. A parsed or needs-review outcome: the user's key, the PDF sealed and put to Storage at this
+   attempt's own path, then one ingest transaction that names that path (201). If anything
+   fails after the claim, the row is marked ``failed`` / ``pdf_unprocessable`` if it is still
+   ``processing`` (so the ingest did not commit), and the attempt's own blob, if it put one,
+   is deleted unless the row names it; the answer is 500 ``internal_error``.
+
+Blobs: each attempt stores at ``storage_path(user, invoice, claimed_at)``, a path no other
+attempt shares, and only ever deletes that path. A blob an attempt could not delete (or that an
+earlier attempt left) is named by no row and is left to the orphan sweep (M2c), never deleted
+by a later attempt, whose cleanup could otherwise race with a retry's put.
 
 Connections: the guards share the request's ``get_conn`` connection, which the route returns
 (``release_conn``) before it reads the body. From then on each step takes a short checkout of
@@ -55,7 +60,7 @@ import hashlib
 import logging
 import uuid
 from contextlib import aclosing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Final, Literal, LiteralString, NoReturn, cast
@@ -289,15 +294,26 @@ async def read_pdf_upload(request: Request) -> bytes:
 # --- 3 to 7. processing the PDF ------------------------------------------------------------
 
 
+@dataclass
+class _AttemptBlob:
+    """Whether this attempt has started putting its blob (so its path may hold an object)."""
+
+    put_started: bool = False
+
+
 @dataclass(frozen=True)
 class _Claim:
     user_id: uuid.UUID
     invoice_id: uuid.UUID
-    # An existing row parsed again: a blob from its earlier attempt may still exist.
-    reparse: bool
     # The uploaded_at this attempt set: its token. A later re-claim moves it, after which this
     # attempt can neither mark the row (mark_failed) nor write it (ingest's ClaimLost).
     claimed_at: datetime
+    blob: _AttemptBlob = field(default_factory=_AttemptBlob)
+
+    @property
+    def path(self) -> str:
+        """This attempt's own object path; no other attempt at the invoice shares it."""
+        return storage_path(self.user_id, self.invoice_id, self.claimed_at)
 
 
 # Attempts of this user that are still running: processing and not yet stale.
@@ -336,6 +352,12 @@ _MARK_FAILED: LiteralString = """
 update public.invoices set status = 'failed', error_code = %s
 where id = %s and user_id = %s and status = 'processing' and uploaded_at = %s
 returning id
+"""
+# Whether the row names this attempt's blob: then a committed ingest owns it.
+_NAMES_BLOB: LiteralString = """
+select exists (
+  select from public.invoices where id = %s and user_id = %s and storage_path = %s
+)
 """
 
 
@@ -444,14 +466,10 @@ def _claim(
         [(in_flight,)] = conn.execute(_IN_FLIGHT, (user_id, stale_before)).fetchall()
         if in_flight >= MAX_UPLOADS_IN_FLIGHT:
             return None, True
-        attempts: tuple[tuple[LiteralString, bool], ...] = (
-            (_CLAIM_NEW, False),
-            (_CLAIM_AGAIN, True),
-        )
-        for query, reparse in attempts:
+        for query in (_CLAIM_NEW, _CLAIM_AGAIN):
             claimed = conn.execute(query, params).fetchall()
             if claimed:
-                return _Claim(user_id, claimed[0][0], reparse, claimed_at=now), False
+                return _Claim(user_id, claimed[0][0], claimed_at=now), False
     return None, False
 
 
@@ -483,8 +501,6 @@ def _record_outcome(
         with context.pool.connection() as conn:
             if not mark_failed(conn, claim, outcome.error_code):
                 raise ClaimLost
-        if claim.reparse:  # an earlier attempt may have left its blob; a failed row keeps none
-            _delete_blob(context.store, storage_path(claim.user_id, claim.invoice_id))
         return InvoiceOut(
             invoice_id=claim.invoice_id,
             status="failed",
@@ -520,11 +536,10 @@ def _store_and_ingest(
     # its own, and the ingest transaction takes the profile lock first.
     with context.pool.connection() as conn:
         key = get_or_create_user_key(conn, context.settings, user_id)
-    path = storage_path(user_id, claim.invoice_id)
     sealed = seal(key.dek, pdf, invoice_aad(InvoiceBlob.PDF, claim.invoice_id, user_id, key.dek_id))
-    if claim.reparse:
-        context.store.delete(path)  # put never replaces an object
-    context.store.put(path, sealed)
+    # Set before the put: a put that fails after Storage stored the object still leaves one.
+    claim.blob.put_started = True
+    context.store.put(claim.path, sealed)
     inject_fault("after_put")
     with context.pool.connection() as conn, read_committed_transaction(conn):
         result = ingest(
@@ -533,7 +548,7 @@ def _store_and_ingest(
             invoice_id=claim.invoice_id,
             outcome=outcome,
             key=key,
-            storage_path=path,
+            storage_path=claim.path,
             now=claim.claimed_at,
             claimed_at=claim.claimed_at,
             fault=inject_fault,
@@ -550,23 +565,31 @@ def _error_fields(error: BaseException) -> dict[str, object]:
 
 def _recover(context: UploadContext, claim: _Claim, error: BaseException) -> None:
     """After a failure past the claim: mark the row ``failed`` / ``pdf_unprocessable`` (a
-    retry parses it again) and delete its blob, best effort.
+    retry parses it again) and delete this attempt's own blob, best effort.
 
     The mark succeeds only while the row is still this attempt's claim (``processing`` with
-    its ``claimed_at``), which proves its ingest did not commit and no other attempt took the
-    row over; only then is the blob deleted. Otherwise the row and its blob belong to a
-    committed result or to another attempt and are left alone. If the mark itself fails,
-    whether the ingest committed is unknown, so the blob stays; the orphan sweep removes it if
-    no row names it."""
+    its ``claimed_at``); a row committed or claimed again is left alone. The blob is deleted
+    only if this attempt started a put and no row names it: a row that names it is this
+    attempt's committed result (the failure came after the commit). Because the path is this
+    attempt's own, the delete can never touch a retry's blob, whatever happened meanwhile. If
+    the database cannot be reached, whether the ingest committed is unknown, so the blob stays;
+    the orphan sweep removes it if no row names it."""
     logger.error("invoice upload failed", extra={"fields": _error_fields(error)})
     try:
         with context.pool.connection() as conn:
-            marked = mark_failed(conn, claim, ErrorCode.PDF_UNPROCESSABLE)
+            mark_failed(conn, claim, ErrorCode.PDF_UNPROCESSABLE)
+            named = _names_blob(conn, claim)
     except Exception as mark_error:  # logged; the request has failed already
         logger.error("invoice recovery failed", extra={"fields": _error_fields(mark_error)})
         return
-    if marked:
-        _delete_blob(context.store, storage_path(claim.user_id, claim.invoice_id))
+    if claim.blob.put_started and not named:
+        _delete_blob(context.store, claim.path)
+
+
+def _names_blob(conn: Conn, claim: _Claim) -> bool:
+    """True if the invoice row names this attempt's blob."""
+    [(named,)] = conn.execute(_NAMES_BLOB, (claim.invoice_id, claim.user_id, claim.path))
+    return bool(named)
 
 
 def _delete_blob(store: InvoiceStore, path: str) -> None:

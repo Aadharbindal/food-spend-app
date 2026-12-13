@@ -1,6 +1,7 @@
 """`InvoiceStore` against the real local Storage API (no mocks), plus its no-network parts.
 
-Objects live at random `{user_id}/{invoice_id}` paths; every test deletes what it stored.
+Objects live at random `{user_id}/{invoice_id}/{attempt}` paths; every test deletes what it
+stored.
 """
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ import os
 import secrets
 import uuid
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta, timezone
 
 import httpx
 import psycopg
@@ -36,6 +38,10 @@ from app.storage import (
 FAKE_KEY = f"sb_secret_{secrets.token_urlsafe(24)}"
 UNREACHABLE_URL = "http://127.0.0.1:1"  # nothing listens on port 1
 
+# An upload attempt's claim token (its invoice row's uploaded_at).
+CLAIMED_AT = datetime(2026, 12, 14, 9, 30, 15, 123456, tzinfo=UTC)
+IST = timezone(timedelta(hours=5, minutes=30))
+
 # A function that returns a fresh object path and deletes the object after the test.
 type NewPath = Callable[[], str]
 
@@ -51,7 +57,7 @@ def new_path(store: InvoiceStore) -> Iterator[NewPath]:
     paths: list[str] = []
 
     def make() -> str:
-        path = storage_path(uuid.uuid4(), uuid.uuid4())
+        path = storage_path(uuid.uuid4(), uuid.uuid4(), CLAIMED_AT)
         paths.append(path)
         return path
 
@@ -71,9 +77,28 @@ def _sealed(size: int = 1000) -> bytes:
 # --- paths and limits (no network) ---------------------------------------------------------
 
 
-def test_storage_path_is_user_then_invoice() -> None:
+def test_storage_path_is_user_invoice_then_attempt() -> None:
+    """The attempt segment is the claim token in UTC, to the microsecond, whatever its zone."""
     user_id, invoice_id = uuid.uuid4(), uuid.uuid4()
-    assert storage_path(user_id, invoice_id) == f"{user_id}/{invoice_id}"
+    in_ist = CLAIMED_AT.astimezone(IST)
+    expected = f"{user_id}/{invoice_id}/20261214T093015123456Z"
+    assert storage_path(user_id, invoice_id, CLAIMED_AT) == expected
+    assert storage_path(user_id, invoice_id, in_ist) == expected
+    on_the_second = CLAIMED_AT.replace(microsecond=0)
+    assert storage_path(user_id, invoice_id, on_the_second).endswith("/20261214T093015000000Z")
+
+
+def test_each_attempt_has_its_own_path() -> None:
+    """A re-claim moves the claim token, so a retry never shares an object with an earlier
+    attempt, even one microsecond apart."""
+    user_id, invoice_id = uuid.uuid4(), uuid.uuid4()
+    later = CLAIMED_AT + timedelta(microseconds=1)
+    assert storage_path(user_id, invoice_id, CLAIMED_AT) != storage_path(user_id, invoice_id, later)
+
+
+def test_storage_path_refuses_a_naive_claim_token() -> None:
+    with pytest.raises(ValueError, match="aware"):
+        storage_path(uuid.uuid4(), uuid.uuid4(), CLAIMED_AT.replace(tzinfo=None))
 
 
 def test_object_limit_is_the_pdf_cap_plus_the_seal_overhead() -> None:
@@ -104,10 +129,15 @@ def test_the_bucket_limit_in_the_database_is_max_object_bytes(stack: Stack) -> N
         "",
         "not-a-path",
         f"{uuid.uuid4()}",
+        f"{uuid.uuid4()}/{uuid.uuid4()}",  # the shape before per-attempt paths
         f"{uuid.uuid4()}/{uuid.uuid4()}/extra",
+        f"{uuid.uuid4()}/{uuid.uuid4()}/20261214T093015123456",  # no Z
+        f"{uuid.uuid4()}/{uuid.uuid4()}/20261214T093015Z",  # no microseconds
+        f"{uuid.uuid4()}/{uuid.uuid4()}/20261214T093015123456Z/x",
+        f"{uuid.uuid4()}/{uuid.uuid4()}/../20261214T093015123456Z",
         f"../{uuid.uuid4()}",
         f"{uuid.uuid4()}/../{uuid.uuid4()}",
-        f"{uuid.uuid4()}/{uuid.uuid4()}?x=1",
+        f"{uuid.uuid4()}/{uuid.uuid4()}/20261214T093015123456Z?x=1",
     ],
 )
 def test_a_path_not_built_by_storage_path_is_refused(path: str) -> None:
@@ -132,7 +162,7 @@ def test_repr_hides_the_key_and_url() -> None:
 
 
 def test_a_transport_failure_is_a_storage_error_naming_nothing_secret() -> None:
-    path = storage_path(uuid.uuid4(), uuid.uuid4())
+    path = storage_path(uuid.uuid4(), uuid.uuid4(), CLAIMED_AT)
     with httpx.Client(timeout=2) as http:
         invoice_store = InvoiceStore(UNREACHABLE_URL, SecretStr(FAKE_KEY), http)
         with pytest.raises(StorageError) as caught:
@@ -163,7 +193,7 @@ def test_put_get_delete_round_trip(store: InvoiceStore, new_path: NewPath) -> No
 
 @pytest.mark.db
 def test_delete_missing_is_ok(store: InvoiceStore) -> None:
-    path = storage_path(uuid.uuid4(), uuid.uuid4())
+    path = storage_path(uuid.uuid4(), uuid.uuid4(), CLAIMED_AT)
     store.delete(path)
     store.delete(path)
 
@@ -175,7 +205,7 @@ def test_delete_raises_on_any_error_but_a_missing_object(stack: Stack) -> None:
     with httpx.Client(timeout=10) as http:
         wrong_key = InvoiceStore(stack.api_url, SecretStr(FAKE_KEY), http)
         with pytest.raises(StorageError) as caught:
-            wrong_key.delete(storage_path(uuid.uuid4(), uuid.uuid4()))
+            wrong_key.delete(storage_path(uuid.uuid4(), uuid.uuid4(), CLAIMED_AT))
     assert caught.value.code == "AccessDenied"
 
 

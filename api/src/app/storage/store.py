@@ -2,7 +2,8 @@
 
 Only the API touches this bucket, with the service-role key (migration
 ``20261208120005_storage.sql`` gives clients no access at all). Objects are sealed invoice PDFs
-(``app.crypto.envelope``) stored at ``{user_id}/{invoice_id}`` (``invoices.storage_path``).
+(``app.crypto.envelope``) stored at ``{user_id}/{invoice_id}/{attempt}``
+(``invoices.storage_path``): every upload attempt has a path of its own (see ``storage_path``).
 
 Behaviour of the Storage API this module relies on, checked against the local stack (CLI 3.5.0):
 - Errors come back as HTTP 400 (sometimes the real status) with a JSON body
@@ -23,6 +24,7 @@ import re
 import uuid
 from collections.abc import Generator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from typing import cast
 
 import httpx
@@ -53,7 +55,10 @@ NO_SUCH_KEY = "NoSuchKey"
 # Storage error codes are short identifiers; anything else in that field is not repeated.
 _STORAGE_CODE = re.compile(r"[A-Za-z]{1,64}")
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
-_STORAGE_PATH = re.compile(f"{_UUID}/{_UUID}")
+# The attempt segment: the claim token in UTC to the microsecond (``_ATTEMPT_FORMAT``).
+_ATTEMPT = r"[0-9]{8}T[0-9]{12}Z"
+_ATTEMPT_FORMAT = "%Y%m%dT%H%M%S%fZ"
+_STORAGE_PATH = re.compile(f"{_UUID}/{_UUID}/{_ATTEMPT}")
 
 # A 5 MiB upload to a local or same-region Storage takes well under a second; these bound a hung
 # connection, not a slow one. The read/write timeout applies to each socket read or write (and
@@ -63,9 +68,20 @@ CONNECT_TIMEOUT_SECONDS = 5.0
 READ_WRITE_TIMEOUT_SECONDS = 30.0
 
 
-def storage_path(user_id: uuid.UUID, invoice_id: uuid.UUID) -> str:
-    """The object path of an invoice's PDF: ``{user_id}/{invoice_id}``."""
-    return f"{user_id}/{invoice_id}"
+def storage_path(user_id: uuid.UUID, invoice_id: uuid.UUID, claimed_at: datetime) -> str:
+    """The object path of the PDF one upload attempt stores:
+    ``{user_id}/{invoice_id}/{attempt}``, the attempt being its claim token (the
+    ``uploaded_at`` it claimed the row at) in UTC to the microsecond, e.g.
+    ``20261214T093015123456Z``.
+
+    A re-claim moves the token, so no two attempts at an invoice share an object: an attempt's
+    late cleanup can never delete a retry's blob. Postgres keeps ``uploaded_at`` to the
+    microsecond, so the row's token always gives back the same path. The migration
+    ``20261214120000_invoice_storage_path_per_attempt.sql`` pins the same shape in SQL."""
+    if claimed_at.tzinfo is None:
+        raise ValueError("a claim token must be timezone-aware")
+    attempt = claimed_at.astimezone(UTC).strftime(_ATTEMPT_FORMAT)
+    return f"{user_id}/{invoice_id}/{attempt}"
 
 
 class StorageError(Exception):
@@ -141,7 +157,7 @@ class InvoiceStore:
         missing_ok: bool = False,
     ) -> httpx.Response:
         if not _STORAGE_PATH.fullmatch(path):
-            raise ValueError("an object path must be built by storage_path(user_id, invoice_id)")
+            raise ValueError("an object path must be built by storage_path()")
         key = self._key.get_secret_value()
         try:
             response = self._http.request(

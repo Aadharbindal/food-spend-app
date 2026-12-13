@@ -216,6 +216,10 @@ Expo app ───────┤                                              �
    text. Decompression bombs hit the memory cap. A semaphore limits concurrent parses.
    Crashes, timeouts, oversized text or invalid output → `failed` with `pdf_unprocessable`.
 7. PDF encrypted (7.6) and written to private Storage at `{user_id}/{invoice_id}`.
+   *(M2b note: the path is `{user_id}/{invoice_id}/{attempt}`, the attempt being the claim
+   token `uploaded_at` in UTC, `YYYYMMDDTHHMMSSffffffZ`. Each upload attempt writes and deletes
+   only its own object, so a failed attempt's late cleanup cannot remove a retry's blob; the
+   sweep (step 9) removes objects no row names once they are older than the stale window.)*
 8. One DB transaction writes order/merchant/items/charges/snapshot and sets status
    `parsed` or `needs_review`, or `failed` with an error code.
 9. A sweep job deletes Storage blobs with no row and resets/fails rows stuck in `processing`.

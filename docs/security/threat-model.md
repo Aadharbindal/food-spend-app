@@ -14,7 +14,7 @@ with `supabase/tests/` (pgTAP). Residual risks are listed per threat and collect
 
 | Asset | Where it lives | Protection at rest |
 |---|---|---|
-| Invoice PDFs | Storage bucket `invoices` (private), path `{user_id}/{invoice_id}` | Sealed with the user's DEK (AES-256-GCM); the bucket takes only sealed bytes up to the PDF cap plus the seal overhead |
+| Invoice PDFs | Storage bucket `invoices` (private), path `{user_id}/{invoice_id}/{attempt}` (one object per upload attempt) | Sealed with the user's DEK (AES-256-GCM); the bucket takes only sealed bytes up to the PDF cap plus the seal overhead |
 | Redacted snapshots | `invoice_snapshots` | Sealed with the user's DEK; customer blocks are redacted before sealing (snapshot format v1) |
 | Orders, items, charges | `orders`, `order_items`, `order_charges` | Plaintext under row-level security (owner reads only); no address, phone or customer name is ever parsed into them |
 | Shared merchant data | `merchants`, `merchant_name_reports` | Readable by every signed-in user (`merchants`); reports are never readable by clients |
@@ -181,11 +181,15 @@ with `supabase/tests/` (pgTAP). Residual risks are listed per threat and collect
     the claim and the ingest refuse a tombstoned profile under that lock, and the upload answers
     401 `unauthorized` like `current_caller`. An ingest refused this way is recovered like any
     failure (row marked failed, blob deleted).
-  - A re-parse that ends in a failed outcome deletes the blob an earlier attempt left, so no PDF
-    is kept for a failed invoice (M2 design 7.9).
-- **Residual**: blobs the recovery cannot delete (the mark or the Storage delete failed, or an
-  upload put its blob after an account's prefix delete) wait for the M2c `sweep-orphans` job,
-  which must spare in-flight uploads (`docs/M2-backlog.md`, upload protocol hand-offs). They
+  - Each upload attempt stores its PDF at its own path, `{user_id}/{invoice_id}/{attempt}`
+    (the attempt is its claim token in UTC), and only ever deletes that path, only if it put a
+    blob that no row names. A failed attempt's late cleanup therefore cannot delete a retry's
+    blob. A failed row names no PDF (the `invoices_storage_path_own_attempt` CHECK also pins
+    the path shape and refuses a path on a failed row).
+- **Residual**: blobs no row names (a recovery whose mark or Storage delete failed, an earlier
+  attempt's blob when a retry fails or succeeds, or an upload that put its blob after an
+  account's prefix delete) wait for the M2c `sweep-orphans` job, which must spare in-flight
+  uploads by age (`docs/M2-backlog.md`, upload protocol hand-offs). They
   stay sealed under the user's DEK meanwhile.
 - **Tests**: `api/test_upload.py` (`test_fault_at_each_step_leaves_no_partial_order`,
   `test_a_fault_after_the_commit_keeps_the_committed_upload`,
@@ -194,7 +198,10 @@ with `supabase/tests/` (pgTAP). Residual risks are listed per threat and collect
   `test_a_request_cancelled_while_it_claims_releases_the_claim_at_once`,
   `test_an_upload_tombstoned_before_its_claim_is_refused_and_leaves_no_row`,
   `test_an_upload_tombstoned_before_its_ingest_is_refused_and_keeps_nothing`,
-  `test_a_reparse_that_fails_deletes_the_earlier_attempts_blob`), `db/test_ingest.py`
+  `test_a_failed_reparse_names_no_blob_and_never_touches_an_earlier_attempts`,
+  `test_a_late_recovery_never_deletes_a_retrys_blob`), `storage/test_store.py`
+  (`test_each_attempt_has_its_own_path`, `test_a_path_not_built_by_storage_path_is_refused`),
+  `supabase/tests/002_rls_test.sql` (the storage-path CHECK cases), `db/test_ingest.py`
   (`test_ingest_refuses_a_row_this_attempt_no_longer_holds`, `test_fault_rolls_back_everything`,
   `test_two_ingests_by_one_user_run_one_after_the_other`), `db/test_profiles.py`
   (`test_a_live_profile_is_locked_until_the_transaction_ends`,
@@ -293,4 +300,4 @@ with `supabase/tests/` (pgTAP). Residual risks are listed per threat and collect
 | A stolen access token works until it expires | Supabase token lifetime; M2c `DELETE /v1/me` tombstones first |
 | Plaintext order history in database backups | M4: encrypted, access-controlled hosted backups |
 | No per-IP or per-network upload limit | M4: edge rate limiting |
-| Blobs the upload recovery cannot delete stay until swept | M2c: `sweep-orphans`, sparing in-flight uploads |
+| Blobs no row names (failed cleanups, earlier attempts) stay until swept | M2c: `sweep-orphans`, sparing in-flight uploads |

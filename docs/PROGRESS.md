@@ -122,7 +122,7 @@ Branch `feat/m2b-upload-pipeline`. Quality gate (`bash scripts/check`) passes: f
 - Encrypted invoice store (`app.storage`) on the private bucket; the bucket takes sealed bytes up to the 5 MiB cap plus the seal overhead.
 - Merchant upsert with the R21 2-user name rule, a 100-character and Unicode-category bound (in code and in the `merchant_name` domain) and a publish lock.
 - Ingest in one READ COMMITTED transaction (order merge, children, totals, sealed snapshot), fault-injected at every step.
-- `POST /v1/invoices`: streamed 5 MiB cap, `%PDF-` check, idempotent `(user, sha256)` claim with an `uploaded_at` claim token fencing stale re-claims, admission gate, async parse limiter, per-user in-flight cap of 2, and a recovery that never leaves a partial order; a blob it cannot delete is left for M2c's orphan sweep.
+- `POST /v1/invoices`: streamed 5 MiB cap, `%PDF-` check, idempotent `(user, sha256)` claim with an `uploaded_at` claim token fencing stale re-claims, admission gate, async parse limiter, per-user in-flight cap of 2, a blob path per upload attempt (`{user_id}/{invoice_id}/{attempt}`, so no attempt can delete another's blob), and a recovery that never leaves a partial order; a blob no row names is left for M2c's orphan sweep.
 - Log-privacy test over a PII-laden synthetic upload; real samples uploaded end to end and read back through PostgREST with the owner's token.
 - Threat model: `docs/security/threat-model.md`.
 

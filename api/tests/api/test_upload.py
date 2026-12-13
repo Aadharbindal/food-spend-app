@@ -226,7 +226,7 @@ def test_upload_parsed_end_to_end(
     [order] = postgrest(stack, user, "orders", body["order_id"])
     assert order["user_id"] == str(user.id)
     [invoice] = invoices_of(stack, user)
-    path = storage_path(user.id, invoice_id)
+    path = storage_path(user.id, invoice_id, now)
     assert (invoice["id"], invoice["status"], invoice["storage_path"]) == (
         str(invoice_id),
         "parsed",
@@ -857,7 +857,7 @@ def test_a_failed_blob_delete_is_logged_and_the_row_still_failed(
 
 
 @pytest.mark.db
-def test_a_reparse_that_fails_deletes_the_earlier_attempts_blob(
+def test_a_failed_reparse_names_no_blob_and_never_touches_an_earlier_attempts(
     stack: Stack,
     api_app: FastAPI,
     api_client: TestClient,
@@ -865,8 +865,10 @@ def test_a_reparse_that_fails_deletes_the_earlier_attempts_blob(
     monkeypatch: pytest.MonkeyPatch,
     parse_stub: Callable[[Callable[[bytes], ParseOutcome]], None],
 ) -> None:
-    """No PDF is kept for a failed invoice (M2 design 7.9). The first attempt fails after its
-    put and cannot delete its blob; the retry's parse fails, so the retry deletes that blob."""
+    """No PDF is named by a failed invoice (M2 design 7.9). The first attempt fails after its
+    put and cannot delete its blob; the retry's parse fails. The failed row names no blob, and
+    the retry leaves the first attempt's object alone (only its own path is ever deleted): no
+    row names it, so the orphan sweep removes it."""
     user = uploader()
     parse_stub(lambda _pdf: parsed_outcome())
     fault_at(monkeypatch, "after_put")
@@ -878,7 +880,7 @@ def test_a_reparse_that_fails_deletes_the_earlier_attempts_blob(
 
     monkeypatch.setattr(store, "delete", failing_delete)
     assert_error(upload(api_client, user), 500, "internal_error")
-    assert len(stored_blobs(stack, user)) == 1
+    [first_blob] = stored_blobs(stack, user)
     monkeypatch.setattr(store, "delete", working_delete)
     monkeypatch.setattr(flow, "inject_fault", lambda _point: None)
     parse_stub(lambda _pdf: ParseOutcome.failed(ErrorCode.NOT_SUPPORTED_INVOICE))
@@ -892,7 +894,74 @@ def test_a_reparse_that_fails_deletes_the_earlier_attempts_blob(
     )
     [invoice] = invoices_of(stack, user)
     assert (invoice["status"], invoice["storage_path"]) == ("failed", None)
-    assert stored_blobs(stack, user) == []
+    assert stored_blobs(stack, user) == [first_blob]
+
+
+@pytest.mark.db
+def test_a_late_recovery_never_deletes_a_retrys_blob(
+    stack: Stack,
+    stack_settings: Settings,
+    api_app: FastAPI,
+    api_client: TestClient,
+    uploader: Uploader,
+    parse_stub: Callable[[Callable[[bytes], ParseOutcome]], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Attempt A's parse crashes before any put. Its recovery marks the row failed
+    (`pdf_unprocessable`, retryable) and stalls there; retry B claims the row at once, puts its
+    blob and stalls after the put; then A's recovery finishes. A put nothing, so it deletes
+    nothing, and B's blob survives: B commits a row that names it and it opens."""
+    user = uploader()
+    a_marked, b_put, a_done = threading.Event(), threading.Event(), threading.Event()
+    parses: list[str] = []
+
+    def parse(_pdf: bytes) -> ParseOutcome:
+        parses.append("A" if not parses else "B")
+        if parses[-1] == "A":
+            raise RuntimeError("the sandbox crashed")
+        return parsed_outcome()
+
+    real_mark_failed = flow.mark_failed
+
+    def mark_then_stall(*args: Any) -> bool:
+        marked = real_mark_failed(*args)
+        if not a_marked.is_set():  # A's recovery: let B run between the mark and the delete
+            a_marked.set()
+            assert b_put.wait(LOCK_WAIT_SECONDS)
+        return marked
+
+    def stall_after_put(point: str) -> None:
+        if point == "after_put":
+            b_put.set()
+            assert a_done.wait(LOCK_WAIT_SECONDS)
+
+    parse_stub(parse)
+    monkeypatch.setattr(flow, "mark_failed", mark_then_stall)
+    monkeypatch.setattr(flow, "inject_fault", stall_after_put)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            a = executor.submit(upload, api_client, user)
+            assert a_marked.wait(LOCK_WAIT_SECONDS)
+            b = executor.submit(upload, api_client, user)
+            a_response = a.result(timeout=LOCK_WAIT_SECONDS * 2)
+            a_done.set()
+            b_response = b.result(timeout=LOCK_WAIT_SECONDS * 2)
+    finally:
+        for event in (a_marked, b_put, a_done):
+            event.set()
+
+    assert_error(a_response, 500, "internal_error")
+    assert b_response.status_code == 201
+    assert b_response.json()["status"] == "parsed"
+    [invoice] = invoices_of(stack, user)
+    assert invoice["status"] == "parsed"
+    assert stored_blobs(stack, user) == [invoice["storage_path"]]
+    invoice_id = uuid.UUID(invoice["id"])
+    with connect_as_api(stack) as conn:
+        key = get_or_create_user_key(conn, stack_settings, user.id)
+    pdf_aad = invoice_aad(InvoiceBlob.PDF, invoice_id, user.id, key.dek_id)
+    blob = store_of(api_app).get(invoice["storage_path"])
+    assert open_sealed(key.dek, blob, pdf_aad) == PARSED_PDF
 
 
 @pytest.mark.db
@@ -1218,7 +1287,9 @@ def test_a_late_attempt_never_touches_a_row_claimed_again(
     [invoice] = invoices_of(stack, user)
     assert (invoice["id"], invoice["status"]) == (b_response.json()["invoice_id"], "parsed")
     invoice_id = uuid.UUID(invoice["id"])
-    blob = store_of(api_app).get(storage_path(user.id, invoice_id))
+    # B's blob, at B's own path; A's late recovery deleted only A's own object.
+    assert stored_blobs(stack, user) == [invoice["storage_path"]]
+    blob = store_of(api_app).get(invoice["storage_path"])
     with connect_as_api(stack) as conn:
         key = get_or_create_user_key(conn, stack_settings, user.id)
     pdf_aad = invoice_aad(InvoiceBlob.PDF, invoice_id, user.id, key.dek_id)
