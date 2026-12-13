@@ -14,7 +14,7 @@ import io
 import json
 import threading
 import uuid
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from functools import cache
@@ -28,21 +28,27 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from tests.db_harness import (
     LOCK_WAIT_SECONDS,
-    InjectedFault,
     MakeUser,
     Stack,
     TestUser,
     admin_rows,
     auth_headers,
     connect_as_api,
-    give_consent,
     single_connection_pool,
     wait_until,
 )
 from tests.fake_clock import FakeClock
 from tests.fixtures.hostile.build import not_a_pdf, oversized, pages
-from tests.fixtures.synth.build_all import FIXTURE_DIR
 from tests.fixtures.synth.generate import build_simple_pdf
+from tests.upload_support import (
+    PARSED_PDF,
+    UPLOAD_PATH,
+    Uploader,
+    fault_at,
+    postgrest,
+    stored_blobs,
+    upload,
+)
 
 from app.api import upload as flow
 from app.api.admission import AdmissionGate
@@ -55,69 +61,18 @@ from app.parsers.limits import PARSE_TIMEOUT_SECONDS
 from app.parsers.pipeline import ErrorCode, ParseOutcome
 from app.parsers.sandbox import PDF_MAGIC, parse_pdf_sandboxed
 from app.storage import (
-    BUCKET,
     MAX_PDF_BYTES,
     InvoiceStore,
     StorageError,
-    open_invoice_store,
     storage_path,
 )
 
-UPLOAD_PATH = "/v1/invoices"
-# A parsed combined invoice (tests/fixtures/synth/specs.py).
-PARSED_PDF = (FIXTURE_DIR / "zomato_single_item.pdf").read_bytes()
 RESPONSE_FIELDS = {"invoice_id", "status", "error_code", "review_reasons", "order_id", "duplicate"}
 BOUNDARY = "fsa-test-boundary"
 CHUNK_BYTES = 64 * 1024
 
-type Uploader = Callable[[], TestUser]
-
 
 # --- fixtures and helpers ------------------------------------------------------------------
-
-
-@pytest.fixture
-def uploader(stack: Stack, stack_settings: Settings, make_user: MakeUser) -> Iterator[Uploader]:
-    """`uploader()`: a signed-in user who accepted the current notice. Every blob stored under
-    these users' prefixes is deleted after the test (deleting a user leaves Storage alone)."""
-    users: list[TestUser] = []
-
-    def make() -> TestUser:
-        user = make_user()
-        give_consent(stack, user)
-        users.append(user)
-        return user
-
-    try:
-        yield make
-    finally:
-        with open_invoice_store(stack_settings) as store:
-            for user in users:
-                for name in stored_blobs(stack, user):
-                    store.delete(name)
-
-
-def upload(
-    client: TestClient,
-    user: TestUser,
-    pdf: bytes = PARSED_PDF,
-    content_type: str = "application/pdf",
-    request_id: str | None = None,
-) -> httpx.Response:
-    return client.post(
-        UPLOAD_PATH,
-        files={"file": ("Ravi Kumar 9876543210.pdf", pdf, content_type)},
-        headers=auth_headers(user, request_id),
-    )
-
-
-def stored_blobs(stack: Stack, user: TestUser) -> list[str]:
-    rows = admin_rows(
-        stack,
-        "select name from storage.objects where bucket_id = %s and name like %s",
-        (BUCKET, f"{user.id}/%"),
-    )
-    return [row[0] for row in rows]
 
 
 def invoices_of(stack: Stack, user: TestUser) -> list[dict[str, Any]]:
@@ -138,17 +93,6 @@ def count_for_user(stack: Stack, table: str, user: TestUser) -> int:
 
 def store_of(app: FastAPI) -> InvoiceStore:
     return app.state.invoice_store
-
-
-def postgrest(stack: Stack, user: TestUser, table: str, row_id: str) -> list[dict[str, Any]]:
-    """Rows of `table` with this id, as the user's own token sees them through PostgREST."""
-    response = httpx.get(
-        f"{stack.api_url}/rest/v1/{table}",
-        params={"id": f"eq.{row_id}", "select": "*"},
-        headers={"apikey": stack.publishable_key, "Authorization": f"Bearer {user.token}"},
-    )
-    response.raise_for_status()
-    return response.json()
 
 
 def frozen_now(clock: FakeClock) -> datetime:
@@ -194,16 +138,6 @@ def cached_parse(parse_stub: Callable[[Callable[[bytes], ParseOutcome]], None]) 
 def other_bytes(tag: str) -> bytes:
     """`PARSED_PDF` with a trailing comment: still a PDF, but another SHA-256 (another row)."""
     return PARSED_PDF + f"\n% {tag}\n".encode()
-
-
-def fault_at(monkeypatch: pytest.MonkeyPatch, point: str) -> None:
-    """The upload's fault hook raises `InjectedFault` at `point` and nowhere else."""
-
-    def fault(name: str) -> None:
-        if name == point:
-            raise InjectedFault(f"secret dish name at {name}")
-
-    monkeypatch.setattr(flow, "inject_fault", fault)
 
 
 class CountingBody:

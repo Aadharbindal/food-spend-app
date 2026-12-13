@@ -6,6 +6,7 @@
 - `api_conn`: one connection of its own as that role, in autocommit mode like pooled ones.
 - `merchant_key`: fresh merchant identifiers; their merchants (shared rows that outlive the test
   users) are deleted afterwards.
+- `uploader`: signed-in users who accepted the notice; their stored PDFs are deleted afterwards.
 - `api_client`: a `TestClient` for an app configured for the local stack, with master and HMAC
   keys generated for this session only (never written anywhere). The client runs the app's
   lifespan, so the app has its pool.
@@ -31,15 +32,18 @@ from tests.db_harness import (
     Stack,
     TestUser,
     connect_as_api,
+    give_consent,
     random_fssai,
     random_gstin,
     require_stack,
 )
 from tests.fake_clock import FakeClock
+from tests.upload_support import Uploader, stored_blobs
 
 from app.api.app import create_app
 from app.api.settings import KEY_BYTES, Settings
 from app.db.pool import Conn, Pool, open_pool
+from app.storage import open_invoice_store
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
@@ -142,6 +146,27 @@ def make_user(auth_admin: AuthAdmin) -> Iterator[MakeUser]:
     finally:
         for user in created:
             auth_admin.delete_user(user.id)
+
+
+@pytest.fixture
+def uploader(stack: Stack, stack_settings: Settings, make_user: MakeUser) -> Iterator[Uploader]:
+    """`uploader()`: a signed-in user who accepted the current notice. Every blob stored under
+    these users' prefixes is deleted after the test (deleting a user leaves Storage alone)."""
+    users: list[TestUser] = []
+
+    def make() -> TestUser:
+        user = make_user()
+        give_consent(stack, user)
+        users.append(user)
+        return user
+
+    try:
+        yield make
+    finally:
+        with open_invoice_store(stack_settings) as store:
+            for user in users:
+                for name in stored_blobs(stack, user):
+                    store.delete(name)
 
 
 @pytest.fixture
