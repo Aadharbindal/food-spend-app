@@ -39,6 +39,30 @@ def test_create_app_without_settings_loads_them(monkeypatch: pytest.MonkeyPatch)
     assert response.status_code == 200
 
 
+API_DOC_PATHS = ["/docs", "/redoc", "/openapi.json"]
+
+
+@pytest.mark.parametrize("path", API_DOC_PATHS)
+def test_api_docs_are_hidden_by_default(client: TestClient, path: str) -> None:
+    """Outside local development the interactive docs and the schema are not served."""
+    response = client.get(path)
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "not_found"
+
+
+@pytest.mark.parametrize("path", API_DOC_PATHS)
+def test_api_docs_are_served_when_the_settings_expose_them(settings: Settings, path: str) -> None:
+    exposed = settings.model_copy(update={"expose_api_docs": True})
+    response = TestClient(create_app(exposed)).get(path)
+    assert response.status_code == 200
+
+
+def test_openapi_document_renders_while_the_docs_are_hidden(settings: Settings) -> None:
+    """`fsa-api-openapi` builds the schema from the app even though it is not served."""
+    assert not settings.expose_api_docs
+    assert create_app(settings).openapi()["paths"]
+
+
 def test_openapi_is_fresh() -> None:
     """Fails when an endpoint changed without `uv run fsa-api-openapi` being run."""
     assert OPENAPI_PATH.read_text(encoding="utf-8") == render_openapi()

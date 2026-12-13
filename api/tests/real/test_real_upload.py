@@ -8,26 +8,34 @@ charges, invoice and merchant are then read back through PostgREST with that use
 
 Sources of the rebuilt fields: ``orders`` (platform, currency, order id, time, merchant name,
 total), the user's ``invoices`` row (document kind), ``merchants`` (GSTIN, FSSAI, city, state;
-the merchant table is readable by every signed-in user), ``order_items`` and ``order_charges``,
-and the upload response (review reasons, minus ``new_fingerprint`` as ``comparable`` does).
+the merchant table is readable by every signed-in user; a merchant with neither id has no row,
+so its golden is compared by name only), ``order_items`` and ``order_charges``, and the upload
+response (review reasons, minus ``new_fingerprint`` as ``comparable`` does).
 
 Real user data: nothing is copied, and neither content nor file names are printed. The test
 prints a count line, and a failure names only the sample number and the differing fields (or,
-if the read-back cannot be rebuilt, the field paths or the exception type). With no PDFs
+if the golden or the read-back cannot be built, the field paths or the exception type). With no PDFs
 present (as on CI) it skips loudly.
 """
 
 from datetime import datetime
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
 from tests.db_harness import Stack, TestUser
 from tests.golden import load_expected
-from tests.real.support import SAMPLES, differing_fields
+from tests.real.support import (
+    SAMPLES,
+    charge_order,
+    differing_fields,
+    sample_problems,
+    storable_golden,
+    stored_merchant,
+)
 from tests.upload_support import Uploader, postgrest, postgrest_rows, upload
 
 from app.parsers.models import (
@@ -48,20 +56,13 @@ def _fields_of(model: type[ParsedItem] | type[ParsedCharge], row: dict[str, Any]
     return {name: row[name] for name in model.model_fields if name in row}
 
 
-def _charge_order(charge: ParsedCharge) -> str:
-    """Charges have no line number: both sides are compared in this fixed order."""
-    return charge.model_dump_json()
-
-
 def _merchant(stack: Stack, user: TestUser, order: dict[str, Any]) -> Merchant | None:
-    if order["merchant_id"] is None:
-        return None
-    [row] = postgrest(stack, user, "merchants", order["merchant_id"])
-    return Merchant(**_fields_of_merchant(row), name_raw=order["merchant_name_raw"])
-
-
-def _fields_of_merchant(row: dict[str, Any]) -> dict[str, Any]:
-    return {name: row[name] for name in ("gstin", "fssai", "city", "state")}
+    """A merchant printed with neither GSTIN nor FSSAI has no shared row (``merchant_id`` is
+    null); only its name, on the order, comes back."""
+    row = None
+    if order["merchant_id"] is not None:
+        [row] = postgrest(stack, user, "merchants", order["merchant_id"])
+    return stored_merchant(order, row)
 
 
 def read_back(
@@ -94,7 +95,7 @@ def read_back(
         ordered_at_precision=Precision(order["ordered_at_precision"]),
         merchant=_merchant(stack, user, order),
         items=items,
-        charges=sorted(charges, key=_charge_order),
+        charges=sorted(charges, key=charge_order),
         grand_total=order["grand_total"],
         currency=order["currency"],
         review_reasons=[
@@ -111,16 +112,8 @@ def upload_failures(stack: Stack, client: TestClient, user: TestUser, pdf: Path)
     body = response.json()
     if response.status_code != 201 or body["status"] != "parsed" or body["review_reasons"]:
         return [f"http={response.status_code} status={body.get('status')}"]
-    try:
-        stored = read_back(stack, user, body["order_id"], body["review_reasons"])
-    except ValidationError as error:
-        # Never the error's text: it quotes the input values.
-        paths = {".".join(map(str, problem["loc"])) for problem in error.errors()}
-        return [f"read-back invalid: {sorted(paths)}"]
-    except (ValueError, KeyError) as error:
-        return [f"read-back failed: {type(error).__name__}"]
-    golden = load_expected(pdf)
-    golden = golden.model_copy(update={"charges": sorted(golden.charges, key=_charge_order)})
+    stored = read_back(stack, user, body["order_id"], body["review_reasons"])
+    golden = storable_golden(load_expected(pdf))
     return differing_fields(stored.model_dump(), golden.model_dump())
 
 
@@ -130,11 +123,12 @@ def test_real_samples_upload_and_read_back(
     if not SAMPLES:
         pytest.skip("SKIPPED: no real samples (samples/invoices holds no PDFs)")
     with_golden = [pdf for pdf in SAMPLES if expected_path(pdf).is_file()]
+    # One fresh user per upload: the per-user in-flight cap and hourly rate limit.
+    checks = [partial(upload_failures, stack, api_client, uploader()) for _ in with_golden]
     failures = {
         f"sample-{index}": problems
-        for index, pdf in enumerate(with_golden, start=1)
-        # One fresh user per upload: the per-user in-flight cap and hourly rate limit.
-        if (problems := upload_failures(stack, api_client, uploader(), pdf))
+        for index, (check, pdf) in enumerate(zip(checks, with_golden, strict=True), start=1)
+        if (problems := sample_problems(check, pdf))
     }
     matching = len(with_golden) - len(failures)
     print(f"real samples uploaded and read back: {matching} of {len(with_golden)} match")

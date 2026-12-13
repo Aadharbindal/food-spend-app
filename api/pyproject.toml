@@ -37,6 +37,12 @@ testpaths = ["tests"]
 pythonpath = ["src", "."]
 # -rs: print every skip reason, so "SKIPPED: no real samples" is never silent.
 addopts = "-rs"
+# Starlette 1.x warns on importing its TestClient while the `httpx` package (not `httpx2`)
+# backs it. The app and the tests use httpx's own types, so switching packages is not a clean
+# pin change; this ignores exactly that one message and keeps every other warning visible.
+filterwarnings = [
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated:starlette.exceptions.StarletteDeprecationWarning",
+]
 markers = [
     "db: needs the local Supabase stack (skips without it; fails under FSA_REQUIRE_DB=1)",
 ]

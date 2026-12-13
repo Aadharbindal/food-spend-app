@@ -91,6 +91,9 @@ class Settings(BaseSettings):
     # Uploads that may wait for a parse slot; one more is refused (429) before it claims a row.
     max_waiting_parses: int = Field(default=6, ge=0)
     stale_processing_seconds: int = Field(default=120, ge=1)
+    # Serve /docs, /redoc and /openapi.json. Local development only: anywhere else they would
+    # map the whole API for anyone. `fsa-api-openapi` renders the schema either way.
+    expose_api_docs: bool = False
 
     @model_validator(mode="after")
     def _check(self) -> Self:

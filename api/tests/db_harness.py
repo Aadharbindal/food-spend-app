@@ -46,7 +46,9 @@ STACK_APP_VERSION = "1.0.0"
 STACK_UNREACHABLE = "local Supabase not reachable"
 REQUIRE_DB_ENV = "FSA_REQUIRE_DB"
 STATUS_TIMEOUT_SECONDS = 120
-HTTP_TIMEOUT_SECONDS = 10
+# Every test HTTP call to the stack (Auth, PostgREST, JWKS). The stack can answer slowly while
+# the gate loads the machine; httpx's default is 5 seconds.
+HTTP_TIMEOUT_SECONDS = 30
 # The status keys the harness reads, as printed by Supabase CLI 3.5.0.
 STATUS_KEYS = ("API_URL", "DB_URL", "PUBLISHABLE_KEY", "SECRET_KEY", "JWT_SECRET")
 # How long a race test waits for a session to block on another one's lock.

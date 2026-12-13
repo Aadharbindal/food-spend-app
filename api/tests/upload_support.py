@@ -10,7 +10,14 @@ from typing import Any
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from tests.db_harness import InjectedFault, Stack, TestUser, admin_rows, auth_headers
+from tests.db_harness import (
+    HTTP_TIMEOUT_SECONDS,
+    InjectedFault,
+    Stack,
+    TestUser,
+    admin_rows,
+    auth_headers,
+)
 from tests.fixtures.synth.build_all import FIXTURE_DIR
 
 from app.api import upload as flow
@@ -21,9 +28,6 @@ UPLOAD_PATH = "/v1/invoices"
 PARSED_PDF = (FIXTURE_DIR / "zomato_single_item.pdf").read_bytes()
 # A fake name that looks like personal data: the API must never store or log it.
 FAKE_UPLOAD_FILE_NAME = "Ravi Kumar 9876543210.pdf"
-
-# PostgREST can answer slowly while the gate loads the machine; httpx's default is 5 seconds.
-POSTGREST_TIMEOUT_SECONDS = 30
 
 type Uploader = Callable[[], TestUser]
 
@@ -60,7 +64,7 @@ def postgrest_rows(
         f"{stack.api_url}/rest/v1/{table}",
         params={column: f"eq.{value}", "select": "*"},
         headers={"apikey": stack.publishable_key, "Authorization": f"Bearer {user.token}"},
-        timeout=POSTGREST_TIMEOUT_SECONDS,
+        timeout=HTTP_TIMEOUT_SECONDS,
     )
     response.raise_for_status()
     return response.json()

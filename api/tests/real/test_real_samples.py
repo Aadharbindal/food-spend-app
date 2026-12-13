@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 from tests.golden import load_expected
-from tests.real.support import SAMPLES, differing_fields
+from tests.real.support import SAMPLES, differing_fields, sample_problems
 from tests.zomato_regions import Region, allow_listed, regions
 
 from app.parsers.document import ExtractedDocument, Line, load_document
@@ -57,7 +57,7 @@ def test_real_samples_match_golden() -> None:
     failures = {
         f"sample-{index}": problems
         for index, pdf in enumerate(SAMPLES, start=1)
-        if (problems := sample_failures(pdf))
+        if (problems := sample_problems(sample_failures, pdf))
     }
     assert not failures, failures
 

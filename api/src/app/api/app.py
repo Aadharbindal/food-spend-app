@@ -1,6 +1,8 @@
 """The application factory.
 
-Run locally with ``uv run uvicorn app.api.app:create_app --factory``.
+Run locally with ``uv run uvicorn app.api.app:create_app --factory --no-access-log``. The app
+writes its own redacted line per request, so uvicorn's access log (raw paths and client
+addresses) stays off.
 """
 
 from __future__ import annotations
@@ -46,7 +48,16 @@ def create_app(settings: Settings | None = None, *, clock: Clock = utc_now) -> F
             app.state.upload_gate = new_upload_gate(settings)
             yield
 
-    app = FastAPI(title="Food Spend API", version=version("food-spend-api"), lifespan=lifespan)
+    # FastAPI's default paths, or None to not serve them; `.openapi()` renders the schema anyway.
+    docs = settings.expose_api_docs
+    app = FastAPI(
+        title="Food Spend API",
+        version=version("food-spend-api"),
+        lifespan=lifespan,
+        docs_url="/docs" if docs else None,
+        redoc_url="/redoc" if docs else None,
+        openapi_url="/openapi.json" if docs else None,
+    )
     app.state.settings = settings
     app.state.clock = clock
     # Fetches the JWKS lazily, on the first authenticated request.
