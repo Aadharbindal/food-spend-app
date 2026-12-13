@@ -2,7 +2,9 @@
 
 Steps, in order, each followed by its fault point (``FAULT_POINTS``, for fault-injection tests):
 
-1. Lock the user's profile and refuse a tombstoned user (``Tombstoned``).
+1. Lock the user's profile and refuse a tombstoned user (``Tombstoned``), through
+   ``app.db.profiles.lock_live_profile``, which also requires the caller's READ COMMITTED
+   transaction.
 2. ``merchant``: upsert the merchant and the user's name report (``app.db.merchants``).
 3. ``order``: find or create the order, decide whether this invoice becomes the order's *source*
    (the one invoice its items and charges come from) or is flagged as conflicting, and write the
@@ -21,10 +23,9 @@ between equals the first stays. When this invoice and the source are both ``pars
 disagree on a field both print, this one is ``needs_review`` with ``conflicting_invoice`` and
 replaces nothing, whatever its rank.
 
-Concurrency: the profile row is locked ``FOR NO KEY UPDATE`` (not ``FOR SHARE``), so two
-ingests by one user run one after the other. With ``FOR SHARE`` both would pass the check and
-then deadlock on their ``last_active_at`` updates. The lock and the merchant row lock (taken only
-when a name may be published) are held until the caller commits, so keep the transaction short.
+Concurrency: the profile lock (``FOR NO KEY UPDATE``, see ``app.db.profiles``) makes two
+ingests by one user run one after the other. It and the merchant row lock (taken only when a
+name may be published) are held until the caller commits, so keep the transaction short.
 
 Nothing here logs: order contents are the user's personal data.
 """
@@ -41,7 +42,8 @@ from typing import Final, Literal, LiteralString
 from app.crypto.envelope import invoice_aad, seal
 from app.crypto.keys import UserKey
 from app.db.merchants import upsert_merchant
-from app.db.pool import Conn, require_read_committed_transaction
+from app.db.pool import Conn
+from app.db.profiles import Tombstoned, lock_live_profile
 from app.parsers.document import SNAPSHOT_SCHEMA_VERSION, ExtractedDocument
 from app.parsers.models import ChargeKind, DocKind, ParsedInvoice, ReviewReason
 from app.parsers.pipeline import ParseOutcome
@@ -57,13 +59,6 @@ PDF_RETENTION: Final = timedelta(days=30)
 type InvoiceStatus = Literal["parsed", "needs_review"]
 # (doc kind is combined, status is parsed): tuples compare element by element.
 type _Rank = tuple[bool, bool]
-
-
-class Tombstoned(Exception):
-    """The user's account is being deleted (or has no profile): nothing may be added to it."""
-
-    def __init__(self) -> None:
-        super().__init__("the user's profile is tombstoned or missing")
 
 
 class ClaimLost(Exception):
@@ -139,8 +134,7 @@ def ingest(
     ``fault(name)`` is called after each step, also after a step that had nothing to do.
     """
     invoice = _invoice_of(outcome)
-    require_read_committed_transaction(conn, "ingest")
-    _lock_live_profile(conn, user_id)
+    lock_live_profile(conn, user_id)
 
     merchant_id = _upsert_merchant(conn, invoice, user_id)
     fault("merchant")
@@ -182,21 +176,6 @@ def _status(reasons: list[ReviewReason]) -> InvoiceStatus:
 
 def _with_reason(reasons: list[ReviewReason], reason: ReviewReason) -> list[ReviewReason]:
     return reasons if reason in reasons else [*reasons, reason]
-
-
-# --- 1. profile ----------------------------------------------------------------------------
-
-# FOR NO KEY UPDATE, not FOR SHARE: see the module docstring (same-user deadlock).
-_LOCK_PROFILE: LiteralString = (
-    "select tombstoned_at from public.profiles where id = %s for no key update"
-)
-
-
-def _lock_live_profile(conn: Conn, user_id: uuid.UUID) -> None:
-    """Locks the profile until commit, so a tombstone set meanwhile waits for this ingest."""
-    rows = conn.execute(_LOCK_PROFILE, (user_id,)).fetchall()
-    if not rows or rows[0][0] is not None:
-        raise Tombstoned
 
 
 # --- 2. merchant ---------------------------------------------------------------------------

@@ -20,7 +20,10 @@ The router stays thin; the flow is here, one small function per step:
    uploads processing: a refusal leaves no row. The gate is checked and taken in one step
    with no ``await`` in between, so a burst cannot all pass the check before any counts; the
    place is given back in a ``finally``, whatever the answer. A client that goes away while
-   the claim runs still gets its claimed row released (see ``_claim_and_process``).
+   the claim runs still gets its claimed row released (see ``_claim_and_process``). The claim
+   takes the profile lock (``app.db.profiles.lock_live_profile``) and refuses an account being
+   deleted with 401 ``unauthorized``, the answer ``current_caller`` gives a tombstoned caller;
+   an ingest that finds the tombstone ends the same way, after the recovery below.
 5. The sandbox parses, at most ``max_concurrent_parses`` at a time. Waiting for a slot is
    asynchronous and holds no worker thread, so queued uploads never starve the other routes
    of the threads their sync code runs on.
@@ -53,6 +56,7 @@ import uuid
 from contextlib import aclosing
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from http import HTTPStatus
 from typing import TYPE_CHECKING, Final, Literal, LiteralString, NoReturn, cast
 
 import anyio
@@ -68,13 +72,14 @@ from app.api.admission import AdmissionGate
 from app.api.auth import Caller
 from app.api.clock import Clock
 from app.api.consent import subject_hash
-from app.api.errors import ApiError, ApiErrorCode
+from app.api.errors import ApiError, ApiErrorCode, rate_limited, unauthorized
 from app.api.logging import request_id_var
 from app.api.settings import Settings, settings_of
 from app.crypto.envelope import invoice_aad, seal
 from app.crypto.keys import get_or_create_user_key
 from app.db.ingest import FAULT_POINTS, ClaimLost, IngestResult, ingest
-from app.db.pool import Conn, Pool, as_user, pool_of
+from app.db.pool import Conn, Pool, as_user, pool_of, read_committed_transaction
+from app.db.profiles import Tombstoned, lock_live_profile
 from app.db.security_events import record_security_event
 from app.parsers.limits import PARSE_TIMEOUT_SECONDS
 from app.parsers.models import ReviewReason
@@ -111,13 +116,6 @@ MAX_UPLOADS_IN_FLIGHT = 2
 # Where ``inject_fault`` is called, in order: after the Storage put, after each ingest step,
 # and after the ingest transaction committed.
 UPLOAD_FAULT_POINTS: Final = ("after_put", *FAULT_POINTS, "after_commit")
-
-CONFLICT = 409
-CONTENT_TOO_LARGE = 413
-UNSUPPORTED_MEDIA_TYPE = 415
-UNPROCESSABLE = 422
-TOO_MANY_REQUESTS = 429
-SERVER_ERROR = 500
 
 
 class InvoiceOut(BaseModel):
@@ -180,11 +178,11 @@ class UploadContext:
 
 
 def _too_large() -> ApiError:
-    return ApiError(ApiErrorCode.FILE_TOO_LARGE, CONTENT_TOO_LARGE)
+    return ApiError(ApiErrorCode.FILE_TOO_LARGE, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
 
 
 def _not_one_file_part() -> ApiError:
-    return ApiError(ApiErrorCode.VALIDATION_ERROR, UNPROCESSABLE)
+    return ApiError(ApiErrorCode.VALIDATION_ERROR, HTTPStatus.UNPROCESSABLE_ENTITY)
 
 
 class _FilePart:
@@ -301,9 +299,6 @@ class _Claim:
     claimed_at: datetime
 
 
-# Serialises one user's claims (and their ingests, which take the same lock first), so the
-# in-flight count below cannot be passed by two concurrent claims.
-_LOCK_PROFILE: LiteralString = "select 1 from public.profiles where id = %s for no key update"
 # Attempts of this user that are still running: processing and not yet stale.
 _IN_FLIGHT: LiteralString = """
 select count(*) from public.invoices
@@ -341,7 +336,6 @@ update public.invoices set status = 'failed', error_code = %s
 where id = %s and user_id = %s and status = 'processing' and uploaded_at = %s
 returning id
 """
-_READ_COMMITTED: LiteralString = "set transaction isolation level read committed"
 
 
 async def upload_pdf(context: UploadContext, caller: Caller, pdf: bytes) -> InvoiceOut:
@@ -381,7 +375,9 @@ async def _claim_and_process(context: UploadContext, caller: Caller, pdf: bytes)
         await run_in_threadpool(_recover, context, claim, failure)
     if not isinstance(failure, Exception):
         raise failure
-    raise ApiError(ApiErrorCode.INTERNAL_ERROR, SERVER_ERROR)
+    if isinstance(failure, Tombstoned):  # the account deletion began after the claim
+        raise unauthorized() from None
+    raise ApiError(ApiErrorCode.INTERNAL_ERROR, HTTPStatus.INTERNAL_SERVER_ERROR)
 
 
 def new_upload_gate(settings: Settings) -> AdmissionGate:
@@ -392,25 +388,29 @@ def new_upload_gate(settings: Settings) -> AdmissionGate:
 def _busy() -> ApiError:
     """Too many parses queued, or too many of the user's uploads in flight: try again after
     about one parse."""
-    retry_after = {"Retry-After": str(PARSE_TIMEOUT_SECONDS)}
-    return ApiError(ApiErrorCode.RATE_LIMITED, TOO_MANY_REQUESTS, retry_after)
+    return rate_limited(PARSE_TIMEOUT_SECONDS)
 
 
 def _reject_not_a_pdf(context: UploadContext, caller: Caller) -> NoReturn:
     """415, recorded as a ``pdf_rejected`` event under the caller's pseudonymous subject hash."""
     _, subject = subject_hash(context.settings, caller.email)
     record_security_event(context.pool, PDF_REJECTED_EVENT, context.request_id, subject)
-    raise ApiError(ApiErrorCode.NOT_A_PDF, UNSUPPORTED_MEDIA_TYPE)
+    raise ApiError(ApiErrorCode.NOT_A_PDF, HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
 
 
 def _claim_or_stored(context: UploadContext, caller: Caller, pdf: bytes) -> _Claim | InvoiceOut:
     """A claim on the row to parse, or the stored result of an earlier upload of these bytes.
-    409 while another attempt has the row; 429 when the user has too many in flight."""
+    409 while another attempt has the row; 429 when the user has too many in flight; 401 (as
+    ``current_caller`` answers a tombstoned caller) when the account deletion began after the
+    request was let in."""
     now = context.clock()
     sha256 = hashlib.sha256(pdf).hexdigest()
     stale_before = now - timedelta(seconds=context.settings.stale_processing_seconds)
     with context.pool.connection() as conn:
-        claim, at_cap = _claim(conn, caller.user_id, sha256, now, stale_before)
+        try:
+            claim, at_cap = _claim(conn, caller.user_id, sha256, now, stale_before)
+        except Tombstoned:
+            raise unauthorized() from None
         stored = _stored_result(conn, caller, sha256) if claim is None else None
     if claim is not None:
         return claim
@@ -418,7 +418,7 @@ def _claim_or_stored(context: UploadContext, caller: Caller, pdf: bytes) -> _Cla
     if at_cap and retryable:
         raise _busy()  # parsing it (again) would be one more upload in flight
     if stored is None:  # another attempt holds the row (or it was deleted meanwhile)
-        raise ApiError(ApiErrorCode.UPLOAD_IN_PROGRESS, CONFLICT)
+        raise ApiError(ApiErrorCode.UPLOAD_IN_PROGRESS, HTTPStatus.CONFLICT)
     return stored
 
 
@@ -427,7 +427,10 @@ def _claim(
 ) -> tuple[_Claim | None, bool]:
     """``(claim, at_cap)``: the row this upload may parse (None when the existing row's result
     stands), and whether the user already had ``MAX_UPLOADS_IN_FLIGHT`` attempts running (then
-    nothing is claimed)."""
+    nothing is claimed). ``Tombstoned`` if the account is being deleted (nothing is claimed).
+
+    The profile lock serialises the user's claims and ingests, so the in-flight count cannot be
+    passed by two concurrent claims."""
     params = {
         "user_id": user_id,
         "sha256": sha256,
@@ -435,9 +438,8 @@ def _claim(
         "retryable": ErrorCode.PDF_UNPROCESSABLE.value,
         "stale_before": stale_before,
     }
-    with conn.transaction():
-        conn.execute(_READ_COMMITTED)
-        conn.execute(_LOCK_PROFILE, (user_id,))
+    with read_committed_transaction(conn):
+        lock_live_profile(conn, user_id)
         [(in_flight,)] = conn.execute(_IN_FLIGHT, (user_id, stale_before)).fetchall()
         if in_flight >= MAX_UPLOADS_IN_FLIGHT:
             return None, True
@@ -521,8 +523,7 @@ def _store_and_ingest(
         context.store.delete(path)  # put never replaces an object
     context.store.put(path, sealed)
     inject_fault("after_put")
-    with context.pool.connection() as conn, conn.transaction():
-        conn.execute(_READ_COMMITTED)  # not a lock: ingest's profile lock is still the first
+    with context.pool.connection() as conn, read_committed_transaction(conn):
         result = ingest(
             conn,
             user_id=user_id,

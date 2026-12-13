@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from enum import StrEnum
+from http import HTTPStatus
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -30,6 +31,8 @@ __all__ = [
     "error_responses",
     "error_response",
     "install_error_handlers",
+    "rate_limited",
+    "unauthorized",
 ]
 
 logger = logging.getLogger(__name__)
@@ -130,6 +133,19 @@ class ApiError(Exception):
         self.headers = headers
 
 
+def rate_limited(retry_after_seconds: int) -> ApiError:
+    """429 ``rate_limited``, with ``Retry-After`` saying how many seconds to wait."""
+    retry_after = {"Retry-After": str(retry_after_seconds)}
+    return ApiError(ApiErrorCode.RATE_LIMITED, HTTPStatus.TOO_MANY_REQUESTS, retry_after)
+
+
+def unauthorized() -> ApiError:
+    """401 ``unauthorized``, asking for a bearer token: no valid token, or the account is being
+    deleted (tombstoned)."""
+    bearer = {"WWW-Authenticate": "Bearer"}
+    return ApiError(ApiErrorCode.UNAUTHORIZED, HTTPStatus.UNAUTHORIZED, bearer)
+
+
 def error_body(code: ApiErrorCode, request_id: str) -> dict[str, Any]:
     detail = ErrorDetail(code=code, message=SAFE_MESSAGES[code], request_id=request_id)
     return ErrorResponse(error=detail).model_dump(mode="json")
@@ -168,7 +184,7 @@ def install_error_handlers(app: FastAPI) -> None:
     async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
         # The errors hold the rejected input, so only the request ID is logged.
         logger.info("request validation failed")
-        return error_response(ApiErrorCode.VALIDATION_ERROR, 422)
+        return error_response(ApiErrorCode.VALIDATION_ERROR, HTTPStatus.UNPROCESSABLE_ENTITY)
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:

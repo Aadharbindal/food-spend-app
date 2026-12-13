@@ -5,21 +5,19 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from datetime import timedelta
+from http import HTTPStatus
 from typing import Annotated
 
 from fastapi import Depends, Header, Request
 
 from app.api.auth import Caller, current_caller
-from app.api.errors import ApiError, ApiErrorCode
+from app.api.errors import ApiError, ApiErrorCode, rate_limited
 from app.api.settings import settings_of
 from app.api.version import parse_version
 from app.db.pool import Conn, pool_of
 from app.db.rate_limit import BUCKETS, RateLimit, take_rate_limit
 
 __all__ = ["enforce_rate_limit", "get_conn", "release_conn", "require_app_version"]
-
-UPGRADE_REQUIRED = 426
-TOO_MANY_REQUESTS = 429
 
 
 def require_app_version(
@@ -36,7 +34,7 @@ def require_app_version(
     # Settings validation guarantees the minimum parses; the fallback only satisfies typing.
     minimum = parse_version(settings_of(request).min_app_version) or (0, 0, 0)
     if version is None or version < minimum:
-        raise ApiError(ApiErrorCode.APP_UPDATE_REQUIRED, UPGRADE_REQUIRED)
+        raise ApiError(ApiErrorCode.APP_UPDATE_REQUIRED, HTTPStatus.UPGRADE_REQUIRED)
 
 
 def enforce_rate_limit(
@@ -56,16 +54,15 @@ def enforce_rate_limit(
         raise ValueError("give limit and window together, or neither")
     rule = BUCKETS[bucket] if limit is None or window is None else RateLimit(limit, window)
 
-    def rate_limited(
+    def count_call(
         caller: Annotated[Caller, Depends(current_caller)],
         conn: Annotated[Conn, Depends(get_conn)],
     ) -> None:
         decision = take_rate_limit(conn, caller.user_id, bucket, rule.limit, rule.window)
         if not decision.allowed:
-            retry_after = {"Retry-After": str(decision.retry_after_seconds)}
-            raise ApiError(ApiErrorCode.RATE_LIMITED, TOO_MANY_REQUESTS, retry_after)
+            raise rate_limited(decision.retry_after_seconds)
 
-    return rate_limited
+    return count_call
 
 
 def get_conn(

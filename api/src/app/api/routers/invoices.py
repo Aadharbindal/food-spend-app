@@ -5,6 +5,7 @@ Rate bucket ``upload`` (30 per user per hour; refused uploads count too).
 
 from __future__ import annotations
 
+from http import HTTPStatus
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -19,9 +20,6 @@ from app.api.upload import InvoiceOut, UploadContext, read_pdf_upload, upload_pd
 __all__ = ["router"]
 
 router = APIRouter(tags=["invoices"])
-
-OK = 200
-CREATED = 201
 
 # The route reads the body itself (``read_pdf_upload``, to stop an oversized upload while it
 # streams), so FastAPI cannot derive the request body for the OpenAPI document.
@@ -50,12 +48,12 @@ _REQUEST_BODY: dict[str, Any] = {
 
 @router.post(
     "/invoices",
-    status_code=CREATED,
+    status_code=HTTPStatus.CREATED,
     dependencies=[Depends(enforce_rate_limit("upload")), Depends(require_consent)],
     response_description="A new result: a new invoice, or one parsed again after a timeout "
     "or crash.",
     responses={
-        OK: {"model": InvoiceOut, "description": "The same file was uploaded before."},
+        HTTPStatus.OK: {"model": InvoiceOut, "description": "The same file was uploaded before."},
         **error_responses(401, 403, 409, 413, 415, 429),
     },
     openapi_extra=_REQUEST_BODY,
@@ -76,5 +74,5 @@ async def upload_invoice(
     pdf = await read_pdf_upload(request)
     result = await upload_pdf(UploadContext.of(request), caller, pdf)
     if result.duplicate:
-        response.status_code = OK
+        response.status_code = HTTPStatus.OK
     return result

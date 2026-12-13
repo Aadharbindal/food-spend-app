@@ -21,6 +21,7 @@ import hmac
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
+from http import HTTPStatus
 from typing import Annotated, LiteralString
 
 from fastapi import Depends, Request
@@ -42,7 +43,6 @@ __all__ = [
 
 # The only purpose in v1; later purposes each get their own opt-in (M2 design 7.6).
 CONSENT_PURPOSE = "parse_and_show_invoices"
-FORBIDDEN = 403
 
 
 @dataclass(frozen=True)
@@ -128,4 +128,4 @@ def require_consent(
         "select consent_version from public.profiles where id = %s", (caller.user_id,)
     ).fetchone()
     if row is None or row[0] != settings_of(request).consent_notice_version:
-        raise ApiError(ApiErrorCode.CONSENT_REQUIRED, FORBIDDEN)
+        raise ApiError(ApiErrorCode.CONSENT_REQUIRED, HTTPStatus.FORBIDDEN)

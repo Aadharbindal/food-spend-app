@@ -11,6 +11,7 @@ import re
 import time
 import traceback
 import uuid
+from http import HTTPStatus
 from pathlib import Path
 
 from starlette.datastructures import Headers, MutableHeaders
@@ -58,7 +59,7 @@ class RequestContextMiddleware:
         request_id = _request_id(scope)
         token = request_id_var.set(request_id)
         started_at = time.perf_counter()
-        status = 500
+        status = HTTPStatus.INTERNAL_SERVER_ERROR
         response_started = False
 
         async def send_with_request_id(message: Message) -> None:
@@ -79,7 +80,7 @@ class RequestContextMiddleware:
             )
             if response_started:  # too late for an error body; let the server drop the response
                 raise
-            response = error_response(ApiErrorCode.INTERNAL_ERROR, 500)
+            response = error_response(ApiErrorCode.INTERNAL_ERROR, HTTPStatus.INTERNAL_SERVER_ERROR)
             await response(scope, receive, send_with_request_id)
         finally:
             # Path only: the query string can hold anything the client sent.

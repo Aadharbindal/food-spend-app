@@ -12,7 +12,7 @@ from psycopg import pq
 from tests.db_harness import MakeUser, Stack
 
 from app.api.settings import Settings
-from app.db.pool import Pool, as_user, open_pool
+from app.db.pool import Pool, as_user, open_pool, read_committed_transaction
 
 pytestmark = pytest.mark.db
 
@@ -128,3 +128,36 @@ def test_pool_replaces_a_connection_the_server_closed(
 
         with pool.connection() as conn:
             assert conn.execute("select 1").fetchone() == (1,)
+
+
+def _isolation(conn: psycopg.Connection[tuple[object, ...]]) -> object:
+    row = conn.execute("select current_setting('transaction_isolation')").fetchone()
+    assert row is not None
+    return row[0]
+
+
+def test_read_committed_transaction_pins_the_level_whatever_the_session_default(
+    db_pool: Pool,
+) -> None:
+    with db_pool.connection() as conn:
+        conn.execute("set default_transaction_isolation = 'serializable'")
+        try:
+            with read_committed_transaction(conn):
+                assert conn.info.transaction_status == pq.TransactionStatus.INTRANS
+                assert _isolation(conn) == "read committed"
+            assert conn.info.transaction_status == pq.TransactionStatus.IDLE
+        finally:
+            conn.execute("reset default_transaction_isolation")
+
+
+def test_read_committed_transaction_refuses_a_connection_inside_a_transaction(
+    db_pool: Pool,
+) -> None:
+    """Joining the caller's transaction would set its level too late, or commit with it."""
+    with (
+        db_pool.connection() as conn,
+        conn.transaction(),
+        pytest.raises(RuntimeError, match="idle connection"),
+        read_committed_transaction(conn),
+    ):
+        pass  # never runs: refused before the body

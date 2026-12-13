@@ -7,6 +7,7 @@ The app keeps the acceptance on the device until sign-in, then sends it here (fo
 from __future__ import annotations
 
 from datetime import datetime
+from http import HTTPStatus
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request
@@ -22,8 +23,6 @@ from app.db.pool import Conn
 __all__ = ["ConsentIn", "ConsentOut", "router"]
 
 router = APIRouter(tags=["consent"])
-
-UNPROCESSABLE = 422
 
 
 def _exact_bool(value: object) -> object:
@@ -69,6 +68,6 @@ def give_consent(
         settings.consent_notice_version,
         settings.consent_notice_sha256,
     ):
-        raise ApiError(ApiErrorCode.VALIDATION_ERROR, UNPROCESSABLE)
+        raise ApiError(ApiErrorCode.VALIDATION_ERROR, HTTPStatus.UNPROCESSABLE_ENTITY)
     record = record_consent(conn, caller, settings)
     return ConsentOut(consent_version=record.consent_version, consented_at=record.consented_at)

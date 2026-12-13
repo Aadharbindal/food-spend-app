@@ -17,7 +17,7 @@ from datetime import timedelta
 from types import MappingProxyType
 from typing import LiteralString, NamedTuple, cast
 
-from app.db.pool import Conn, require_idle_autocommit
+from app.db.pool import Conn, read_committed_transaction
 
 __all__ = ["BUCKETS", "RateLimit", "RateLimitDecision", "take_rate_limit"]
 
@@ -73,10 +73,7 @@ def take_rate_limit(
 
     ``conn`` must be idle and in autocommit mode (a request's ``get_conn`` connection before the
     route writes): the count commits on its own and never joins the caller's transaction."""
-    require_idle_autocommit(conn, "take_rate_limit")
-    with conn.transaction():
-        # First statement of the transaction: pins the level whatever the session default is.
-        conn.execute("set transaction isolation level read committed")
+    with read_committed_transaction(conn):
         if _scalar(conn, _TAKE, (user_id, bucket, limit, window)) is True:
             return RateLimitDecision(allowed=True, retry_after_seconds=0)
         seconds_left = _scalar(

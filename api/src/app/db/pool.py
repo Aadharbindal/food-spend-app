@@ -30,6 +30,7 @@ __all__ = [
     "as_user",
     "open_pool",
     "pool_of",
+    "read_committed_transaction",
     "require_idle_autocommit",
     "require_read_committed_transaction",
 ]
@@ -89,6 +90,22 @@ def require_read_committed_transaction(conn: Conn, user: str) -> None:
         if level == "read committed":
             return
     raise RuntimeError(f"{user} needs a READ COMMITTED transaction")
+
+
+@contextmanager
+def read_committed_transaction(conn: Conn) -> Generator[Conn]:
+    """Runs the block in a transaction of its own at READ COMMITTED, committed when the block
+    ends (rolled back if it raises), whatever the session's default isolation level.
+
+    Each statement then takes a fresh snapshot, which the rate-limit count, the upload claim and
+    the ingest rely on (a statement that waited on a row lock sees what the holder committed).
+    The connection must be idle and in autocommit mode, so the transaction is never someone
+    else's."""
+    require_idle_autocommit(conn, "read_committed_transaction")
+    with conn.transaction():
+        # The first statement of the transaction: only then may the level still be set.
+        conn.execute("set transaction isolation level read committed")
+        yield conn
 
 
 @contextmanager

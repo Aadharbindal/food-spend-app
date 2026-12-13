@@ -29,7 +29,7 @@ from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.api.clock import Clock
-from app.api.errors import ApiError, ApiErrorCode
+from app.api.errors import unauthorized
 from app.api.logging import request_id_var
 from app.db.pool import Conn, pool_of
 from app.db.security_events import record_security_event
@@ -62,7 +62,6 @@ JWKS_CACHE_TTL = timedelta(minutes=10)
 IAT_FUTURE_SKEW = timedelta(seconds=60)
 JWKS_TIMEOUT_SECONDS = 5.0
 AUTH_FAILED_EVENT = "auth_failed"
-UNAUTHORIZED = 401
 
 
 class TokenRejectedError(Exception):
@@ -278,7 +277,5 @@ def current_caller(
     except TokenRejectedError as rejection:
         logger.info("auth rejected", extra={"fields": {"reason": rejection.reason}})
         record_security_event(pool, AUTH_FAILED_EVENT, request_id_var.get())
-        raise ApiError(
-            ApiErrorCode.UNAUTHORIZED, UNAUTHORIZED, {"WWW-Authenticate": "Bearer"}
-        ) from None
+        raise unauthorized() from None
     return caller

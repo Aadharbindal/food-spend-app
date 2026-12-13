@@ -564,6 +564,73 @@ def test_a_rejected_upload_counts_against_the_limit(
 # --- isolation and concurrency -------------------------------------------------------------
 
 
+def tombstone(stack: Stack, user: TestUser) -> None:
+    """What `DELETE /v1/me` (M2c) does first: the profile is tombstoned."""
+    admin_rows(
+        stack,
+        "update public.profiles set tombstoned_at = now() where id = %s returning id",
+        (user.id,),
+    )
+
+
+def assert_unauthorized_like_a_tombstoned_caller(
+    response: httpx.Response, client: TestClient, user: TestUser
+) -> None:
+    """The answer is the one `current_caller` gives a tombstoned caller: the same user's next
+    upload is refused there, and both answers match."""
+    elsewhere = upload(client, user, other_bytes("after the tombstone"))
+    assert_error(elsewhere, 401, "unauthorized")
+    assert_error(response, 401, "unauthorized")
+    assert response.headers["WWW-Authenticate"] == elsewhere.headers["WWW-Authenticate"]
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures("cached_parse")
+def test_an_upload_tombstoned_before_its_claim_is_refused_and_leaves_no_row(
+    stack: Stack, api_client: TestClient, uploader: Uploader, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The account deletion lands after `current_caller` let the request in but before the
+    claim: the claim's profile lock sees the tombstone and claims nothing."""
+    user = uploader()
+    claim_or_stored = flow._claim_or_stored  # pyright: ignore[reportPrivateUsage]
+
+    def tombstoned_first(*args: Any) -> Any:
+        tombstone(stack, user)
+        return claim_or_stored(*args)
+
+    monkeypatch.setattr(flow, "_claim_or_stored", tombstoned_first)
+
+    response = upload(api_client, user)
+
+    assert_unauthorized_like_a_tombstoned_caller(response, api_client, user)
+    assert invoices_of(stack, user) == []
+    assert stored_blobs(stack, user) == []
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures("cached_parse")
+def test_an_upload_tombstoned_before_its_ingest_is_refused_and_keeps_nothing(
+    stack: Stack, api_client: TestClient, uploader: Uploader, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The account deletion lands after the claim and the put: ingest refuses the tombstoned
+    profile, the recovery marks the row failed and deletes the blob, and the answer is 401."""
+    user = uploader()
+
+    def tombstone_after_put(point: str) -> None:
+        if point == "after_put":
+            tombstone(stack, user)
+
+    monkeypatch.setattr(flow, "inject_fault", tombstone_after_put)
+
+    response = upload(api_client, user)
+
+    assert_unauthorized_like_a_tombstoned_caller(response, api_client, user)
+    [invoice] = invoices_of(stack, user)
+    assert (invoice["status"], invoice["error_code"]) == ("failed", "pdf_unprocessable")
+    assert stored_blobs(stack, user) == []
+    assert count_for_user(stack, "orders", user) == 0
+
+
 @pytest.mark.db
 @pytest.mark.usefixtures("cached_parse")
 def test_user_b_cannot_see_user_a_upload(
