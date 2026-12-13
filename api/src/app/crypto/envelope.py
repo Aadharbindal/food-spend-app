@@ -11,13 +11,22 @@ from __future__ import annotations
 
 import os
 import uuid
+from enum import StrEnum
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from app.api.settings import KEY_BYTES
 
-__all__ = ["HEADER", "SEAL_OVERHEAD_BYTES", "DecryptError", "invoice_aad", "open_sealed", "seal"]
+__all__ = [
+    "HEADER",
+    "SEAL_OVERHEAD_BYTES",
+    "DecryptError",
+    "InvoiceBlob",
+    "invoice_aad",
+    "open_sealed",
+    "seal",
+]
 
 HEADER = b"FSA1"
 NONCE_BYTES = 12
@@ -62,10 +71,21 @@ def open_sealed(key: bytes, blob: bytes, aad: bytes) -> bytes:
         raise DecryptError from None
 
 
-def invoice_aad(invoice_id: uuid.UUID, user_id: uuid.UUID, dek_id: uuid.UUID) -> bytes:
-    """The AAD of an invoice's PDF and snapshot: ``invoice_id|user_id|dek_id``.
+class InvoiceBlob(StrEnum):
+    """What a sealed invoice blob holds; its value is the AAD's domain prefix."""
 
-    A blob copied to another invoice or user, or opened with another DEK, fails its tag. The
-    key id is the DEK's own id (``user_keys.dek_id``), not the master key id: re-wrapping the DEK
-    under a new master key then changes no AAD (backlog T8R key id)."""
-    return f"{invoice_id}|{user_id}|{dek_id}".encode()
+    PDF = "pdf"
+    SNAPSHOT = "snapshot"
+
+
+def invoice_aad(
+    kind: InvoiceBlob, invoice_id: uuid.UUID, user_id: uuid.UUID, dek_id: uuid.UUID
+) -> bytes:
+    """The AAD of an invoice's PDF or snapshot: ``kind|invoice_id|user_id|dek_id``.
+
+    A blob copied to another invoice or user, opened with another DEK, or opened as the other
+    kind (a snapshot ciphertext placed at the PDF's Storage path) fails its tag. Both kinds are
+    sealed under the same DEK, so the prefix is what keeps them apart. The key id is the DEK's
+    own id (``user_keys.dek_id``), not the master key id: re-wrapping the DEK under a new master
+    key then changes no AAD (backlog T8R key id)."""
+    return f"{kind.value}|{invoice_id}|{user_id}|{dek_id}".encode()

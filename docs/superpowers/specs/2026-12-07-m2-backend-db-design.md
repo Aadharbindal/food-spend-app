@@ -112,6 +112,9 @@ service-role key, via `httpx`, because Postgres cannot reach them.
   for freshness by `scripts/check`.
 - JWT verification (foundation 7.6) against the local Supabase JWKS; consent endpoint; rate
   limits; envelope encryption (per-user DEK, AES-256-GCM, AAD `invoice_id|user_id|key_id`).
+  *(Note, M2b final review: `key_id` is `user_keys.dek_id`, and the AAD carries a domain
+  prefix: `pdf|invoice_id|user_id|dek_id` for the PDF, `snapshot|invoice_id|user_id|dek_id` for
+  the snapshot. No hosted data existed, so no re-encryption was needed.)*
 - `POST /v1/invoices` exactly as foundation 7.3 steps 1–9, with the ingest and order-merge rules
   in 7.3 below; snapshot rows only per 7.2 and 7.5.
 - Integration tests against local Supabase with real JWTs, IDOR tests, atomicity tests (fault

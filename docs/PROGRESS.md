@@ -118,11 +118,11 @@ Branch `feat/m2b-upload-pipeline`. Quality gate (`bash scripts/check`) passes: f
 - JWT verification against the Supabase JWKS (asymmetric algorithms only), tombstone check, `auth_failed` security events.
 - `POST /v1/consent` (HMAC-pseudonymised audit, 10 per hour) and the consent guard.
 - Rate limits through `take_rate_limit` on the request's autocommit connection (uploads 30 per hour, rejected ones count).
-- Envelope encryption (`app.crypto`): one DEK per user, wrapped by a master key with AAD `dek|user_id|master_key_id`; blobs `FSA1` + nonce + AES-256-GCM with AAD `invoice_id|user_id|dek_id`; master-kid re-wrap path.
+- Envelope encryption (`app.crypto`): one DEK per user, wrapped by a master key with AAD `dek|user_id|master_key_id`; blobs `FSA1` + nonce + AES-256-GCM with AAD `pdf|invoice_id|user_id|dek_id` (PDF) or `snapshot|invoice_id|user_id|dek_id` (snapshot), domain-separated since the M2b final review; master-kid re-wrap path.
 - Encrypted invoice store (`app.storage`) on the private bucket; the bucket takes sealed bytes up to the 5 MiB cap plus the seal overhead.
 - Merchant upsert with the R21 2-user name rule, a 100-character and Unicode-category bound (in code and in the `merchant_name` domain) and a publish lock.
 - Ingest in one READ COMMITTED transaction (order merge, children, totals, sealed snapshot), fault-injected at every step.
-- `POST /v1/invoices`: streamed 5 MiB cap, `%PDF-` check, idempotent `(user, sha256)` claim with an `uploaded_at` claim token fencing stale re-claims, admission gate, async parse limiter, per-user in-flight cap of 2, recovery that never leaves a partial order or an orphan blob.
+- `POST /v1/invoices`: streamed 5 MiB cap, `%PDF-` check, idempotent `(user, sha256)` claim with an `uploaded_at` claim token fencing stale re-claims, admission gate, async parse limiter, per-user in-flight cap of 2, and a recovery that never leaves a partial order; a blob it cannot delete is left for M2c's orphan sweep.
 - Log-privacy test over a PII-laden synthetic upload; real samples uploaded end to end and read back through PostgREST with the owner's token.
 - Threat model: `docs/security/threat-model.md`.
 

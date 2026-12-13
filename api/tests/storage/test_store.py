@@ -19,7 +19,7 @@ from pydantic import SecretStr
 from tests.db_harness import Stack
 
 from app.api.settings import Settings
-from app.crypto.envelope import invoice_aad, seal
+from app.crypto.envelope import InvoiceBlob, invoice_aad, seal
 from app.parsers import limits
 from app.parsers.sandbox import DEFAULT_LIMITS
 from app.storage import (
@@ -65,7 +65,7 @@ def new_path(store: InvoiceStore) -> Iterator[NewPath]:
 def _sealed(size: int = 1000) -> bytes:
     """Ciphertext as the upload pipeline stores it: never starts with %PDF."""
     ids = (uuid.uuid4(), uuid.uuid4(), uuid.uuid4())
-    return seal(os.urandom(32), os.urandom(size), invoice_aad(*ids))
+    return seal(os.urandom(32), os.urandom(size), invoice_aad(InvoiceBlob.PDF, *ids))
 
 
 # --- paths and limits (no network) ---------------------------------------------------------

@@ -39,7 +39,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Final, Literal, LiteralString
 
-from app.crypto.envelope import invoice_aad, seal
+from app.crypto.envelope import InvoiceBlob, invoice_aad, seal
 from app.crypto.keys import UserKey
 from app.db.merchants import upsert_merchant
 from app.db.pool import Conn
@@ -319,7 +319,9 @@ def _disagrees(
 ) -> bool:
     """True if the invoice and the order's source differ on a field both print: the order
     date, the merchant (its GSTIN, or FSSAI when unregistered, through its id) or the
-    merchant-table totals."""
+    merchant-table totals. A merchant with neither key has no id and cannot be compared, so it
+    never disagrees on its own (as ``_TAKE_SOURCE_FIELDS`` keeps the known merchant)."""
+    both_keyed = source.merchant_id is not None and merchant_id is not None
     return (
         not _same_moment(
             source.ordered_at,
@@ -327,7 +329,7 @@ def _disagrees(
             facts.ordered_at,
             facts.ordered_at_precision,
         )
-        or source.merchant_id != merchant_id
+        or (both_keyed and source.merchant_id != merchant_id)
         or (source.item_total, source.discount_total) != _merchant_table_totals(invoice)
     )
 
@@ -558,6 +560,6 @@ def _store_snapshot(
     key: UserKey,
 ) -> None:
     """The redacted snapshot, sealed under the user's DEK and bound to the invoice by its AAD."""
-    aad = invoice_aad(invoice_id, user_id, key.dek_id)
+    aad = invoice_aad(InvoiceBlob.SNAPSHOT, invoice_id, user_id, key.dek_id)
     ciphertext = seal(key.dek, snapshot.to_json().encode(), aad)
     conn.execute(_INSERT_SNAPSHOT, (invoice_id, user_id, ciphertext, SNAPSHOT_SCHEMA_VERSION))

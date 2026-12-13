@@ -11,6 +11,7 @@ import pytest
 from app.crypto.envelope import (
     SEAL_OVERHEAD_BYTES,
     DecryptError,
+    InvoiceBlob,
     invoice_aad,
     open_sealed,
     seal,
@@ -21,12 +22,27 @@ INVOICE_ID = uuid.UUID("11111111-1111-4111-8111-111111111111")
 USER_ID = uuid.UUID("22222222-2222-4222-8222-222222222222")
 DEK_ID = uuid.UUID("33333333-3333-4333-8333-333333333333")
 OTHER_ID = uuid.UUID("44444444-4444-4444-8444-444444444444")
-AAD = invoice_aad(INVOICE_ID, USER_ID, DEK_ID)
+AAD = invoice_aad(InvoiceBlob.PDF, INVOICE_ID, USER_ID, DEK_ID)
 PLAINTEXT = b"%PDF-1.7 invoice bytes"
 
 
-def test_invoice_aad_names_invoice_user_and_dek_id() -> None:
-    assert f"{INVOICE_ID}|{USER_ID}|{DEK_ID}".encode() == AAD
+def test_invoice_aad_names_kind_invoice_user_and_dek_id() -> None:
+    assert f"pdf|{INVOICE_ID}|{USER_ID}|{DEK_ID}".encode() == AAD
+    snapshot_aad = invoice_aad(InvoiceBlob.SNAPSHOT, INVOICE_ID, USER_ID, DEK_ID)
+    assert f"snapshot|{INVOICE_ID}|{USER_ID}|{DEK_ID}".encode() == snapshot_aad
+
+
+def test_a_snapshot_does_not_open_as_the_pdf_of_its_invoice() -> None:
+    """The PDF and the snapshot of one invoice share the user's DEK and ids; only the domain
+    prefix tells them apart. A snapshot ciphertext placed at the PDF's Storage path fails its
+    tag, and so does the reverse."""
+    snapshot_aad = invoice_aad(InvoiceBlob.SNAPSHOT, INVOICE_ID, USER_ID, DEK_ID)
+    snapshot = seal(DEK, b'{"schema_version": 1}', snapshot_aad)
+    pdf = seal(DEK, PLAINTEXT, AAD)
+    with pytest.raises(DecryptError):
+        open_sealed(DEK, snapshot, AAD)
+    with pytest.raises(DecryptError):
+        open_sealed(DEK, pdf, snapshot_aad)
 
 
 def test_round_trip() -> None:
@@ -55,9 +71,9 @@ def test_seal_overhead_is_header_nonce_and_tag() -> None:
 @pytest.mark.parametrize(
     "wrong_aad",
     [
-        invoice_aad(OTHER_ID, USER_ID, DEK_ID),  # another invoice
-        invoice_aad(INVOICE_ID, OTHER_ID, DEK_ID),  # another user
-        invoice_aad(INVOICE_ID, USER_ID, OTHER_ID),  # another DEK
+        invoice_aad(InvoiceBlob.PDF, OTHER_ID, USER_ID, DEK_ID),  # another invoice
+        invoice_aad(InvoiceBlob.PDF, INVOICE_ID, OTHER_ID, DEK_ID),  # another user
+        invoice_aad(InvoiceBlob.PDF, INVOICE_ID, USER_ID, OTHER_ID),  # another DEK
         b"",
     ],
     ids=["invoice", "user", "dek", "empty"],
@@ -107,7 +123,7 @@ def test_truncated_or_bad_header_fails(damage: Callable[[bytes], bytes]) -> None
 def test_decrypt_error_reveals_nothing() -> None:
     blob = seal(DEK, PLAINTEXT, AAD)
     with pytest.raises(DecryptError) as caught:
-        open_sealed(DEK, blob, invoice_aad(OTHER_ID, USER_ID, DEK_ID))
+        open_sealed(DEK, blob, invoice_aad(InvoiceBlob.PDF, OTHER_ID, USER_ID, DEK_ID))
     text = f"{caught.value!s} {caught.value!r}"
     for secret in (DEK, blob, AAD, PLAINTEXT):
         assert secret.hex() not in text

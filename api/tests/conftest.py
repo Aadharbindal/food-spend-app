@@ -6,7 +6,8 @@
 - `api_conn`: one connection of its own as that role, in autocommit mode like pooled ones.
 - `merchant_key`: fresh merchant identifiers; their merchants (shared rows that outlive the test
   users) are deleted afterwards.
-- `uploader`: signed-in users who accepted the notice; their stored PDFs are deleted afterwards.
+- `uploader`: signed-in users who accepted the notice; their stored PDFs, and the merchants
+  only their uploads name, are deleted afterwards.
 - `api_client`: a `TestClient` for an app configured for the local stack, with master and HMAC
   keys generated for this session only (never written anywhere). The client runs the app's
   lifespan, so the app has its pool.
@@ -19,7 +20,6 @@ import hashlib
 import os
 from collections.abc import Iterator
 
-import psycopg
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -31,11 +31,15 @@ from tests.db_harness import (
     MerchantKey,
     Stack,
     TestUser,
+    admin_rows,
     connect_as_api,
+    delete_merchants,
+    delete_merchants_named_only_by,
     give_consent,
     random_fssai,
     random_gstin,
     require_stack,
+    users_made_by,
 )
 from tests.fake_clock import FakeClock
 from tests.upload_support import Uploader, stored_blobs
@@ -107,19 +111,12 @@ def merchant_key(stack: Stack) -> Iterator[MerchantKey]:
     try:
         yield make
     finally:
-        # Orders and reports first: their merchant foreign keys are ON DELETE RESTRICT. Deleting
-        # an order deletes its invoices and children (the test users may still exist here).
-        merchants = "select id from public.merchants where gstin = any(%s) or fssai = any(%s)"
-        with psycopg.connect(stack.postgres_url) as admin:
-            for table in ("orders", "merchant_name_reports"):
-                admin.execute(
-                    f"delete from public.{table} where merchant_id in ({merchants})",  # noqa: S608 - fixed table names
-                    (gstins, fssais),
-                )
-            admin.execute(
-                "delete from public.merchants where gstin = any(%s) or fssai = any(%s)",
-                (gstins, fssais),
-            )
+        rows = admin_rows(
+            stack,
+            "select id from public.merchants where gstin = any(%s) or fssai = any(%s)",
+            (gstins, fssais),
+        )
+        delete_merchants(stack, [row[0] for row in rows])
 
 
 @pytest.fixture(scope="session")
@@ -134,24 +131,16 @@ def auth_admin(stack: Stack) -> Iterator[AuthAdmin]:
 @pytest.fixture
 def make_user(auth_admin: AuthAdmin) -> Iterator[MakeUser]:
     """`make_user(aud=None, role=None) -> TestUser`; every user is deleted after the test."""
-    created: list[TestUser] = []
-
-    def make(*, aud: str | None = None, role: str | None = None) -> TestUser:
-        user = auth_admin.create_user(aud=aud, role=role)
-        created.append(user)
-        return user
-
-    try:
+    with users_made_by(auth_admin) as make:
         yield make
-    finally:
-        for user in created:
-            auth_admin.delete_user(user.id)
 
 
 @pytest.fixture
 def uploader(stack: Stack, stack_settings: Settings, make_user: MakeUser) -> Iterator[Uploader]:
     """`uploader()`: a signed-in user who accepted the current notice. Every blob stored under
-    these users' prefixes is deleted after the test (deleting a user leaves Storage alone)."""
+    these users' prefixes is deleted after the test (deleting a user leaves Storage alone), and
+    so is every merchant only these users' uploads name (merchants outlive their users, and a
+    published name must not stay behind)."""
     users: list[TestUser] = []
 
     def make() -> TestUser:
@@ -163,10 +152,13 @@ def uploader(stack: Stack, stack_settings: Settings, make_user: MakeUser) -> Ite
     try:
         yield make
     finally:
-        with open_invoice_store(stack_settings) as store:
-            for user in users:
-                for name in stored_blobs(stack, user):
-                    store.delete(name)
+        try:
+            with open_invoice_store(stack_settings) as store:
+                for user in users:
+                    for name in stored_blobs(stack, user):
+                        store.delete(name)
+        finally:
+            delete_merchants_named_only_by(stack, [user.id for user in users])
 
 
 @pytest.fixture

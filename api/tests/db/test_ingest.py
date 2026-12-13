@@ -32,7 +32,7 @@ from tests.db_harness import (
     wait_until_blocked_on_a_lock,
 )
 
-from app.crypto.envelope import invoice_aad, open_sealed
+from app.crypto.envelope import InvoiceBlob, invoice_aad, open_sealed
 from app.crypto.keys import UserKey
 from app.db.ingest import FAULT_POINTS, ClaimLost, IngestResult, Tombstoned, ingest
 from app.db.pool import Conn
@@ -374,8 +374,9 @@ def test_snapshot_decrypts_to_the_same_document(
     )
     assert outcome.snapshot is not None
     assert outcome.snapshot.to_json().encode() not in ciphertext
-    # The AAD binds the snapshot to its invoice, its user and the user's DEK.
-    plaintext = open_sealed(key.dek, ciphertext, invoice_aad(invoice_id, user.id, key.dek_id))
+    # The AAD binds the snapshot to its invoice, its user and the user's DEK, as a snapshot.
+    snapshot_aad = invoice_aad(InvoiceBlob.SNAPSHOT, invoice_id, user.id, key.dek_id)
+    plaintext = open_sealed(key.dek, ciphertext, snapshot_aad)
     # The stored document is the v1 snapshot JSON (coordinates rounded), byte for byte.
     assert plaintext == outcome.snapshot.to_json().encode()
     assert ExtractedDocument.from_json(plaintext.decode()).to_json() == outcome.snapshot.to_json()
@@ -597,6 +598,36 @@ def test_a_better_source_without_a_merchant_keeps_the_known_merchant(
         before["merchant_name_raw"],
     )
     assert before["merchant_id"] is not None
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("unkeyed_first", [True, False], ids=["unkeyed_first", "keyed_first"])
+def test_an_unkeyed_merchant_alone_does_not_make_invoices_conflict(
+    stack: Stack,
+    api_conn: Conn,
+    user: TestUser,
+    key: UserKey,
+    printed_merchant: Callable[[], Merchant],
+    unkeyed_first: bool,
+) -> None:
+    """A merchant printed with neither GSTIN nor FSSAI has no id, so there is nothing to compare:
+    two parsed invoices of one order that agree on everything else do not conflict. The better
+    one becomes the source, and the order keeps the merchant it knows (the coalesce rule)."""
+    keyed = printed_merchant()
+    unkeyed = Merchant(name_raw="Test Kitchen", gstin=None, fssai=None, city=None, state=None)
+    first_merchant, second_merchant = (unkeyed, keyed) if unkeyed_first else (keyed, unkeyed)
+    order_id = new_order_id()
+    first_id, second_id = invoice_row(stack, user), invoice_row(stack, user)
+    first_outcome = outcome_of(MERCHANT_ONLY, first_merchant, order_id)
+    second_outcome = outcome_of(COMBINED, second_merchant, order_id)
+    assert (first_outcome.status, second_outcome.status) == ("parsed", "parsed")
+
+    first = run_ingest(api_conn, user, first_id, first_outcome, key)
+    second = run_ingest(api_conn, user, second_id, second_outcome, key)
+
+    assert second == IngestResult(status="parsed", review_reasons=[], order_id=first.order_id)
+    assert children_sources(stack, first.order_id) == {str(second_id)}
+    assert order_row(stack, first.order_id)["merchant_id"] is not None
 
 
 @pytest.mark.db

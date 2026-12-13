@@ -54,7 +54,7 @@ from app.api import upload as flow
 from app.api.admission import AdmissionGate
 from app.api.auth import Caller
 from app.api.settings import Settings
-from app.crypto.envelope import invoice_aad, open_sealed
+from app.crypto.envelope import InvoiceBlob, invoice_aad, open_sealed
 from app.crypto.keys import get_or_create_user_key
 from app.db.ingest import FAULT_POINTS, PDF_RETENTION
 from app.parsers.limits import PARSE_TIMEOUT_SECONDS
@@ -241,7 +241,8 @@ def test_upload_parsed_end_to_end(
     assert not blob.startswith(PDF_MAGIC)
     with connect_as_api(stack) as conn:
         key = get_or_create_user_key(conn, stack_settings, user.id)
-    assert open_sealed(key.dek, blob, invoice_aad(invoice_id, user.id, key.dek_id)) == PARSED_PDF
+    pdf_aad = invoice_aad(InvoiceBlob.PDF, invoice_id, user.id, key.dek_id)
+    assert open_sealed(key.dek, blob, pdf_aad) == PARSED_PDF
     assert count_for_user(stack, "invoice_snapshots", user) == 1
 
 
@@ -856,6 +857,45 @@ def test_a_failed_blob_delete_is_logged_and_the_row_still_failed(
 
 
 @pytest.mark.db
+def test_a_reparse_that_fails_deletes_the_earlier_attempts_blob(
+    stack: Stack,
+    api_app: FastAPI,
+    api_client: TestClient,
+    uploader: Uploader,
+    monkeypatch: pytest.MonkeyPatch,
+    parse_stub: Callable[[Callable[[bytes], ParseOutcome]], None],
+) -> None:
+    """No PDF is kept for a failed invoice (M2 design 7.9). The first attempt fails after its
+    put and cannot delete its blob; the retry's parse fails, so the retry deletes that blob."""
+    user = uploader()
+    parse_stub(lambda _pdf: parsed_outcome())
+    fault_at(monkeypatch, "after_put")
+    store = store_of(api_app)
+    working_delete = store.delete
+
+    def failing_delete(_path: str) -> None:
+        raise StorageError("delete", 503, "SlowDown")
+
+    monkeypatch.setattr(store, "delete", failing_delete)
+    assert_error(upload(api_client, user), 500, "internal_error")
+    assert len(stored_blobs(stack, user)) == 1
+    monkeypatch.setattr(store, "delete", working_delete)
+    monkeypatch.setattr(flow, "inject_fault", lambda _point: None)
+    parse_stub(lambda _pdf: ParseOutcome.failed(ErrorCode.NOT_SUPPORTED_INVOICE))
+
+    retry = upload(api_client, user)
+
+    assert retry.status_code == 201
+    assert (retry.json()["status"], retry.json()["error_code"]) == (
+        "failed",
+        "not_supported_invoice",
+    )
+    [invoice] = invoices_of(stack, user)
+    assert (invoice["status"], invoice["storage_path"]) == ("failed", None)
+    assert stored_blobs(stack, user) == []
+
+
+@pytest.mark.db
 @pytest.mark.usefixtures("cached_parse")
 def test_when_the_row_cannot_be_marked_failed_the_blob_stays(
     stack: Stack,
@@ -1181,6 +1221,7 @@ def test_a_late_attempt_never_touches_a_row_claimed_again(
     blob = store_of(api_app).get(storage_path(user.id, invoice_id))
     with connect_as_api(stack) as conn:
         key = get_or_create_user_key(conn, stack_settings, user.id)
-    assert open_sealed(key.dek, blob, invoice_aad(invoice_id, user.id, key.dek_id)) == PARSED_PDF
+    pdf_aad = invoice_aad(InvoiceBlob.PDF, invoice_id, user.id, key.dek_id)
+    assert open_sealed(key.dek, blob, pdf_aad) == PARSED_PDF
     assert count_for_user(stack, "invoice_snapshots", user) == 1
     assert count_for_user(stack, "orders", user) == 1

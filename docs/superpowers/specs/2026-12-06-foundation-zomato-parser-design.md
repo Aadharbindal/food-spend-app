@@ -334,7 +334,12 @@ tombstoned/deleted users rejected (tokens can live up to an hour after deletion)
 
 **Encryption:**
 - AES-256-GCM, random 96-bit nonce per object, **AAD = `invoice_id|user_id|key_id`** so a blob
-  cannot be swapped to another row or user.
+  cannot be swapped to another row or user. *(M2b note: `key_id` is the DEK's own id,
+  `user_keys.dek_id`, so a master-key re-wrap changes no AAD; and the AAD now starts with a
+  domain prefix, `pdf|invoice_id|user_id|dek_id` for the PDF and
+  `snapshot|invoice_id|user_id|dek_id` for the snapshot, so a snapshot ciphertext placed at the
+  PDF's path does not open as the PDF, nor the reverse. One helper builds both:
+  `app.crypto.envelope.invoice_aad`.)*
 - Per-user data key (DEK) in `user_keys`, wrapped by a master key from a keyring env var
   (`INVOICE_MASTER_KEYS={kid: key}` + `ACTIVE_MASTER_KID`). A re-wrap job rotates master keys.
   Deleting a user deletes their DEK, so backup copies of their PDFs/snapshots are unreadable.

@@ -175,14 +175,30 @@ with `supabase/tests/` (pgTAP). Residual risks are listed per threat and collect
     parse wait). An attempt whose row was claimed again can no longer mark it failed or write its
     result: the stale re-claim fence.
   - Concurrent uploads of the same bytes by one user make one invoice; two ingests by one user
-    run one after the other (the profile row is locked `FOR NO KEY UPDATE`).
+    run one after the other (the profile row is locked `FOR NO KEY UPDATE`, by the one helper
+    `app.db.profiles.lock_live_profile` that the claim and the ingest share).
+  - An account deletion that lands after `current_caller` let an upload in is still refused:
+    the claim and the ingest refuse a tombstoned profile under that lock, and the upload answers
+    401 `unauthorized` like `current_caller`. An ingest refused this way is recovered like any
+    failure (row marked failed, blob deleted).
+  - A re-parse that ends in a failed outcome deletes the blob an earlier attempt left, so no PDF
+    is kept for a failed invoice (M2 design 7.9).
+- **Residual**: blobs the recovery cannot delete (the mark or the Storage delete failed, or an
+  upload put its blob after an account's prefix delete) wait for the M2c `sweep-orphans` job,
+  which must spare in-flight uploads (`docs/M2-backlog.md`, upload protocol hand-offs). They
+  stay sealed under the user's DEK meanwhile.
 - **Tests**: `api/test_upload.py` (`test_fault_at_each_step_leaves_no_partial_order`,
   `test_a_fault_after_the_commit_keeps_the_committed_upload`,
   `test_concurrent_same_bytes_create_one_invoice`, `test_stale_processing_row_is_reparsed`,
   `test_a_late_attempt_never_touches_a_row_claimed_again`,
-  `test_a_request_cancelled_while_it_claims_releases_the_claim_at_once`), `db/test_ingest.py`
+  `test_a_request_cancelled_while_it_claims_releases_the_claim_at_once`,
+  `test_an_upload_tombstoned_before_its_claim_is_refused_and_leaves_no_row`,
+  `test_an_upload_tombstoned_before_its_ingest_is_refused_and_keeps_nothing`,
+  `test_a_reparse_that_fails_deletes_the_earlier_attempts_blob`), `db/test_ingest.py`
   (`test_ingest_refuses_a_row_this_attempt_no_longer_holds`, `test_fault_rolls_back_everything`,
-  `test_two_ingests_by_one_user_run_one_after_the_other`).
+  `test_two_ingests_by_one_user_run_one_after_the_other`), `db/test_profiles.py`
+  (`test_a_live_profile_is_locked_until_the_transaction_ends`,
+  `test_a_tombstoned_or_missing_profile_is_refused`).
 
 ### 2.7 Logs and errors (leaks through observability)
 
@@ -229,13 +245,16 @@ with `supabase/tests/` (pgTAP). Residual risks are listed per threat and collect
   of the email, not the email.
 - **Envelope encryption**: one DEK per user (32 random bytes), wrapped with AAD
   `dek|user_id|master_key_id`; each blob is `FSA1` + nonce + AES-256-GCM ciphertext and tag with
-  AAD `invoice_id|user_id|dek_id`, so a blob moved to another invoice or user, or a wrapped DEK
-  copied to another row or relabelled with another kid, does not open. The master keyring may
+  AAD `pdf|invoice_id|user_id|dek_id` (the PDF) or `snapshot|invoice_id|user_id|dek_id` (the
+  snapshot), so a blob moved to another invoice or user, a snapshot ciphertext placed at the
+  PDF's Storage path (or the reverse), or a wrapped DEK copied to another row or relabelled with
+  another kid, does not open. The master keyring may
   hold old kids: a DEK unwraps under the kid stored in its row, so re-wrapping under a new
   master kid (M2c `rewrap-keys`) changes only `wrapped_dek` and `master_key_id`, never an AAD.
   Deleting a user's key row crypto-shreds their PDFs and snapshots.
 - **Tests**: `crypto/test_envelope.py` (`test_wrong_aad_fails`,
-  `test_invoice_aad_names_invoice_user_and_dek_id`, `test_decrypt_error_reveals_nothing`),
+  `test_invoice_aad_names_kind_invoice_user_and_dek_id`,
+  `test_a_snapshot_does_not_open_as_the_pdf_of_its_invoice`, `test_decrypt_error_reveals_nothing`),
   `crypto/test_keys.py` (`test_wrap_aad_is_dek_user_and_kid`,
   `test_unwrap_with_anything_else_fails`, `test_unwrap_with_old_master_kid`,
   `test_concurrent_get_or_create_makes_one_key`), `db/test_ingest.py`
@@ -274,3 +293,4 @@ with `supabase/tests/` (pgTAP). Residual risks are listed per threat and collect
 | A stolen access token works until it expires | Supabase token lifetime; M2c `DELETE /v1/me` tombstones first |
 | Plaintext order history in database backups | M4: encrypted, access-controlled hosted backups |
 | No per-IP or per-network upload limit | M4: edge rate limiting |
+| Blobs the upload recovery cannot delete stay until swept | M2c: `sweep-orphans`, sparing in-flight uploads |

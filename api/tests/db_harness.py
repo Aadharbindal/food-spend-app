@@ -20,11 +20,11 @@ import subprocess
 import time
 import uuid
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import httpx
 import jwt
@@ -177,6 +177,69 @@ def wait_until_blocked_on_a_lock(stack: Stack, query_like: str) -> None:
             return count > 0
 
         wait_until(waiting, f"a session waited on a lock in a query like {query_like!r}")
+
+
+# Merchants named by these users' orders or name reports and by nobody else's.
+_MERCHANTS_NAMED_ONLY_BY = """
+select m.id from public.merchants m
+where m.id in (
+    select merchant_id from public.orders where user_id = any(%(users)s)
+    union
+    select merchant_id from public.merchant_name_reports where user_id = any(%(users)s)
+  )
+  and not exists (
+    select from public.orders o where o.merchant_id = m.id and o.user_id <> all(%(users)s)
+  )
+  and not exists (
+    select from public.merchant_name_reports r
+    where r.merchant_id = m.id and r.user_id <> all(%(users)s)
+  )
+"""
+
+
+def delete_merchants(stack: Stack, merchant_ids: list[uuid.UUID]) -> None:
+    """Deletes these shared merchant rows, which outlive the test users, with the orders and
+    name reports that name them first (those foreign keys are ON DELETE RESTRICT). Deleting an
+    order deletes its invoices and children."""
+    with psycopg.connect(stack.postgres_url) as admin:
+        for table in ("orders", "merchant_name_reports"):
+            admin.execute(
+                f"delete from public.{table} where merchant_id = any(%s)",  # noqa: S608 - fixed table names
+                (merchant_ids,),
+            )
+        admin.execute("delete from public.merchants where id = any(%s)", (merchant_ids,))
+
+
+def delete_merchants_named_only_by(stack: Stack, user_ids: list[uuid.UUID]) -> None:
+    """Deletes the merchants that only these users' orders and name reports name, so no
+    merchant (and no published name) the users' uploads created stays in the local database.
+    A merchant someone else also names is left alone."""
+    with psycopg.connect(stack.postgres_url) as admin:
+        rows = admin.execute(_MERCHANTS_NAMED_ONLY_BY, {"users": user_ids}).fetchall()
+    delete_merchants(stack, [row[0] for row in rows])
+
+
+class UserAdmin(Protocol):
+    """What `users_made_by` needs of the Auth admin API (`AuthAdmin`)."""
+
+    def create_user(self, *, aud: str | None = None, role: str | None = None) -> TestUser: ...
+
+    def delete_user(self, user_id: uuid.UUID) -> None: ...
+
+
+@contextmanager
+def users_made_by(admin: UserAdmin) -> Iterator[MakeUser]:
+    """`make_user(aud=None, role=None) -> TestUser` for the block; every user is deleted on
+    exit. Each delete is tried even if an earlier one fails, and the failure is raised after
+    all have been tried, so one failed delete never leaks the other users."""
+    with ExitStack() as cleanup:
+
+        def make(*, aud: str | None = None, role: str | None = None) -> TestUser:
+            user = admin.create_user(aud=aud, role=role)
+            cleanup.callback(admin.delete_user, user.id)
+            return user
+
+        yield make
 
 
 def random_gstin() -> str:

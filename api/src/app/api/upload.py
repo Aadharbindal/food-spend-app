@@ -27,7 +27,8 @@ The router stays thin; the flow is here, one small function per step:
 5. The sandbox parses, at most ``max_concurrent_parses`` at a time. Waiting for a slot is
    asynchronous and holds no worker thread, so queued uploads never starve the other routes
    of the threads their sync code runs on.
-6. A failed outcome marks the row ``failed`` with its code, keeping no PDF (201).
+6. A failed outcome marks the row ``failed`` with its code, keeping no PDF (201): on a re-parse
+   the blob an earlier attempt may have left is deleted too (best effort, like the recovery's).
 7. A parsed or needs-review outcome: the user's key, the PDF sealed and put to Storage, then
    one ingest transaction (201). If anything fails after the claim, the row is marked
    ``failed`` / ``pdf_unprocessable`` if it is still ``processing`` (so the ingest did not
@@ -75,7 +76,7 @@ from app.api.consent import subject_hash
 from app.api.errors import ApiError, ApiErrorCode, rate_limited, unauthorized
 from app.api.logging import request_id_var
 from app.api.settings import Settings, settings_of
-from app.crypto.envelope import invoice_aad, seal
+from app.crypto.envelope import InvoiceBlob, invoice_aad, seal
 from app.crypto.keys import get_or_create_user_key
 from app.db.ingest import FAULT_POINTS, ClaimLost, IngestResult, ingest
 from app.db.pool import Conn, Pool, as_user, pool_of, read_committed_transaction
@@ -482,6 +483,8 @@ def _record_outcome(
         with context.pool.connection() as conn:
             if not mark_failed(conn, claim, outcome.error_code):
                 raise ClaimLost
+        if claim.reparse:  # an earlier attempt may have left its blob; a failed row keeps none
+            _delete_blob(context.store, storage_path(claim.user_id, claim.invoice_id))
         return InvoiceOut(
             invoice_id=claim.invoice_id,
             status="failed",
@@ -518,7 +521,7 @@ def _store_and_ingest(
     with context.pool.connection() as conn:
         key = get_or_create_user_key(conn, context.settings, user_id)
     path = storage_path(user_id, claim.invoice_id)
-    sealed = seal(key.dek, pdf, invoice_aad(claim.invoice_id, user_id, key.dek_id))
+    sealed = seal(key.dek, pdf, invoice_aad(InvoiceBlob.PDF, claim.invoice_id, user_id, key.dek_id))
     if claim.reparse:
         context.store.delete(path)  # put never replaces an object
     context.store.put(path, sealed)
