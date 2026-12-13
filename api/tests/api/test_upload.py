@@ -16,6 +16,7 @@ import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
+from functools import cache
 from typing import Any
 
 import anyio
@@ -35,6 +36,7 @@ from tests.db_harness import (
     connect_as_api,
     give_consent,
     single_connection_pool,
+    wait_until,
 )
 from tests.fake_clock import FakeClock
 from tests.fixtures.hostile.build import not_a_pdf, oversized, pages
@@ -46,6 +48,7 @@ from app.api.settings import Settings
 from app.crypto.envelope import invoice_aad, open_sealed
 from app.crypto.keys import get_or_create_user_key
 from app.db.ingest import FAULT_POINTS, PDF_RETENTION
+from app.parsers.limits import PARSE_TIMEOUT_SECONDS
 from app.parsers.pipeline import ErrorCode, ParseOutcome
 from app.parsers.sandbox import PDF_MAGIC, parse_pdf_sandboxed
 from app.storage import (
@@ -172,6 +175,24 @@ def parse_stub(
     return install
 
 
+@cache
+def parsed_outcome() -> ParseOutcome:
+    """The real sandbox's outcome for `PARSED_PDF`, parsed once per session."""
+    return parse_pdf_sandboxed(PARSED_PDF)
+
+
+@pytest.fixture
+def cached_parse(parse_stub: Callable[[Callable[[bytes], ParseOutcome]], None]) -> None:
+    """For tests whose subject is not the parse: every upload gets `PARSED_PDF`'s real outcome
+    without spawning the sandbox again (the parse itself is tested on real parses)."""
+    parse_stub(lambda _pdf: parsed_outcome())
+
+
+def other_bytes(tag: str) -> bytes:
+    """`PARSED_PDF` with a trailing comment: still a PDF, but another SHA-256 (another row)."""
+    return PARSED_PDF + f"\n% {tag}\n".encode()
+
+
 def fault_at(monkeypatch: pytest.MonkeyPatch, point: str) -> None:
     """The upload's fault hook raises `InjectedFault` at `point` and nowhere else."""
 
@@ -244,6 +265,7 @@ def stream_upload(
 
 
 @pytest.mark.db
+@pytest.mark.usefixtures("cached_parse")
 def test_upload_parsed_end_to_end(
     stack: Stack,
     stack_settings: Settings,
@@ -587,6 +609,7 @@ def test_upload_rate_limited_after_30(
 
 
 @pytest.mark.db
+@pytest.mark.usefixtures("cached_parse")
 def test_a_rejected_upload_counts_against_the_limit(
     stack: Stack, api_client: TestClient, uploader: Uploader
 ) -> None:
@@ -636,7 +659,7 @@ def test_concurrent_same_bytes_create_one_invoice(
 
     def slow_parse(pdf: bytes) -> ParseOutcome:
         one_finished.wait(LOCK_WAIT_SECONDS)
-        return parse_pdf_sandboxed(pdf)
+        return parsed_outcome()
 
     parse_stub(slow_parse)
 
@@ -654,6 +677,7 @@ def test_concurrent_same_bytes_create_one_invoice(
 
 
 @pytest.mark.db
+@pytest.mark.usefixtures("cached_parse")
 @pytest.mark.parametrize(
     ("age_seconds", "reparsed"), [(0, True), (-1, False)], ids=["stale", "young"]
 )
@@ -722,7 +746,7 @@ def test_no_pooled_connection_is_held_while_the_parse_runs(
     def parse_with_checkout(pdf: bytes) -> ParseOutcome:
         with api_app.state.pool.connection(timeout=1) as conn:
             checkouts.append(conn.execute("select true").fetchone() == (True,))
-        return parse_pdf_sandboxed(pdf)
+        return parsed_outcome()
 
     parse_stub(parse_with_checkout)
     with single_connection_pool(stack, api_app):
@@ -736,6 +760,8 @@ def test_no_pooled_connection_is_held_while_the_parse_runs(
 
 
 @pytest.mark.db
+@pytest.mark.usefixtures("cached_parse")
+@pytest.mark.usefixtures("cached_parse")
 @pytest.mark.parametrize("point", ["after_put", *FAULT_POINTS])
 def test_fault_at_each_step_leaves_no_partial_order(
     stack: Stack,
@@ -772,6 +798,7 @@ def test_fault_at_each_step_leaves_no_partial_order(
 
 
 @pytest.mark.db
+@pytest.mark.usefixtures("cached_parse")
 def test_a_fault_after_the_commit_keeps_the_committed_upload(
     stack: Stack, api_client: TestClient, uploader: Uploader, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -793,6 +820,7 @@ def test_a_fault_after_the_commit_keeps_the_committed_upload(
 
 
 @pytest.mark.db
+@pytest.mark.usefixtures("cached_parse")
 def test_a_failed_blob_delete_is_logged_and_the_row_still_failed(
     stack: Stack,
     api_app: FastAPI,
@@ -847,3 +875,170 @@ def test_when_the_row_cannot_be_marked_failed_the_blob_stays(
     assert invoice["status"] == "processing"
     assert len(stored_blobs(stack, user)) == 1
     assert "invoice recovery failed" in log_output.getvalue()
+
+
+# --- the parse queue and in-flight uploads -------------------------------------------------
+
+
+def default_thread_tokens(client: TestClient) -> float:
+    """Worker threads borrowed from AnyIO's default limiter, which every sync route and
+    dependency shares, read on the app's event loop."""
+    assert client.portal is not None
+    return client.portal.call(
+        lambda: anyio.to_thread.current_default_thread_limiter().borrowed_tokens
+    )
+
+
+@pytest.mark.db
+def test_waiting_uploads_hold_no_worker_thread_and_a_full_queue_is_refused(
+    stack: Stack,
+    stack_settings: Settings,
+    api_app: FastAPI,
+    api_client: TestClient,
+    uploader: Uploader,
+    parse_stub: Callable[[Callable[[bytes], ParseOutcome]], None],
+) -> None:
+    """One parse slot, two waiting places. While the first parse is held, two more uploads
+    wait without holding any worker thread (the API keeps answering), and a fourth is refused
+    before it claims a row."""
+    api_app.state.settings = stack_settings.model_copy(update={"max_waiting_parses": 2})
+    limiter = api_app.state.parse_limiter
+    limiter.total_tokens = 1
+    release = threading.Event()
+
+    def held_parse(_pdf: bytes) -> ParseOutcome:
+        release.wait(LOCK_WAIT_SECONDS)
+        return parsed_outcome()
+
+    parse_stub(held_parse)
+    users = [uploader() for _ in range(4)]
+    try:
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            running = [executor.submit(upload, api_client, user) for user in users[:3]]
+            wait_until(
+                lambda: limiter.statistics().tasks_waiting == 2, "two uploads waited to parse"
+            )
+
+            assert default_thread_tokens(api_client) == 0
+            health = api_client.get("/v1/health", headers={"X-App-Version": "1.0.0"})
+            assert health.status_code == 200
+            refused = upload(api_client, users[3])
+
+            release.set()
+            statuses = [future.result().status_code for future in running]
+    finally:
+        release.set()
+
+    assert statuses == [201, 201, 201]
+    assert_error(refused, 429, "rate_limited")
+    assert refused.headers["Retry-After"] == str(PARSE_TIMEOUT_SECONDS)
+    assert invoices_of(stack, users[3]) == []
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures("cached_parse")
+def test_a_user_with_two_uploads_in_flight_is_refused(
+    stack: Stack,
+    stack_settings: Settings,
+    api_client: TestClient,
+    uploader: Uploader,
+    clock: FakeClock,
+) -> None:
+    """At most two uploads per user are processing at once, so one account cannot fill the
+    shared parse queue. A finished file still gets its stored result; stale rows do not count."""
+    user = uploader()
+    finished = upload(api_client, user).json()
+    now = frozen_now(clock)
+    for tag in ("one", "two"):
+        admin_rows(
+            stack,
+            "insert into public.invoices (user_id, sha256, status, uploaded_at)"
+            " values (%s, %s, 'processing', %s) returning id",
+            (user.id, hashlib.sha256(other_bytes(tag)).hexdigest(), now - timedelta(seconds=5)),
+        )
+
+    refused = upload(api_client, user, other_bytes("three"))
+    duplicate = upload(api_client, user)
+
+    assert_error(refused, 429, "rate_limited")
+    assert refused.headers["Retry-After"] == str(PARSE_TIMEOUT_SECONDS)
+    assert len(invoices_of(stack, user)) == 3
+    assert duplicate.status_code == 200
+    assert duplicate.json() == finished | {"duplicate": True}
+
+    # Once those two are stale (their requests died), they no longer hold the user's places.
+    clock.advance(timedelta(seconds=stack_settings.stale_processing_seconds))
+    accepted = upload(api_client, user, other_bytes("three"))
+    assert accepted.status_code == 201
+    assert len(invoices_of(stack, user)) == 4
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("a_stalls_at", ["parse", "after_put"])
+def test_a_late_attempt_never_touches_a_row_claimed_again(
+    stack: Stack,
+    stack_settings: Settings,
+    api_app: FastAPI,
+    api_client: TestClient,
+    uploader: Uploader,
+    parse_stub: Callable[[Callable[[bytes], ParseOutcome]], None],
+    monkeypatch: pytest.MonkeyPatch,
+    clock: FakeClock,
+    a_stalls_at: str,
+) -> None:
+    """Attempt A claims the row and stalls (in its parse, or after its put). The clock passes
+    the stale window and attempt B claims the row again and stalls after its own put. A then
+    finishes while B still holds the row: A's put conflicts, or its ingest finds the row no
+    longer its own, and its recovery must neither mark the row nor delete B's blob. B then
+    completes."""
+    user = uploader()
+    frozen_now(clock)
+    stall_at = {"A": a_stalls_at, "B": "after_put"}
+    reached = {name: threading.Event() for name in stall_at}
+    resume = {name: threading.Event() for name in stall_at}
+    taken: set[str] = set()
+    lock = threading.Lock()
+
+    def stall(point: str) -> None:
+        """The first call at each attempt's stall point is that attempt's (A runs first)."""
+        with lock:
+            name = next((n for n in ("A", "B") if n not in taken and stall_at[n] == point), None)
+            if name is None:
+                return
+            taken.add(name)
+        reached[name].set()
+        assert resume[name].wait(LOCK_WAIT_SECONDS)
+
+    def parse(_pdf: bytes) -> ParseOutcome:
+        stall("parse")
+        return parsed_outcome()
+
+    parse_stub(parse)
+    monkeypatch.setattr(flow, "inject_fault", stall)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            a = executor.submit(upload, api_client, user)
+            assert reached["A"].wait(LOCK_WAIT_SECONDS)
+            clock.advance(timedelta(seconds=stack_settings.stale_processing_seconds + 1))
+            b = executor.submit(upload, api_client, user)
+            assert reached["B"].wait(LOCK_WAIT_SECONDS)
+            resume["A"].set()
+            a_response = a.result()
+            resume["B"].set()
+            b_response = b.result()
+    finally:
+        for event in resume.values():
+            event.set()
+
+    assert_error(a_response, 500, "internal_error")
+    assert b_response.status_code == 201
+    assert b_response.json()["status"] == "parsed"
+    [invoice] = invoices_of(stack, user)
+    assert (invoice["id"], invoice["status"]) == (b_response.json()["invoice_id"], "parsed")
+    invoice_id = uuid.UUID(invoice["id"])
+    blob = store_of(api_app).get(storage_path(user.id, invoice_id))
+    with connect_as_api(stack) as conn:
+        key = get_or_create_user_key(conn, stack_settings, user.id)
+    assert open_sealed(key.dek, blob, invoice_aad(invoice_id, user.id, key.dek_id)) == PARSED_PDF
+    assert count_for_user(stack, "invoice_snapshots", user) == 1
+    assert count_for_user(stack, "orders", user) == 1

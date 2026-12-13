@@ -149,22 +149,32 @@ def connect_as_api(stack: Stack) -> Conn:
     return psycopg.connect(stack.api_database_url, autocommit=True)
 
 
+def wait_until(condition: Callable[[], bool], what: str) -> None:
+    """Returns once `condition()` is true, polling; fails the test after `LOCK_WAIT_SECONDS`
+    (the message says it never happened that `what`)."""
+    deadline = time.monotonic() + LOCK_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        if condition():
+            return
+        time.sleep(0.05)
+    pytest.fail(f"it never happened that {what}")
+
+
 def wait_until_blocked_on_a_lock(stack: Stack, query_like: str) -> None:
     """Returns once some session waits on a lock in a query matching `query_like` (an ILIKE
     pattern); fails the test after `LOCK_WAIT_SECONDS`. Race tests use it to hold the second
     caller inside its statement while the first one's transaction is still open."""
-    deadline = time.monotonic() + LOCK_WAIT_SECONDS
     with psycopg.connect(stack.postgres_url, autocommit=True) as admin:
-        while time.monotonic() < deadline:
-            [(waiting,)] = admin.execute(
+
+        def waiting() -> bool:
+            [(count,)] = admin.execute(
                 "select count(*) from pg_stat_activity"
                 " where wait_event_type = 'Lock' and query ilike %s",
                 (query_like,),
             ).fetchall()
-            if waiting:
-                return
-            time.sleep(0.05)
-    pytest.fail(f"no session waited on a lock in a query like {query_like!r}")
+            return count > 0
+
+        wait_until(waiting, f"a session waited on a lock in a query like {query_like!r}")
 
 
 def random_gstin() -> str:

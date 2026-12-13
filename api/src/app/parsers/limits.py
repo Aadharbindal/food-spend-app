@@ -6,8 +6,11 @@ parsers and pdfplumber.
 
 from __future__ import annotations
 
-__all__ = ["MAX_PDF_BYTES"]
+__all__ = ["MAX_PDF_BYTES", "PARSE_TIMEOUT_SECONDS"]
 
 # The hard cap on one invoice PDF (global constraints: 5 MiB = 5,242,880 bytes). The sandbox
 # refuses larger input, and the invoices bucket's limit is this plus the encryption overhead.
 MAX_PDF_BYTES = 5 * 1024 * 1024
+# The sandbox kills a parse that runs longer than this (foundation spec 7.3, step 6). The API's
+# parse queue is sized against it (Settings).
+PARSE_TIMEOUT_SECONDS = 15

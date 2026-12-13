@@ -34,7 +34,7 @@ from tests.db_harness import (
 
 from app.crypto.envelope import invoice_aad, open_sealed
 from app.crypto.keys import UserKey
-from app.db.ingest import FAULT_POINTS, IngestResult, Tombstoned, ingest
+from app.db.ingest import FAULT_POINTS, ClaimLost, IngestResult, Tombstoned, ingest
 from app.db.pool import Conn
 from app.parsers.document import SNAPSHOT_SCHEMA_VERSION, ExtractedDocument, load_document
 from app.parsers.models import (
@@ -52,6 +52,8 @@ from app.storage import storage_path
 
 SYNTH = Path(__file__).resolve().parents[1] / "fixtures" / "synth"
 NOW = datetime(2026, 12, 13, 10, 30, tzinfo=UTC)
+# When the upload claimed the invoice row (its uploaded_at), the attempt's token.
+CLAIMED_AT = NOW - timedelta(seconds=5)
 # Fixtures by what they are (see tests/fixtures/synth/specs.py).
 COMBINED = "zomato_single_item"  # parsed; same merchant-table totals as MERCHANT_ONLY
 COMBINED_OTHER_TOTALS = "zomato_packaging_charge"  # parsed; other merchant-table totals
@@ -108,17 +110,22 @@ def key() -> UserKey:
     return UserKey(dek_id=uuid.uuid4(), dek=os.urandom(32))
 
 
-def invoice_row(stack: Stack, user: TestUser, *, failed: bool = False) -> uuid.UUID:
-    """A fresh invoice row as the upload route leaves it before ingest: ``processing``, or
-    ``failed`` with a retryable error when it is being parsed again."""
-    status, error_code = (
-        ("failed", ErrorCode.PDF_UNPROCESSABLE.value) if failed else ("processing", None)
-    )
+def invoice_row(
+    stack: Stack,
+    user: TestUser,
+    *,
+    status: str = "processing",
+    claimed_at: datetime = CLAIMED_AT,
+) -> uuid.UUID:
+    """A fresh invoice row as the upload route leaves it before ingest: ``processing``, claimed
+    at ``claimed_at``. Another status (with a retryable error when failed) is a row that this
+    attempt does not hold."""
+    error_code = ErrorCode.PDF_UNPROCESSABLE.value if status == "failed" else None
     [(invoice_id,)] = admin_rows(
         stack,
-        "insert into public.invoices (user_id, sha256, status, error_code)"
-        " values (%s, %s, %s, %s) returning id",
-        (user.id, os.urandom(32).hex(), status, error_code),
+        "insert into public.invoices (user_id, sha256, status, error_code, uploaded_at)"
+        " values (%s, %s, %s, %s, %s) returning id",
+        (user.id, os.urandom(32).hex(), status, error_code, claimed_at),
     )
     return invoice_id
 
@@ -141,6 +148,7 @@ def run_ingest(
             key=key,
             storage_path=storage_path(user.id, invoice_id),
             now=NOW,
+            claimed_at=CLAIMED_AT,
             fault=fault,
         )
 
@@ -399,19 +407,39 @@ def test_no_snapshot_row_when_outcome_has_none(
 
 
 @pytest.mark.db
-def test_a_failed_row_parsed_again_clears_its_error(
+@pytest.mark.parametrize(
+    ("status", "claimed_at"),
+    [
+        ("failed", CLAIMED_AT),  # marked failed meanwhile
+        ("parsed", CLAIMED_AT),  # finished by another attempt
+        ("processing", CLAIMED_AT + timedelta(minutes=3)),  # claimed again by a later upload
+    ],
+    ids=["failed", "finished", "claimed_again"],
+)
+def test_ingest_refuses_a_row_this_attempt_no_longer_holds(
     stack: Stack,
     api_conn: Conn,
     user: TestUser,
     key: UserKey,
     printed_merchant: Callable[[], Merchant],
+    status: str,
+    claimed_at: datetime,
 ) -> None:
-    invoice_id = invoice_row(stack, user, failed=True)
+    """The claim's uploaded_at is the attempt's token: a late attempt writes nothing over a row
+    that another attempt claimed or finished, and its transaction rolls back."""
+    if status == "parsed":
+        invoice_id = invoice_row(stack, user)
+        run_ingest(api_conn, user, invoice_id, outcome_of(COMBINED, printed_merchant(), "1"), key)
+    else:
+        invoice_id = invoice_row(stack, user, status=status, claimed_at=claimed_at)
+    before = invoice_state(stack, invoice_id)
+    orders_before = count_for_user(stack, "orders", user)
 
-    run_ingest(api_conn, user, invoice_id, outcome_of(COMBINED, printed_merchant(), "1"), key)
+    with pytest.raises(ClaimLost):
+        run_ingest(api_conn, user, invoice_id, outcome_of(COMBINED, printed_merchant(), "2"), key)
 
-    state = invoice_state(stack, invoice_id)
-    assert (state["status"], state["error_code"]) == ("parsed", None)
+    assert invoice_state(stack, invoice_id) == before
+    assert count_for_user(stack, "orders", user) == orders_before
 
 
 @pytest.mark.db
@@ -432,6 +460,7 @@ def test_no_pdf_kept_means_no_expiry(
             key=key,
             storage_path=None,
             now=NOW,
+            claimed_at=CLAIMED_AT,
         )
 
     state = invoice_state(stack, invoice_id)
@@ -778,6 +807,7 @@ def test_ingest_refuses_a_connection_outside_a_transaction(
             key=key,
             storage_path=None,
             now=NOW,
+            claimed_at=CLAIMED_AT,
         )
 
 
@@ -793,6 +823,7 @@ def test_ingest_refuses_a_failed_outcome() -> None:
             key=UserKey(dek_id=uuid.uuid4(), dek=os.urandom(32)),
             storage_path=None,
             now=NOW,
+            claimed_at=CLAIMED_AT,
         )
 
 

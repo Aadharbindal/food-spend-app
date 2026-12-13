@@ -20,6 +20,7 @@ from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.api.version import parse_version
+from app.parsers.limits import PARSE_TIMEOUT_SECONDS
 
 __all__ = ["ENV_FILE", "Settings", "get_settings", "key_bytes", "settings_of"]
 
@@ -87,6 +88,8 @@ class Settings(BaseSettings):
     consent_notice_sha256: str
     min_app_version: str
     max_concurrent_parses: int = Field(default=2, ge=1)
+    # Uploads that may wait for a parse slot; one more is refused (429) before it claims a row.
+    max_waiting_parses: int = Field(default=6, ge=0)
     stale_processing_seconds: int = Field(default=120, ge=1)
 
     @model_validator(mode="after")
@@ -104,7 +107,19 @@ class Settings(BaseSettings):
             raise ValueError("consent_notice_sha256 must be 64 lowercase hex characters")
         if parse_version(self.min_app_version) is None:
             raise ValueError("min_app_version must be MAJOR.MINOR.PATCH")
+        if self.longest_parse_wait_seconds() >= self.stale_processing_seconds:
+            raise ValueError(
+                "stale_processing_seconds must exceed the longest parse wait, "
+                "(max_waiting_parses / max_concurrent_parses + 1) x the parse timeout: a "
+                "queued upload's row must not look abandoned while it waits"
+            )
         return self
+
+    def longest_parse_wait_seconds(self) -> float:
+        """How long the last queued upload can take to finish parsing: the queue ahead of it
+        drains ``max_concurrent_parses`` at a time, each parse at most the sandbox timeout."""
+        rounds = self.max_waiting_parses / self.max_concurrent_parses + 1
+        return rounds * PARSE_TIMEOUT_SECONDS
 
     @classmethod
     def placeholder(cls) -> Settings:
@@ -126,6 +141,7 @@ class Settings(BaseSettings):
             consent_notice_sha256="0" * 64,
             min_app_version="0.0.0",
             max_concurrent_parses=2,
+            max_waiting_parses=6,
             stale_processing_seconds=120,
         )
 

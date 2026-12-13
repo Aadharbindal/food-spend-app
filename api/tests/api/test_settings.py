@@ -33,7 +33,12 @@ def env(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     """Sets every variable in VALID_ENV; tests change or delete entries through monkeypatch."""
     for name, value in VALID_ENV.items():
         monkeypatch.setenv(name, value)
-    for name in ("JWT_ISSUER", "MAX_CONCURRENT_PARSES", "STALE_PROCESSING_SECONDS"):
+    for name in (
+        "JWT_ISSUER",
+        "MAX_CONCURRENT_PARSES",
+        "MAX_WAITING_PARSES",
+        "STALE_PROCESSING_SECONDS",
+    ):
         monkeypatch.delenv(name, raising=False)
     return VALID_ENV
 
@@ -51,6 +56,7 @@ def test_loads_every_field_from_the_environment(env: dict[str, str]) -> None:
     assert loaded.consent_hmac_keys["h1"].get_secret_value() == KEY
     assert loaded.min_app_version == "1.2.3"
     assert loaded.max_concurrent_parses == 2
+    assert loaded.max_waiting_parses == 6
     assert loaded.stale_processing_seconds == 120
 
 
@@ -78,6 +84,11 @@ def test_missing_secret_fails_startup(env: dict[str, str], monkeypatch: pytest.M
         ("CONSENT_HMAC_KEYS", json.dumps({"h1": "not base64!"}), "h1"),
         ("CONSENT_NOTICE_SHA256", "AB" * 32, "consent_notice_sha256"),
         ("MIN_APP_VERSION", "1.2", "min_app_version"),
+        # The longest parse wait, (6 / 2 + 1) x 15 s = 60 s, must stay under the stale window:
+        # otherwise a queued upload's row could be claimed again while it waits.
+        ("STALE_PROCESSING_SECONDS", "60", "stale_processing_seconds"),
+        ("MAX_WAITING_PARSES", "14", "stale_processing_seconds"),
+        ("MAX_WAITING_PARSES", "-1", "max_waiting_parses"),
     ],
 )
 def test_malformed_setting_fails_startup(

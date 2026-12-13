@@ -30,7 +30,7 @@ from dataclasses import dataclass
 
 from pydantic import ValidationError
 
-from app.parsers.limits import MAX_PDF_BYTES
+from app.parsers.limits import MAX_PDF_BYTES, PARSE_TIMEOUT_SECONDS
 from app.parsers.pipeline import ErrorCode, ParseOutcome
 
 __all__ = [
@@ -65,7 +65,7 @@ class SandboxLimits:
     max_bytes: int = MAX_PDF_BYTES
     max_pages: int = 10
     max_memory_mb: int = 512
-    timeout_s: float = 15
+    timeout_s: float = PARSE_TIMEOUT_SECONDS
     # The reply is one small JSON outcome; anything larger means the child misbehaved.
     max_output_bytes: int = 5 * 1024 * 1024
 

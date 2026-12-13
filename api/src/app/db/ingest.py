@@ -48,7 +48,7 @@ from app.parsers.pipeline import ParseOutcome
 from app.parsers.timeutil import IST, Precision
 from app.parsers.validation import UNCOUNTED_LINE_KINDS, compute_confidence, counted_item_total
 
-__all__ = ["FAULT_POINTS", "PDF_RETENTION", "IngestResult", "Tombstoned", "ingest"]
+__all__ = ["FAULT_POINTS", "PDF_RETENTION", "ClaimLost", "IngestResult", "Tombstoned", "ingest"]
 
 FAULT_POINTS: Final = ("merchant", "order", "children", "totals", "snapshot")
 # How long the encrypted PDF is kept after upload (global constraints).
@@ -64,6 +64,15 @@ class Tombstoned(Exception):
 
     def __init__(self) -> None:
         super().__init__("the user's profile is tombstoned or missing")
+
+
+class ClaimLost(Exception):
+    """The invoice row is no longer this attempt's: it is not ``processing`` with the
+    ``uploaded_at`` this attempt claimed it at (another upload claimed it again, or it was
+    marked failed or finished meanwhile). Nothing may be written over it."""
+
+    def __init__(self) -> None:
+        super().__init__("the invoice row is no longer held by this upload attempt")
 
 
 @dataclass(frozen=True)
@@ -117,6 +126,7 @@ def ingest(
     key: UserKey,
     storage_path: str | None,
     now: datetime,
+    claimed_at: datetime,
     fault: Callable[[str], None] = lambda _: None,
 ) -> IngestResult:
     """Writes a parsed (or needs-review) outcome for the user's existing invoice row.
@@ -124,6 +134,8 @@ def ingest(
     Runs inside the caller's READ COMMITTED transaction and never commits; on any exception the
     caller rolls back and nothing of it remains. ``storage_path`` is where the encrypted PDF was
     put (None if none is kept); ``now`` sets ``pdf_expires_at`` and ``last_active_at``.
+    ``claimed_at`` is the ``uploaded_at`` the upload claimed the row at: unless the row is still
+    ``processing`` with it, ``ClaimLost`` is raised and the caller's transaction must roll back.
     ``fault(name)`` is called after each step, also after a step that had nothing to do.
     """
     invoice = _invoice_of(outcome)
@@ -134,7 +146,7 @@ def ingest(
     fault("merchant")
 
     placement = _place(conn, user_id, invoice, merchant_id)
-    _record_invoice(conn, user_id, invoice_id, outcome, placement, storage_path, now)
+    _record_invoice(conn, user_id, invoice_id, outcome, placement, storage_path, now, claimed_at)
     fault("order")
 
     adopt = placement.adopt
@@ -372,6 +384,7 @@ update public.invoices set
   storage_path = %(storage_path)s,
   pdf_expires_at = %(pdf_expires_at)s
 where id = %(invoice_id)s and user_id = %(user_id)s
+  and status = 'processing' and uploaded_at = %(claimed_at)s
 returning id
 """
 _TOUCH_PROFILE: LiteralString = "update public.profiles set last_active_at = %s where id = %s"
@@ -385,9 +398,11 @@ def _record_invoice(
     placement: _Placement,
     storage_path: str | None,
     now: datetime,
+    claimed_at: datetime,
 ) -> None:
     """Writes the parse result to the invoice row and marks the user active. A merge that added
-    a review reason lowers the confidence accordingly."""
+    a review reason lowers the confidence accordingly. Only the row this attempt claimed is
+    written (``ClaimLost`` otherwise)."""
     invoice = _invoice_of(outcome)
     reasons = placement.review_reasons
     changed = reasons != invoice.review_reasons
@@ -406,9 +421,10 @@ def _record_invoice(
         "pdf_expires_at": None if storage_path is None else now + PDF_RETENTION,
         "invoice_id": invoice_id,
         "user_id": user_id,
+        "claimed_at": claimed_at,
     }
-    # Unpacking raises ValueError if the row is not this user's invoice.
-    [_] = conn.execute(_RECORD_INVOICE, params)
+    if not conn.execute(_RECORD_INVOICE, params).fetchall():
+        raise ClaimLost
     conn.execute(_TOUCH_PROFILE, (now, user_id))
 
 
