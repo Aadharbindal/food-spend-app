@@ -19,6 +19,7 @@ from app.api.logging import configure_logging
 from app.api.middleware import RequestContextMiddleware
 from app.api.routers import build_v1_router
 from app.api.settings import Settings, get_settings
+from app.api.upload import new_upload_gate
 from app.db.pool import open_pool
 from app.storage import open_invoice_store
 
@@ -41,6 +42,8 @@ def create_app(settings: Settings | None = None, *, clock: Clock = utc_now) -> F
             # At most this many sandboxed parses run at once; further uploads wait for a slot
             # without holding a thread. Made here, on the event loop that serves the requests.
             app.state.parse_limiter = anyio.CapacityLimiter(settings.max_concurrent_parses)
+            # Uploads past the parse slots and the queue are refused before they claim a row.
+            app.state.upload_gate = new_upload_gate(settings)
             yield
 
     app = FastAPI(title="Food Spend API", version=version("food-spend-api"), lifespan=lifespan)

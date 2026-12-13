@@ -8,6 +8,7 @@ Every blob a test's users stored is deleted afterwards (`uploader`).
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
@@ -15,7 +16,7 @@ import threading
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from functools import cache
 from typing import Any
 
@@ -23,7 +24,7 @@ import anyio
 import httpx
 import psycopg
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from tests.db_harness import (
     LOCK_WAIT_SECONDS,
@@ -44,6 +45,8 @@ from tests.fixtures.synth.build_all import FIXTURE_DIR
 from tests.fixtures.synth.generate import build_simple_pdf
 
 from app.api import upload as flow
+from app.api.admission import AdmissionGate
+from app.api.auth import Caller
 from app.api.settings import Settings
 from app.crypto.envelope import invoice_aad, open_sealed
 from app.crypto.keys import get_or_create_user_key
@@ -309,6 +312,7 @@ def test_upload_parsed_end_to_end(
 
 
 @pytest.mark.db
+@pytest.mark.usefixtures("cached_parse")
 def test_duplicate_returns_stored_result(
     stack: Stack, api_client: TestClient, uploader: Uploader
 ) -> None:
@@ -627,6 +631,7 @@ def test_a_rejected_upload_counts_against_the_limit(
 
 
 @pytest.mark.db
+@pytest.mark.usefixtures("cached_parse")
 def test_user_b_cannot_see_user_a_upload(
     stack: Stack, api_client: TestClient, uploader: Uploader
 ) -> None:
@@ -721,6 +726,7 @@ def test_stale_processing_row_is_reparsed(
 
 
 @pytest.mark.db
+@pytest.mark.usefixtures("cached_parse")
 def test_upload_holds_one_pooled_connection_at_a_time(
     stack: Stack, api_app: FastAPI, api_client: TestClient, uploader: Uploader
 ) -> None:
@@ -760,7 +766,6 @@ def test_no_pooled_connection_is_held_while_the_parse_runs(
 
 
 @pytest.mark.db
-@pytest.mark.usefixtures("cached_parse")
 @pytest.mark.usefixtures("cached_parse")
 @pytest.mark.parametrize("point", ["after_put", *FAULT_POINTS])
 def test_fault_at_each_step_leaves_no_partial_order(
@@ -850,6 +855,7 @@ def test_a_failed_blob_delete_is_logged_and_the_row_still_failed(
 
 
 @pytest.mark.db
+@pytest.mark.usefixtures("cached_parse")
 def test_when_the_row_cannot_be_marked_failed_the_blob_stays(
     stack: Stack,
     api_client: TestClient,
@@ -889,6 +895,28 @@ def default_thread_tokens(client: TestClient) -> float:
     )
 
 
+def limit_parses(app: FastAPI, settings: Settings, *, slots: int, waiting: int) -> AdmissionGate:
+    """The running app with `slots` parse slots and `waiting` places in the parse queue; returns
+    its new admission gate."""
+    limited = settings.model_copy(
+        update={"max_concurrent_parses": slots, "max_waiting_parses": waiting}
+    )
+    app.state.settings = limited
+    app.state.parse_limiter.total_tokens = slots
+    gate = app.state.upload_gate = flow.new_upload_gate(limited)
+    return gate
+
+
+def held_parse(release: threading.Event) -> Callable[[bytes], ParseOutcome]:
+    """A parse that returns `PARSED_PDF`'s outcome once `release` is set."""
+
+    def parse(_pdf: bytes) -> ParseOutcome:
+        release.wait(LOCK_WAIT_SECONDS)
+        return parsed_outcome()
+
+    return parse
+
+
 @pytest.mark.db
 def test_waiting_uploads_hold_no_worker_thread_and_a_full_queue_is_refused(
     stack: Stack,
@@ -901,16 +929,10 @@ def test_waiting_uploads_hold_no_worker_thread_and_a_full_queue_is_refused(
     """One parse slot, two waiting places. While the first parse is held, two more uploads
     wait without holding any worker thread (the API keeps answering), and a fourth is refused
     before it claims a row."""
-    api_app.state.settings = stack_settings.model_copy(update={"max_waiting_parses": 2})
+    limit_parses(api_app, stack_settings, slots=1, waiting=2)
     limiter = api_app.state.parse_limiter
-    limiter.total_tokens = 1
     release = threading.Event()
-
-    def held_parse(_pdf: bytes) -> ParseOutcome:
-        release.wait(LOCK_WAIT_SECONDS)
-        return parsed_outcome()
-
-    parse_stub(held_parse)
+    parse_stub(held_parse(release))
     users = [uploader() for _ in range(4)]
     try:
         with ThreadPoolExecutor(max_workers=3) as executor:
@@ -933,6 +955,125 @@ def test_waiting_uploads_hold_no_worker_thread_and_a_full_queue_is_refused(
     assert_error(refused, 429, "rate_limited")
     assert refused.headers["Retry-After"] == str(PARSE_TIMEOUT_SECONDS)
     assert invoices_of(stack, users[3]) == []
+
+
+@pytest.mark.db
+def test_a_burst_cannot_overfill_the_parse_queue(
+    stack: Stack,
+    stack_settings: Settings,
+    api_app: FastAPI,
+    api_client: TestClient,
+    uploader: Uploader,
+    parse_stub: Callable[[Callable[[bytes], ParseOutcome]], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One parse slot and one waiting place, and five uploads at once. A barrier lets all five
+    reach the claim before any of them claims or parses, so a bound read before the claim would
+    let them all in: the place must be taken before that await. Two are admitted, three are
+    refused with no row, and every place is given back."""
+    gate = limit_parses(api_app, stack_settings, slots=1, waiting=1)
+    release = threading.Event()
+    parse_stub(held_parse(release))
+    together = threading.Barrier(5, timeout=2)
+    claim = vars(flow)["_claim_or_stored"]
+
+    def claim_together(*args: Any) -> Any:  # Any: the wrapped private signature is not ours
+        with contextlib.suppress(threading.BrokenBarrierError):
+            together.wait()
+        return claim(*args)
+
+    monkeypatch.setattr(flow, "_claim_or_stored", claim_together)
+    users = [uploader() for _ in range(5)]
+    try:
+        with ThreadPoolExecutor(max_workers=5) as executor:
+            running = [executor.submit(upload, api_client, user) for user in users]
+            wait_until(lambda: sum(f.done() for f in running) == 3, "three uploads were answered")
+            release.set()
+            responses = [future.result() for future in running]
+    finally:
+        release.set()
+
+    assert sorted(response.status_code for response in responses) == [201, 201, 429, 429, 429]
+    for user, response in zip(users, responses, strict=True):
+        if response.status_code == 429:
+            assert_error(response, 429, "rate_limited")
+            assert invoices_of(stack, user) == []
+    assert gate.inside == 0
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures("cached_parse")
+def test_every_answer_gives_its_admission_back(
+    stack: Stack,
+    stack_settings: Settings,
+    api_app: FastAPI,
+    api_client: TestClient,
+    uploader: Uploader,
+    monkeypatch: pytest.MonkeyPatch,
+    clock: FakeClock,
+) -> None:
+    """With a single place, a leaked one would refuse every later upload: after a 201, a 200
+    duplicate, a 409 and a 500 the place is free again each time."""
+    gate = limit_parses(api_app, stack_settings, slots=1, waiting=0)
+    user = uploader()
+    admin_rows(
+        stack,
+        "insert into public.invoices (user_id, sha256, status, uploaded_at)"
+        " values (%s, %s, 'processing', %s) returning id",
+        (user.id, hashlib.sha256(other_bytes("held")).hexdigest(), frozen_now(clock)),
+    )
+
+    answers = [upload(api_client, user).status_code]
+    answers.append(upload(api_client, user).status_code)
+    answers.append(upload(api_client, user, other_bytes("held")).status_code)
+    fault_at(monkeypatch, "after_put")
+    answers.append(upload(api_client, user, other_bytes("fault")).status_code)
+    monkeypatch.setattr(flow, "inject_fault", lambda _point: None)
+    answers.append(upload(api_client, user, other_bytes("after")).status_code)
+
+    assert answers == [201, 200, 409, 500, 201]
+    assert gate.inside == 0
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures("cached_parse")
+def test_a_request_cancelled_while_it_claims_releases_the_claim_at_once(
+    stack: Stack,
+    api_app: FastAPI,
+    api_client: TestClient,
+    uploader: Uploader,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The client goes away while the claim runs. The claim still completes, and then the row
+    is released at once (failed, so it may be parsed again) and the admission given back,
+    instead of the row staying `processing` and in flight until it goes stale."""
+    user = uploader()
+    claiming, finish = threading.Event(), threading.Event()
+    claim = vars(flow)["_claim_or_stored"]
+
+    def slow_claim(*args: Any) -> Any:  # Any: the wrapped private signature is not ours
+        claiming.set()
+        finish.wait(LOCK_WAIT_SECONDS)
+        return claim(*args)
+
+    monkeypatch.setattr(flow, "_claim_or_stored", slow_claim)
+    context = flow.UploadContext.of(Request({"type": "http", "app": api_app}))
+    caller = Caller(user_id=user.id, email=user.email, claims={}, issued_at=datetime.now(UTC))
+
+    async def upload_then_go_away() -> None:
+        with anyio.CancelScope() as request_scope:
+            async with anyio.create_task_group() as tasks:
+                tasks.start_soon(flow.upload_pdf, context, caller, PARSED_PDF)
+                await anyio.to_thread.run_sync(claiming.wait, LOCK_WAIT_SECONDS)
+                request_scope.cancel()
+                finish.set()
+
+    assert api_client.portal is not None
+    api_client.portal.call(upload_then_go_away)
+
+    [invoice] = invoices_of(stack, user)
+    assert (invoice["status"], invoice["error_code"]) == ("failed", "pdf_unprocessable")
+    assert context.admission.inside == 0
 
 
 @pytest.mark.db

@@ -14,9 +14,13 @@ The router stays thin; the flow is here, one small function per step:
    again (a retryable ``pdf_unprocessable`` failure, or ``processing`` left behind by a request
    that died, once ``stale_processing_seconds`` old). Otherwise it answers with the stored
    result (200, ``duplicate``), or 409 ``upload_in_progress`` while another request has it.
-   Before claiming, it refuses with 429 ``rate_limited`` (and ``Retry-After``) when
-   ``max_waiting_parses`` uploads already wait for a parse, or when the user already has
-   ``MAX_UPLOADS_IN_FLIGHT`` uploads processing: a refusal leaves no row.
+   Before claiming, it refuses with 429 ``rate_limited`` (and ``Retry-After``) when the
+   admission gate is full (``max_concurrent_parses + max_waiting_parses`` uploads between
+   their admission and their answer), or when the user already has ``MAX_UPLOADS_IN_FLIGHT``
+   uploads processing: a refusal leaves no row. The gate is checked and taken in one step
+   with no ``await`` in between, so a burst cannot all pass the check before any counts; the
+   place is given back in a ``finally``, whatever the answer. A client that goes away while
+   the claim runs still gets its claimed row released (see ``_claim_and_process``).
 5. The sandbox parses, at most ``max_concurrent_parses`` at a time. Waiting for a slot is
    asynchronous and holds no worker thread, so queued uploads never starve the other routes
    of the threads their sync code runs on.
@@ -60,6 +64,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from python_multipart.exceptions import FormParserError
 from python_multipart.multipart import MultipartParser, parse_options_header
 
+from app.api.admission import AdmissionGate
 from app.api.auth import Caller
 from app.api.clock import Clock
 from app.api.consent import subject_hash
@@ -88,6 +93,7 @@ __all__ = [
     "inject_fault",
     "invoice_store_of",
     "mark_failed",
+    "new_upload_gate",
     "read_pdf_upload",
     "upload_pdf",
 ]
@@ -152,6 +158,8 @@ class UploadContext:
     clock: Clock
     # Parse slots; its waiters are the parse queue (created in the app lifespan).
     parse_limiter: anyio.CapacityLimiter
+    # Bounds the uploads between admission and answer, so the parse queue too (lifespan).
+    admission: AdmissionGate
     request_id: str
 
     @classmethod
@@ -163,6 +171,7 @@ class UploadContext:
             settings=settings_of(request),
             clock=cast(Clock, state.clock),
             parse_limiter=cast(anyio.CapacityLimiter, state.parse_limiter),
+            admission=cast(AdmissionGate, state.upload_gate),
             request_id=request_id_var.get(),
         )
 
@@ -342,8 +351,21 @@ async def upload_pdf(context: UploadContext, caller: Caller, pdf: bytes) -> Invo
     holding any thread, then runs in a thread of the parse limiter's own."""
     if not pdf.startswith(PDF_MAGIC):
         await run_in_threadpool(_reject_not_a_pdf, context, caller)
-    if context.parse_limiter.statistics().tasks_waiting >= context.settings.max_waiting_parses:
+    # No await between the check and the take: on the event loop that makes them one step.
+    if not context.admission.try_enter():
         raise _busy()
+    try:
+        return await _claim_and_process(context, caller, pdf)
+    finally:
+        context.admission.leave()
+
+
+async def _claim_and_process(context: UploadContext, caller: Caller, pdf: bytes) -> InvoiceOut:
+    """Steps 4 to 7 for an admitted upload; any failure after the claim releases the claim.
+
+    A cancellation while the claim runs needs no shield: once its thread has started, AnyIO
+    waits for it and returns its result, and delivers the cancellation at the next await, which
+    is inside the ``try`` below. So a claimed row is released at once, not after going stale."""
     claim = await run_in_threadpool(_claim_or_stored, context, caller, pdf)
     if isinstance(claim, InvoiceOut):
         return claim
@@ -360,6 +382,11 @@ async def upload_pdf(context: UploadContext, caller: Caller, pdf: bytes) -> Invo
     if not isinstance(failure, Exception):
         raise failure
     raise ApiError(ApiErrorCode.INTERNAL_ERROR, SERVER_ERROR)
+
+
+def new_upload_gate(settings: Settings) -> AdmissionGate:
+    """The uploads' admission gate: a place per parse slot and per place in the parse queue."""
+    return AdmissionGate(settings.max_concurrent_parses + settings.max_waiting_parses)
 
 
 def _busy() -> ApiError:
