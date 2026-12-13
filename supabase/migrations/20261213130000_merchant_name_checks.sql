@@ -17,8 +17,9 @@ create domain public.merchant_name as text
 comment on domain public.merchant_name is
   'A shared merchant name: 1-100 characters, no Cc, Cf, Co, Zl or Zp characters (R21).';
 
--- Both tables are local-only so far (no hosted data), and text to a text domain is binary
--- coercible: no rewrite, only the check runs over existing rows.
+-- Changing a column's type to a domain rewrites the table: each ALTER below rewrites its table
+-- and checks every row under an ACCESS EXCLUSIVE lock. Both tables hold no hosted data yet, so
+-- the rewrite is cheap now.
 alter table public.merchants
   alter column name_raw type public.merchant_name;
 

@@ -80,6 +80,9 @@ class ReviewReason(StrEnum):
     UNKNOWN_CHARGE_LABEL = "unknown_charge_label"
     NEW_FINGERPRINT = "new_fingerprint"
     MISSING_FIELD = "missing_field"
+    # Set by the order merge (``app.db.ingest``) when two parsed invoices of one order disagree;
+    # never by a parser.
+    CONFLICTING_INVOICE = "conflicting_invoice"
 
 
 class _ParsedModel(BaseModel):

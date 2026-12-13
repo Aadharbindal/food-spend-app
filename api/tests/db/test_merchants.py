@@ -6,24 +6,22 @@ random identifiers and the `merchant_key` fixture deletes them (and their report
 
 from __future__ import annotations
 
-import random
-import string
 import sys
 import threading
 import unicodedata
 import uuid
-from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-import psycopg
 import pytest
 from tests.db_harness import (
     MakeUser,
+    MerchantKey,
     Stack,
     TestUser,
     admin_rows,
     connect_as_api,
+    random_fssai,
     wait_until_blocked_on_a_lock,
 )
 
@@ -40,55 +38,11 @@ DOMAIN = "public.merchant_name"
 NO_WAIT_SECONDS = 5
 
 
-def random_gstin() -> str:
-    """A well-formed GSTIN (app.parsers.gst.GSTIN_PATTERN) for state code 08, never reused."""
-    letters = "".join(random.choices(string.ascii_uppercase, k=5))  # noqa: S311 - test data
-    digits = "".join(random.choices(string.digits, k=4))  # noqa: S311 - test data
-    return f"08{letters}{digits}A1Z5"
-
-
-def random_fssai() -> str:
-    return "".join(random.choices(string.digits, k=14))  # noqa: S311 - test data
-
-
 def merchant(
     name: str, *, gstin: str | None = None, fssai: str | None = None, city: str | None = None
 ) -> Merchant:
     # The parser's own state is deliberately wrong: upsert_merchant derives it from the GSTIN.
     return Merchant(name_raw=name, gstin=gstin, fssai=fssai, city=city, state="Parser State")
-
-
-# `merchant_key()` -> (gstin, fssai) for a merchant keyed on a fresh GSTIN; `merchant_key(
-# gstin=False)` -> (None, fssai) for an unregistered one. Both are cleaned up after the test.
-type MerchantKey = Callable[..., tuple[str | None, str]]
-
-
-@pytest.fixture
-def merchant_key(stack: Stack) -> Iterator[MerchantKey]:
-    gstins: list[str] = []
-    fssais: list[str] = []
-
-    def make(*, gstin: bool = True) -> tuple[str | None, str]:
-        key_gstin = random_gstin() if gstin else None
-        if key_gstin is not None:
-            gstins.append(key_gstin)
-        fssais.append(fssai := random_fssai())
-        return key_gstin, fssai
-
-    try:
-        yield make
-    finally:
-        # Reports first: their merchant foreign key is ON DELETE RESTRICT.
-        with psycopg.connect(stack.postgres_url) as admin:
-            admin.execute(
-                "delete from public.merchant_name_reports where merchant_id in"
-                " (select id from public.merchants where gstin = any(%s) or fssai = any(%s))",
-                (gstins, fssais),
-            )
-            admin.execute(
-                "delete from public.merchants where gstin = any(%s) or fssai = any(%s)",
-                (gstins, fssais),
-            )
 
 
 def _upsert(conn: Conn, user: TestUser, printed: Merchant) -> uuid.UUID | None:

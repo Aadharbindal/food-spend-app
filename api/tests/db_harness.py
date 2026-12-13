@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import secrets
 import shutil
+import string
 import subprocess
 import time
 import uuid
@@ -147,6 +149,24 @@ def wait_until_blocked_on_a_lock(stack: Stack, query_like: str) -> None:
                 return
             time.sleep(0.05)
     pytest.fail(f"no session waited on a lock in a query like {query_like!r}")
+
+
+def random_gstin() -> str:
+    """A well-formed GSTIN (app.parsers.gst.GSTIN_PATTERN) for state code 08 (Rajasthan), never
+    reused."""
+    letters = "".join(random.choices(string.ascii_uppercase, k=5))  # noqa: S311 - test data
+    digits = "".join(random.choices(string.digits, k=4))  # noqa: S311 - test data
+    return f"08{letters}{digits}A1Z5"
+
+
+def random_fssai() -> str:
+    return "".join(random.choices(string.digits, k=14))  # noqa: S311 - test data
+
+
+# The `merchant_key` fixture: `merchant_key()` -> (gstin, fssai) for a merchant keyed on a fresh
+# GSTIN; `merchant_key(gstin=False)` -> (None, fssai) for an unregistered one. Every merchant
+# with these identifiers is deleted after the test.
+type MerchantKey = Callable[..., tuple[str | None, str]]
 
 
 def _api_database_url() -> str:

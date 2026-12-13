@@ -4,6 +4,8 @@
 - `make_user`: creates signed-in users and deletes them when the test ends.
 - `db_pool`: a connection pool as the API's own login role (`fsa_api_local`).
 - `api_conn`: one connection of its own as that role, in autocommit mode like pooled ones.
+- `merchant_key`: fresh merchant identifiers; their merchants (shared rows that outlive the test
+  users) are deleted afterwards.
 - `api_client`: a `TestClient` for an app configured for the local stack, with master and HMAC
   keys generated for this session only (never written anywhere). The client runs the app's
   lifespan, so the app has its pool.
@@ -16,6 +18,7 @@ import hashlib
 import os
 from collections.abc import Iterator
 
+import psycopg
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -24,9 +27,12 @@ from tests.db_harness import (
     STACK_APP_VERSION,
     AuthAdmin,
     MakeUser,
+    MerchantKey,
     Stack,
     TestUser,
     connect_as_api,
+    random_fssai,
+    random_gstin,
     require_stack,
 )
 from tests.fake_clock import FakeClock
@@ -80,6 +86,36 @@ def db_pool(stack_settings: Settings) -> Iterator[Pool]:
 def api_conn(stack: Stack) -> Iterator[Conn]:
     with connect_as_api(stack) as conn:
         yield conn
+
+
+@pytest.fixture
+def merchant_key(stack: Stack) -> Iterator[MerchantKey]:
+    gstins: list[str] = []
+    fssais: list[str] = []
+
+    def make(*, gstin: bool = True) -> tuple[str | None, str]:
+        key_gstin = random_gstin() if gstin else None
+        if key_gstin is not None:
+            gstins.append(key_gstin)
+        fssais.append(fssai := random_fssai())
+        return key_gstin, fssai
+
+    try:
+        yield make
+    finally:
+        # Orders and reports first: their merchant foreign keys are ON DELETE RESTRICT. Deleting
+        # an order deletes its invoices and children (the test users may still exist here).
+        merchants = "select id from public.merchants where gstin = any(%s) or fssai = any(%s)"
+        with psycopg.connect(stack.postgres_url) as admin:
+            for table in ("orders", "merchant_name_reports"):
+                admin.execute(
+                    f"delete from public.{table} where merchant_id in ({merchants})",  # noqa: S608 - fixed table names
+                    (gstins, fssais),
+                )
+            admin.execute(
+                "delete from public.merchants where gstin = any(%s) or fssai = any(%s)",
+                (gstins, fssais),
+            )
 
 
 @pytest.fixture(scope="session")
