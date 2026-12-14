@@ -14,7 +14,7 @@ from fastapi.concurrency import run_in_threadpool
 from app.api.auth import current_caller
 from app.api.consent import require_consent
 from app.api.dependencies import enforce_rate_limit, release_conn
-from app.api.errors import error_responses
+from app.api.errors import ApiErrorCode, error_responses
 from app.api.state import RequestContext
 from app.api.upload import InvoiceOut, read_pdf_upload, upload_pdf
 from app.identity import Caller
@@ -56,7 +56,14 @@ _REQUEST_BODY: dict[str, Any] = {
     "or crash.",
     responses={
         HTTPStatus.OK: {"model": InvoiceOut, "description": "The same file was uploaded before."},
-        **error_responses(401, 403, 409, 413, 415, 429),
+        **error_responses(
+            ApiErrorCode.UNAUTHORIZED,
+            ApiErrorCode.CONSENT_REQUIRED,
+            ApiErrorCode.UPLOAD_IN_PROGRESS,
+            ApiErrorCode.FILE_TOO_LARGE,
+            ApiErrorCode.NOT_A_PDF,
+            ApiErrorCode.RATE_LIMITED,
+        ),
     },
     openapi_extra=_REQUEST_BODY,
 )

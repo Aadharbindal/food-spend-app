@@ -26,6 +26,7 @@ import psycopg
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
+from tests.api.support import assert_error
 from tests.db_harness import (
     LOCK_WAIT_SECONDS,
     MakeUser,
@@ -35,9 +36,10 @@ from tests.db_harness import (
     auth_headers,
     connect_as_api,
     single_connection_pool,
+    tombstone,
     wait_until,
 )
-from tests.fake_clock import FakeClock
+from tests.fake_clock import FakeClock, frozen_now
 from tests.fixtures.hostile.build import not_a_pdf, oversized, pages
 from tests.fixtures.synth.generate import build_simple_pdf
 from tests.upload_support import (
@@ -94,21 +96,6 @@ def count_for_user(stack: Stack, table: str, user: TestUser) -> int:
 
 def store_of(app: FastAPI) -> InvoiceStore:
     return app.state.invoice_store
-
-
-def frozen_now(clock: FakeClock) -> datetime:
-    """Freezes the clock at the current instant. Not earlier: the test users' tokens were
-    issued just now, and a token issued after the clock's time is refused."""
-    now = clock()
-    clock.freeze(now)
-    return now
-
-
-def assert_error(response: httpx.Response, status: int, code: str) -> None:
-    assert response.status_code == status
-    body = response.json()
-    assert body["error"]["code"] == code
-    assert body["error"]["request_id"] == response.headers["X-Request-ID"]
 
 
 @pytest.fixture
@@ -564,15 +551,6 @@ def test_a_rejected_upload_counts_against_the_limit(
 
 
 # --- isolation and concurrency -------------------------------------------------------------
-
-
-def tombstone(stack: Stack, user: TestUser) -> None:
-    """What `DELETE /v1/me` (M2c) does first: the profile is tombstoned."""
-    admin_rows(
-        stack,
-        "update public.profiles set tombstoned_at = now() where id = %s returning id",
-        (user.id,),
-    )
 
 
 def assert_unauthorized_like_a_tombstoned_caller(

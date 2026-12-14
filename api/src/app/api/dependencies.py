@@ -8,7 +8,7 @@ from datetime import timedelta
 from http import HTTPStatus
 from typing import Annotated
 
-from fastapi import Depends, Header, Request
+from fastapi import Depends, Header, Request, Response
 
 from app.api.auth import current_caller
 from app.api.errors import ApiError, ApiErrorCode, rate_limited
@@ -18,7 +18,7 @@ from app.db.pool import Conn
 from app.db.rate_limit import BUCKETS, RateLimit, take_rate_limit
 from app.identity import Caller
 
-__all__ = ["enforce_rate_limit", "get_conn", "release_conn", "require_app_version"]
+__all__ = ["enforce_rate_limit", "get_conn", "no_store", "release_conn", "require_app_version"]
 
 
 def require_app_version(
@@ -93,3 +93,10 @@ def release_conn(request: Request) -> None:
     lease: ExitStack | None = getattr(request.state, "conn_lease", None)
     if lease is not None:
         lease.close()
+
+
+def no_store(response: Response) -> None:
+    """Dependency: the answer is personal data, so no cache (browser, proxy or app HTTP cache)
+    may keep it: ``Cache-Control: no-store``. A route that returns its own ``Response`` sets the
+    header on that response instead (FastAPI does not copy it there)."""
+    response.headers["Cache-Control"] = "no-store"

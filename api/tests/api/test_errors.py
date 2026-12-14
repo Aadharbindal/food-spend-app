@@ -10,13 +10,17 @@ from pydantic import BaseModel, ConfigDict
 from tests.api.support import CURRENT_VERSION
 
 from app.api.errors import (
+    ERROR_STATUS,
     SAFE_MESSAGES,
     ApiError,
     ApiErrorCode,
+    ErrorResponse,
     error_body,
+    error_responses,
     rate_limited,
     unauthorized,
 )
+from app.db.profiles import Tombstoned
 from app.parsers.pipeline import ErrorCode
 
 ECHO_MARKER = "user-typed-value-9x7"
@@ -39,6 +43,10 @@ def add_test_routes(app: FastAPI) -> None:
     @app.get("/test/api-error")
     def api_error() -> None:
         raise ApiError(ApiErrorCode.RATE_LIMITED, 429, headers={"Retry-After": "60"})
+
+    @app.get("/test/tombstoned")
+    def tombstoned() -> None:
+        raise Tombstoned
 
 
 @pytest.fixture
@@ -155,3 +163,40 @@ def test_unauthorized_asks_for_a_bearer_token() -> None:
         HTTPStatus.UNAUTHORIZED,
         {"WWW-Authenticate": "Bearer"},
     )
+
+
+def test_tombstoned_is_unauthorized_like_current_caller(test_client: TestClient) -> None:
+    """A write that finds the profile tombstoned (the account deletion began after
+    `current_caller` let the request in) answers as `current_caller` would."""
+    response = test_client.get("/test/tombstoned")
+    assert response.status_code == HTTPStatus.UNAUTHORIZED
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert_error(response.json(), ApiErrorCode.UNAUTHORIZED, response.headers["X-Request-ID"])
+
+
+def test_error_responses_groups_codes_by_status() -> None:
+    responses = error_responses(ApiErrorCode.UPLOAD_IN_PROGRESS, ApiErrorCode.PDF_NOT_AVAILABLE)
+    assert list(responses) == [HTTPStatus.CONFLICT]
+    description = responses[HTTPStatus.CONFLICT]["description"]
+    assert "`upload_in_progress`" in description
+    assert "`pdf_not_available`" in description
+    assert responses[HTTPStatus.CONFLICT]["model"] is ErrorResponse
+
+
+def test_error_responses_keeps_one_entry_per_status() -> None:
+    responses = error_responses(ApiErrorCode.UNAUTHORIZED, ApiErrorCode.CONSENT_REQUIRED)
+    assert set(responses) == {HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN}
+    assert "`consent_required`" in responses[HTTPStatus.FORBIDDEN]["description"]
+    assert "`unauthorized`" not in responses[HTTPStatus.FORBIDDEN]["description"]
+
+
+@pytest.mark.parametrize(
+    ("code", "status"),
+    [
+        (ApiErrorCode.PDF_NOT_AVAILABLE, HTTPStatus.CONFLICT),
+        (ApiErrorCode.INVOICE_PROCESSING, HTTPStatus.CONFLICT),
+        (ApiErrorCode.REAUTH_REQUIRED, HTTPStatus.FORBIDDEN),
+    ],
+)
+def test_new_codes_have_their_status(code: ApiErrorCode, status: HTTPStatus) -> None:
+    assert ERROR_STATUS[code] == status

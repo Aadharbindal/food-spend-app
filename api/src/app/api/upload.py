@@ -75,7 +75,7 @@ from python_multipart.exceptions import FormParserError
 from python_multipart.multipart import MultipartParser, parse_options_header
 
 from app.api.admission import AdmissionGate
-from app.api.errors import ApiError, ApiErrorCode, rate_limited, unauthorized
+from app.api.errors import ApiError, ApiErrorCode, rate_limited
 from app.api.state import RequestContext
 from app.config import Settings
 from app.crypto.envelope import InvoiceBlob, invoice_aad, seal
@@ -359,10 +359,9 @@ async def _claim_and_process(context: RequestContext, caller: Caller, pdf: bytes
     # Shielded: a cancelled request must still release its claim.
     with anyio.CancelScope(shield=True):
         await run_in_threadpool(_recover, context, claim, failure)
-    if not isinstance(failure, Exception):
+    # Tombstoned: the account deletion began after the claim; the app's handler answers 401.
+    if not isinstance(failure, Exception) or isinstance(failure, Tombstoned):
         raise failure
-    if isinstance(failure, Tombstoned):  # the account deletion began after the claim
-        raise unauthorized() from None
     raise ApiError(ApiErrorCode.INTERNAL_ERROR, HTTPStatus.INTERNAL_SERVER_ERROR)
 
 
@@ -388,15 +387,12 @@ def _claim_or_stored(context: RequestContext, caller: Caller, pdf: bytes) -> _Cl
     """A claim on the row to parse, or the stored result of an earlier upload of these bytes.
     409 while another attempt has the row; 429 when the user has too many in flight; 401 (as
     ``current_caller`` answers a tombstoned caller) when the account deletion began after the
-    request was let in."""
+    request was let in (``Tombstoned``, answered by the app's handler)."""
     now = context.clock()
     sha256 = hashlib.sha256(pdf).hexdigest()
     stale_before = now - timedelta(seconds=context.settings.stale_processing_seconds)
     with context.pool.connection() as conn:
-        try:
-            claim, at_cap = _claim(conn, caller.user_id, sha256, now, stale_before)
-        except Tombstoned:
-            raise unauthorized() from None
+        claim, at_cap = _claim(conn, caller.user_id, sha256, now, stale_before)
         stored = _stored_result(conn, caller, sha256) if claim is None else None
     if claim is not None:
         return claim

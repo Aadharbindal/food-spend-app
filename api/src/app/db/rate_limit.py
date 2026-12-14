@@ -32,6 +32,7 @@ BUCKETS: MappingProxyType[str, RateLimit] = MappingProxyType(
     {
         "upload": RateLimit(30, timedelta(hours=1)),
         "consent": RateLimit(10, timedelta(hours=1)),
+        "feedback": RateLimit(30, timedelta(hours=1)),
     }
 )
 

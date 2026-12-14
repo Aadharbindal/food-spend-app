@@ -65,7 +65,11 @@ def serializable_pool(stack_settings: Settings) -> Iterator[Pool]:
 
 
 def test_buckets() -> None:
-    assert {"upload": RateLimit(30, HOUR), "consent": RateLimit(10, HOUR)} == BUCKETS
+    assert {
+        "upload": RateLimit(30, HOUR),
+        "consent": RateLimit(10, HOUR),
+        "feedback": RateLimit(30, HOUR),
+    } == BUCKETS
 
 
 def test_rate_limit_allows_limit_then_refuses(db_pool: Pool, make_user: MakeUser) -> None:

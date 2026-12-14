@@ -147,6 +147,15 @@ def give_consent(stack: Stack, user: TestUser) -> None:
     )
 
 
+def tombstone(stack: Stack, user: TestUser) -> None:
+    """What `DELETE /v1/me` (M2c) does first: the profile is tombstoned."""
+    admin_rows(
+        stack,
+        "update public.profiles set tombstoned_at = now() where id = %s returning id",
+        (user.id,),
+    )
+
+
 def connect_as_api(stack: Stack) -> Conn:
     """A connection of its own as the API's login role, in autocommit mode like pooled ones."""
     return psycopg.connect(stack.api_database_url, autocommit=True)

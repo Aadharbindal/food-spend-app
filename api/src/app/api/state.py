@@ -21,7 +21,7 @@ from app.config import Settings
 from app.db.pool import Pool
 from app.storage import InvoiceStore
 
-__all__ = ["RequestContext", "invoice_store_of", "pool_of", "settings_of"]
+__all__ = ["RequestContext", "clock_of", "invoice_store_of", "pool_of", "settings_of"]
 
 
 def pool_of(request: Request) -> Pool:
@@ -32,6 +32,11 @@ def pool_of(request: Request) -> Pool:
 def settings_of(request: Request) -> Settings:
     """The settings the running app was created with (``create_app`` stores them)."""
     return cast(Settings, request.app.state.settings)
+
+
+def clock_of(request: Request) -> Clock:
+    """The running app's time source (``create_app`` stores it; tests freeze it)."""
+    return cast(Clock, request.app.state.clock)
 
 
 def invoice_store_of(request: Request) -> InvoiceStore:
@@ -60,7 +65,7 @@ class RequestContext:
             pool=pool_of(request),
             store=invoice_store_of(request),
             settings=settings_of(request),
-            clock=cast(Clock, state.clock),
+            clock=clock_of(request),
             parse_limiter=cast(anyio.CapacityLimiter, state.parse_limiter),
             admission=cast(AdmissionGate, state.upload_gate),
             request_id=request_id_var.get(),

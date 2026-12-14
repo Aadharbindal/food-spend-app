@@ -54,7 +54,7 @@ class ConsentOut(BaseModel):
 @router.post(
     "/consent",
     dependencies=[Depends(enforce_rate_limit("consent"))],
-    responses=error_responses(401, 429),
+    responses=error_responses(ApiErrorCode.UNAUTHORIZED, ApiErrorCode.RATE_LIMITED),
 )
 def give_consent(
     body: ConsentIn,
