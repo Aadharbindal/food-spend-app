@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from app.api.app import create_app
 from app.api.logging import build_log_handler
-from app.api.settings import Settings
+from app.config import Settings
 
 
 @pytest.fixture

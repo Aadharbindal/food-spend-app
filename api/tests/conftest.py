@@ -45,7 +45,7 @@ from tests.fake_clock import FakeClock
 from tests.upload_support import Uploader, stored_blobs
 
 from app.api.app import create_app
-from app.api.settings import KEY_BYTES, Settings
+from app.config import KEY_BYTES, Settings
 from app.db.pool import Conn, Pool, open_pool
 from app.storage import open_invoice_store
 

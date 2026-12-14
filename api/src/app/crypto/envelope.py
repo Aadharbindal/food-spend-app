@@ -16,7 +16,7 @@ from enum import StrEnum
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from app.api.settings import KEY_BYTES
+from app.config import KEY_BYTES
 
 __all__ = [
     "HEADER",

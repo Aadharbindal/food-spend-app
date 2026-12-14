@@ -14,7 +14,7 @@ from psycopg import pq
 from pydantic import SecretStr
 from tests.db_harness import MakeUser, Stack, TestUser
 
-from app.api.settings import Settings
+from app.config import Settings
 from app.db.pool import Pool, open_pool
 from app.db.rate_limit import BUCKETS, RateLimit, RateLimitDecision, take_rate_limit
 

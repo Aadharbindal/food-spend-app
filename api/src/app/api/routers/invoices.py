@@ -11,11 +11,13 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.concurrency import run_in_threadpool
 
-from app.api.auth import Caller, current_caller
+from app.api.auth import current_caller
 from app.api.consent import require_consent
 from app.api.dependencies import enforce_rate_limit, release_conn
 from app.api.errors import error_responses
-from app.api.upload import InvoiceOut, UploadContext, read_pdf_upload, upload_pdf
+from app.api.state import RequestContext
+from app.api.upload import InvoiceOut, read_pdf_upload, upload_pdf
+from app.identity import Caller
 
 __all__ = ["router"]
 
@@ -72,7 +74,7 @@ async def upload_invoice(
     # the body streams and the parse runs (see app.api.upload).
     await run_in_threadpool(release_conn, request)
     pdf = await read_pdf_upload(request)
-    result = await upload_pdf(UploadContext.of(request), caller, pdf)
+    result = await upload_pdf(RequestContext.of(request), caller, pdf)
     if result.duplicate:
         response.status_code = HTTPStatus.OK
     return result

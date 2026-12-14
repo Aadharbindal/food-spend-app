@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.api.version import parse_version
+from app.config import parse_version
 
 
 @pytest.mark.parametrize(

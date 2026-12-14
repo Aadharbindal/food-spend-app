@@ -33,8 +33,9 @@ import pytest
 from fastapi import FastAPI
 from psycopg_pool import ConnectionPool
 
-from app.api.auth import Caller, caller_from_claims
+from app.api.auth import caller_from_claims
 from app.db.pool import Conn
+from app.identity import Caller
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # The API's local login role (created by supabase/seed.sql) is read from the env template, so its

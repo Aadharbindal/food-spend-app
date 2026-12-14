@@ -17,7 +17,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import LiteralString, cast
 
-from app.api.settings import KEY_BYTES, Settings, key_bytes
+from app.config import KEY_BYTES, Settings, key_bytes
 from app.crypto.envelope import DecryptError, open_sealed, seal
 from app.db.pool import Conn
 

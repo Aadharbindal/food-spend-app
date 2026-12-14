@@ -18,7 +18,6 @@ import logging
 import threading
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from types import MappingProxyType
 from typing import Annotated, Any, cast
@@ -31,15 +30,16 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.api.clock import Clock
 from app.api.errors import unauthorized
 from app.api.logging import request_id_var
-from app.db.pool import Conn, pool_of
+from app.api.state import pool_of
+from app.db.pool import Conn
 from app.db.security_events import record_security_event
+from app.identity import Caller
 
 __all__ = [
     "ALLOWED_ALGORITHMS",
     "IAT_FUTURE_SKEW",
     "JWKS_CACHE_TTL",
     "JWKS_REFRESH_INTERVAL",
-    "Caller",
     "JwksUnavailableError",
     "JwksVerifier",
     "TokenRejectedError",
@@ -74,15 +74,6 @@ class TokenRejectedError(Exception):
 
 class JwksUnavailableError(Exception):
     """The JWKS could not be fetched or held no usable key: a server problem, not the caller's."""
-
-
-@dataclass(frozen=True)
-class Caller:
-    user_id: uuid.UUID
-    # Kept out of repr so a Caller in a traceback or test failure never prints personal data.
-    email: str = field(repr=False)
-    claims: Mapping[str, object] = field(repr=False)
-    issued_at: datetime
 
 
 def jwks_url_for(supabase_url: str) -> str:

@@ -12,7 +12,7 @@ from app.api import openapi_dump
 from app.api.app import create_app
 from app.api.errors import ApiErrorCode
 from app.api.openapi_dump import OPENAPI_PATH, render_openapi
-from app.api.settings import Settings
+from app.config import Settings
 
 
 def test_health_is_ok_for_a_current_app(client: TestClient) -> None:

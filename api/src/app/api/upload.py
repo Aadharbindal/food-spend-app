@@ -75,18 +75,16 @@ from python_multipart.exceptions import FormParserError
 from python_multipart.multipart import MultipartParser, parse_options_header
 
 from app.api.admission import AdmissionGate
-from app.api.auth import Caller
-from app.api.clock import Clock
-from app.api.consent import subject_hash
 from app.api.errors import ApiError, ApiErrorCode, rate_limited, unauthorized
-from app.api.logging import request_id_var
-from app.api.settings import Settings, settings_of
+from app.api.state import RequestContext
+from app.config import Settings
 from app.crypto.envelope import InvoiceBlob, invoice_aad, seal
 from app.crypto.keys import get_or_create_user_key
 from app.db.ingest import FAULT_POINTS, ClaimLost, IngestResult, ingest
-from app.db.pool import Conn, Pool, as_user, pool_of, read_committed_transaction
+from app.db.pool import Conn, as_user, read_committed_transaction
 from app.db.profiles import Tombstoned, lock_live_profile
 from app.db.security_events import record_security_event
+from app.identity import Caller, subject_hash
 from app.parsers.limits import PARSE_TIMEOUT_SECONDS
 from app.parsers.models import ReviewReason
 from app.parsers.pipeline import ErrorCode, ParseOutcome
@@ -100,9 +98,7 @@ __all__ = [
     "MAX_REQUEST_BYTES",
     "UPLOAD_FAULT_POINTS",
     "InvoiceOut",
-    "UploadContext",
     "inject_fault",
-    "invoice_store_of",
     "mark_failed",
     "new_upload_gate",
     "read_pdf_upload",
@@ -145,39 +141,6 @@ class InvoiceOut(BaseModel):
 def inject_fault(point: str) -> None:
     """Fault-injection hook, called at each of ``UPLOAD_FAULT_POINTS``. It does nothing; tests
     replace it to raise at one point."""
-
-
-def invoice_store_of(request: Request) -> InvoiceStore:
-    """The running app's invoice store (the lifespan in ``create_app`` opens it)."""
-    return cast(InvoiceStore, request.app.state.invoice_store)
-
-
-@dataclass(frozen=True)
-class UploadContext:
-    """What the upload uses from the running app, taken from the request once."""
-
-    pool: Pool
-    store: InvoiceStore
-    settings: Settings
-    clock: Clock
-    # Parse slots; its waiters are the parse queue (created in the app lifespan).
-    parse_limiter: anyio.CapacityLimiter
-    # Bounds the uploads between admission and answer, so the parse queue too (lifespan).
-    admission: AdmissionGate
-    request_id: str
-
-    @classmethod
-    def of(cls, request: Request) -> UploadContext:
-        state = request.app.state
-        return cls(
-            pool=pool_of(request),
-            store=invoice_store_of(request),
-            settings=settings_of(request),
-            clock=cast(Clock, state.clock),
-            parse_limiter=cast(anyio.CapacityLimiter, state.parse_limiter),
-            admission=cast(AdmissionGate, state.upload_gate),
-            request_id=request_id_var.get(),
-        )
 
 
 # --- 2. reading the body -------------------------------------------------------------------
@@ -361,7 +324,7 @@ select exists (
 """
 
 
-async def upload_pdf(context: UploadContext, caller: Caller, pdf: bytes) -> InvoiceOut:
+async def upload_pdf(context: RequestContext, caller: Caller, pdf: bytes) -> InvoiceOut:
     """Steps 3 to 7 for the caller's uploaded bytes (see the module docstring).
 
     Database and Storage steps run in the threadpool. The parse waits for its slot without
@@ -377,7 +340,7 @@ async def upload_pdf(context: UploadContext, caller: Caller, pdf: bytes) -> Invo
         context.admission.leave()
 
 
-async def _claim_and_process(context: UploadContext, caller: Caller, pdf: bytes) -> InvoiceOut:
+async def _claim_and_process(context: RequestContext, caller: Caller, pdf: bytes) -> InvoiceOut:
     """Steps 4 to 7 for an admitted upload; any failure after the claim releases the claim.
 
     A cancellation while the claim runs needs no shield: once its thread has started, AnyIO
@@ -414,14 +377,14 @@ def _busy() -> ApiError:
     return rate_limited(PARSE_TIMEOUT_SECONDS)
 
 
-def _reject_not_a_pdf(context: UploadContext, caller: Caller) -> NoReturn:
+def _reject_not_a_pdf(context: RequestContext, caller: Caller) -> NoReturn:
     """415, recorded as a ``pdf_rejected`` event under the caller's pseudonymous subject hash."""
     _, subject = subject_hash(context.settings, caller.email)
     record_security_event(context.pool, PDF_REJECTED_EVENT, context.request_id, subject)
     raise ApiError(ApiErrorCode.NOT_A_PDF, HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
 
 
-def _claim_or_stored(context: UploadContext, caller: Caller, pdf: bytes) -> _Claim | InvoiceOut:
+def _claim_or_stored(context: RequestContext, caller: Caller, pdf: bytes) -> _Claim | InvoiceOut:
     """A claim on the row to parse, or the stored result of an earlier upload of these bytes.
     409 while another attempt has the row; 429 when the user has too many in flight; 401 (as
     ``current_caller`` answers a tombstoned caller) when the account deletion began after the
@@ -494,7 +457,7 @@ def _stored_result(conn: Conn, caller: Caller, sha256: str) -> InvoiceOut | None
 
 
 def _record_outcome(
-    context: UploadContext, claim: _Claim, pdf: bytes, outcome: ParseOutcome
+    context: RequestContext, claim: _Claim, pdf: bytes, outcome: ParseOutcome
 ) -> InvoiceOut:
     """Step 6 or 7 for a parse outcome, on this attempt's claim."""
     if outcome.error_code is not None:
@@ -528,7 +491,7 @@ def mark_failed(conn: Conn, claim: _Claim, code: ErrorCode) -> bool:
 
 
 def _store_and_ingest(
-    context: UploadContext, claim: _Claim, pdf: bytes, outcome: ParseOutcome
+    context: RequestContext, claim: _Claim, pdf: bytes, outcome: ParseOutcome
 ) -> IngestResult:
     """Seals and stores the PDF, then writes the outcome in one READ COMMITTED transaction."""
     user_id = claim.user_id
@@ -563,7 +526,7 @@ def _error_fields(error: BaseException) -> dict[str, object]:
     return {"error_type": type(error).__name__, "sqlstate": sqlstate}
 
 
-def _recover(context: UploadContext, claim: _Claim, error: BaseException) -> None:
+def _recover(context: RequestContext, claim: _Claim, error: BaseException) -> None:
     """After a failure past the claim: mark the row ``failed`` / ``pdf_unprocessable`` (a
     retry parses it again) and delete this attempt's own blob, best effort.
 

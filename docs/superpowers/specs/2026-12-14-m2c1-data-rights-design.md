@@ -284,6 +284,8 @@ every customer, not the user's personal data *(call)*.
 - New package `app.config` holds `Settings`, `KEY_BYTES` and `key_bytes` (moved, not copied,
   from `app.api.settings`; `app.api.settings` is removed and every import updated).
 - `pool_of` (which needs `fastapi.Request`) moves from `app.db.pool` to `app.api.dependencies`.
+  Built: it lives in `app.api.state`, because `app.api.dependencies` imports `app.api.auth`,
+  which needs `pool_of`, so that home would be an import cycle.
 - A repo test pins the layering: no module under `app.db`, `app.crypto`, `app.storage` or
   `app.config` imports `app.api` or `fastapi`.
 - Done first, as its own commit, so every later commit builds on the final layout.

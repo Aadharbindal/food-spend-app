@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from tests.db_harness import Stack
 
-from app.api.settings import Settings
+from app.config import Settings
 from app.crypto.envelope import InvoiceBlob, invoice_aad, seal
 from app.parsers import limits
 from app.parsers.sandbox import DEFAULT_LIMITS

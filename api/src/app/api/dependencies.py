@@ -10,12 +10,13 @@ from typing import Annotated
 
 from fastapi import Depends, Header, Request
 
-from app.api.auth import Caller, current_caller
+from app.api.auth import current_caller
 from app.api.errors import ApiError, ApiErrorCode, rate_limited
-from app.api.settings import settings_of
-from app.api.version import parse_version
-from app.db.pool import Conn, pool_of
+from app.api.state import pool_of, settings_of
+from app.config import parse_version
+from app.db.pool import Conn
 from app.db.rate_limit import BUCKETS, RateLimit, take_rate_limit
+from app.identity import Caller
 
 __all__ = ["enforce_rate_limit", "get_conn", "release_conn", "require_app_version"]
 

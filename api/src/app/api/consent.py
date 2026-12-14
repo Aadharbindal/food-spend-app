@@ -16,9 +16,6 @@ email and its hash are never logged.
 
 from __future__ import annotations
 
-import hashlib
-import hmac
-import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 from http import HTTPStatus
@@ -26,19 +23,19 @@ from typing import Annotated, LiteralString
 
 from fastapi import Depends, Request
 
-from app.api.auth import Caller, current_caller
+from app.api.auth import current_caller
 from app.api.dependencies import get_conn
 from app.api.errors import ApiError, ApiErrorCode
-from app.api.settings import Settings, key_bytes, settings_of
+from app.api.state import settings_of
+from app.config import Settings
 from app.db.pool import Conn
+from app.identity import Caller, subject_hash
 
 __all__ = [
     "CONSENT_PURPOSE",
     "ConsentRecord",
-    "normalise_email",
     "record_consent",
     "require_consent",
-    "subject_hash",
 ]
 
 # The only purpose in v1; later purposes each get their own opt-in (M2 design 7.6).
@@ -51,19 +48,6 @@ class ConsentRecord:
 
     consent_version: str
     consented_at: datetime
-
-
-def normalise_email(email: str) -> str:
-    """The email as hashed: case-folded, surrounding whitespace removed, Unicode NFC."""
-    return unicodedata.normalize("NFC", email.casefold().strip())
-
-
-def subject_hash(settings: Settings, email: str) -> tuple[str, str]:
-    """``(key id, hex HMAC-SHA256 of the normalised email)`` under the active HMAC key."""
-    kid = settings.active_hmac_kid
-    key = key_bytes(settings.consent_hmac_keys, kid)
-    digest = hmac.new(key, normalise_email(email).encode("utf-8"), hashlib.sha256).hexdigest()
-    return kid, digest
 
 
 # All three statements read now(), the transaction's start: the rows share one instant.

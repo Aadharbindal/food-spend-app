@@ -20,8 +20,8 @@ from app.api.errors import install_error_handlers
 from app.api.logging import configure_logging
 from app.api.middleware import RequestContextMiddleware
 from app.api.routers import build_v1_router
-from app.api.settings import Settings, get_settings
 from app.api.upload import new_upload_gate
+from app.config import Settings, get_settings
 from app.db.pool import open_pool
 from app.storage import open_invoice_store
 

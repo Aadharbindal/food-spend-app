@@ -30,7 +30,7 @@ from typing import cast
 import httpx
 from pydantic import SecretStr
 
-from app.api.settings import Settings
+from app.config import SERVICE_HTTP_TIMEOUT, Settings
 from app.crypto.envelope import SEAL_OVERHEAD_BYTES
 from app.parsers.limits import MAX_PDF_BYTES
 
@@ -59,13 +59,6 @@ _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _ATTEMPT = r"[0-9]{8}T[0-9]{12}Z"
 _ATTEMPT_FORMAT = "%Y%m%dT%H%M%S%fZ"
 _STORAGE_PATH = re.compile(f"{_UUID}/{_UUID}/{_ATTEMPT}")
-
-# A 5 MiB upload to a local or same-region Storage takes well under a second; these bound a hung
-# connection, not a slow one. The read/write timeout applies to each socket read or write (and
-# to waiting for a pooled connection), not to the whole request: there is no total deadline, so
-# a server that keeps trickling bytes can hold a call longer than this.
-CONNECT_TIMEOUT_SECONDS = 5.0
-READ_WRITE_TIMEOUT_SECONDS = 30.0
 
 
 def storage_path(user_id: uuid.UUID, invoice_id: uuid.UUID, claimed_at: datetime) -> str:
@@ -181,6 +174,5 @@ class InvoiceStore:
 def open_invoice_store(settings: Settings) -> Generator[InvoiceStore]:
     """An ``InvoiceStore`` for ``settings`` on an HTTP client of its own, closed with the block.
     The app lifespan opens one per app, like the database pool."""
-    timeout = httpx.Timeout(READ_WRITE_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS)
-    with httpx.Client(timeout=timeout) as http:
+    with httpx.Client(timeout=SERVICE_HTTP_TIMEOUT) as http:
         yield InvoiceStore(str(settings.supabase_url), settings.supabase_service_role_key, http)

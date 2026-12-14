@@ -12,24 +12,19 @@ from __future__ import annotations
 import json
 from collections.abc import Generator
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, cast
 
-from fastapi import Request
 from psycopg import Connection, pq
 from psycopg.rows import TupleRow
 from psycopg_pool import ConnectionPool
 
-from app.api.settings import Settings
-
-if TYPE_CHECKING:  # only for annotations: app.api.auth imports this module
-    from app.api.auth import Caller
+from app.config import Settings
+from app.identity import Caller
 
 __all__ = [
     "Conn",
     "Pool",
     "as_user",
     "open_pool",
-    "pool_of",
     "read_committed_transaction",
     "require_idle_autocommit",
     "require_read_committed_transaction",
@@ -65,11 +60,6 @@ def open_pool(settings: Settings) -> Pool:
     )
     pool.open()
     return pool
-
-
-def pool_of(request: Request) -> Pool:
-    """The pool of the running app (the lifespan in ``create_app`` stores it)."""
-    return cast(Pool, request.app.state.pool)
 
 
 def require_idle_autocommit(conn: Conn, user: str) -> None:

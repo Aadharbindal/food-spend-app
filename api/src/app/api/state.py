@@ -1,0 +1,67 @@
+"""What the running app holds for its requests (the lifespan in ``create_app`` stores it on
+``app.state``): the pool, the settings, the invoice store and the upload's limits.
+
+Spec 7.9 names ``app.api.dependencies`` as the home of ``pool_of``. It lives here instead:
+``dependencies`` imports ``app.api.auth``, and ``auth`` needs ``pool_of``, so that would be an
+import cycle. This module imports nothing from the other ``app.api`` modules that need it.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import cast
+
+import anyio
+from fastapi import Request
+
+from app.api.admission import AdmissionGate
+from app.api.clock import Clock
+from app.api.logging import request_id_var
+from app.config import Settings
+from app.db.pool import Pool
+from app.storage import InvoiceStore
+
+__all__ = ["RequestContext", "invoice_store_of", "pool_of", "settings_of"]
+
+
+def pool_of(request: Request) -> Pool:
+    """The pool of the running app (the lifespan in ``create_app`` stores it)."""
+    return cast(Pool, request.app.state.pool)
+
+
+def settings_of(request: Request) -> Settings:
+    """The settings the running app was created with (``create_app`` stores them)."""
+    return cast(Settings, request.app.state.settings)
+
+
+def invoice_store_of(request: Request) -> InvoiceStore:
+    """The running app's invoice store (the lifespan in ``create_app`` opens it)."""
+    return cast(InvoiceStore, request.app.state.invoice_store)
+
+
+@dataclass(frozen=True)
+class RequestContext:
+    """What a long route (the upload) uses from the running app, taken from the request once."""
+
+    pool: Pool
+    store: InvoiceStore
+    settings: Settings
+    clock: Clock
+    # Parse slots; its waiters are the parse queue (created in the app lifespan).
+    parse_limiter: anyio.CapacityLimiter
+    # Bounds the uploads between admission and answer, so the parse queue too (lifespan).
+    admission: AdmissionGate
+    request_id: str
+
+    @classmethod
+    def of(cls, request: Request) -> RequestContext:
+        state = request.app.state
+        return cls(
+            pool=pool_of(request),
+            store=invoice_store_of(request),
+            settings=settings_of(request),
+            clock=cast(Clock, state.clock),
+            parse_limiter=cast(anyio.CapacityLimiter, state.parse_limiter),
+            admission=cast(AdmissionGate, state.upload_gate),
+            request_id=request_id_var.get(),
+        )

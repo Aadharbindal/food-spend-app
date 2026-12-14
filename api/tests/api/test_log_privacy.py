@@ -30,7 +30,7 @@ from tests.upload_support import (
 
 from app.api import upload as flow
 from app.api.logging import build_log_handler
-from app.api.settings import Settings
+from app.config import Settings
 from app.parsers.sandbox import parse_pdf_sandboxed
 
 pytestmark = pytest.mark.db

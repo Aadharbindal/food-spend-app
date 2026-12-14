@@ -13,7 +13,7 @@ import pytest
 from pydantic import SecretStr
 from tests.db_harness import MakeUser, Stack, connect_as_api, wait_until_blocked_on_a_lock
 
-from app.api.settings import Settings
+from app.config import Settings
 from app.crypto.envelope import DecryptError, open_sealed, seal
 from app.crypto.keys import UserKey, get_or_create_user_key, unwrap_dek, wrap_dek
 from app.db.pool import Conn

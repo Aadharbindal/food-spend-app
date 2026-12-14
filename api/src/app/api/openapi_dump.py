@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 from app.api.app import create_app
-from app.api.settings import Settings
+from app.config import Settings
 
 __all__ = ["OPENAPI_PATH", "main", "render_openapi"]
 

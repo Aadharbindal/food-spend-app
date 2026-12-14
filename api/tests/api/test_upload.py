@@ -52,11 +52,12 @@ from tests.upload_support import (
 
 from app.api import upload as flow
 from app.api.admission import AdmissionGate
-from app.api.auth import Caller
-from app.api.settings import Settings
+from app.api.state import RequestContext
+from app.config import Settings
 from app.crypto.envelope import InvoiceBlob, invoice_aad, open_sealed
 from app.crypto.keys import get_or_create_user_key
 from app.db.ingest import FAULT_POINTS, PDF_RETENTION
+from app.identity import Caller
 from app.parsers.limits import PARSE_TIMEOUT_SECONDS
 from app.parsers.pipeline import ErrorCode, ParseOutcome
 from app.parsers.sandbox import PDF_MAGIC, parse_pdf_sandboxed
@@ -1167,7 +1168,7 @@ def test_a_request_cancelled_while_it_claims_releases_the_claim_at_once(
         return claim(*args)
 
     monkeypatch.setattr(flow, "_claim_or_stored", slow_claim)
-    context = flow.UploadContext.of(Request({"type": "http", "app": api_app}))
+    context = RequestContext.of(Request({"type": "http", "app": api_app}))
     caller = Caller(user_id=user.id, email=user.email, claims={}, issued_at=datetime.now(UTC))
 
     async def upload_then_go_away() -> None:

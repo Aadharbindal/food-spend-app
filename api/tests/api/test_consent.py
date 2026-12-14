@@ -1,11 +1,8 @@
-"""`POST /v1/consent`, the subject hash and the `require_consent` dependency."""
+"""`POST /v1/consent` and the `require_consent` dependency."""
 
 from __future__ import annotations
 
-import base64
 import hashlib
-import hmac
-import unicodedata
 import uuid
 from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
@@ -14,7 +11,6 @@ from typing import Annotated, Any
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
 from tests.db_harness import (
     MakeUser,
     Stack,
@@ -23,20 +19,15 @@ from tests.db_harness import (
     auth_headers,
     single_connection_pool,
 )
+from tests.identity.support import hmac_hex
 
-from app.api.consent import require_consent, subject_hash
+from app.api.consent import require_consent
 from app.api.dependencies import enforce_rate_limit, get_conn
-from app.api.settings import KEY_BYTES, Settings
+from app.config import Settings
 from app.db.pool import Conn
 
 CONSENT_PATH = "/v1/consent"
 GUARDED_PATH = "/probe/guarded"
-
-
-def _hmac_hex(key: SecretStr, text: str) -> str:
-    """The test's own oracle for the subject hash: HMAC-SHA256 over the UTF-8 text."""
-    raw_key = base64.b64decode(key.get_secret_value())
-    return hmac.new(raw_key, text.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def _valid_body(settings: Settings) -> dict[str, Any]:
@@ -52,7 +43,7 @@ def _consent(client: TestClient, user: TestUser, body: dict[str, Any]) -> Any:
 
 
 def _audit_rows(stack: Stack, settings: Settings, user: TestUser) -> list[tuple[Any, ...]]:
-    expected_hash = _hmac_hex(settings.consent_hmac_keys[settings.active_hmac_kid], user.email)
+    expected_hash = hmac_hex(settings.consent_hmac_keys[settings.active_hmac_kid], user.email)
     return admin_rows(
         stack,
         "select to_jsonb(a)::text, hmac_key_id, notice_version, age_confirmed, granted_at"
@@ -79,47 +70,6 @@ def _guarded_route(app: FastAPI, guards: Sequence[Callable[..., None]] = CONSENT
     def guarded(conn: Annotated[Conn, Depends(get_conn)]) -> dict[str, bool]:
         conn.execute("select 1")
         return {"ok": True}
-
-
-# --- subject_hash (no database) ----------------------------------------------------------
-
-
-@pytest.fixture
-def hmac_settings() -> Settings:
-    key = SecretStr(base64.b64encode(bytes(range(KEY_BYTES))).decode())
-    return Settings.placeholder().model_copy(
-        update={"consent_hmac_keys": {"old": key, "new": key}, "active_hmac_kid": "new"}
-    )
-
-
-def test_subject_hash_is_hmac_of_the_normalised_email(hmac_settings: Settings) -> None:
-    key = hmac_settings.consent_hmac_keys["new"]
-    assert subject_hash(hmac_settings, "A@Example.com") == ("new", _hmac_hex(key, "a@example.com"))
-
-
-@pytest.mark.parametrize(
-    "variant",
-    [" A@EXAMPLE.COM ", "a@example.com", "\ta@Example.Com\n"],
-    ids=["spaces and capitals", "already normal", "tabs and mixed case"],
-)
-def test_subject_hash_ignores_case_and_surrounding_space(
-    hmac_settings: Settings, variant: str
-) -> None:
-    assert subject_hash(hmac_settings, variant) == subject_hash(hmac_settings, "a@example.com")
-
-
-def test_subject_hash_uses_nfc(hmac_settings: Settings) -> None:
-    decomposed = unicodedata.normalize("NFD", "josé@example.com")
-    assert decomposed != "josé@example.com"
-    assert subject_hash(hmac_settings, decomposed) == subject_hash(
-        hmac_settings, "josé@example.com"
-    )
-
-
-def test_subject_hash_depends_on_the_key(hmac_settings: Settings) -> None:
-    other_key = SecretStr(base64.b64encode(bytes(KEY_BYTES)).decode())
-    rekeyed = hmac_settings.model_copy(update={"consent_hmac_keys": {"new": other_key}})
-    assert subject_hash(rekeyed, "a@example.com") != subject_hash(hmac_settings, "a@example.com")
 
 
 # --- POST /v1/consent ----------------------------------------------------------------------

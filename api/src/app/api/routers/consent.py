@@ -13,12 +13,14 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
-from app.api.auth import Caller, current_caller
+from app.api.auth import current_caller
 from app.api.consent import record_consent
 from app.api.dependencies import enforce_rate_limit, get_conn
 from app.api.errors import ApiError, ApiErrorCode, error_responses
-from app.api.settings import SHA256_HEX, settings_of
+from app.api.state import settings_of
+from app.config import SHA256_HEX
 from app.db.pool import Conn
+from app.identity import Caller
 
 __all__ = ["ConsentIn", "ConsentOut", "router"]
 

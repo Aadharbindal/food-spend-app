@@ -11,7 +11,7 @@ import pytest
 from psycopg import pq
 from tests.db_harness import MakeUser, Stack
 
-from app.api.settings import Settings
+from app.config import Settings
 from app.db.pool import Pool, as_user, open_pool, read_committed_transaction
 
 pytestmark = pytest.mark.db

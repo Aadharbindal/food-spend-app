@@ -13,16 +13,15 @@ import re
 from collections.abc import Mapping
 from functools import cache
 from pathlib import Path
-from typing import Any, Self, cast
+from typing import Any, Self
 
-from fastapi import Request
 from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app.api.version import parse_version
+from app.config.version import parse_version
 from app.parsers.limits import PARSE_TIMEOUT_SECONDS
 
-__all__ = ["ENV_FILE", "Settings", "get_settings", "key_bytes", "settings_of"]
+__all__ = ["ENV_FILE", "KEY_BYTES", "SHA256_HEX", "Settings", "get_settings", "key_bytes"]
 
 # api/.env, found from this file so the working directory does not matter.
 ENV_FILE: Path | None = Path(__file__).resolve().parents[3] / ".env"
@@ -153,8 +152,3 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     """The process settings, loaded once. Raises if any secret is missing or malformed."""
     return Settings(_env_file=ENV_FILE)  # pyright: ignore[reportCallIssue]
-
-
-def settings_of(request: Request) -> Settings:
-    """The settings the running app was created with (``create_app`` stores them)."""
-    return cast(Settings, request.app.state.settings)
