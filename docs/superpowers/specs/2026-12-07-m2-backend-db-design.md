@@ -112,6 +112,9 @@ service-role key, via `httpx`, because Postgres cannot reach them.
   for freshness by `scripts/check`.
 - JWT verification (foundation 7.6) against the local Supabase JWKS; consent endpoint; rate
   limits; envelope encryption (per-user DEK, AES-256-GCM, AAD `invoice_id|user_id|key_id`).
+  *(Note, M2b final review: `key_id` is `user_keys.dek_id`, and the AAD carries a domain
+  prefix: `pdf|invoice_id|user_id|dek_id` for the PDF, `snapshot|invoice_id|user_id|dek_id` for
+  the snapshot. No hosted data existed, so no re-encryption was needed.)*
 - `POST /v1/invoices` exactly as foundation 7.3 steps 1–9, with the ingest and order-merge rules
   in 7.3 below; snapshot rows only per 7.2 and 7.5.
 - Integration tests against local Supabase with real JWTs, IDOR tests, atomicity tests (fault
@@ -183,6 +186,11 @@ with this on the local stack.
    invoices of the same order disagree on a field both print (order date, merchant, merchant
    table totals), the newer one is `needs_review` with reason `conflicting_invoice` and
    replaces nothing.
+   *Note (M2b):* "merchant table totals" means `(item_total, discount_total)`. Discounts come
+   only from the merchant table, while fee and tax rows can come from either table, so the
+   order row cannot give back merchant-only fees or taxes. The order date agrees when both
+   invoices print a time and it is the same minute, or otherwise when both fall on the same
+   IST date (a date-only invoice says nothing about the time of day).
    An order is created only from an invoice that has an order ID, an order date and a grand
    total; an invoice missing any of them stays invoice-only (`needs_review`, visible in the app
    as "could not read this invoice") and creates no order.
@@ -191,7 +199,10 @@ with this on the local stack.
 5. The snapshot row is written only if `ParseOutcome.snapshot` is set (7.5); nothing else ever
    creates one.
 6. Invoice status and fields set; commit. Storage upload happens before the transaction
-   (step 7); the orphan sweep removes blobs whose transaction never committed.
+   (step 7); the orphan sweep removes blobs whose transaction never committed. *(M2b note:
+   each upload attempt stores at its own path `{user_id}/{invoice_id}/{attempt}`, the claim
+   token in UTC; the sweep must spare objects younger than `stale_processing_seconds`, which
+   in-flight uploads hold between their put and their commit.)*
 
 ### 7.4 Schema additions to foundation 7.4 *(call)*
 
@@ -232,7 +243,8 @@ snapshots):
 - Errors: HTTP status plus `{"error": {"code": "<stable_code>", "message": "<safe text>",
   "request_id": "<id>"}}`. Codes are an enum shared with the parser's `ErrorCode` and listed in
   the OpenAPI document. Messages never echo input.
-- `X-App-Version` required on every request; unknown or too-old versions get `upgrade_required`.
+- `X-App-Version` required on every request; unknown or too-old versions get 426
+  `app_update_required` (foundation 7.10's code; earlier drafts here said `upgrade_required`).
 - Every endpoint other than consent returns `consent_required` until consent is current.
 - OpenAPI dumped to `api/openapi.json` by a command; `scripts/check` fails if it is stale.
 

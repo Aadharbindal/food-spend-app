@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 from tests.golden import load_expected
+from tests.real.support import SAMPLES, differing_fields, sample_problems
 from tests.zomato_regions import Region, allow_listed, regions
 
 from app.parsers.document import ExtractedDocument, Line, load_document
@@ -25,15 +26,6 @@ from app.parsers.sandbox import parse_pdf_sandboxed
 from app.parsers.words import significant_words
 from app.parsers.zomato import labels
 from app.tools.expected import ExpectedInvoice, expected_path
-from app.tools.pdf_files import find_pdfs
-from app.tools.scorecard import DEFAULT_FOLDER
-
-# The same folder and discovery rule as the scorecard and the CLI.
-SAMPLES = find_pdfs(DEFAULT_FOLDER) if DEFAULT_FOLDER.is_dir() else []
-
-
-def differing_fields(actual: dict[str, object], expected: dict[str, object]) -> list[str]:
-    return sorted(key for key in expected if actual.get(key) != expected[key])
 
 
 def sample_failures(pdf: Path) -> list[str]:
@@ -65,7 +57,7 @@ def test_real_samples_match_golden() -> None:
     failures = {
         f"sample-{index}": problems
         for index, pdf in enumerate(SAMPLES, start=1)
-        if (problems := sample_failures(pdf))
+        if (problems := sample_problems(sample_failures, pdf))
     }
     assert not failures, failures
 

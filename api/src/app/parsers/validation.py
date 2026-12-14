@@ -9,7 +9,12 @@ from typing import Final
 
 from app.parsers.models import LineKind, ParsedCharge, ParsedItem, ReviewReason
 
-__all__ = ["compute_confidence", "validate_arithmetic"]
+__all__ = [
+    "UNCOUNTED_LINE_KINDS",
+    "compute_confidence",
+    "counted_item_total",
+    "validate_arithmetic",
+]
 
 # Confidence lost per distinct review reason. The total deduction can exceed 1.0,
 # which is why ``compute_confidence`` floors the result at zero.
@@ -18,7 +23,12 @@ _CONFIDENCE_PENALTY: Final[Mapping[ReviewReason, float]] = {
     ReviewReason.NEW_FINGERPRINT: 0.3,
     ReviewReason.UNKNOWN_CHARGE_LABEL: 0.2,
     ReviewReason.MISSING_FIELD: 0.2,
+    ReviewReason.CONFLICTING_INVOICE: 0.3,
 }
+
+# Line kinds left out of every item total: a combo component's price is inside its parent's, so
+# it is informational. The stored order totals (``app.db.ingest``) use the same set.
+UNCOUNTED_LINE_KINDS: Final = frozenset({LineKind.COMBO_COMPONENT})
 
 
 def validate_arithmetic(
@@ -44,6 +54,11 @@ def compute_confidence(reasons: Sequence[ReviewReason]) -> float:
     return max(0.0, 1.0 - penalty)
 
 
+def counted_item_total(items: Sequence[ParsedItem]) -> int:
+    """The items' share of the grand total: every line total except ``UNCOUNTED_LINE_KINDS``."""
+    return sum(item.line_total for item in items if item.line_kind not in UNCOUNTED_LINE_KINDS)
+
+
 def _any_line_mismatch(items: Sequence[ParsedItem]) -> bool:
     return any(_line_mismatch(item) for item in items)
 
@@ -58,9 +73,5 @@ def _total_mismatch(
     charges: Sequence[ParsedCharge],
     grand_total: int,
 ) -> bool:
-    """Combo components are informational, so they are left out of the item sum."""
-    items_sum = sum(
-        item.line_total for item in items if item.line_kind is not LineKind.COMBO_COMPONENT
-    )
     charges_sum = sum(charge.amount for charge in charges)
-    return items_sum + charges_sum != grand_total
+    return counted_item_total(items) + charges_sum != grand_total

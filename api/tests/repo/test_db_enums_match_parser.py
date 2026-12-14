@@ -73,14 +73,13 @@ def _read_migrations() -> dict[str, str]:
     return {path.name: path.read_text(encoding="utf-8") for path in MIGRATIONS.glob("*.sql")}
 
 
-# DB enum name -> the values it must hold, in order. Deliberate differences from the parser:
-# - doc_kind has no platform_fee_invoice: a standalone platform page is refused (M2 design 7.4).
-# - review_reason adds conflicting_invoice, set by the API's order merge (M2 design 7.3).
+# DB enum name -> the values it must hold, in order. Deliberate difference from the parser:
+# doc_kind has no platform_fee_invoice: a standalone platform page is refused (M2 design 7.4).
 EXPECTED = {
     "platform": _values(Platform),
     "doc_kind": [v for v in _values(DocKind) if v != DocKind.PLATFORM_FEE_INVOICE],
     "error_code": _values(ErrorCode),
-    "review_reason": [*_values(ReviewReason), "conflicting_invoice"],
+    "review_reason": _values(ReviewReason),
     "snapshot_status": _values(SnapshotStatus),
     "time_precision": _values(Precision),
     "line_kind": _values(LineKind),
@@ -114,8 +113,3 @@ def test_fold_enums_applies_later_add_value_statements_in_filename_order() -> No
 
 def test_the_pinned_enums_exist_in_the_migrations() -> None:
     assert set(EXPECTED) <= set(_db_enums())
-
-
-def test_parser_has_no_conflicting_invoice_yet() -> None:
-    # If the parser ever gains this reason, drop the manual addition in EXPECTED.
-    assert "conflicting_invoice" not in _values(ReviewReason)

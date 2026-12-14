@@ -32,13 +32,16 @@ jobs:
         run: uv sync
       - name: Install repo tooling (Supabase CLI)
         run: npm ci
-      # Only the database plus the services whose migrations build schemas the pgTAP tests use:
-      # gotrue (auth.users, auth.uid()) and storage-api (storage.buckets/objects). Everything else
-      # (HTTP gateway, Studio, mail, realtime, edge functions, logs, pooler) is not needed.
+      # The database plus the services the gate's tests use. pgTAP needs gotrue (auth.users,
+      # auth.uid()) and storage-api (storage.buckets/objects). The db-marked API tests reach the
+      # stack through the HTTP gateway (kong, :54321) for the JWKS, the Auth admin API, the
+      # Storage API and PostgREST, so kong and postgrest run too. Studio, mail (test users are
+      # created confirmed), realtime, the image proxy, edge functions, logs and the pooler are not
+      # needed. api/tests/repo/test_ci_workflow.py pins this list.
       - name: Start local Supabase
         run: >-
           npx --no-install supabase start --agent no
-          -x realtime,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+          -x realtime,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
       # The same gate developers run locally (gitleaks has its own job below).
       - run: bash scripts/check
 

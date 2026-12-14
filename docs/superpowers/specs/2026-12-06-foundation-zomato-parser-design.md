@@ -216,6 +216,10 @@ Expo app ───────┤                                              �
    text. Decompression bombs hit the memory cap. A semaphore limits concurrent parses.
    Crashes, timeouts, oversized text or invalid output → `failed` with `pdf_unprocessable`.
 7. PDF encrypted (7.6) and written to private Storage at `{user_id}/{invoice_id}`.
+   *(M2b note: the path is `{user_id}/{invoice_id}/{attempt}`, the attempt being the claim
+   token `uploaded_at` in UTC, `YYYYMMDDTHHMMSSffffffZ`. Each upload attempt writes and deletes
+   only its own object, so a failed attempt's late cleanup cannot remove a retry's blob; the
+   sweep (step 9) removes objects no row names once they are older than the stale window.)*
 8. One DB transaction writes order/merchant/items/charges/snapshot and sets status
    `parsed` or `needs_review`, or `failed` with an error code.
 9. A sweep job deletes Storage blobs with no row and resets/fails rows stuck in `processing`.
@@ -334,7 +338,12 @@ tombstoned/deleted users rejected (tokens can live up to an hour after deletion)
 
 **Encryption:**
 - AES-256-GCM, random 96-bit nonce per object, **AAD = `invoice_id|user_id|key_id`** so a blob
-  cannot be swapped to another row or user.
+  cannot be swapped to another row or user. *(M2b note: `key_id` is the DEK's own id,
+  `user_keys.dek_id`, so a master-key re-wrap changes no AAD; and the AAD now starts with a
+  domain prefix, `pdf|invoice_id|user_id|dek_id` for the PDF and
+  `snapshot|invoice_id|user_id|dek_id` for the snapshot, so a snapshot ciphertext placed at the
+  PDF's path does not open as the PDF, nor the reverse. One helper builds both:
+  `app.crypto.envelope.invoice_aad`.)*
 - Per-user data key (DEK) in `user_keys`, wrapped by a master key from a keyring env var
   (`INVOICE_MASTER_KEYS={kid: key}` + `ACTIVE_MASTER_KID`). A re-wrap job rotates master keys.
   Deleting a user deletes their DEK, so backup copies of their PDFs/snapshots are unreadable.

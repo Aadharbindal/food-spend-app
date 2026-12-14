@@ -158,6 +158,7 @@ def test_multiple_failures_yield_a_single_deduplicated_reason() -> None:
         ([ReviewReason.NEW_FINGERPRINT], 0.7),
         ([ReviewReason.UNKNOWN_CHARGE_LABEL], 0.8),
         ([ReviewReason.MISSING_FIELD], 0.8),
+        ([ReviewReason.CONFLICTING_INVOICE], 0.7),
         (
             [
                 ReviewReason.ARITHMETIC_MISMATCH,

@@ -16,8 +16,8 @@ select results_eq(
     from storage.buckets
     where id = 'invoices'
   $$,
-  $$values ('invoices'::text, false, (5 * 1024 * 1024)::bigint, array['application/pdf'])$$,
-  'the invoices bucket is private, limited to 5 MiB and to PDFs'
+  $$values ('invoices'::text, false, (5 * 1024 * 1024 + 32)::bigint, array['application/pdf'])$$,
+  'the invoices bucket is private, limited to a sealed 5 MiB PDF (5 MiB + 32 bytes) and to PDFs'
 );
 
 select is(

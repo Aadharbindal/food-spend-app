@@ -72,29 +72,31 @@ Source of truth: `docs/superpowers/specs/2026-12-06-foundation-zomato-parser-des
 Run from the repo root unless noted. uv and Python 3.13 are required (the machine default Python must not be used).
 - Install API deps: `cd api && uv sync`
 - Install git hooks and repo tooling: `npm install && npx lefthook install`
-- Full quality gate (format, lint, types, tests + coverage, scorecard, database reset + pgTAP + drift + migration immutability, gitleaks): `bash scripts/check` (needs Docker Desktop running; takes about 4 to 5 minutes)
+- Full quality gate (format, lint, types, OpenAPI freshness, database reset + pgTAP + drift + migration immutability, tests + per-package coverage floors, scorecard, gitleaks): `bash scripts/check` (needs Docker Desktop running; takes about 10 minutes)
 - Parse invoices: `cd api && uv run fsa-parse <folder>`
 - Parse invoices to a report: `cd api && uv run fsa-parse <folder> --out ../samples/report.csv` (or `.json`). Reports hold real order data: write them under `samples/` (gitignored); `report.csv`/`report.json` and `*.report.csv`/`*.report.json` are gitignored anywhere as a backstop
 - Accuracy scorecard on real samples: `cd api && uv run python -m app.tools.scorecard [--gate]` (`--gate` fails on any miss)
 - Golden-file helper: `cd api && uv run python -m app.tools.label_helper`
 - `api/tests/real` reads the gitignored `samples/` folder and runs locally only (skips when it is absent)
 - Tests only: `cd api && uv run pytest -q`
+- Run the API locally (needs `api/.env`, see `.env.example`): `cd api && uv run uvicorn app.api.app:create_app --factory --no-access-log` (the app writes its own redacted request log; `/docs`, `/redoc` and `/openapi.json` are served only with `EXPOSE_API_DOCS=true`, local only)
+- Regenerate `api/openapi.json` after any endpoint change (the gate fails when it is stale): `cd api && uv run fsa-api-openapi`
 - Local Supabase (Docker Desktop must be running; CLI pinned in `package.json`): `npm run db:start` / `db:stop` / `db:reset` (re-applies migrations + `supabase/seed.sql`) / `db:test` (pgTAP tests in `supabase/tests`)
 - `supabase/seed.sql` is local-only (it creates a login role with a published password): never run `supabase db push --include-seed` or the seed against a hosted project
 
 ## Structure
-- `api/` Python package (src layout): `src/app/parsers/` invoice parsers (`zomato/` holds the Zomato COMBINED parser), `src/app/tools/` CLI, scorecard and label helper, `tests/` (`tests/real` is local-only, `tests/repo` pins repo tooling and the DB enums), `.env.example` (local `DATABASE_URL`)
-- `supabase/` local Supabase project: `config.jsonc`, `migrations/` (forward-only, never edited once merged), `tests/` (pgTAP `001`-`004`: grants, RLS, functions, storage), `seed.sql` (local only)
+- `api/` Python package (src layout): `src/app/parsers/` invoice parsers (`zomato/` holds the Zomato COMBINED parser; `limits.py` the PDF size cap and parse timeout shared with the API and storage), `src/app/tools/` CLI, scorecard and label helper, `src/app/api/` FastAPI service (`create_app`, settings, error model, request logging, `/v1` routers, JWT auth `auth.py`, consent, the upload flow `upload.py` and its admission gate), `src/app/db/` database helpers (pool and read-committed transactions, the profile lock, rate limit, security events, merchants, ingest), `src/app/crypto/` envelope encryption (per-user DEKs wrapped by a master key), `src/app/storage/` the encrypted invoice store (Supabase Storage), `openapi.json` (generated), `tests/` (`tests/real` is local-only, `tests/repo` pins repo tooling, the services CI starts, the test harness and the DB enums, `tests/api` the API, `tests/db` the `app.db` helpers, `tests/crypto` and `tests/storage` their packages; `tests/db_harness.py` + `tests/conftest.py` give `db`-marked tests the local stack, test users and an `api_client`; `tests/upload_support.py` the upload helpers), `.env.example` (every API setting, local values)
+- `supabase/` local Supabase project: `config.jsonc`, `migrations/` (forward-only, never edited once merged), `tests/` (pgTAP `001`-`006`: grants, RLS, functions, storage, user keys, merchant names), `seed.sql` (local only)
 - `scripts/check` the single quality gate used by the pre-push hook and CI (includes the db section); `scripts/check-migrations-immutable` fails if a migration already on `main` changes
 - `lefthook.yml`, `commitlint.config.cjs` git hooks and Conventional Commit linting
 - `.github/` CI workflow and Dependabot
-- `docs/` research report, specs, plans, `PROGRESS.md` (progress log), `M2-backlog.md` (items carried from the M1 review), `parsers/zomato-layout.md`
+- `docs/` research report, specs, plans, `PROGRESS.md` (progress log), `M2-backlog.md` (open items and hand-offs for M2c and later), `security/threat-model.md` (assets, actors, controls with their tests, residual risks), `parsers/zomato-layout.md`
 - `samples/invoices/` real invoices; gitignored, never commit or copy into tests
 
 ## Rules
 - Commits: Conventional Commits, signed (SSH), no AI attribution lines.
 - Python 3.13 pinned in `api/.python-version`; money is integer paise (never float); customer personal data never enters parsed output, snapshots or logs.
-- Coverage floor for `app.parsers`: 95% branch (enforced in `scripts/check` from Task 2).
+- Coverage floors (`scripts/check-coverage-floors`, run by `scripts/check`): `app.parsers` 95%; `app.api`, `app.db`, `app.crypto`, `app.storage` 90% (branch, and statements + branches).
 
 ## Data we store (minimise!)
 Order date, platform, restaurant/store, item name (raw + normalised), quantity, unit price,
@@ -114,7 +116,7 @@ discounts, fees (delivery/platform/packing/handling), taxes, total. NO address, 
 - All commits must be signed so GitHub shows the "Verified" badge.
 
 ## Current status
-M1 and M2a are done: Zomato COMBINED invoice parser (`zomato-invoice-2.4.0`), sandbox, scorecard gate, `fsa-parse` CLI, snapshot format v1, and the database foundation (16 tables with RLS, triggers, private bucket, 289 pgTAP tests). Next is M2b (upload pipeline and encryption); start with `docs/M2-backlog.md`, which lists the open items and the M2a hand-offs.
+M1, M2a and M2b are done: Zomato COMBINED invoice parser (`zomato-invoice-2.4.0`), sandbox, scorecard gate, `fsa-parse` CLI, snapshot format v1, the database foundation (RLS, triggers, private bucket), and the upload pipeline (FastAPI app, JWT auth, consent, rate limits, envelope encryption, encrypted Storage, atomic idempotent `POST /v1/invoices`, threat model in `docs/security/threat-model.md`). Next is M2c (data rights and jobs); start with `docs/M2-backlog.md`, which lists the open items and the M2c hand-offs.
 
 ## First tasks for Claude Code
 1. Repo structure: monorepo with `api/` (FastAPI) now and the Expo app added in a later milestone (done: `api/` bootstrap).

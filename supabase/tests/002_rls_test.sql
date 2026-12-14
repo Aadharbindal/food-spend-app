@@ -13,7 +13,7 @@ create extension if not exists pgtap with schema extensions;
 -- dblink opens a real second session (as the seed's login role); rolled back with the rest.
 create extension if not exists dblink with schema extensions;
 
-select plan(152);
+select plan(154);
 
 -- Allows this (rolled-back) transaction to act as fsa_api. The migrations do not make the
 -- migration role a member, because nothing outside tests needs that.
@@ -100,7 +100,8 @@ insert into public.invoices (
 select
   (p || '0000000-0000-4000-8000-000000000002')::uuid, uid,
   (p || '0000000-0000-4000-8000-000000000001')::uuid, 'zomato', 'combined', 'ORDER-' || p,
-  uid::text || '/' || (p || '0000000-0000-4000-8000-000000000002'), repeat(p, 64), 'parsed',
+  uid::text || '/' || (p || '0000000-0000-4000-8000-000000000002') || '/20261214T093015123456Z',
+  repeat(p, 64), 'parsed',
   '2.4.0', 'test-fingerprint', 0.9, 'stored'
 from users_under_test;
 
@@ -336,7 +337,7 @@ select results_eq(
 -- B: order b...01, invoice b...02 (the order's source), item b...03.
 set local role fsa_api;
 
--- CHECK constraints (18 tests, 23514). A new invoice row defaults to `processing`.
+-- CHECK constraints (20 tests, 23514). A new invoice row defaults to `processing`.
 select throws_ok(sql, '23514', null, description)
 from (values
   (
@@ -353,21 +354,35 @@ from (values
     $$insert into public.invoices (id, user_id, sha256, status, snapshot_status, storage_path)
       values ('b0000000-0000-4000-8000-000000000010', '22222222-2222-4222-8222-222222222222',
         repeat('c', 64), 'parsed', 'stored',
-        '22222222-2222-4222-8222-222222222222/b0000000-0000-4000-8000-000000000011')$$,
+        '22222222-2222-4222-8222-222222222222/b0000000-0000-4000-8000-000000000011/20261214T093015123456Z')$$,
     'a PDF path naming another invoice id is refused'
   ),
   (
     $$insert into public.invoices (id, user_id, sha256, status, snapshot_status, storage_path)
       values ('b0000000-0000-4000-8000-000000000010', '22222222-2222-4222-8222-222222222222',
         repeat('c', 64), 'parsed', 'stored',
-        '11111111-1111-4111-8111-111111111111/b0000000-0000-4000-8000-000000000010')$$,
+        '11111111-1111-4111-8111-111111111111/b0000000-0000-4000-8000-000000000010/20261214T093015123456Z')$$,
     'a PDF path in another user''s prefix is refused'
+  ),
+  (
+    $$insert into public.invoices (id, user_id, sha256, status, snapshot_status, storage_path)
+      values ('b0000000-0000-4000-8000-000000000010', '22222222-2222-4222-8222-222222222222',
+        repeat('c', 64), 'parsed', 'stored',
+        '22222222-2222-4222-8222-222222222222/b0000000-0000-4000-8000-000000000010')$$,
+    'a PDF path without its attempt segment is refused'
+  ),
+  (
+    $$insert into public.invoices (id, user_id, sha256, status, snapshot_status, storage_path)
+      values ('b0000000-0000-4000-8000-000000000010', '22222222-2222-4222-8222-222222222222',
+        repeat('c', 64), 'parsed', 'stored',
+        '22222222-2222-4222-8222-222222222222/b0000000-0000-4000-8000-000000000010/../x')$$,
+    'a PDF path whose attempt segment is not a claim token is refused'
   ),
   (
     $$insert into public.invoices (id, user_id, sha256, status, error_code, storage_path)
       values ('b0000000-0000-4000-8000-000000000010', '22222222-2222-4222-8222-222222222222',
         repeat('c', 64), 'failed', 'pdf_unprocessable',
-        '22222222-2222-4222-8222-222222222222/b0000000-0000-4000-8000-000000000010')$$,
+        '22222222-2222-4222-8222-222222222222/b0000000-0000-4000-8000-000000000010/20261214T093015123456Z')$$,
     'a failed invoice with a PDF path is refused'
   ),
   (

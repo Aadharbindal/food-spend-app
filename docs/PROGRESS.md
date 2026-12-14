@@ -109,3 +109,29 @@ Branch `feat/m2a-data-foundation`. Quality gate (`bash scripts/check`) passes: f
 - No data is written yet: the upload pipeline and encryption are M2b, data rights and jobs are M2c.
 
 **Next:** M2b (upload pipeline). Open items and M2a hand-offs are in `docs/M2-backlog.md`.
+
+## 2026-12-13 - M2b complete (upload pipeline)
+Branch `feat/m2b-upload-pipeline`. Quality gate (`bash scripts/check`) passes: format, lint, pyright strict, OpenAPI freshness, database section (reset, 326 pgTAP tests in 6 files, no schema drift, migrations immutable), 1424 tests passed and 3 skipped (POSIX-only) with 0 warnings, scorecard gate, gitleaks (no leaks). Branch coverage per package: `app.parsers` 98.81% (floor 95%), `app.api` 98.61%, `app.db` 100%, `app.crypto` 100%, `app.storage` 100% (floor 90%). A full gate run takes about 10 minutes, most of it the sandboxed parses in the upload tests.
+
+**Delivered**
+- FastAPI app factory with settings that refuse to start half-configured, structured JSON logs with request IDs and a redaction filter, the error model, `/v1` routers behind the `X-App-Version` gate, and `api/openapi.json` checked for freshness. `/docs`, `/redoc` and `/openapi.json` are served only with `EXPOSE_API_DOCS=true` (local).
+- JWT verification against the Supabase JWKS (asymmetric algorithms only), tombstone check, `auth_failed` security events.
+- `POST /v1/consent` (HMAC-pseudonymised audit, 10 per hour) and the consent guard.
+- Rate limits through `take_rate_limit` on the request's autocommit connection (uploads 30 per hour, rejected ones count).
+- Envelope encryption (`app.crypto`): one DEK per user, wrapped by a master key with AAD `dek|user_id|master_key_id`; blobs `FSA1` + nonce + AES-256-GCM with AAD `pdf|invoice_id|user_id|dek_id` (PDF) or `snapshot|invoice_id|user_id|dek_id` (snapshot), domain-separated since the M2b final review; master-kid re-wrap path.
+- Encrypted invoice store (`app.storage`) on the private bucket; the bucket takes sealed bytes up to the 5 MiB cap plus the seal overhead.
+- Merchant upsert with the R21 2-user name rule, a 100-character and Unicode-category bound (in code and in the `merchant_name` domain) and a publish lock.
+- Ingest in one READ COMMITTED transaction (order merge, children, totals, sealed snapshot), fault-injected at every step.
+- `POST /v1/invoices`: streamed 5 MiB cap, `%PDF-` check, idempotent `(user, sha256)` claim with an `uploaded_at` claim token fencing stale re-claims, admission gate, async parse limiter, per-user in-flight cap of 2, a blob path per upload attempt (`{user_id}/{invoice_id}/{attempt}`, so no attempt can delete another's blob), and a recovery that never leaves a partial order; a blob no row names is left for M2c's orphan sweep.
+- Log-privacy test over a PII-laden synthetic upload; real samples uploaded end to end and read back through PostgREST with the owner's token.
+- Threat model: `docs/security/threat-model.md`.
+
+**Real samples (counts only):** 5 of 5 upload and read back equal to their goldens; scorecard item fields 70/70.
+
+**Known limitations** (details and owners in the threat model and `docs/M2-backlog.md`)
+- The master key and the service-role key live on the API host.
+- The P1 wrapped-name rule is a heuristic; the parser worker has no OS network sandbox.
+- No auth-failure rate limit (each bad token costs one insert); R21 name squatting is possible until M2c's owner-only clear command.
+- CI for the database section and the upload tests has not run yet (no push so far).
+
+**Next:** M2c (data rights and jobs). Open items and hand-offs are in `docs/M2-backlog.md`.
