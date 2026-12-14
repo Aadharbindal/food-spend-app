@@ -47,6 +47,11 @@ def upload(
     )
 
 
+def other_bytes(tag: str) -> bytes:
+    """`PARSED_PDF` with a trailing comment: still a PDF, but another SHA-256 (another row)."""
+    return PARSED_PDF + f"\n% {tag}\n".encode()
+
+
 def store_of(app: FastAPI) -> InvoiceStore:
     """The running app's invoice store (tests patch its methods to inject Storage faults)."""
     return app.state.invoice_store

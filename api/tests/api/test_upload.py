@@ -42,11 +42,13 @@ from tests.db_harness import (
 from tests.fake_clock import FakeClock, frozen_now
 from tests.fixtures.hostile.build import not_a_pdf, oversized, pages
 from tests.fixtures.synth.generate import build_simple_pdf
+from tests.order_support import count_for_user
 from tests.upload_support import (
     PARSED_PDF,
     UPLOAD_PATH,
     Uploader,
     fault_at,
+    other_bytes,
     postgrest,
     store_of,
     stored_blobs,
@@ -85,27 +87,6 @@ def invoices_of(stack: Stack, user: TestUser) -> list[dict[str, Any]]:
     return [row[0] for row in rows]
 
 
-def count_for_user(stack: Stack, table: str, user: TestUser) -> int:
-    [(count,)] = admin_rows(
-        stack,
-        f"select count(*) from public.{table} where user_id = %s",  # noqa: S608 - fixed names
-        (user.id,),
-    )
-    return count
-
-
-@pytest.fixture
-def parse_stub(
-    monkeypatch: pytest.MonkeyPatch,
-) -> Callable[[Callable[[bytes], ParseOutcome]], None]:
-    """`parse_stub(fn)`: the upload parses with `fn` instead of the sandbox (fault injection)."""
-
-    def install(fn: Callable[[bytes], ParseOutcome]) -> None:
-        monkeypatch.setattr(flow, "parse_pdf_sandboxed", fn)
-
-    return install
-
-
 @cache
 def parsed_outcome() -> ParseOutcome:
     """The real sandbox's outcome for `PARSED_PDF`, parsed once per session."""
@@ -117,11 +98,6 @@ def cached_parse(parse_stub: Callable[[Callable[[bytes], ParseOutcome]], None]) 
     """For tests whose subject is not the parse: every upload gets `PARSED_PDF`'s real outcome
     without spawning the sandbox again (the parse itself is tested on real parses)."""
     parse_stub(lambda _pdf: parsed_outcome())
-
-
-def other_bytes(tag: str) -> bytes:
-    """`PARSED_PDF` with a trailing comment: still a PDF, but another SHA-256 (another row)."""
-    return PARSED_PDF + f"\n% {tag}\n".encode()
 
 
 class CountingBody:

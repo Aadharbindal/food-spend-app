@@ -11,7 +11,8 @@ Steps, in order, each followed by its fault point (``FAULT_POINTS``, for fault-i
    invoice row and the profile's ``last_active_at``.
 4. ``children``: when this invoice becomes the source, replace the order's items and charges and
    take the order's date and merchant from it.
-5. ``totals``: when the children changed, recompute the order totals from them in SQL.
+5. ``totals``: when the children changed, recompute the order totals from them in SQL
+   (``app.db.order_children``, shared with the user's corrections).
 6. ``snapshot``: store the encrypted redacted snapshot, only if the outcome has one.
 
 The invoice row is written before the children and the snapshot because the database demands
@@ -22,6 +23,10 @@ Source ranking: ``combined`` over any other doc kind, then ``parsed`` over ``nee
 between equals the first stays. When this invoice and the source are both ``parsed`` but
 disagree on a field both print, this one is ``needs_review`` with ``conflicting_invoice`` and
 replaces nothing, whatever its rank.
+
+A corrected order (``orders.corrected_at`` set, M2c-1 spec 7.11) keeps its children as the user
+left them: a new invoice of it attaches to the order with its own status, but never becomes its
+source and is not checked for conflicts (the user, not the source invoice, is the authority).
 
 Concurrency: the profile lock (``FOR NO KEY UPDATE``, see ``app.db.profiles``) makes two
 ingests by one user run one after the other. It and the merchant row lock (taken only when a
@@ -37,18 +42,19 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Final, Literal, LiteralString
+from typing import Final, Literal, LiteralString, cast
 
 from app.crypto.envelope import InvoiceBlob, invoice_aad, seal
 from app.crypto.keys import UserKey
 from app.db.merchants import upsert_merchant
+from app.db.order_children import recompute_order_totals
 from app.db.pool import Conn
 from app.db.profiles import Tombstoned, lock_live_profile
 from app.parsers.document import SNAPSHOT_SCHEMA_VERSION, ExtractedDocument
 from app.parsers.models import ChargeKind, DocKind, ParsedInvoice, ReviewReason
 from app.parsers.pipeline import ParseOutcome
 from app.parsers.timeutil import IST, Precision
-from app.parsers.validation import UNCOUNTED_LINE_KINDS, compute_confidence, counted_item_total
+from app.parsers.validation import compute_confidence, counted_item_total
 
 __all__ = ["FAULT_POINTS", "PDF_RETENTION", "ClaimLost", "IngestResult", "Tombstoned", "ingest"]
 
@@ -102,6 +108,16 @@ class _Source:
 
 
 @dataclass(frozen=True)
+class _FoundOrder:
+    """The invoice's order, locked until commit: its current source (None for a new order, or
+    one without children), and whether the user corrected it."""
+
+    order_id: uuid.UUID
+    source: _Source | None
+    corrected: bool
+
+
+@dataclass(frozen=True)
 class _Placement:
     """Where the invoice goes: its order (if any) and its review reasons after the merge.
     ``adopt`` holds the order's key and the fields it takes from this invoice when the invoice
@@ -149,7 +165,7 @@ def ingest(
     fault("children")
 
     if adopt is not None:
-        _recompute_totals(conn, adopt)
+        recompute_order_totals(conn, cast(uuid.UUID, adopt["order_id"]), user_id)
     fault("totals")
 
     if outcome.snapshot is not None:
@@ -204,7 +220,8 @@ on conflict (user_id, platform, external_order_id) do nothing
 returning id
 """
 _LOCK_ORDER: LiteralString = """
-select id, ordered_at, ordered_at_precision, merchant_id, item_total, discount_total
+select id, ordered_at, ordered_at_precision, merchant_id, item_total, discount_total,
+  corrected_at is not null
 from public.orders
 where user_id = %(user_id)s and platform = %(platform)s
   and external_order_id = %(external_order_id)s
@@ -275,7 +292,10 @@ def _place(
     if facts is None:
         return _Placement(None, _with_reason(reasons, ReviewReason.MISSING_FIELD))
     params = _order_params(user_id, invoice, facts, merchant_id)
-    order_id, source = _find_or_create_order(conn, params)
+    order = _find_or_create_order(conn, params)
+    order_id, source = order.order_id, order.source
+    if order.corrected:  # the user's corrections stand: attach only (spec 7.11)
+        return _Placement(order_id, reasons)
     adopt = params | {"order_id": order_id}
     if source is None:
         return _Placement(order_id, reasons, adopt)
@@ -286,22 +306,20 @@ def _place(
     return _Placement(order_id, reasons, adopt if rank > source.rank else None)
 
 
-def _find_or_create_order(
-    conn: Conn, params: dict[str, object]
-) -> tuple[uuid.UUID, _Source | None]:
-    """The order's id, locked until commit, and its current source (None for a new order, or
-    one without children). Under READ COMMITTED a concurrent creator's insert makes ours wait
-    and then do nothing, and the select (a new statement, so a new snapshot) reads its row."""
+def _find_or_create_order(conn: Conn, params: dict[str, object]) -> _FoundOrder:
+    """The order, locked until commit. Under READ COMMITTED a concurrent creator's insert makes
+    ours wait and then do nothing, and the select (a new statement, so a new snapshot) reads
+    its row."""
     created = conn.execute(_CREATE_ORDER, params).fetchall()
     if created:
         [(order_id,)] = created
-        return order_id, None
-    [(order_id, ordered_at, precision, merchant_id, item_total, discount_total)] = conn.execute(
-        _LOCK_ORDER, params
+        return _FoundOrder(order_id, None, corrected=False)
+    [(order_id, ordered_at, precision, merchant_id, item_total, discount_total, corrected)] = (
+        conn.execute(_LOCK_ORDER, params)
     )
     sources = conn.execute(_SOURCE, {"user_id": params["user_id"], "order_id": order_id}).fetchall()
     if not sources:  # only an invoice with no items and no charges leaves an order like this
-        return order_id, None
+        return _FoundOrder(order_id, None, corrected)
     [(doc_kind, status)] = sources
     source = _Source(
         _rank(doc_kind, status),
@@ -311,7 +329,7 @@ def _find_or_create_order(
         item_total,
         discount_total,
     )
-    return order_id, source
+    return _FoundOrder(order_id, source, corrected)
 
 
 def _disagrees(
@@ -496,52 +514,6 @@ def _replace_children(
             ],
         )
     conn.execute(_TAKE_SOURCE_FIELDS, adopt)
-
-
-# --- 5. totals -----------------------------------------------------------------------------
-
-# One statement over the children. The buckets follow the parser's arithmetic check
-# (app.parsers.validation): items leave out UNCOUNTED_LINE_KINDS, and the grand total is the
-# items plus every charge (discounts are negative); fees are every charge that is neither a
-# discount nor a tax.
-_RECOMPUTE_TOTALS: LiteralString = """
-with items as (
-  select coalesce(sum(line_total) filter (
-    where line_kind <> all(%(uncounted)s::public.line_kind[])), 0) as item_total
-  from public.order_items
-  where order_id = %(order_id)s and user_id = %(user_id)s
-), charges as (
-  select
-    coalesce(sum(amount) filter (where kind = %(discount)s::public.charge_kind), 0) as discount,
-    coalesce(sum(amount) filter (where kind = %(tax)s::public.charge_kind), 0) as tax,
-    coalesce(sum(amount) filter (
-      where kind not in (%(discount)s::public.charge_kind, %(tax)s::public.charge_kind)), 0)
-      as fee
-  from public.order_charges
-  where order_id = %(order_id)s and user_id = %(user_id)s
-)
-update public.orders o set
-  item_total = items.item_total,
-  discount_total = charges.discount,
-  fee_total = charges.fee,
-  tax_total = charges.tax,
-  grand_total = items.item_total + charges.discount + charges.fee + charges.tax
-from items, charges
-where o.id = %(order_id)s and o.user_id = %(user_id)s
-"""
-
-
-def _recompute_totals(conn: Conn, adopt: dict[str, object]) -> None:
-    conn.execute(
-        _RECOMPUTE_TOTALS,
-        {
-            "order_id": adopt["order_id"],
-            "user_id": adopt["user_id"],
-            "uncounted": sorted(kind.value for kind in UNCOUNTED_LINE_KINDS),
-            "discount": ChargeKind.DISCOUNT.value,
-            "tax": ChargeKind.TAX.value,
-        },
-    )
 
 
 # --- 6. snapshot ---------------------------------------------------------------------------

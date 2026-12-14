@@ -34,6 +34,7 @@ BUCKETS: MappingProxyType[str, RateLimit] = MappingProxyType(
         "consent": RateLimit(10, timedelta(hours=1)),
         "feedback": RateLimit(30, timedelta(hours=1)),
         "pdf": RateLimit(60, timedelta(hours=1)),
+        "correction": RateLimit(60, timedelta(hours=1)),
     }
 )
 

@@ -70,6 +70,7 @@ def test_buckets() -> None:
         "consent": RateLimit(10, HOUR),
         "feedback": RateLimit(30, HOUR),
         "pdf": RateLimit(60, HOUR),
+        "correction": RateLimit(60, HOUR),
     } == BUCKETS
 
 

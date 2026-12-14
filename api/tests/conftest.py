@@ -18,7 +18,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
 from fastapi import FastAPI
@@ -47,6 +47,7 @@ from tests.upload_support import Uploader, stored_blobs
 from app.api.app import create_app
 from app.config import KEY_BYTES, Settings
 from app.db.pool import Conn, Pool, open_pool
+from app.parsers.models import Merchant
 from app.storage import open_invoice_store
 
 
@@ -117,6 +118,17 @@ def merchant_key(stack: Stack) -> Iterator[MerchantKey]:
             (gstins, fssais),
         )
         delete_merchants(stack, [row[0] for row in rows])
+
+
+@pytest.fixture
+def printed_merchant(merchant_key: MerchantKey) -> Callable[[], Merchant]:
+    """``printed_merchant()``: a merchant as printed, keyed on fresh identifiers."""
+
+    def make() -> Merchant:
+        gstin, fssai = merchant_key()
+        return Merchant(name_raw="Test Kitchen", gstin=gstin, fssai=fssai, city=None, state=None)
+
+    return make
 
 
 @pytest.fixture(scope="session")
