@@ -259,3 +259,26 @@ def seed_order(
             store.put(storage_path(user.id, invoice_id, claimed_at), seal(key.dek, pdf, aad))
     [order_id] = order_ids
     return SeededOrder(order_id, invoice_ids, key)
+
+
+def reseal_snapshot(
+    stack: Stack, user: TestUser, invoice_id: uuid.UUID, key: UserKey, plaintext: bytes
+) -> None:
+    """Replaces the invoice's stored snapshot with `plaintext`, sealed as ingest seals one."""
+    aad = invoice_aad(InvoiceBlob.SNAPSHOT, invoice_id, user.id, key.dek_id)
+    admin_rows(
+        stack,
+        "update public.invoice_snapshots set ciphertext = %s where invoice_id = %s"
+        " returning invoice_id",
+        (seal(key.dek, plaintext, aad), invoice_id),
+    )
+
+
+def snapshot_of_seed_order(name: str) -> bytes:
+    """The fixture's snapshot as if it printed the seeded order's ID (`seed_order_id`), so a
+    replay of it fits a seeded order."""
+    outcome = fixture_outcome(name)
+    assert outcome.invoice is not None and outcome.snapshot is not None
+    printed = outcome.invoice.external_order_id
+    assert len(printed) == len(seed_order_id())
+    return outcome.snapshot.to_json().replace(printed, seed_order_id()).encode()

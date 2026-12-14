@@ -17,6 +17,8 @@ from fastapi.testclient import TestClient
 from tests.api.support import assert_error, security_event_subjects
 from tests.db_harness import Stack, TestUser, admin_rows, auth_headers, connect_as_api
 from tests.order_support import (
+    COMBINED,
+    COMBINED_OTHER_TOTALS,
     MERCHANT_ONLY,
     SeededOrder,
     child_sums,
@@ -26,16 +28,19 @@ from tests.order_support import (
     order_row,
     order_totals,
     outcome_of,
+    reseal_snapshot,
     run_ingest,
     seed_merchant,
     seed_order,
     seed_order_id,
+    snapshot_of_seed_order,
 )
 from tests.upload_support import PARSED_PDF, Uploader, created, store_of, stored_blobs, upload
 
 from app.api import invoice_deletion
 from app.api import upload as upload_flow
 from app.config import Settings
+from app.db.order_children import source_rank
 from app.parsers.pipeline import ErrorCode, ParseOutcome
 from app.storage import storage_path
 
@@ -55,11 +60,12 @@ def delete_invoice(client: TestClient, user: TestUser, invoice_id: uuid.UUID) ->
 def seeded(
     stack: Stack, stack_settings: Settings, api_app: FastAPI, api_client: TestClient
 ) -> Callable[[TestUser], SeededOrder]:
-    """`seeded(user)`: the user's order of a combined (the source) and a merchant-only invoice."""
+    """`seeded(user, names=...)`: the user's order from those fixtures; by default a combined
+    invoice (the source) and a merchant-only one."""
     del api_client  # entered first: the store is opened by the app's lifespan
 
-    def make(user: TestUser) -> SeededOrder:
-        return seed_order(stack, stack_settings, store_of(api_app), user)
+    def make(user: TestUser, names: tuple[str, ...] = (COMBINED, MERCHANT_ONLY)) -> SeededOrder:
+        return seed_order(stack, stack_settings, store_of(api_app), user, names)
 
     return make
 
@@ -401,3 +407,128 @@ def test_seeded_pdf_paths_are_the_invoices_own(
     assert {path for (_, path, _) in rows} == set(stored_blobs(stack, user))
     assert all(path == storage_path(user.id, i, at) for (i, path, at) in rows)
     assert {i for (i, _, _) in rows} == set(order.invoice_ids)
+
+
+# --- fix round 1 -------------------------------------------------------------------------------
+
+
+def review_of(stack: Stack, invoice_id: uuid.UUID) -> tuple[str, list[str], float]:
+    [(status, reasons, confidence)] = admin_rows(
+        stack,
+        "select status::text, review_reasons::text[], confidence from public.invoices"
+        " where id = %s",
+        (invoice_id,),
+    )
+    return status, reasons, confidence
+
+
+def test_rebuild_from_a_flagged_invoice_clears_its_flag_and_rechecks_the_others(
+    stack: Stack, api_client: TestClient, uploader: Uploader, seeded: Callable[..., SeededOrder]
+) -> None:
+    """A is the combined source, B a combined invoice that disagrees with A (flagged), C a
+    merchant-only one that agrees with A. Deleting A rebuilds from B (the M2b ranking): B is
+    no longer flagged, C is flagged against B, and a later parsed upload is still checked."""
+    user = uploader()
+    order = seeded(user, (COMBINED, COMBINED_OTHER_TOTALS, MERCHANT_ONLY))
+    a, b, c = order.invoice_ids
+    # B's snapshot prints the seeded order's ID, so B can rebuild it.
+    reseal_snapshot(stack, user, b, order.key, snapshot_of_seed_order(COMBINED_OTHER_TOTALS))
+    assert review_of(stack, b)[:2] == ("needs_review", ["conflicting_invoice"])
+    assert review_of(stack, c)[:2] == ("parsed", [])
+
+    assert delete_invoice(api_client, user, a).status_code == 204
+
+    assert children_sources(stack, order.order_id) == {str(b)}
+    fresh = outcome_of(COMBINED_OTHER_TOTALS, seed_merchant(), seed_order_id()).invoice
+    assert fresh is not None
+    assert review_of(stack, b) == ("parsed", [], fresh.confidence)
+    status, reasons, confidence = review_of(stack, c)
+    assert (status, reasons) == ("needs_review", ["conflicting_invoice"])
+    assert confidence < fresh.confidence
+    later = invoice_row(stack, user)
+    outcome = outcome_of(COMBINED, seed_merchant(), seed_order_id())
+    with connect_as_api(stack) as conn:
+        result = run_ingest(conn, user, later, outcome, order.key)
+    assert result.review_reasons == ["conflicting_invoice"]
+    assert children_sources(stack, order.order_id) == {str(b)}
+
+
+def test_delete_last_invoice_of_an_order_without_children_deletes_the_order(
+    stack: Stack, api_client: TestClient, uploader: Uploader, seeded: Callable[..., SeededOrder]
+) -> None:
+    """Controller ruling (M1): an order whose last invoice goes is not left empty."""
+    user = uploader()
+    order = seeded(user, (MERCHANT_ONLY,))
+    [only] = order.invoice_ids
+    for table in ("order_items", "order_charges"):
+        admin_rows(
+            stack,
+            f"delete from public.{table} where order_id = %s returning id",  # noqa: S608
+            (order.order_id,),
+        )
+
+    r = delete_invoice(api_client, user, only)
+
+    assert r.status_code == 204
+    assert count_for_user(stack, "orders", user) == 0
+    assert stored_blobs(stack, user) == []
+    assert len(security_event_subjects(stack, INVOICE_DELETED_EVENT, r)) == 1
+    assert len(security_event_subjects(stack, ORDER_DELETED_EVENT, r)) == 1
+
+
+def test_a_candidate_of_another_order_is_skipped_for_the_next(
+    stack: Stack, api_client: TestClient, uploader: Uploader, seeded: Callable[..., SeededOrder]
+) -> None:
+    """The second combined invoice ranks first, but its snapshot and PDF print the combined
+    fixture's own order ID: it is skipped, and the merchant-only invoice rebuilds the order."""
+    user = uploader()
+    order = seeded(user, (COMBINED, COMBINED, MERCHANT_ONLY))
+    first, second, merchant_only = order.invoice_ids
+    assert source_rank("combined", "parsed") > source_rank("merchant_only", "parsed")
+
+    assert delete_invoice(api_client, user, first).status_code == 204
+
+    assert invoice_ids_of(stack, user) == {second, merchant_only}
+    assert_rebuilt_from(stack, order, merchant_only)
+
+
+def test_a_snapshot_of_another_order_falls_back_to_the_held_pdf(
+    stack: Stack, api_client: TestClient, uploader: Uploader, seeded: Callable[..., SeededOrder]
+) -> None:
+    user = uploader()
+    order = seeded(user)
+    combined, merchant_only = order.invoice_ids
+    other_order = outcome_of(COMBINED, None, "1234567890")
+    assert other_order.snapshot is not None
+    reseal_snapshot(stack, user, merchant_only, order.key, other_order.snapshot.to_json().encode())
+
+    assert delete_invoice(api_client, user, combined).status_code == 204
+
+    assert invoice_ids_of(stack, user) == {merchant_only}
+    assert_rebuilt_from(stack, order, merchant_only)
+
+
+@pytest.mark.parametrize(
+    "snapshot",
+    [
+        pytest.param(b"not a snapshot", id="unknown_format"),
+        pytest.param(b'{"schema_version": 1, "producer": null, "pages": []}', id="parse_fails"),
+    ],
+)
+def test_a_snapshot_that_fails_to_replay_is_500_and_changes_nothing(
+    stack: Stack,
+    api_client: TestClient,
+    uploader: Uploader,
+    seeded: Callable[..., SeededOrder],
+    snapshot: bytes,
+) -> None:
+    """A parser regression must never make a source delete drop the order (review M4)."""
+    user = uploader()
+    order = seeded(user)
+    combined, merchant_only = order.invoice_ids
+    reseal_snapshot(stack, user, merchant_only, order.key, snapshot)
+
+    assert_error(delete_invoice(api_client, user, combined), 500, "internal_error")
+
+    assert invoice_ids_of(stack, user) == set(order.invoice_ids)
+    assert children_sources(stack, order.order_id) == {str(combined)}

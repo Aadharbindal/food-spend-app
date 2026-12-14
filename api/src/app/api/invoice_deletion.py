@@ -6,18 +6,21 @@ Each attempt (at most ``MAX_ATTEMPTS``):
    invoice, 409 ``invoice_processing`` while an upload processes it.
 2. If the invoice is its order's source, choose the next source: the first rebuild candidate
    (``rebuild_candidates``, best first) that parses to an invoice of the order. A snapshot is
-   replayed through the parser; a held PDF is decrypted and parsed in the sandbox, under the
-   upload admission gate (full: 429 ``rate_limited``) and parse limiter. No pooled connection
-   is held while it parses.
+   replayed through the parser; when it has none, or it parses to another order, a held PDF
+   is decrypted and parsed in the sandbox, under the upload admission gate (full: 429
+   ``rate_limited``) and parse limiter. No pooled connection is held while it parses. The
+   order's other comparable invoices are parsed the same way, to be checked for conflicts
+   against the new source (``rebuild_order``); one that cannot be read keeps its flag.
 3. Apply in one transaction (``delete_invoice``), which re-checks under the locks that nothing
    changed since step 1. If an upload changed the order meanwhile (``OrderChanged``), the
    attempt is repeated once, and then the answer is 409 ``invoice_processing``.
 4. After the commit, the removed blobs are deleted, best effort (the orphan sweep keeps any).
 
-A candidate that cannot rebuild the order (its parse fails, it names another order, its blob is
-gone from Storage) is skipped; with none left the order is deleted with the invoice. A fault
-that may pass (a parse timeout, a Storage or database error, a key or blob that does not open)
-is a 500 and changes nothing: an order is never deleted because a rebuild failed by chance.
+A candidate that cannot rebuild the order (its PDF's parse fails, it names another order, its
+blob is gone from Storage) is skipped; with none left the order is deleted with the invoice. A
+fault that may pass or that points at a bug (a parse timeout, a Storage or database error, a key
+or blob that does not open, a stored snapshot that no longer replays) is a 500 and changes
+nothing: an order is never deleted because a rebuild failed by chance.
 
 Logs carry error classes and codes only: never the invoice's contents or its PDF.
 """
@@ -46,8 +49,17 @@ from app.db.item_deletion import (
     delete_invoice,
     plan_invoice_deletion,
 )
-from app.db.rebuild import Candidate, OrderState, fits_order, rebuild_candidates, replay_snapshot
+from app.db.rebuild import (
+    Candidate,
+    NextSource,
+    OrderState,
+    SnapshotReplayFailed,
+    fits_order,
+    rebuild_candidates,
+    replay_snapshot,
+)
 from app.identity import Caller, subject_hash
+from app.parsers.document import SnapshotFormatError
 from app.parsers.models import ParsedInvoice
 from app.parsers.pipeline import ErrorCode
 from app.parsers.sandbox import parse_pdf_sandboxed
@@ -61,8 +73,6 @@ logger = logging.getLogger(__name__)
 MAX_ATTEMPTS: Final = 2
 # Where ``inject_fault`` is called: after the next source is chosen, before the transaction.
 DELETION_FAULT_POINTS: Final = ("before_apply",)
-
-type _Source = tuple[uuid.UUID, ParsedInvoice]
 
 
 def inject_fault(point: str) -> None:
@@ -102,7 +112,7 @@ def _plan(
 def _apply(
     context: RequestContext,
     plan: InvoiceDeletionPlan,
-    source: _Source | None,
+    source: NextSource | None,
     user_id: uuid.UUID,
     subject: str,
 ) -> InvoiceDeletionResult:
@@ -126,9 +136,10 @@ def _apply(
 
 async def _next_source(
     context: RequestContext, user_id: uuid.UUID, plan: InvoiceDeletionPlan
-) -> _Source | None:
-    """The next source's id and the invoice it parses to, when the planned invoice is its
-    order's source; None when it is not, or when no other invoice can rebuild the order."""
+) -> NextSource | None:
+    """The rebuild when the planned invoice is its order's source: the first candidate that
+    parses to an invoice of the order, and the order's other comparable invoices that do, to
+    check against it. None when the invoice is not the source, or nothing can rebuild it."""
     state = plan.state
     if not plan.is_source or state is None:
         return None
@@ -136,10 +147,25 @@ async def _next_source(
     if found is None:
         return None
     candidates, key = found
+    # What each candidate parsed to, so no candidate is parsed twice.
+    parsed: dict[uuid.UUID, ParsedInvoice | None] = {}
+
+    async def fitting(candidate: Candidate) -> ParsedInvoice | None:
+        if candidate.invoice_id not in parsed:
+            parsed[candidate.invoice_id] = await _fitting(context, user_id, candidate, key, state)
+        return parsed[candidate.invoice_id]
+
     for candidate in candidates:
-        invoice = await _parsed(context, user_id, candidate, key)
-        if invoice is not None and fits_order(invoice, state):
-            return candidate.invoice_id, invoice
+        invoice = await fitting(candidate)
+        if invoice is None:
+            continue
+        peers: list[tuple[uuid.UUID, ParsedInvoice]] = []
+        for peer in candidates:
+            if peer is not candidate and peer.comparable:
+                peer_invoice = await fitting(peer)
+                if peer_invoice is not None:
+                    peers.append((peer.invoice_id, peer_invoice))
+        return NextSource(candidate.invoice_id, invoice, tuple(peers))
     return None
 
 
@@ -162,31 +188,43 @@ def _candidates_and_key(
     return candidates, key
 
 
-async def _parsed(
-    context: RequestContext, user_id: uuid.UUID, candidate: Candidate, key: UserKey
+async def _fitting(
+    context: RequestContext,
+    user_id: uuid.UUID,
+    candidate: Candidate,
+    key: UserKey,
+    state: OrderState,
 ) -> ParsedInvoice | None:
-    """The invoice the candidate parses to today, from its snapshot, else from its held PDF;
-    None when neither gives one."""
+    """The invoice of the order the candidate parses to today: from its snapshot, else from
+    its held PDF; None when neither gives one that fits the order (``fits_order``)."""
     if candidate.has_snapshot:
         invoice = await run_in_threadpool(_replayed, context, user_id, candidate, key)
-        if invoice is not None:
+        if invoice is not None and fits_order(invoice, state):
             return invoice
     if candidate.pdf_path is None:
         return None
     pdf = await run_in_threadpool(
         open_held_pdf, context.store, key, user_id, candidate.invoice_id, candidate.pdf_path
     )
-    return None if pdf is None else await _parse_pdf(context, pdf)
+    invoice = None if pdf is None else await _parse_pdf(context, pdf)
+    return invoice if invoice is not None and fits_order(invoice, state) else None
 
 
 def _replayed(
     context: RequestContext, user_id: uuid.UUID, candidate: Candidate, key: UserKey
 ) -> ParsedInvoice | None:
+    """The candidate's snapshot replayed; None when it has none (any more). A snapshot that
+    exists but does not replay is a 500 (review M4): a parser regression must never make the
+    order look unrebuildable and get it deleted."""
     try:
         with context.pool.connection() as conn:
             return replay_snapshot(conn, user_id, candidate.invoice_id, key)
     except DecryptError as error:
         raise cannot_open(type(error).__name__) from None
+    except (SnapshotFormatError, SnapshotReplayFailed) as error:
+        fields = {"error_type": type(error).__name__}
+        logger.error("invoice snapshot could not be replayed", extra={"fields": fields})
+        raise error_for(ApiErrorCode.INTERNAL_ERROR) from None
 
 
 async def _parse_pdf(context: RequestContext, pdf: bytes) -> ParsedInvoice | None:

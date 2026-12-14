@@ -41,13 +41,19 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Final, Literal, LiteralString
+from typing import Final, LiteralString
 
 from app.crypto.envelope import InvoiceBlob, invoice_aad, seal
 from app.crypto.keys import UserKey
+from app.db.conflicts import (
+    InvoiceStatus,
+    SourceFields,
+    conflict_checked,
+    review_confidence,
+    review_status,
+)
 from app.db.merchants import upsert_invoice_merchant
 from app.db.order_children import (
-    OrderFacts,
     SourceRank,
     delete_children,
     enum_value,
@@ -61,18 +67,15 @@ from app.db.order_children import (
 from app.db.pool import Conn
 from app.db.profiles import Tombstoned, lock_live_profile
 from app.parsers.document import SNAPSHOT_SCHEMA_VERSION, ExtractedDocument
-from app.parsers.models import ChargeKind, ParsedInvoice, ReviewReason
+from app.parsers.models import ParsedInvoice, ReviewReason
 from app.parsers.pipeline import ParseOutcome
-from app.parsers.timeutil import IST, Precision
-from app.parsers.validation import compute_confidence, counted_item_total
+from app.parsers.timeutil import Precision
 
 __all__ = ["FAULT_POINTS", "PDF_RETENTION", "ClaimLost", "IngestResult", "Tombstoned", "ingest"]
 
 FAULT_POINTS: Final = ("merchant", "order", "children", "totals", "snapshot")
 # How long the encrypted PDF is kept after upload (global constraints).
 PDF_RETENTION: Final = timedelta(days=30)
-
-type InvoiceStatus = Literal["parsed", "needs_review"]
 
 
 class ClaimLost(Exception):
@@ -98,11 +101,7 @@ class _Source:
     order fields the conflict check compares."""
 
     rank: SourceRank
-    ordered_at: datetime
-    ordered_at_precision: Precision
-    merchant_id: uuid.UUID | None
-    item_total: int
-    discount_total: int
+    fields: SourceFields
 
 
 @dataclass(frozen=True)
@@ -179,7 +178,7 @@ def ingest(
     fault("snapshot")
 
     return IngestResult(
-        status=_status(placement.review_reasons),
+        status=review_status(placement.review_reasons),
         review_reasons=[reason.value for reason in placement.review_reasons],
         order_id=placement.order_id,
     )
@@ -190,10 +189,6 @@ def _invoice_of(outcome: ParseOutcome) -> ParsedInvoice:
     if outcome.invoice is None:
         raise ValueError("a failed parse outcome cannot be ingested")
     return outcome.invoice
-
-
-def _status(reasons: list[ReviewReason]) -> InvoiceStatus:
-    return "needs_review" if reasons else "parsed"
 
 
 def _with_reason(reasons: list[ReviewReason], reason: ReviewReason) -> list[ReviewReason]:
@@ -254,10 +249,11 @@ def _place(
     adopt = _Adoption(order_id, params | {"order_id": order_id})
     if source is None:
         return _Placement(order_id, reasons, adopt)
-    rank = source_rank(invoice.doc_kind.value, _status(reasons))
-    both_parsed = rank[1] and source.rank[1]
-    if both_parsed and _disagrees(source, invoice, facts, merchant_id):
-        return _Placement(order_id, [ReviewReason.CONFLICTING_INVOICE])
+    parsed_source = source.fields if source.rank[1] else None
+    checked = conflict_checked(reasons, parsed_source, invoice, facts, merchant_id)
+    if checked != reasons:  # it disagrees with the source: it replaces nothing
+        return _Placement(order_id, checked)
+    rank = source_rank(invoice.doc_kind.value, review_status(reasons))
     return _Placement(order_id, reasons, adopt if rank > source.rank else None)
 
 
@@ -276,50 +272,9 @@ def _find_or_create_order(conn: Conn, params: dict[str, object]) -> _FoundOrder:
     if not sources:  # only an invoice with no items and no charges leaves an order like this
         return _FoundOrder(order_id, None, corrected)
     [(doc_kind, status)] = sources
-    source = _Source(
-        source_rank(doc_kind, status),
-        ordered_at,
-        Precision(precision),
-        merchant_id,
-        item_total,
-        discount_total,
-    )
+    fields = SourceFields(ordered_at, Precision(precision), merchant_id, item_total, discount_total)
+    source = _Source(source_rank(doc_kind, status), fields)
     return _FoundOrder(order_id, source, corrected)
-
-
-def _disagrees(
-    source: _Source, invoice: ParsedInvoice, facts: OrderFacts, merchant_id: uuid.UUID | None
-) -> bool:
-    """True if the invoice and the order's source differ on a field both print: the order
-    date, the merchant (its GSTIN, or FSSAI when unregistered, through its id) or the
-    merchant-table totals. A merchant with neither key has no id and cannot be compared, so it
-    never disagrees on its own (as ``take_source_fields`` keeps the known merchant)."""
-    both_keyed = source.merchant_id is not None and merchant_id is not None
-    return (
-        not _same_moment(
-            source.ordered_at,
-            source.ordered_at_precision,
-            facts.ordered_at,
-            facts.ordered_at_precision,
-        )
-        or (both_keyed and source.merchant_id != merchant_id)
-        or (source.item_total, source.discount_total) != _merchant_table_totals(invoice)
-    )
-
-
-def _same_moment(a: datetime, a_precision: Precision, b: datetime, b_precision: Precision) -> bool:
-    """Equal to the minute when both print a time; otherwise on the same IST date (a date-only
-    invoice is midnight IST, which says nothing about the time of day)."""
-    if a_precision is Precision.MINUTE and b_precision is Precision.MINUTE:
-        return a == b
-    return a.astimezone(IST).date() == b.astimezone(IST).date()
-
-
-def _merchant_table_totals(invoice: ParsedInvoice) -> tuple[int, int]:
-    """(item total, discount total): the amounts the parser takes from the merchant table alone
-    (a fee or its tax may come from either table), as the totals step stores them."""
-    discount = sum(c.amount for c in invoice.charges if c.kind is ChargeKind.DISCOUNT)
-    return counted_item_total(invoice.items), discount
 
 
 _RECORD_INVOICE: LiteralString = """
@@ -359,15 +314,14 @@ def _record_invoice(
     written (``ClaimLost`` otherwise)."""
     invoice = _invoice_of(outcome)
     reasons = placement.review_reasons
-    changed = reasons != invoice.review_reasons
     params = {
-        "status": _status(reasons),
+        "status": review_status(reasons),
         "platform": invoice.platform.value,
         "doc_kind": invoice.doc_kind.value,
         "external_order_id": invoice.external_order_id or None,
         "parser_version": invoice.parser_version,
         "layout_fingerprint": invoice.layout_fingerprint,
-        "confidence": compute_confidence(reasons) if changed else invoice.confidence,
+        "confidence": review_confidence(invoice, reasons),
         "review_reasons": [reason.value for reason in reasons],
         "snapshot_status": enum_value(outcome.snapshot_status),
         "order_id": placement.order_id,

@@ -19,6 +19,7 @@ from tests.order_support import (
     MERCHANT_ONLY,
     child_sums,
     children_sources,
+    invoice_row,
     order_row,
     order_totals,
     outcome_of,
@@ -30,12 +31,13 @@ from tests.upload_support import Uploader
 
 from app.config import Settings
 from app.db.corrections import OrderChanges, correct_order
-from app.db.errors import NotFound
-from app.db.item_deletion import delete_locked_order
+from app.db.errors import InvoiceProcessing, NotFound
+from app.db.item_deletion import delete_locked_order, plan_invoice_deletion
 from app.db.pool import Conn, read_committed_transaction
 from app.db.profiles import lock_live_profile
 from app.db.rebuild import (
     Candidate,
+    NextSource,
     OrderState,
     fits_order,
     read_order_state,
@@ -84,6 +86,8 @@ def test_candidates_rank_combined_then_parsed_then_earliest(
 
     assert [c.invoice_id for c in candidates] == [combined, combined_review, first_mo, second_mo]
     assert all(c.pdf_path is not None for c in candidates)
+    # Only the needs-review parse is out of the conflict check.
+    assert [c.comparable for c in candidates] == [True, False, True, True]
     # Excluding one leaves the others in the same order.
     without = rebuild_candidates(api_conn, user.id, state, combined, now())
     assert [c.invoice_id for c in without] == [combined_review, first_mo, second_mo]
@@ -109,7 +113,9 @@ def test_candidates_skip_invoices_with_neither_snapshot_nor_held_pdf(
         (merchant_only,),
     )
     [pdf_only] = rebuild_candidates(api_conn, user.id, state, combined, now())
-    assert pdf_only == Candidate(merchant_only, has_snapshot=False, pdf_path=pdf_only.pdf_path)
+    assert pdf_only == Candidate(
+        merchant_only, has_snapshot=False, pdf_path=pdf_only.pdf_path, comparable=True
+    )
     assert pdf_only.pdf_path is not None
 
     # The PDF's retention ended: nothing can rebuild the order any more.
@@ -170,7 +176,10 @@ def test_rebuild_order_clears_corrected_at_and_takes_every_field(
     with read_committed_transaction(api_conn):
         lock_live_profile(api_conn, user.id)
         rebuild_order(
-            api_conn, user_id=user.id, state=state, source_id=merchant_only, invoice=invoice
+            api_conn,
+            user_id=user.id,
+            state=state,
+            source=NextSource(merchant_only, invoice, peers=()),
         )
 
     order = order_row(stack, order_id)
@@ -199,7 +208,10 @@ def test_rebuild_order_refuses_an_invoice_of_another_order(
 
     with pytest.raises(ValueError), read_committed_transaction(api_conn):
         rebuild_order(
-            api_conn, user_id=user.id, state=state, source_id=merchant_only, invoice=other
+            api_conn,
+            user_id=user.id,
+            state=state,
+            source=NextSource(merchant_only, other, peers=()),
         )
 
 
@@ -221,3 +233,49 @@ def test_delete_locked_order_of_a_missing_order_is_not_found_and_records_nothing
         stack, "select id from public.security_events where request_id = %s", (request_id,)
     )
     assert events == []
+
+
+# --- fix round 1 -------------------------------------------------------------------------------
+
+
+def test_plan_refuses_an_invoice_being_processed(
+    stack: Stack, uploader: Uploader, api_conn: Conn
+) -> None:
+    user = uploader()
+    invoice_id = invoice_row(stack, user)
+
+    with pytest.raises(InvoiceProcessing):
+        plan_invoice_deletion(api_conn, user.id, invoice_id)
+    with pytest.raises(NotFound):
+        plan_invoice_deletion(api_conn, user.id, uuid.uuid4())
+
+
+def test_rebuild_from_a_source_without_merchant_clears_the_merchant(
+    stack: Stack,
+    stack_settings: Settings,
+    store: InvoiceStore,
+    uploader: Uploader,
+    api_conn: Conn,
+) -> None:
+    """A rebuild takes every field from its new source, a missing merchant too (ingest, by
+    contrast, keeps the known merchant)."""
+    user = uploader()
+    seeded = seed_order(stack, stack_settings, store, user)
+    _, merchant_only = seeded.invoice_ids
+    assert order_row(stack, seeded.order_id)["merchant_id"] is not None
+    replayed = replay_snapshot(api_conn, user.id, merchant_only, seeded.key)
+    assert replayed is not None
+    without_merchant = replayed.model_copy(update={"merchant": None})
+    state = state_of(api_conn, user, seeded.order_id)
+
+    with read_committed_transaction(api_conn):
+        lock_live_profile(api_conn, user.id)
+        rebuild_order(
+            api_conn,
+            user_id=user.id,
+            state=state,
+            source=NextSource(merchant_only, without_merchant, peers=()),
+        )
+
+    order = order_row(stack, seeded.order_id)
+    assert (order["merchant_id"], order["merchant_name_raw"]) == (None, None)

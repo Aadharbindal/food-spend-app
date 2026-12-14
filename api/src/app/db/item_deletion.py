@@ -30,9 +30,8 @@ from typing import Final, LiteralString
 from app.db.errors import InvoiceProcessing, NotFound
 from app.db.pool import Conn, read_committed_transaction, require_read_committed_transaction
 from app.db.profiles import lock_live_profile
-from app.db.rebuild import OrderState, read_order_state, rebuild_order
+from app.db.rebuild import NextSource, OrderState, read_order_state, rebuild_order
 from app.db.security_events import record_security_event
-from app.parsers.models import ParsedInvoice
 
 __all__ = [
     "INVOICE_DELETED_EVENT",
@@ -192,7 +191,7 @@ def delete_invoice(
     conn: Conn,
     *,
     plan: InvoiceDeletionPlan,
-    source: tuple[uuid.UUID, ParsedInvoice] | None,
+    source: NextSource | None,
     user_id: uuid.UUID,
     subject: str,
     request_id: str,
@@ -201,9 +200,9 @@ def delete_invoice(
 
     1. the profile lock, then the order's lock;
     2. the invoice and its order must be as planned (``OrderChanged`` otherwise);
-    3. the source invoice: the order is rebuilt from ``source`` (the next source's id and the
-       invoice it parsed to), then the invoice is deleted; with no ``source``, the order is
-       deleted with all of it;
+    3. the source invoice: the order is rebuilt from ``source`` (the next source and the
+       peers it is checked against, see ``rebuild_order``), then the invoice is deleted; with
+       no ``source``, the order is deleted with all of it;
     4. any other invoice is deleted, and its order too if it was the order's last invoice;
     5. ``invoice_deleted`` is recorded (and ``order_deleted`` when the order went).
 
@@ -225,10 +224,7 @@ def delete_invoice(
             )
         else:
             if state is not None and plan.is_source and source is not None:
-                source_id, invoice = source
-                rebuild_order(
-                    conn, user_id=user_id, state=state, source_id=source_id, invoice=invoice
-                )
+                rebuild_order(conn, user_id=user_id, state=state, source=source)
             paths = _delete_one(conn, user_id, plan.invoice_id)
         record_security_event(conn, INVOICE_DELETED_EVENT, request_id, subject)
     return InvoiceDeletionResult(paths, order_deleted)

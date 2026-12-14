@@ -30,6 +30,7 @@ from app.parsers.models import Merchant, ParsedInvoice, Platform
 __all__ = [
     "MAX_MERCHANT_NAME_CHARS",
     "MIN_REPORTING_USERS",
+    "find_invoice_merchant",
     "normalise_merchant_name",
     "upsert_invoice_merchant",
     "upsert_merchant",
@@ -126,6 +127,15 @@ def _key_of(merchant: Merchant) -> _MerchantKey | None:
     return None
 
 
+def _params(platform: Platform, merchant: Merchant) -> dict[str, object]:
+    return {
+        "platform": platform.value,
+        "gstin": merchant.gstin,
+        "fssai": merchant.fssai,
+        "state": state_from_gstin(merchant.gstin),
+    }
+
+
 def upsert_merchant(
     conn: Conn, platform: Platform, merchant: Merchant, user_id: uuid.UUID
 ) -> uuid.UUID | None:
@@ -148,12 +158,7 @@ def upsert_merchant(
     key = _key_of(merchant)
     if key is None:
         return None
-    params = {
-        "platform": platform.value,
-        "gstin": merchant.gstin,
-        "fssai": merchant.fssai,
-        "state": state_from_gstin(merchant.gstin),
-    }
+    params = _params(platform, merchant)
     conn.execute(sql.SQL(_INSERT).format(conflict_target=sql.SQL(key.conflict_target)), params)
     # Ours or a concurrent winner's. The unpacking raises ValueError if the row is missing,
     # which only a manual delete in between could cause.
@@ -174,6 +179,17 @@ def upsert_invoice_merchant(
     if invoice.merchant is None:
         return None
     return upsert_merchant(conn, invoice.platform, invoice.merchant, user_id)
+
+
+def find_invoice_merchant(conn: Conn, invoice: ParsedInvoice) -> uuid.UUID | None:
+    """The id of the merchant the invoice prints, read only (nothing is created or reported);
+    None when it prints none, has neither key, or its row is gone."""
+    key = None if invoice.merchant is None else _key_of(invoice.merchant)
+    if invoice.merchant is None or key is None:
+        return None
+    params = _params(invoice.platform, invoice.merchant)
+    row = conn.execute(sql.SQL(_SELECT).format(match=sql.SQL(key.match)), params).fetchone()
+    return None if row is None else row[0]
 
 
 def _report_name(
