@@ -8,6 +8,7 @@
   users) are deleted afterwards.
 - `uploader`: signed-in users who accepted the notice; their stored PDFs, and the merchants
   only their uploads name, are deleted afterwards.
+- `log_output`: everything the `app` loggers write, formatted and redacted as in production.
 - `api_client`: a `TestClient` for an app configured for the local stack, with master and HMAC
   keys generated for this session only (never written anywhere). The client runs the app's
   lifespan, so the app has its pool.
@@ -17,6 +18,8 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
+import logging
 import os
 from collections.abc import Callable, Iterator
 
@@ -45,6 +48,7 @@ from tests.fake_clock import FakeClock
 from tests.upload_support import Uploader, stored_blobs
 
 from app.api.app import create_app
+from app.api.logging import build_log_handler
 from app.config import KEY_BYTES, Settings
 from app.db.pool import Conn, Pool, open_pool
 from app.parsers.models import Merchant
@@ -187,3 +191,16 @@ def api_app(stack_settings: Settings, clock: FakeClock) -> FastAPI:
 def api_client(api_app: FastAPI) -> Iterator[TestClient]:
     with TestClient(api_app) as client:  # entering runs the lifespan, which opens the pool
         yield client
+
+
+@pytest.fixture
+def log_output() -> Iterator[io.StringIO]:
+    """Everything the ``app`` loggers write, formatted and redacted as in production."""
+    stream = io.StringIO()
+    handler = build_log_handler(stream)
+    logger = logging.getLogger("app")
+    logger.addHandler(handler)
+    try:
+        yield stream
+    finally:
+        logger.removeHandler(handler)

@@ -6,6 +6,8 @@ stored.
 
 from __future__ import annotations
 
+import io
+import json
 import os
 import secrets
 import uuid
@@ -30,6 +32,7 @@ from app.storage import (
     MAX_PDF_BYTES,
     InvoiceStore,
     StorageError,
+    delete_blobs_best_effort,
     open_invoice_store,
     storage_path,
 )
@@ -301,3 +304,36 @@ def test_the_app_lifespan_opens_a_working_store(
     path = new_path()
     app_store.put(path, b"FSA1")
     assert app_store.get(path) == b"FSA1"
+
+
+@pytest.mark.db
+def test_delete_blobs_best_effort_deletes_each_and_survives_a_failure(
+    store: InvoiceStore,
+    new_path: NewPath,
+    monkeypatch: pytest.MonkeyPatch,
+    log_output: io.StringIO,
+) -> None:
+    """A path Storage refuses to delete is logged (no path) and the others still go."""
+    first, refused, last = new_path(), new_path(), new_path()
+    for path in (first, refused, last):
+        store.put(path, _sealed())
+    working_delete = store.delete
+
+    def delete_refusing_one(path: str) -> None:
+        if path == refused:
+            raise StorageError("delete", 503, "SlowDown")
+        working_delete(path)
+
+    monkeypatch.setattr(store, "delete", delete_refusing_one)
+
+    delete_blobs_best_effort(store, [first, refused, last])
+
+    for gone in (first, last):
+        with pytest.raises(StorageError) as caught:
+            store.get(gone)
+        assert caught.value.code == "NoSuchKey"
+    assert store.get(refused)
+    [record] = [json.loads(line) for line in log_output.getvalue().splitlines()]
+    assert record["message"] == "invoice blob delete failed"
+    assert (record["operation"], record["status"], record["code"]) == ("delete", 503, "SlowDown")
+    assert refused not in log_output.getvalue()

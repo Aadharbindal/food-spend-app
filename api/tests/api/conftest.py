@@ -1,9 +1,7 @@
-"""Shared fixtures for the API tests: placeholder settings, an app, a log capture and the
-upload's parse stub."""
+"""Shared fixtures for the API tests: placeholder settings, an app and the upload's parse
+stub."""
 
-import io
-import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 
 import pytest
 from fastapi import FastAPI
@@ -11,7 +9,6 @@ from fastapi.testclient import TestClient
 
 from app.api import upload as flow
 from app.api.app import create_app
-from app.api.logging import build_log_handler
 from app.config import Settings
 from app.parsers.pipeline import ParseOutcome
 
@@ -30,19 +27,6 @@ def app(settings: Settings) -> FastAPI:
 @pytest.fixture
 def client(app: FastAPI) -> TestClient:
     return TestClient(app)
-
-
-@pytest.fixture
-def log_output() -> Iterator[io.StringIO]:
-    """Everything the ``app`` loggers write, formatted and redacted as in production."""
-    stream = io.StringIO()
-    handler = build_log_handler(stream)
-    logger = logging.getLogger("app")
-    logger.addHandler(handler)
-    try:
-        yield stream
-    finally:
-        logger.removeHandler(handler)
 
 
 @pytest.fixture

@@ -1372,6 +1372,124 @@
       }
     },
     "/v1/orders/{order_id}": {
+      "delete": {
+        "description": "Deletes one of the caller's orders with everything that belongs to it: its items and\ncharges, its invoices, their stored PDFs, feedback reports and correction history. Uploading\nthe same invoice again later makes a new order.",
+        "operationId": "delete_my_order_v1_orders__order_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The app's version, MAJOR.MINOR.PATCH.",
+            "in": "header",
+            "name": "x-app-version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The app's version, MAJOR.MINOR.PATCH.",
+              "title": "X-App-Version"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The order and everything that belonged to it are deleted."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid access token (`unauthorized`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The current privacy notice has not been accepted (`consent_required`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such resource for this user (`not_found`)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid (`validation_error`)."
+          },
+          "426": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The app is too old or sent no version (`app_update_required`)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests; see `Retry-After` (`rate_limited`)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unexpected error (`internal_error`)."
+          }
+        },
+        "security": [
+          {
+            "SupabaseAccessToken": []
+          }
+        ],
+        "summary": "Delete My Order",
+        "tags": [
+          "orders"
+        ]
+      },
       "patch": {
         "description": "Corrects fields of one of the caller's orders and answers the corrected order. Only the\nfields present change; a field equal to its stored value writes nothing. Every item or\ncharge ID must be one of this order's lines (`not_found` otherwise, and nothing changes).\nA value the stored data's rules refuse (a positive discount, totals below zero) is a\n`validation_error`, and nothing changes. The totals are recomputed from the lines.",
         "operationId": "correct_my_order_v1_orders__order_id__patch",

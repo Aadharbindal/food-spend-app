@@ -1,9 +1,13 @@
-"""``PATCH /v1/orders/{order_id}``: the user corrects one of their orders (M2c-1 spec 7.4; the
-writer is ``app.db.corrections``).
+"""The caller's orders.
 
-Only the fields present in the body change; every changed field writes one audit row. Rate
-bucket ``correction`` (60 per user per hour). Order contents are never logged or echoed in an
-error.
+- ``PATCH /v1/orders/{order_id}``: the user corrects one of their orders (M2c-1 spec 7.4; the
+  writer is ``app.db.corrections``). Only the fields present in the body change; every changed
+  field writes one audit row. Rate bucket ``correction`` (60 per user per hour).
+- ``DELETE /v1/orders/{order_id}``: the user deletes one of their orders with its invoices and
+  their PDFs (M2c-1 spec 7.7; the writer is ``app.db.item_deletion``). Rate bucket
+  ``item_delete`` (60 per user per hour); each deletion is an ``order_deleted`` security event.
+
+Order contents are never logged or echoed in an error.
 """
 
 from __future__ import annotations
@@ -11,6 +15,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from http import HTTPStatus
 from typing import Annotated, Self, TypeVar
 
 from fastapi import APIRouter, Depends, Request
@@ -28,10 +33,11 @@ from pydantic.json_schema import SkipJsonSchema
 
 from app.api.auth import current_caller
 from app.api.consent import require_consent
-from app.api.dependencies import enforce_rate_limit, get_conn, no_store
+from app.api.dependencies import enforce_rate_limit, get_conn, no_store, release_conn
 from app.api.errors import ApiErrorCode, error_for, error_responses
+from app.api.logging import request_id_var
 from app.api.models import PlainText
-from app.api.state import clock_of
+from app.api.state import clock_of, invoice_store_of, settings_of
 from app.db.corrections import (
     CHARGE_FIELDS,
     ITEM_FIELDS,
@@ -43,10 +49,12 @@ from app.db.corrections import (
     correct_order,
 )
 from app.db.errors import NotFound
+from app.db.item_deletion import delete_order
 from app.db.orders import read_order
 from app.db.pool import Conn
-from app.identity import Caller
+from app.identity import Caller, subject_hash
 from app.parsers.models import ChargeKind, LineKind
+from app.storage import delete_blobs_best_effort
 
 __all__ = ["MAX_LINES_PER_PATCH", "ChargePatch", "ItemPatch", "OrderOut", "OrderPatch", "router"]
 
@@ -229,3 +237,46 @@ def correct_my_order(
     if order is None:  # deleted between the correction's commit and this read
         raise error_for(ApiErrorCode.NOT_FOUND)
     return OrderOut.model_validate(order)
+
+
+@router.delete(
+    "/orders/{order_id}",
+    status_code=HTTPStatus.NO_CONTENT,
+    response_description="The order and everything that belonged to it are deleted.",
+    dependencies=[
+        Depends(enforce_rate_limit("item_delete")),
+        Depends(require_consent),
+        Depends(no_store),
+    ],
+    responses=error_responses(
+        ApiErrorCode.UNAUTHORIZED,
+        ApiErrorCode.CONSENT_REQUIRED,
+        ApiErrorCode.NOT_FOUND,
+        ApiErrorCode.RATE_LIMITED,
+    ),
+)
+def delete_my_order(
+    order_id: uuid.UUID,
+    request: Request,
+    caller: Annotated[Caller, Depends(current_caller)],
+    # The request's one connection, shared with the rate limit and the consent check.
+    conn: Annotated[Conn, Depends(get_conn)],
+) -> None:
+    """Deletes one of the caller's orders with everything that belongs to it: its items and
+    charges, its invoices, their stored PDFs, feedback reports and correction history. Uploading
+    the same invoice again later makes a new order."""
+    _, subject = subject_hash(settings_of(request), caller.email)
+    try:
+        paths = delete_order(
+            conn,
+            user_id=caller.user_id,
+            order_id=order_id,
+            subject=subject,
+            request_id=request_id_var.get(),
+        )
+    except NotFound:
+        raise error_for(ApiErrorCode.NOT_FOUND) from None
+    # Committed: the rows are gone. Storage is slow next to the database, so the pooled
+    # connection goes back before the blobs are deleted.
+    release_conn(request)
+    delete_blobs_best_effort(invoice_store_of(request), paths)

@@ -20,9 +20,10 @@ line or a repr: ``StorageError`` carries only the operation, the HTTP status and
 
 from __future__ import annotations
 
+import logging
 import re
 import uuid
-from collections.abc import Generator
+from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import cast
@@ -41,9 +42,12 @@ __all__ = [
     "NO_SUCH_KEY",
     "InvoiceStore",
     "StorageError",
+    "delete_blobs_best_effort",
     "open_invoice_store",
     "storage_path",
 ]
+
+logger = logging.getLogger(__name__)
 
 BUCKET = "invoices"
 # The largest object the bucket takes: a PDF at the cap (MAX_PDF_BYTES, re-exported from
@@ -177,3 +181,15 @@ def open_invoice_store(settings: Settings) -> Generator[InvoiceStore]:
     The app lifespan opens one per app, like the database pool."""
     with httpx.Client(timeout=SERVICE_HTTP_TIMEOUT) as http:
         yield InvoiceStore(str(settings.supabase_url), settings.supabase_service_role_key, http)
+
+
+def delete_blobs_best_effort(store: InvoiceStore, paths: Iterable[str]) -> None:
+    """Deletes the blob at each path, for a caller whose rows no longer name them (committed
+    already). A Storage failure is logged (operation, status and code only; never the path) and
+    the rest are still tried: a blob left behind is the orphan sweep's."""
+    for path in paths:
+        try:
+            store.delete(path)
+        except StorageError as error:
+            fields = {"operation": "delete", "status": error.status_code, "code": error.code}
+            logger.warning("invoice blob delete failed", extra={"fields": fields})

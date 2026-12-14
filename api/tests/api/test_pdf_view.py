@@ -19,11 +19,16 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-from tests.api.support import assert_error, backdate_pins, without_request_id
+from tests.api.support import (
+    assert_error,
+    backdate_pins,
+    security_event_subjects,
+    without_request_id,
+)
 from tests.db_harness import MakeUser, Stack, TestUser, admin_rows, auth_headers
 from tests.fake_clock import FakeClock, frozen_now
 from tests.fixtures.synth.generate import build_simple_pdf
-from tests.upload_support import PARSED_PDF, Uploader, store_of, upload
+from tests.upload_support import PARSED_PDF, Uploader, store_of, uploaded
 
 from app.api.app import create_app
 from app.config import Settings
@@ -47,13 +52,6 @@ def get_pdf(client: TestClient, user: TestUser, invoice_id: uuid.UUID | str) -> 
     return client.get(pdf_url(invoice_id), headers=auth_headers(user))
 
 
-def uploaded(client: TestClient, user: TestUser, pdf: bytes = PARSED_PDF) -> uuid.UUID:
-    """The id of the invoice that uploading `pdf` as `user` made (a new one)."""
-    response = upload(client, user, pdf)
-    assert response.status_code == 201
-    return uuid.UUID(response.json()["invoice_id"])
-
-
 def blob_path(stack: Stack, invoice_id: uuid.UUID) -> str:
     [(path,)] = admin_rows(
         stack, "select storage_path from public.invoices where id = %s", (invoice_id,)
@@ -68,15 +66,6 @@ def backdate_upload(stack: Stack, invoice_id: uuid.UUID, by: timedelta) -> None:
         "update public.invoices set uploaded_at = uploaded_at - %(by)s,"
         " pdf_expires_at = pdf_expires_at - %(by)s where id = %(id)s returning id",
         {"by": by, "id": invoice_id},
-    )
-
-
-def pdf_viewed_events(stack: Stack, request_ids: set[str]) -> list[tuple[str | None]]:
-    """The subject hashes of the `pdf_viewed` events written by these requests."""
-    return admin_rows(
-        stack,
-        "select subject_hash from public.security_events where event = %s and request_id = any(%s)",
-        (PDF_VIEWED_EVENT, list(request_ids)),
     )
 
 
@@ -97,7 +86,7 @@ def test_owner_gets_the_original_pdf(
     assert r.headers["content-type"] == "application/pdf"
     assert r.headers["cache-control"] == "no-store"
     assert r.headers["content-disposition"] == 'attachment; filename="invoice.pdf"'
-    [(subject_hash,)] = pdf_viewed_events(stack, {r.headers["X-Request-ID"]})
+    [subject_hash] = security_event_subjects(stack, PDF_VIEWED_EVENT, r)
     assert subject_hash is not None
 
 
@@ -176,7 +165,7 @@ def test_no_pdf_is_404(
     assert_error(r, 404, "not_found")
     assert without_request_id(r) == without_request_id(missing)
     assert "content-disposition" not in r.headers
-    assert pdf_viewed_events(stack, {r.headers["X-Request-ID"]}) == []
+    assert security_event_subjects(stack, PDF_VIEWED_EVENT, r) == []
 
 
 def test_held_pdf_with_missing_blob_is_404(
@@ -200,7 +189,7 @@ def test_held_pdf_with_missing_blob_is_404(
     logs = log_output.getvalue()
     assert "held invoice pdf missing from storage" in logs
     assert path not in logs
-    assert pdf_viewed_events(stack, {r.headers["X-Request-ID"]}) == []
+    assert security_event_subjects(stack, PDF_VIEWED_EVENT, r) == []
 
 
 def test_blob_that_fails_to_open_is_500(
@@ -226,7 +215,7 @@ def test_blob_that_fails_to_open_is_500(
     logs = log_output.getvalue()
     assert "DecryptError" in logs
     assert path not in logs
-    assert pdf_viewed_events(stack, {r.headers["X-Request-ID"]}) == []
+    assert security_event_subjects(stack, PDF_VIEWED_EVENT, r) == []
 
 
 def test_a_user_key_that_does_not_unwrap_is_500(
@@ -267,7 +256,7 @@ def test_a_held_pdf_without_a_user_key_is_500(
 
     assert_error(r, 500, "internal_error")
     assert "NoUserKey" in log_output.getvalue()
-    assert pdf_viewed_events(stack, {r.headers["X-Request-ID"]}) == []
+    assert security_event_subjects(stack, PDF_VIEWED_EVENT, r) == []
 
 
 def test_a_storage_failure_is_500(
@@ -291,7 +280,7 @@ def test_a_storage_failure_is_500(
     r = get_pdf(api_client, user, invoice_id)
 
     assert_error(r, 500, "internal_error")
-    assert pdf_viewed_events(stack, {r.headers["X-Request-ID"]}) == []
+    assert security_event_subjects(stack, PDF_VIEWED_EVENT, r) == []
 
 
 # --- guards --------------------------------------------------------------------------------
@@ -336,4 +325,4 @@ def test_pdf_rate_limited_after_60(
 
     assert_error(r, 429, "rate_limited")
     assert int(r.headers["Retry-After"]) > 0
-    assert pdf_viewed_events(stack, {r.headers["X-Request-ID"]}) == []
+    assert security_event_subjects(stack, PDF_VIEWED_EVENT, r) == []

@@ -88,7 +88,7 @@ from app.parsers.limits import PARSE_TIMEOUT_SECONDS
 from app.parsers.models import ReviewReason
 from app.parsers.pipeline import ErrorCode, ParseOutcome
 from app.parsers.sandbox import PDF_MAGIC, parse_pdf_sandboxed
-from app.storage import MAX_PDF_BYTES, InvoiceStore, StorageError, storage_path
+from app.storage import MAX_PDF_BYTES, delete_blobs_best_effort, storage_path
 
 if TYPE_CHECKING:
     from python_multipart.multipart import MultipartCallbacks
@@ -541,20 +541,10 @@ def _recover(context: RequestContext, claim: _Claim, error: BaseException) -> No
         logger.error("invoice recovery failed", extra={"fields": _error_fields(mark_error)})
         return
     if claim.blob.put_started and not named:
-        _delete_blob(context.store, claim.path)
+        delete_blobs_best_effort(context.store, [claim.path])
 
 
 def _names_blob(conn: Conn, claim: _Claim) -> bool:
     """True if the invoice row names this attempt's blob."""
     [(named,)] = conn.execute(_NAMES_BLOB, (claim.invoice_id, claim.user_id, claim.path))
     return bool(named)
-
-
-def _delete_blob(store: InvoiceStore, path: str) -> None:
-    """Deletes the blob if it exists; a Storage failure is logged (operation and status only)
-    and left to the orphan sweep."""
-    try:
-        store.delete(path)
-    except StorageError as error:
-        fields = {"operation": "delete", "status": error.status_code, "code": error.code}
-        logger.warning("invoice blob delete failed", extra={"fields": fields})

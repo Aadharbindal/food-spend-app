@@ -4,6 +4,7 @@ fault hook. The `uploader` fixture that uses them is in `tests/conftest.py`."""
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
 from typing import Any
 
@@ -45,6 +46,18 @@ def upload(
         files={"file": (FAKE_UPLOAD_FILE_NAME, pdf, content_type)},
         headers=auth_headers(user, request_id),
     )
+
+
+def created(client: TestClient, user: TestUser, pdf: bytes = PARSED_PDF) -> dict[str, Any]:
+    """The body of uploading `pdf` as `user`, which must make a new invoice (201)."""
+    response = upload(client, user, pdf)
+    assert response.status_code == 201
+    return response.json()
+
+
+def uploaded(client: TestClient, user: TestUser, pdf: bytes = PARSED_PDF) -> uuid.UUID:
+    """The id of the invoice that uploading `pdf` as `user` made (a new one)."""
+    return uuid.UUID(created(client, user, pdf)["invoice_id"])
 
 
 def other_bytes(tag: str) -> bytes:

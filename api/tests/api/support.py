@@ -34,3 +34,13 @@ def backdate_pins(stack: Stack, invoice_id: uuid.UUID, by: timedelta) -> None:
         " where invoice_id = %s and pinned_at is not null returning id",
         (by, invoice_id),
     )
+
+
+def security_event_subjects(stack: Stack, event: str, response: httpx.Response) -> list[str | None]:
+    """The subject hashes of the `event` rows the response's request wrote."""
+    rows = admin_rows(
+        stack,
+        "select subject_hash from public.security_events where event = %s and request_id = %s",
+        (event, response.headers["X-Request-ID"]),
+    )
+    return [subject for (subject,) in rows]
