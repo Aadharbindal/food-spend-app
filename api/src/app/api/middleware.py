@@ -17,7 +17,7 @@ from pathlib import Path
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.api.errors import ApiErrorCode, error_response
+from app.api.errors import ERROR_STATUS, ApiErrorCode, error_response
 from app.api.logging import request_id_var
 
 __all__ = ["REQUEST_ID_HEADER", "RequestContextMiddleware"]
@@ -80,7 +80,8 @@ class RequestContextMiddleware:
             )
             if response_started:  # too late for an error body; let the server drop the response
                 raise
-            response = error_response(ApiErrorCode.INTERNAL_ERROR, HTTPStatus.INTERNAL_SERVER_ERROR)
+            code = ApiErrorCode.INTERNAL_ERROR
+            response = error_response(code, ERROR_STATUS[code])
             await response(scope, receive, send_with_request_id)
         finally:
             # Path only: the query string can hold anything the client sent.

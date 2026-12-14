@@ -34,6 +34,8 @@ from app.storage import StorageError, open_invoice_store
 
 pytestmark = pytest.mark.db
 
+# The wire value, written out on purpose (not imported from the router): renaming the event
+# there must fail these tests, since stored security events and their readers use the name.
 PDF_VIEWED_EVENT = "pdf_viewed"
 
 
@@ -207,6 +209,7 @@ def test_blob_that_fails_to_open_is_500(
     api_client: TestClient,
     uploader: Uploader,
     clock: FakeClock,
+    log_output: io.StringIO,
 ) -> None:
     frozen_now(clock)
     user = uploader()
@@ -220,6 +223,9 @@ def test_blob_that_fails_to_open_is_500(
 
     assert_error(r, 500, "internal_error")
     assert b"%PDF" not in r.content
+    logs = log_output.getvalue()
+    assert "DecryptError" in logs
+    assert path not in logs
     assert pdf_viewed_events(stack, {r.headers["X-Request-ID"]}) == []
 
 

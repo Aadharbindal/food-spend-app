@@ -166,7 +166,7 @@ def _held_blob(store: InvoiceStore, path: str) -> bytes:
     except StorageError as error:
         if error.code != NO_SUCH_KEY:
             raise
-        fields = {"operation": "get", "status": error.status_code, "code": error.code}
+        fields = {"operation": "get", "status": error.status_code}
         logger.warning("held invoice pdf missing from storage", extra={"fields": fields})
         raise error_for(ApiErrorCode.NOT_FOUND) from None
 
