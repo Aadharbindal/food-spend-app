@@ -25,12 +25,13 @@ from psycopg import sql
 
 from app.db.pool import Conn, require_read_committed_transaction
 from app.parsers.gst import state_from_gstin
-from app.parsers.models import Merchant, Platform
+from app.parsers.models import Merchant, ParsedInvoice, Platform
 
 __all__ = [
     "MAX_MERCHANT_NAME_CHARS",
     "MIN_REPORTING_USERS",
     "normalise_merchant_name",
+    "upsert_invoice_merchant",
     "upsert_merchant",
 ]
 
@@ -163,6 +164,16 @@ def upsert_merchant(
     if name is not None:
         _report_name(conn, merchant_id, user_id, name, may_publish=not published)
     return merchant_id
+
+
+def upsert_invoice_merchant(
+    conn: Conn, invoice: ParsedInvoice, user_id: uuid.UUID
+) -> uuid.UUID | None:
+    """``upsert_merchant`` for the merchant the invoice prints; None when it prints none (the
+    ingest and the rebuild of an order from its next source both take their merchant here)."""
+    if invoice.merchant is None:
+        return None
+    return upsert_merchant(conn, invoice.platform, invoice.merchant, user_id)
 
 
 def _report_name(

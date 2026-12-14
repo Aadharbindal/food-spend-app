@@ -1243,6 +1243,136 @@
         ]
       }
     },
+    "/v1/invoices/{invoice_id}": {
+      "delete": {
+        "description": "Deletes one of the caller's invoices with its stored PDF and feedback reports. If the\norder's items came from it, they are rebuilt from the order's next invoice; when no other\ninvoice can rebuild them, the order is deleted too. An invoice still being processed is\n`invoice_processing`: try again shortly.",
+        "operationId": "delete_my_invoice_v1_invoices__invoice_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The app's version, MAJOR.MINOR.PATCH.",
+            "in": "header",
+            "name": "x-app-version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The app's version, MAJOR.MINOR.PATCH.",
+              "title": "X-App-Version"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The invoice is deleted; its order is rebuilt from its next invoice, or deleted when none can rebuild it."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid access token (`unauthorized`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The current privacy notice has not been accepted (`consent_required`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such resource for this user (`not_found`)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The invoice is being processed or changed meanwhile; try again (`invoice_processing`)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid (`validation_error`)."
+          },
+          "426": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The app is too old or sent no version (`app_update_required`)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests; see `Retry-After` (`rate_limited`)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unexpected error (`internal_error`)."
+          }
+        },
+        "security": [
+          {
+            "SupabaseAccessToken": []
+          }
+        ],
+        "summary": "Delete My Invoice",
+        "tags": [
+          "invoices"
+        ]
+      }
+    },
     "/v1/invoices/{invoice_id}/pdf": {
       "get": {
         "description": "The caller's original invoice PDF while it is kept: 30 days from the upload, or longer\nwhile a feedback report pins it. A missing, failed, expired or deleted PDF, and another\nuser's invoice, are all the same `not_found`.",

@@ -1,4 +1,6 @@
-"""``DELETE /v1/orders/{id}`` writes: the user deletes one of their orders (M2c-1 spec 7.7).
+"""The user deletes one of their orders or invoices (M2c-1 spec 7.7 and 7.8).
+
+``DELETE /v1/orders/{id}`` (``delete_order``):
 
 Deleting the order row removes everything that hangs off it by cascade: its items and charges,
 its invoices, their snapshots and feedback, and its correction audit. The children's source
@@ -9,21 +11,43 @@ and returned, and the caller deletes the blobs after commit (``delete_blobs_best
 blob left behind is the orphan sweep's.
 
 Deletion is not a block list: the same invoice uploaded again later makes a new order.
+
+``DELETE /v1/invoices/{id}`` (``plan_invoice_deletion``, then ``delete_invoice``): an invoice
+that is not its order's source (or has no order) is deleted with its snapshot. Deleting the
+source rebuilds the order from the next source (``app.db.rebuild.rebuild_order``), which the
+caller chose and parsed beforehand, outside any transaction; with none, the order goes too. The
+plan is read without locks, so ``delete_invoice`` re-checks it under the locks and raises
+``OrderChanged`` if an upload changed the order or the invoice meanwhile.
 """
 
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
+from datetime import datetime
 from typing import Final, LiteralString
 
-from app.db.errors import NotFound
+from app.db.errors import InvoiceProcessing, NotFound
 from app.db.pool import Conn, read_committed_transaction, require_read_committed_transaction
 from app.db.profiles import lock_live_profile
+from app.db.rebuild import OrderState, read_order_state, rebuild_order
 from app.db.security_events import record_security_event
+from app.parsers.models import ParsedInvoice
 
-__all__ = ["ORDER_DELETED_EVENT", "delete_locked_order", "delete_order"]
+__all__ = [
+    "INVOICE_DELETED_EVENT",
+    "ORDER_DELETED_EVENT",
+    "InvoiceDeletionPlan",
+    "InvoiceDeletionResult",
+    "OrderChanged",
+    "delete_invoice",
+    "delete_locked_order",
+    "delete_order",
+    "plan_invoice_deletion",
+]
 
 ORDER_DELETED_EVENT: Final = "order_deleted"
+INVOICE_DELETED_EVENT: Final = "invoice_deleted"
 
 # FOR NO KEY UPDATE, as ingest and the correction lock it: they wait for the delete, or it
 # waits for them.
@@ -39,6 +63,7 @@ order by storage_path
 """
 _DELETE_ORDER: LiteralString = """
 delete from public.orders where id = %(order_id)s and user_id = %(user_id)s
+returning id
 """
 
 
@@ -71,13 +96,167 @@ def delete_locked_order(
     """Deletes an order the caller has locked, in the caller's READ COMMITTED transaction (it
     never commits): collects the storage paths of its invoices' blobs, deletes the order (the
     rest goes by cascade) and records ``order_deleted`` with the caller's subject hash. Returns
-    those paths, for the caller to delete after its commit.
+    those paths, for the caller to delete after its commit. ``NotFound`` (and no event) if the
+    order is gone.
 
     The one way an order is deleted: ``delete_order``, and the invoice deletion when the order
     loses its last invoice that can rebuild it."""
     require_read_committed_transaction(conn, "delete_locked_order")
     params = {"order_id": order_id, "user_id": user_id}
     paths = [path for (path,) in conn.execute(_BLOB_PATHS, params)]
-    conn.execute(_DELETE_ORDER, params)
+    if not conn.execute(_DELETE_ORDER, params).fetchall():
+        raise NotFound
     record_security_event(conn, ORDER_DELETED_EVENT, request_id, subject)
     return paths
+
+
+# --- one invoice ---------------------------------------------------------------------------
+
+
+class OrderChanged(Exception):
+    """The order or the invoice changed between the plan and its apply (an upload added or
+    re-claimed an invoice, or the source moved): plan again."""
+
+    def __init__(self) -> None:
+        super().__init__("the order changed since the invoice deletion was planned")
+
+
+@dataclass(frozen=True)
+class InvoiceDeletionPlan:
+    """What deleting the invoice will do, read without locks. ``uploaded_at`` is the claim the
+    invoice was last uploaded under (pre-flight F6: a re-claim moves it); ``state`` is its
+    order's (None without an order); ``is_source`` says whether its order's children come
+    from it."""
+
+    invoice_id: uuid.UUID
+    uploaded_at: datetime
+    state: OrderState | None
+    is_source: bool
+
+
+@dataclass(frozen=True)
+class InvoiceDeletionResult:
+    """What the committed deletion removed: the blob paths to delete after the commit, and
+    whether the order went too."""
+
+    blob_paths: list[str]
+    order_deleted: bool
+
+
+_INVOICE: LiteralString = """
+select status::text, uploaded_at, order_id from public.invoices
+where id = %(invoice_id)s and user_id = %(user_id)s
+"""
+# Ingest takes the profile lock before it writes the row, so under that lock this only waits
+# for a mark_failed of an attempt that is already past its ingest.
+_LOCK_INVOICE: LiteralString = _INVOICE + "for update"
+_IS_SOURCE: LiteralString = """
+select exists (
+  select from public.order_items
+  where source_invoice_id = %(invoice_id)s and user_id = %(user_id)s
+) or exists (
+  select from public.order_charges
+  where source_invoice_id = %(invoice_id)s and user_id = %(user_id)s
+)
+"""
+_DELETE_INVOICE: LiteralString = """
+delete from public.invoices where id = %(invoice_id)s and user_id = %(user_id)s
+returning storage_path
+"""
+
+
+def _is_source(conn: Conn, user_id: uuid.UUID, invoice_id: uuid.UUID) -> bool:
+    [(is_source,)] = conn.execute(_IS_SOURCE, {"invoice_id": invoice_id, "user_id": user_id})
+    return bool(is_source)
+
+
+def plan_invoice_deletion(
+    conn: Conn, user_id: uuid.UUID, invoice_id: uuid.UUID
+) -> InvoiceDeletionPlan:
+    """Reads (without locks) what deleting the user's invoice involves. ``NotFound`` when the
+    user has no such invoice; ``InvoiceProcessing`` while an upload is processing it (deleting
+    under a live upload would race its ingest)."""
+    params = {"invoice_id": invoice_id, "user_id": user_id}
+    row = conn.execute(_INVOICE, params).fetchone()
+    if row is None:
+        raise NotFound
+    status, uploaded_at, order_id = row
+    if status == "processing":
+        raise InvoiceProcessing
+    state = None if order_id is None else read_order_state(conn, user_id, order_id)
+    is_source = _is_source(conn, user_id, invoice_id)
+    return InvoiceDeletionPlan(invoice_id, uploaded_at, state, is_source)
+
+
+def delete_invoice(
+    conn: Conn,
+    *,
+    plan: InvoiceDeletionPlan,
+    source: tuple[uuid.UUID, ParsedInvoice] | None,
+    user_id: uuid.UUID,
+    subject: str,
+    request_id: str,
+) -> InvoiceDeletionResult:
+    """Applies the plan in one READ COMMITTED transaction on ``conn`` (idle, autocommit):
+
+    1. the profile lock, then the order's lock;
+    2. the invoice and its order must be as planned (``OrderChanged`` otherwise);
+    3. the source invoice: the order is rebuilt from ``source`` (the next source's id and the
+       invoice it parsed to), then the invoice is deleted; with no ``source``, the order is
+       deleted with all of it;
+    4. any other invoice is deleted, and its order too if it was the order's last invoice;
+    5. ``invoice_deleted`` is recorded (and ``order_deleted`` when the order went).
+
+    Writes nothing when it raises (``Tombstoned``, ``NotFound``, ``OrderChanged``)."""
+    state = plan.state
+    with read_committed_transaction(conn):
+        lock_live_profile(conn, user_id)
+        if state is not None:
+            conn.execute(_LOCK_ORDER, {"order_id": state.order_id, "user_id": user_id})
+        _recheck(conn, plan, user_id)
+        order_deleted = state is not None and _order_goes(plan, state, rebuilt=source is not None)
+        if state is not None and order_deleted:
+            paths = delete_locked_order(
+                conn,
+                user_id=user_id,
+                order_id=state.order_id,
+                subject=subject,
+                request_id=request_id,
+            )
+        else:
+            if state is not None and plan.is_source and source is not None:
+                source_id, invoice = source
+                rebuild_order(
+                    conn, user_id=user_id, state=state, source_id=source_id, invoice=invoice
+                )
+            paths = _delete_one(conn, user_id, plan.invoice_id)
+        record_security_event(conn, INVOICE_DELETED_EVENT, request_id, subject)
+    return InvoiceDeletionResult(paths, order_deleted)
+
+
+def _order_goes(plan: InvoiceDeletionPlan, state: OrderState, *, rebuilt: bool) -> bool:
+    """True if the order goes with the invoice: it is the source and nothing can rebuild the
+    order, or it is the order's last invoice."""
+    return (plan.is_source and not rebuilt) or len(state.invoices) == 1
+
+
+def _recheck(conn: Conn, plan: InvoiceDeletionPlan, user_id: uuid.UUID) -> None:
+    """Under the locks: ``NotFound`` if the invoice is gone, ``OrderChanged`` if it is being
+    processed or was uploaded again (pre-flight F6), or its order's invoices or source moved."""
+    params = {"invoice_id": plan.invoice_id, "user_id": user_id}
+    row = conn.execute(_LOCK_INVOICE, params).fetchone()
+    if row is None:
+        raise NotFound
+    status, uploaded_at, _ = row
+    if status == "processing" or uploaded_at != plan.uploaded_at:
+        raise OrderChanged
+    state = None if plan.state is None else read_order_state(conn, user_id, plan.state.order_id)
+    if state != plan.state or _is_source(conn, user_id, plan.invoice_id) != plan.is_source:
+        raise OrderChanged
+
+
+def _delete_one(conn: Conn, user_id: uuid.UUID, invoice_id: uuid.UUID) -> list[str]:
+    """Deletes the invoice (its snapshot and feedback go by cascade); its blob path, if any."""
+    params = {"invoice_id": invoice_id, "user_id": user_id}
+    [(path,)] = conn.execute(_DELETE_INVOICE, params)
+    return [] if path is None else [path]

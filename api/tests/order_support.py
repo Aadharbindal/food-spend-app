@@ -2,7 +2,10 @@
 
 Outcomes come from the synthetic fixture PDFs through `parse_document`; a test swaps in its own
 order ID and merchant (`printed_merchant` in `tests/conftest.py`), so tests never share an order
-or a merchant. Used by the ingest, correction and order route tests.
+or a merchant. Used by the ingest, correction, rebuild and order and invoice route tests.
+
+`seed_order` makes an order the way real uploads leave it: each invoice ingested with the
+user's own key (so its snapshot opens) and its sealed fixture PDF in Storage at its path.
 """
 
 from __future__ import annotations
@@ -10,21 +13,24 @@ from __future__ import annotations
 import os
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import cache
 from pathlib import Path
 from typing import Any
 
-from tests.db_harness import Stack, TestUser, admin_rows
+from tests.db_harness import Stack, TestUser, admin_rows, connect_as_api
 
-from app.crypto.keys import UserKey
+from app.config import Settings
+from app.crypto.envelope import InvoiceBlob, invoice_aad, seal
+from app.crypto.keys import UserKey, get_or_create_user_key
 from app.db.ingest import IngestResult, ingest
 from app.db.pool import Conn
 from app.parsers.document import load_document
 from app.parsers.models import LineKind, Merchant, ParsedInvoice
 from app.parsers.pipeline import ErrorCode, ParseOutcome, parse_document
 from app.parsers.registry import default_registry
-from app.storage import storage_path
+from app.storage import InvoiceStore, storage_path
 
 SYNTH = Path(__file__).resolve().parent / "fixtures" / "synth"
 NOW = datetime(2026, 12, 13, 10, 30, tzinfo=UTC)
@@ -93,6 +99,9 @@ def run_ingest(
     outcome: ParseOutcome,
     key: UserKey,
     fault: Callable[[str], None] = lambda _: None,
+    *,
+    claimed_at: datetime = CLAIMED_AT,
+    now: datetime = NOW,
 ) -> IngestResult:
     """One ingest in a READ COMMITTED transaction of its own, committed unless it raises."""
     with conn.transaction():
@@ -102,9 +111,9 @@ def run_ingest(
             invoice_id=invoice_id,
             outcome=outcome,
             key=key,
-            storage_path=storage_path(user.id, invoice_id, CLAIMED_AT),
-            now=NOW,
-            claimed_at=CLAIMED_AT,
+            storage_path=storage_path(user.id, invoice_id, claimed_at),
+            now=now,
+            claimed_at=claimed_at,
             fault=fault,
         )
 
@@ -192,3 +201,61 @@ def child_sums(stack: Stack, order_id: uuid.UUID | None) -> dict[str, int]:
         "tax_total": tax_total,
         "grand_total": item_total + discount_total + fee_total + tax_total,
     }
+
+
+def seed_merchant() -> Merchant:
+    """The merchant the `MERCHANT_ONLY` fixture prints (so its snapshot and PDF parse to it)."""
+    invoice = fixture_outcome(MERCHANT_ONLY).invoice
+    assert invoice is not None and invoice.merchant is not None
+    return invoice.merchant
+
+
+def seed_order_id() -> str:
+    """The order ID the `MERCHANT_ONLY` fixture prints: a seeded order uses it for every
+    invoice, so that invoice's snapshot and PDF both parse to an invoice of the order."""
+    invoice = fixture_outcome(MERCHANT_ONLY).invoice
+    assert invoice is not None
+    return invoice.external_order_id
+
+
+@dataclass(frozen=True)
+class SeededOrder:
+    order_id: uuid.UUID
+    # In the order of the `names` given to `seed_order`.
+    invoice_ids: list[uuid.UUID]
+    # The user's stored key: it opens the snapshots and PDFs.
+    key: UserKey
+
+
+def seed_order(
+    stack: Stack,
+    settings: Settings,
+    store: InvoiceStore,
+    user: TestUser,
+    names: tuple[str, ...] = (COMBINED, MERCHANT_ONLY),
+) -> SeededOrder:
+    """One order of `user` from the fixtures `names`, ingested in that order (each as its own
+    upload a minute after the previous one, all recently), with each fixture's PDF sealed under
+    the user's key at its invoice's path. Every invoice takes the order ID and merchant the
+    `MERCHANT_ONLY` fixture prints (`seed_order_id`, `seed_merchant`), so they never conflict.
+    The user's Storage blobs and merchants are cleaned up by the `uploader` fixture."""
+    start = datetime.now(UTC) - timedelta(minutes=len(names) + 1)
+    invoice_ids: list[uuid.UUID] = []
+    order_ids: set[uuid.UUID] = set()
+    with connect_as_api(stack) as conn:
+        key = get_or_create_user_key(conn, settings, user.id)
+        for position, name in enumerate(names):
+            claimed_at = start + timedelta(minutes=position)
+            invoice_id = invoice_row(stack, user, claimed_at=claimed_at)
+            outcome = outcome_of(name, seed_merchant(), seed_order_id())
+            result = run_ingest(
+                conn, user, invoice_id, outcome, key, claimed_at=claimed_at, now=claimed_at
+            )
+            assert result.order_id is not None
+            order_ids.add(result.order_id)
+            invoice_ids.append(invoice_id)
+            pdf = (SYNTH / f"{name}.pdf").read_bytes()
+            aad = invoice_aad(InvoiceBlob.PDF, invoice_id, user.id, key.dek_id)
+            store.put(storage_path(user.id, invoice_id, claimed_at), seal(key.dek, pdf, aad))
+    [order_id] = order_ids
+    return SeededOrder(order_id, invoice_ids, key)

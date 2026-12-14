@@ -5,6 +5,9 @@
 - ``GET /v1/invoices/{invoice_id}/pdf``: the original PDF while it is held (M2c-1 spec 7.6).
   Rate bucket ``pdf`` (60 per user per hour); each view is a ``pdf_viewed`` security event.
   The bytes go into the response only: never into a model, a log line or an error.
+- ``DELETE /v1/invoices/{invoice_id}``: the user deletes one invoice (M2c-1 spec 7.8; the flow is
+  in ``app.api.invoice_deletion``). Rate bucket ``item_delete`` (60 per user per hour); each
+  deletion is an ``invoice_deleted`` security event.
 """
 
 from __future__ import annotations
@@ -19,18 +22,19 @@ from fastapi.concurrency import run_in_threadpool
 
 from app.api.auth import current_caller
 from app.api.consent import require_consent
-from app.api.dependencies import enforce_rate_limit, get_conn, release_conn
-from app.api.errors import ApiError, ApiErrorCode, error_for, error_responses
+from app.api.dependencies import enforce_rate_limit, get_conn, no_store, release_conn
+from app.api.errors import ApiErrorCode, error_for, error_responses
+from app.api.held_pdf import cannot_open, open_held_pdf
+from app.api.invoice_deletion import delete_invoice_flow
 from app.api.logging import request_id_var
 from app.api.state import RequestContext, clock_of, invoice_store_of, pool_of, settings_of
 from app.api.upload import InvoiceOut, read_pdf_upload, upload_pdf
-from app.crypto.envelope import DecryptError, InvoiceBlob, invoice_aad, open_sealed
+from app.crypto.envelope import DecryptError
 from app.crypto.keys import get_user_key
 from app.db.pdfs import held_pdf_path
 from app.db.pool import Conn
 from app.db.security_events import record_security_event
 from app.identity import Caller, subject_hash
-from app.storage import NO_SUCH_KEY, InvoiceStore, StorageError
 
 __all__ = ["PDF_VIEWED_EVENT", "router"]
 
@@ -140,15 +144,13 @@ def get_invoice_pdf(
         raise error_for(ApiErrorCode.NOT_FOUND)
     try:
         key = get_user_key(conn, settings, caller.user_id)
-        # Storage is slow next to the database: the pooled connection goes back first.
-        release_conn(request)
-        if key is None:  # a held PDF is sealed under the user's key: nothing can open it
-            raise _cannot_open("NoUserKey")
-        sealed = _held_blob(invoice_store_of(request), path)
-        aad = invoice_aad(InvoiceBlob.PDF, invoice_id, caller.user_id, key.dek_id)
-        pdf = open_sealed(key.dek, sealed, aad)
-    except DecryptError as error:  # the key does not unwrap, or the blob does not open
-        raise _cannot_open(type(error).__name__) from None
+    except DecryptError as error:  # the stored key does not unwrap
+        raise cannot_open(type(error).__name__) from None
+    # Storage is slow next to the database: the pooled connection goes back first.
+    release_conn(request)
+    pdf = open_held_pdf(invoice_store_of(request), key, caller.user_id, invoice_id, path)
+    if pdf is None:  # the row says it is held, but the blob is gone: the same 404
+        raise error_for(ApiErrorCode.NOT_FOUND)
     _, subject = subject_hash(settings, caller.email)
     record_security_event(pool_of(request), PDF_VIEWED_EVENT, request_id_var.get(), subject)
     return Response(
@@ -158,21 +160,34 @@ def get_invoice_pdf(
     )
 
 
-def _held_blob(store: InvoiceStore, path: str) -> bytes:
-    """The sealed PDF at ``path``. The row says it is held, but a blob gone from Storage is the
-    same 404 as no PDF (logged with the operation and status only)."""
-    try:
-        return store.get(path)
-    except StorageError as error:
-        if error.code != NO_SUCH_KEY:
-            raise
-        fields = {"operation": "get", "status": error.status_code}
-        logger.warning("held invoice pdf missing from storage", extra={"fields": fields})
-        raise error_for(ApiErrorCode.NOT_FOUND) from None
-
-
-def _cannot_open(error_type: str) -> ApiError:
-    """500 for a held PDF that does not open (wrong or missing key, corrupted blob); only the
-    error class is logged."""
-    logger.error("invoice pdf could not be opened", extra={"fields": {"error_type": error_type}})
-    return error_for(ApiErrorCode.INTERNAL_ERROR)
+@router.delete(
+    "/invoices/{invoice_id}",
+    status_code=HTTPStatus.NO_CONTENT,
+    response_description="The invoice is deleted; its order is rebuilt from its next invoice, "
+    "or deleted when none can rebuild it.",
+    dependencies=[
+        Depends(enforce_rate_limit("item_delete")),
+        Depends(require_consent),
+        Depends(no_store),
+    ],
+    responses=error_responses(
+        ApiErrorCode.UNAUTHORIZED,
+        ApiErrorCode.CONSENT_REQUIRED,
+        ApiErrorCode.NOT_FOUND,
+        ApiErrorCode.INVOICE_PROCESSING,
+        ApiErrorCode.RATE_LIMITED,
+    ),
+)
+async def delete_my_invoice(
+    invoice_id: uuid.UUID,
+    request: Request,
+    caller: Annotated[Caller, Depends(current_caller)],
+) -> None:
+    """Deletes one of the caller's invoices with its stored PDF and feedback reports. If the
+    order's items came from it, they are rebuilt from the order's next invoice; when no other
+    invoice can rebuild them, the order is deleted too. An invoice still being processed is
+    `invoice_processing`: try again shortly."""
+    # The guards above were the only users of the request's connection: the flow takes short
+    # connections of its own, and none while it parses (see app.api.invoice_deletion).
+    await run_in_threadpool(release_conn, request)
+    await delete_invoice_flow(RequestContext.of(request), caller, invoice_id)

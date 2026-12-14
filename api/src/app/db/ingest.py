@@ -41,17 +41,27 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from enum import StrEnum
 from typing import Final, Literal, LiteralString
 
 from app.crypto.envelope import InvoiceBlob, invoice_aad, seal
 from app.crypto.keys import UserKey
-from app.db.merchants import upsert_merchant
-from app.db.order_children import recompute_order_totals
+from app.db.merchants import upsert_invoice_merchant
+from app.db.order_children import (
+    OrderFacts,
+    SourceRank,
+    delete_children,
+    enum_value,
+    order_facts,
+    order_fields,
+    recompute_order_totals,
+    source_rank,
+    take_source_fields,
+    write_children,
+)
 from app.db.pool import Conn
 from app.db.profiles import Tombstoned, lock_live_profile
 from app.parsers.document import SNAPSHOT_SCHEMA_VERSION, ExtractedDocument
-from app.parsers.models import ChargeKind, DocKind, ParsedInvoice, ReviewReason
+from app.parsers.models import ChargeKind, ParsedInvoice, ReviewReason
 from app.parsers.pipeline import ParseOutcome
 from app.parsers.timeutil import IST, Precision
 from app.parsers.validation import compute_confidence, counted_item_total
@@ -63,8 +73,6 @@ FAULT_POINTS: Final = ("merchant", "order", "children", "totals", "snapshot")
 PDF_RETENTION: Final = timedelta(days=30)
 
 type InvoiceStatus = Literal["parsed", "needs_review"]
-# (doc kind is combined, status is parsed): tuples compare element by element.
-type _Rank = tuple[bool, bool]
 
 
 class ClaimLost(Exception):
@@ -85,21 +93,11 @@ class IngestResult:
 
 
 @dataclass(frozen=True)
-class _OrderFacts:
-    """The invoice fields an order cannot exist without, all present."""
-
-    external_order_id: str
-    ordered_at: datetime
-    ordered_at_precision: Precision
-    grand_total: int
-
-
-@dataclass(frozen=True)
 class _Source:
     """An existing order as its current source invoice left it: the source's rank, and the
     order fields the conflict check compares."""
 
-    rank: _Rank
+    rank: SourceRank
     ordered_at: datetime
     ordered_at_precision: Precision
     merchant_id: uuid.UUID | None
@@ -118,14 +116,22 @@ class _FoundOrder:
 
 
 @dataclass(frozen=True)
+class _Adoption:
+    """The invoice becomes its order's source: the order, and what ``take_source_fields``
+    sets on it (``order_fields`` with the ``order_id``)."""
+
+    order_id: uuid.UUID
+    fields: dict[str, object]
+
+
+@dataclass(frozen=True)
 class _Placement:
     """Where the invoice goes: its order (if any) and its review reasons after the merge.
-    ``adopt`` holds the order's key and the fields it takes from this invoice when the invoice
-    becomes its source (see ``_order_params``); it is None otherwise."""
+    ``adopt`` is set when the invoice becomes the order's source; it is None otherwise."""
 
     order_id: uuid.UUID | None
     review_reasons: list[ReviewReason]
-    adopt: dict[str, object] | None = None
+    adopt: _Adoption | None = None
 
 
 def ingest(
@@ -152,7 +158,7 @@ def ingest(
     invoice = _invoice_of(outcome)
     lock_live_profile(conn, user_id)
 
-    merchant_id = _upsert_merchant(conn, invoice, user_id)
+    merchant_id = upsert_invoice_merchant(conn, invoice, user_id)
     fault("merchant")
 
     placement = _place(conn, user_id, invoice, merchant_id)
@@ -161,12 +167,11 @@ def ingest(
 
     adopt = placement.adopt
     if adopt is not None:
-        _replace_children(conn, adopt, invoice_id, invoice)
+        _adopt_children(conn, adopt, user_id, invoice_id, invoice)
     fault("children")
 
-    # An adopting invoice always has its order; the second test only narrows the type.
-    if adopt is not None and placement.order_id is not None:
-        recompute_order_totals(conn, placement.order_id, user_id)
+    if adopt is not None:
+        recompute_order_totals(conn, adopt.order_id, user_id)
     fault("totals")
 
     if outcome.snapshot is not None:
@@ -193,15 +198,6 @@ def _status(reasons: list[ReviewReason]) -> InvoiceStatus:
 
 def _with_reason(reasons: list[ReviewReason], reason: ReviewReason) -> list[ReviewReason]:
     return reasons if reason in reasons else [*reasons, reason]
-
-
-# --- 2. merchant ---------------------------------------------------------------------------
-
-
-def _upsert_merchant(conn: Conn, invoice: ParsedInvoice, user_id: uuid.UUID) -> uuid.UUID | None:
-    if invoice.merchant is None:
-        return None
-    return upsert_merchant(conn, invoice.platform, invoice.merchant, user_id)
 
 
 # --- 3. order and placement ----------------------------------------------------------------
@@ -242,65 +238,23 @@ where user_id = %(user_id)s and id = (
 """
 
 
-def _order_facts(invoice: ParsedInvoice) -> _OrderFacts | None:
-    """The fields an order needs, or None if any is missing."""
-    if (
-        invoice.external_order_id == ""
-        or invoice.ordered_at is None
-        or invoice.ordered_at_precision is None
-        or invoice.grand_total is None
-    ):
-        return None
-    return _OrderFacts(
-        invoice.external_order_id,
-        invoice.ordered_at,
-        invoice.ordered_at_precision,
-        invoice.grand_total,
-    )
-
-
-def _rank(doc_kind: str, status: str) -> _Rank:
-    return (doc_kind == DocKind.COMBINED.value, status == "parsed")
-
-
-def _order_params(
-    user_id: uuid.UUID,
-    invoice: ParsedInvoice,
-    facts: _OrderFacts,
-    merchant_id: uuid.UUID | None,
-) -> dict[str, object]:
-    """The order's key, and the fields it takes from its source invoice."""
-    completeness = "complete" if invoice.doc_kind is DocKind.COMBINED else "merchant_only"
-    return {
-        "user_id": user_id,
-        "platform": invoice.platform.value,
-        "external_order_id": facts.external_order_id,
-        "currency": invoice.currency,
-        "merchant_id": merchant_id,
-        "merchant_name_raw": None if invoice.merchant is None else invoice.merchant.name_raw,
-        "ordered_at": facts.ordered_at,
-        "ordered_at_precision": facts.ordered_at_precision.value,
-        "completeness": completeness,
-    }
-
-
 def _place(
     conn: Conn, user_id: uuid.UUID, invoice: ParsedInvoice, merchant_id: uuid.UUID | None
 ) -> _Placement:
     """Finds or creates the invoice's order and decides the invoice's part in it."""
     reasons = list(invoice.review_reasons)
-    facts = _order_facts(invoice)
+    facts = order_facts(invoice)
     if facts is None:
         return _Placement(None, _with_reason(reasons, ReviewReason.MISSING_FIELD))
-    params = _order_params(user_id, invoice, facts, merchant_id)
+    params = order_fields(user_id, invoice, facts, merchant_id)
     order = _find_or_create_order(conn, params)
     order_id, source = order.order_id, order.source
     if order.corrected:  # the user's corrections stand: attach only (spec 7.11)
         return _Placement(order_id, reasons)
-    adopt = params | {"order_id": order_id}
+    adopt = _Adoption(order_id, params | {"order_id": order_id})
     if source is None:
         return _Placement(order_id, reasons, adopt)
-    rank = _rank(invoice.doc_kind.value, _status(reasons))
+    rank = source_rank(invoice.doc_kind.value, _status(reasons))
     both_parsed = rank[1] and source.rank[1]
     if both_parsed and _disagrees(source, invoice, facts, merchant_id):
         return _Placement(order_id, [ReviewReason.CONFLICTING_INVOICE])
@@ -323,7 +277,7 @@ def _find_or_create_order(conn: Conn, params: dict[str, object]) -> _FoundOrder:
         return _FoundOrder(order_id, None, corrected)
     [(doc_kind, status)] = sources
     source = _Source(
-        _rank(doc_kind, status),
+        source_rank(doc_kind, status),
         ordered_at,
         Precision(precision),
         merchant_id,
@@ -334,12 +288,12 @@ def _find_or_create_order(conn: Conn, params: dict[str, object]) -> _FoundOrder:
 
 
 def _disagrees(
-    source: _Source, invoice: ParsedInvoice, facts: _OrderFacts, merchant_id: uuid.UUID | None
+    source: _Source, invoice: ParsedInvoice, facts: OrderFacts, merchant_id: uuid.UUID | None
 ) -> bool:
     """True if the invoice and the order's source differ on a field both print: the order
     date, the merchant (its GSTIN, or FSSAI when unregistered, through its id) or the
     merchant-table totals. A merchant with neither key has no id and cannot be compared, so it
-    never disagrees on its own (as ``_TAKE_SOURCE_FIELDS`` keeps the known merchant)."""
+    never disagrees on its own (as ``take_source_fields`` keeps the known merchant)."""
     both_keyed = source.merchant_id is not None and merchant_id is not None
     return (
         not _same_moment(
@@ -415,7 +369,7 @@ def _record_invoice(
         "layout_fingerprint": invoice.layout_fingerprint,
         "confidence": compute_confidence(reasons) if changed else invoice.confidence,
         "review_reasons": [reason.value for reason in reasons],
-        "snapshot_status": _value(outcome.snapshot_status),
+        "snapshot_status": enum_value(outcome.snapshot_status),
         "order_id": placement.order_id,
         "storage_path": storage_path,
         "pdf_expires_at": None if storage_path is None else now + PDF_RETENTION,
@@ -430,91 +384,21 @@ def _record_invoice(
 
 # --- 4. children ---------------------------------------------------------------------------
 
-_DELETE_ITEMS: LiteralString = "delete from public.order_items where order_id = %s and user_id = %s"
-_DELETE_CHARGES: LiteralString = (
-    "delete from public.order_charges where order_id = %s and user_id = %s"
-)
-_INSERT_ITEM: LiteralString = """
-insert into public.order_items (
-  id, order_id, user_id, source_invoice_id, line_no, line_kind, parent_item_id, raw_name,
-  variant_raw, is_veg, quantity, quantity_unit, unit_price, line_total
-)
-values (
-  %(id)s, %(order_id)s, %(user_id)s, %(source_invoice_id)s, %(line_no)s, %(line_kind)s,
-  %(parent_item_id)s, %(raw_name)s, %(variant_raw)s, %(is_veg)s, %(quantity)s,
-  %(quantity_unit)s, %(unit_price)s, %(line_total)s
-)
-"""
-_INSERT_CHARGE: LiteralString = """
-insert into public.order_charges (
-  order_id, user_id, source_invoice_id, kind, label_raw, amount, tax_component, tax_rate_bp,
-  taxed_charge_kind, discount_funder
-)
-values (
-  %(order_id)s, %(user_id)s, %(source_invoice_id)s, %(kind)s, %(label_raw)s, %(amount)s,
-  %(tax_component)s, %(tax_rate_bp)s, %(taxed_charge_kind)s, %(discount_funder)s
-)
-"""
-# A source that prints no merchant (its header did not read) keeps the merchant the order knew:
-# a missing merchant is not a different one.
-_TAKE_SOURCE_FIELDS: LiteralString = """
-update public.orders set
-  merchant_id = coalesce(%(merchant_id)s, merchant_id),
-  merchant_name_raw = coalesce(%(merchant_name_raw)s, merchant_name_raw),
-  ordered_at = %(ordered_at)s,
-  ordered_at_precision = %(ordered_at_precision)s,
-  completeness = %(completeness)s
-where id = %(order_id)s and user_id = %(user_id)s
-"""
 
-
-def _value(member: StrEnum | None) -> str | None:
-    return None if member is None else member.value
-
-
-def _replace_children(
-    conn: Conn, adopt: dict[str, object], invoice_id: uuid.UUID, invoice: ParsedInvoice
+def _adopt_children(
+    conn: Conn,
+    adopt: _Adoption,
+    user_id: uuid.UUID,
+    invoice_id: uuid.UUID,
+    invoice: ParsedInvoice,
 ) -> None:
     """Makes the invoice the order's source: its items and charges replace the old ones, and
     the order takes its date, merchant and completeness (``adopt``)."""
-    key = (adopt["order_id"], adopt["user_id"])
-    conn.execute(_DELETE_ITEMS, key)
-    conn.execute(_DELETE_CHARGES, key)
-    owner = {"order_id": key[0], "user_id": key[1], "source_invoice_id": invoice_id}
-    # Ids are made here so an add-on can name its parent's; parents are inserted first.
-    item_ids = {item.line_no: uuid.uuid4() for item in invoice.items}
-    parents_first = sorted(invoice.items, key=lambda i: (i.parent_line_no is not None, i.line_no))
-    with conn.cursor() as cursor:
-        cursor.executemany(
-            _INSERT_ITEM,
-            [
-                owner
-                | item.model_dump(exclude={"parent_line_no"})
-                | {
-                    "id": item_ids[item.line_no],
-                    "line_kind": item.line_kind.value,
-                    "parent_item_id": None
-                    if item.parent_line_no is None
-                    else item_ids[item.parent_line_no],
-                }
-                for item in parents_first
-            ],
-        )
-        cursor.executemany(
-            _INSERT_CHARGE,
-            [
-                owner
-                | charge.model_dump()
-                | {
-                    "kind": charge.kind.value,
-                    "tax_component": _value(charge.tax_component),
-                    "taxed_charge_kind": _value(charge.taxed_charge_kind),
-                    "discount_funder": _value(charge.discount_funder),
-                }
-                for charge in invoice.charges
-            ],
-        )
-    conn.execute(_TAKE_SOURCE_FIELDS, adopt)
+    delete_children(conn, adopt.order_id, user_id)
+    write_children(
+        conn, order_id=adopt.order_id, user_id=user_id, invoice_id=invoice_id, invoice=invoice
+    )
+    take_source_fields(conn, adopt.fields, keep_known_merchant=True)
 
 
 # --- 6. snapshot ---------------------------------------------------------------------------

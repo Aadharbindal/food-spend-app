@@ -97,6 +97,7 @@ __all__ = [
     "MAX_REQUEST_BYTES",
     "UPLOAD_FAULT_POINTS",
     "InvoiceOut",
+    "busy",
     "inject_fault",
     "mark_failed",
     "new_upload_gate",
@@ -114,9 +115,9 @@ PDF_REJECTED_EVENT = "pdf_rejected"
 # Uploads of one user that may be processing at once, so one account cannot fill the shared
 # parse queue (a multi-file pick is sent a few at a time).
 MAX_UPLOADS_IN_FLIGHT = 2
-# Where ``inject_fault`` is called, in order: after the Storage put, after each ingest step,
-# and after the ingest transaction committed.
-UPLOAD_FAULT_POINTS: Final = ("after_put", *FAULT_POINTS, "after_commit")
+# Where ``inject_fault`` is called: before a duplicate's stored result is read, then, in order on
+# the parse path, after the Storage put, after each ingest step, and after the ingest commit.
+UPLOAD_FAULT_POINTS: Final = ("stored_result", "after_put", *FAULT_POINTS, "after_commit")
 
 
 class InvoiceOut(BaseModel):
@@ -332,7 +333,7 @@ async def upload_pdf(context: RequestContext, caller: Caller, pdf: bytes) -> Inv
         await run_in_threadpool(_reject_not_a_pdf, context, caller)
     # No await between the check and the take: on the event loop that makes them one step.
     if not context.admission.try_enter():
-        raise _busy()
+        raise busy()
     try:
         return await _claim_and_process(context, caller, pdf)
     finally:
@@ -369,7 +370,7 @@ def new_upload_gate(settings: Settings) -> AdmissionGate:
     return AdmissionGate(settings.max_concurrent_parses + settings.max_waiting_parses)
 
 
-def _busy() -> ApiError:
+def busy() -> ApiError:
     """Too many parses queued, or too many of the user's uploads in flight: try again after
     about one parse."""
     return rate_limited(PARSE_TIMEOUT_SECONDS)
@@ -392,12 +393,14 @@ def _claim_or_stored(context: RequestContext, caller: Caller, pdf: bytes) -> _Cl
     stale_before = now - timedelta(seconds=context.settings.stale_processing_seconds)
     with context.pool.connection() as conn:
         claim, at_cap = _claim(conn, caller.user_id, sha256, now, stale_before)
-        stored = _stored_result(conn, caller, sha256) if claim is None else None
-    if claim is not None:
-        return claim
+        if claim is not None:
+            return claim
+        # An invoice deletion may remove the row between the claim and this read (spec 7.8).
+        inject_fault("stored_result")
+        stored = _stored_result(conn, caller, sha256)
     retryable = stored is None or stored.error_code is ErrorCode.PDF_UNPROCESSABLE
     if at_cap and retryable:
-        raise _busy()  # parsing it (again) would be one more upload in flight
+        raise busy()  # parsing it (again) would be one more upload in flight
     if stored is None:  # another attempt holds the row (or it was deleted meanwhile)
         raise error_for(ApiErrorCode.UPLOAD_IN_PROGRESS)
     return stored
