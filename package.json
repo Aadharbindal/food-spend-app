@@ -6,7 +6,7 @@
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
     "lefthook": "^2.3.1",
-    "supabase": "3.5.0"
+    "supabase": "3.6.0"
   },
   "scripts": {
     "db:start": "supabase start",
