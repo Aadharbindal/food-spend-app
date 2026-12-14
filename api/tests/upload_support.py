@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from tests.db_harness import (
     HTTP_TIMEOUT_SECONDS,
@@ -21,7 +22,7 @@ from tests.db_harness import (
 from tests.fixtures.synth.build_all import FIXTURE_DIR
 
 from app.api import upload as flow
-from app.storage import BUCKET
+from app.storage import BUCKET, InvoiceStore
 
 UPLOAD_PATH = "/v1/invoices"
 # A parsed combined invoice (tests/fixtures/synth/specs.py).
@@ -44,6 +45,11 @@ def upload(
         files={"file": (FAKE_UPLOAD_FILE_NAME, pdf, content_type)},
         headers=auth_headers(user, request_id),
     )
+
+
+def store_of(app: FastAPI) -> InvoiceStore:
+    """The running app's invoice store (tests patch its methods to inject Storage faults)."""
+    return app.state.invoice_store
 
 
 def stored_blobs(stack: Stack, user: TestUser) -> list[str]:

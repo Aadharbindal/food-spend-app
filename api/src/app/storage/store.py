@@ -38,6 +38,7 @@ __all__ = [
     "BUCKET",
     "MAX_OBJECT_BYTES",
     "MAX_PDF_BYTES",
+    "NO_SUCH_KEY",
     "InvoiceStore",
     "StorageError",
     "open_invoice_store",

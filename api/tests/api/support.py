@@ -1,6 +1,11 @@
-"""Constants and assertions shared by the API tests."""
+"""Constants, assertions and row helpers shared by the API tests."""
+
+import uuid
+from datetime import timedelta
+from typing import Any
 
 import httpx
+from tests.db_harness import Stack, admin_rows
 
 # The placeholder settings in conftest require app version 1.0.0.
 CURRENT_VERSION = {"X-App-Version": "1.0.0"}
@@ -12,3 +17,20 @@ def assert_error(response: httpx.Response, status: int, code: str) -> None:
     body = response.json()
     assert body["error"]["code"] == code
     assert body["error"]["request_id"] == response.headers["X-Request-ID"]
+
+
+def without_request_id(response: httpx.Response) -> dict[str, Any]:
+    """The error body's fields other than its request ID: what two refusals must share."""
+    error = dict(response.json()["error"])
+    del error["request_id"]
+    return error
+
+
+def backdate_pins(stack: Stack, invoice_id: uuid.UUID, by: timedelta) -> None:
+    """The invoice's pins were made `by` earlier (as if the clock had moved on since)."""
+    admin_rows(
+        stack,
+        "update public.parse_feedback set pinned_at = pinned_at - %s"
+        " where invoice_id = %s and pinned_at is not null returning id",
+        (by, invoice_id),
+    )

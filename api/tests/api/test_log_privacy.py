@@ -1,4 +1,4 @@
-"""What the API logs while it handles a consent and uploads, including failing ones.
+"""What the API logs while it handles a consent, uploads (including failing ones) and a PDF view.
 
 Every log record is captured at every level and from every library that could name a request,
 and none may carry personal data, credentials, PDF text, or anything the user uploaded: not
@@ -111,9 +111,13 @@ def test_logs_hold_no_pdf_text_names_tokens_or_emails(
         "age_confirmed": True,
     }
     with captured_logs() as stream:
+        stored = upload(api_client, user)  # parsed and stored
         statuses = [
             api_client.post("/v1/consent", json=consent, headers=auth_headers(user)).status_code,
-            upload(api_client, user).status_code,  # parsed and stored
+            stored.status_code,
+            api_client.get(  # the stored PDF's bytes, decrypted
+                f"/v1/invoices/{stored.json()['invoice_id']}/pdf", headers=auth_headers(user)
+            ).status_code,
             upload(api_client, user, b"%not a pdf at all").status_code,  # not_a_pdf
             api_client.post(  # a rejected token (a security event)
                 UPLOAD_PATH, headers={**auth_headers(user), "Authorization": "Bearer not.a.jwt"}
@@ -128,8 +132,8 @@ def test_logs_hold_no_pdf_text_names_tokens_or_emails(
             statuses.append(upload(api_client, user, PARSED_PDF + b"\n% b\n").status_code)
     logs = stream.getvalue()
 
-    assert statuses[:4] == [200, 201, 415, 401], statuses
-    assert statuses[4:] == [500, 500], statuses
+    assert statuses[:5] == [200, 201, 200, 415, 401], statuses
+    assert statuses[5:] == [500, 500], statuses
     assert logs.count("\n") > len(
         statuses
     )  # the requests were logged, so the checks mean something

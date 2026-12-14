@@ -1,10 +1,16 @@
-"""``POST /v1/invoices``: upload one invoice PDF (the flow is in ``app.api.upload``).
+"""The caller's invoices.
 
-Rate bucket ``upload`` (30 per user per hour; refused uploads count too).
+- ``POST /v1/invoices``: upload one invoice PDF (the flow is in ``app.api.upload``). Rate
+  bucket ``upload`` (30 per user per hour; refused uploads count too).
+- ``GET /v1/invoices/{invoice_id}/pdf``: the original PDF while it is held (M2c-1 spec 7.6).
+  Rate bucket ``pdf`` (60 per user per hour); each view is a ``pdf_viewed`` security event.
+  The bytes go into the response only: never into a model, a log line or an error.
 """
 
 from __future__ import annotations
 
+import logging
+import uuid
 from http import HTTPStatus
 from typing import Annotated, Any
 
@@ -13,13 +19,26 @@ from fastapi.concurrency import run_in_threadpool
 
 from app.api.auth import current_caller
 from app.api.consent import require_consent
-from app.api.dependencies import enforce_rate_limit, release_conn
-from app.api.errors import ApiErrorCode, error_responses
-from app.api.state import RequestContext
+from app.api.dependencies import enforce_rate_limit, get_conn, release_conn
+from app.api.errors import ApiError, ApiErrorCode, error_for, error_responses
+from app.api.logging import request_id_var
+from app.api.state import RequestContext, clock_of, invoice_store_of, pool_of, settings_of
 from app.api.upload import InvoiceOut, read_pdf_upload, upload_pdf
-from app.identity import Caller
+from app.crypto.envelope import DecryptError, InvoiceBlob, invoice_aad, open_sealed
+from app.crypto.keys import get_user_key
+from app.db.pdfs import held_pdf_path
+from app.db.pool import Conn
+from app.db.security_events import record_security_event
+from app.identity import Caller, subject_hash
+from app.storage import NO_SUCH_KEY, InvoiceStore, StorageError
 
-__all__ = ["router"]
+__all__ = ["PDF_VIEWED_EVENT", "router"]
+
+logger = logging.getLogger(__name__)
+
+PDF_VIEWED_EVENT = "pdf_viewed"
+# Never the original file name, which is not stored.
+PDF_DISPOSITION = 'attachment; filename="invoice.pdf"'
 
 router = APIRouter(tags=["invoices"])
 
@@ -85,3 +104,75 @@ async def upload_invoice(
     if result.duplicate:
         response.status_code = HTTPStatus.OK
     return result
+
+
+@router.get(
+    "/invoices/{invoice_id}/pdf",
+    dependencies=[Depends(enforce_rate_limit("pdf")), Depends(require_consent)],
+    # The route returns its own Response: the PDF bytes, never a model.
+    response_class=Response,
+    responses={
+        HTTPStatus.OK: {
+            "description": "The invoice's original PDF, as uploaded.",
+            "content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}},
+        },
+        **error_responses(
+            ApiErrorCode.UNAUTHORIZED,
+            ApiErrorCode.CONSENT_REQUIRED,
+            ApiErrorCode.NOT_FOUND,
+            ApiErrorCode.RATE_LIMITED,
+        ),
+    },
+)
+def get_invoice_pdf(
+    invoice_id: uuid.UUID,
+    request: Request,
+    caller: Annotated[Caller, Depends(current_caller)],
+    # The request's one connection, shared with the rate limit and the consent check.
+    conn: Annotated[Conn, Depends(get_conn)],
+) -> Response:
+    """The caller's original invoice PDF while it is kept: 30 days from the upload, or longer
+    while a feedback report pins it. A missing, failed, expired or deleted PDF, and another
+    user's invoice, are all the same `not_found`."""
+    settings = settings_of(request)
+    path = held_pdf_path(conn, caller.user_id, invoice_id, clock_of(request)())
+    if path is None:
+        raise error_for(ApiErrorCode.NOT_FOUND)
+    try:
+        key = get_user_key(conn, settings, caller.user_id)
+        # Storage is slow next to the database: the pooled connection goes back first.
+        release_conn(request)
+        if key is None:  # a held PDF is sealed under the user's key: nothing can open it
+            raise _cannot_open("NoUserKey")
+        sealed = _held_blob(invoice_store_of(request), path)
+        aad = invoice_aad(InvoiceBlob.PDF, invoice_id, caller.user_id, key.dek_id)
+        pdf = open_sealed(key.dek, sealed, aad)
+    except DecryptError as error:  # the key does not unwrap, or the blob does not open
+        raise _cannot_open(type(error).__name__) from None
+    _, subject = subject_hash(settings, caller.email)
+    record_security_event(pool_of(request), PDF_VIEWED_EVENT, request_id_var.get(), subject)
+    return Response(
+        pdf,
+        media_type="application/pdf",
+        headers={"Cache-Control": "no-store", "Content-Disposition": PDF_DISPOSITION},
+    )
+
+
+def _held_blob(store: InvoiceStore, path: str) -> bytes:
+    """The sealed PDF at ``path``. The row says it is held, but a blob gone from Storage is the
+    same 404 as no PDF (logged with the operation and status only)."""
+    try:
+        return store.get(path)
+    except StorageError as error:
+        if error.code != NO_SUCH_KEY:
+            raise
+        fields = {"operation": "get", "status": error.status_code, "code": error.code}
+        logger.warning("held invoice pdf missing from storage", extra={"fields": fields})
+        raise error_for(ApiErrorCode.NOT_FOUND) from None
+
+
+def _cannot_open(error_type: str) -> ApiError:
+    """500 for a held PDF that does not open (wrong or missing key, corrupted blob); only the
+    error class is logged."""
+    logger.error("invoice pdf could not be opened", extra={"fields": {"error_type": error_type}})
+    return error_for(ApiErrorCode.INTERNAL_ERROR)

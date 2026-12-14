@@ -48,6 +48,7 @@ from tests.upload_support import (
     Uploader,
     fault_at,
     postgrest,
+    store_of,
     stored_blobs,
     upload,
 )
@@ -65,7 +66,6 @@ from app.parsers.pipeline import ErrorCode, ParseOutcome
 from app.parsers.sandbox import PDF_MAGIC, parse_pdf_sandboxed
 from app.storage import (
     MAX_PDF_BYTES,
-    InvoiceStore,
     StorageError,
     storage_path,
 )
@@ -92,10 +92,6 @@ def count_for_user(stack: Stack, table: str, user: TestUser) -> int:
         (user.id,),
     )
     return count
-
-
-def store_of(app: FastAPI) -> InvoiceStore:
-    return app.state.invoice_store
 
 
 @pytest.fixture

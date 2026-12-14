@@ -15,7 +15,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from tests.api.support import assert_error
+from tests.api.support import assert_error, backdate_pins, without_request_id
 from tests.db_harness import (
     MakeUser,
     Stack,
@@ -73,12 +73,6 @@ def send_feedback(
     )
 
 
-def without_request_id(response: httpx.Response) -> dict[str, Any]:
-    error = dict(response.json()["error"])
-    del error["request_id"]
-    return error
-
-
 def feedback_rows(stack: Stack, user: TestUser) -> list[dict[str, Any]]:
     rows = admin_rows(
         stack,
@@ -127,16 +121,6 @@ def test_pin_on_a_held_pdf_sets_pinned_at(
     assert datetime.fromisoformat(r.json()["pinned_at"]) == clock()
     [row] = feedback_rows(stack, user)
     assert datetime.fromisoformat(row["pinned_at"]) == clock()
-
-
-def backdate_pins(stack: Stack, invoice_id: uuid.UUID, by: timedelta) -> None:
-    """The invoice's pins were made `by` earlier (as if the clock had moved on since)."""
-    admin_rows(
-        stack,
-        "update public.parse_feedback set pinned_at = pinned_at - %s"
-        " where invoice_id = %s and pinned_at is not null returning id",
-        (by, invoice_id),
-    )
 
 
 @pytest.mark.db

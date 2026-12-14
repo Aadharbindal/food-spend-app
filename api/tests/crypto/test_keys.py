@@ -14,8 +14,9 @@ from pydantic import SecretStr
 from tests.db_harness import MakeUser, Stack, connect_as_api, wait_until_blocked_on_a_lock
 
 from app.config import Settings
+from app.crypto import keys
 from app.crypto.envelope import DecryptError, open_sealed, seal
-from app.crypto.keys import UserKey, get_or_create_user_key, unwrap_dek, wrap_dek
+from app.crypto.keys import UserKey, get_or_create_user_key, get_user_key, unwrap_dek, wrap_dek
 from app.db.pool import Conn
 
 MASTER = os.urandom(32)
@@ -201,3 +202,32 @@ def test_get_or_create_inside_a_caller_transaction(
     [(dek_id, _, _)] = _rows(stack, user.id)
     assert dek_id == second.dek_id
     assert (first == second) is first_commits
+
+
+@pytest.mark.db
+def test_get_user_key_never_creates_one(
+    stack: Stack, api_conn: Conn, keyring: Settings, make_user: MakeUser
+) -> None:
+    user = make_user()
+
+    assert get_user_key(api_conn, keyring, user.id) is None
+    assert _rows(stack, user.id) == []
+    created = get_or_create_user_key(api_conn, keyring, user.id)
+    assert get_user_key(api_conn, keyring, user.id) == created
+
+
+@pytest.mark.db
+def test_get_or_create_names_a_key_row_gone_after_the_insert(
+    api_conn: Conn, keyring: Settings, make_user: MakeUser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fault injection: the insert keeps no row, as when the user is deleted right after it
+    (the row cascades away). The error says so; nothing is unpacked from a missing row."""
+    monkeypatch.setattr(
+        keys,
+        "_INSERT",
+        "insert into public.user_keys (user_id, wrapped_dek, master_key_id)"
+        " select %s, %s, %s where false",
+    )
+
+    with pytest.raises(LookupError, match="no key row"):
+        get_or_create_user_key(api_conn, keyring, make_user().id)
