@@ -30,6 +30,7 @@ from tests.upload_support import Uploader
 from app.api.routers import feedback as feedback_router
 from app.db.ingest import PDF_RETENTION
 from app.db.rate_limit import BUCKETS
+from app.parsers.models import ReviewReason
 from app.storage import storage_path
 
 FEEDBACK_PATH = "/v1/feedback"
@@ -39,25 +40,26 @@ RESPONSE_FIELDS = {"feedback_id", "status", "pinned_at"}
 def make_invoice(
     stack: Stack, user: TestUser, uploaded_at: datetime, status: str = "parsed"
 ) -> uuid.UUID:
-    """An invoice of `user` as the upload leaves it, uploaded at `uploaded_at`: a parsed one
-    keeps its PDF for `PDF_RETENTION`; a failed one keeps none."""
+    """An invoice of `user` as the upload leaves it, uploaded at `uploaded_at`: a parsed or
+    needs-review one keeps its PDF for `PDF_RETENTION`; a failed or processing one keeps none."""
     invoice_id = uuid.uuid4()
-    failed = status == "failed"
+    kept = status in ("parsed", "needs_review")
     admin_rows(
         stack,
-        "insert into public.invoices (id, user_id, sha256, status, error_code, snapshot_status,"
-        " storage_path, uploaded_at, pdf_expires_at)"
-        " values (%s, %s, %s, %s, %s, %s, %s, %s, %s) returning id",
+        "insert into public.invoices (id, user_id, sha256, status, error_code, review_reasons,"
+        " snapshot_status, storage_path, uploaded_at, pdf_expires_at)"
+        " values (%s, %s, %s, %s, %s, %s::public.review_reason[], %s, %s, %s, %s) returning id",
         (
             invoice_id,
             user.id,
             uuid.uuid4().hex * 2,  # 64 hex characters, unique per invoice
             status,
-            "pdf_unprocessable" if failed else None,
-            None if failed else "stored",
-            None if failed else storage_path(user.id, invoice_id, uploaded_at),
+            "pdf_unprocessable" if status == "failed" else None,
+            [ReviewReason.NEW_FINGERPRINT.value] if status == "needs_review" else [],
+            "stored" if kept else None,
+            storage_path(user.id, invoice_id, uploaded_at) if kept else None,
             uploaded_at,
-            None if failed else uploaded_at + PDF_RETENTION,
+            uploaded_at + PDF_RETENTION if kept else None,
         ),
     )
     return invoice_id
@@ -179,6 +181,19 @@ def test_a_pin_past_the_60_day_cap_no_longer_holds_the_pdf(
     assert len(feedback_rows(stack, user)) == 1
 
 
+@pytest.mark.db
+def test_pin_on_a_needs_review_invoice_with_a_held_pdf_is_201(
+    stack: Stack, api_client: TestClient, uploader: Uploader, clock: FakeClock
+) -> None:
+    user = uploader()
+    invoice_id = make_invoice(stack, user, frozen_now(clock), status="needs_review")
+
+    r = send_feedback(api_client, user, invoice_id, pin_pdf=True)
+
+    assert r.status_code == 201
+    assert datetime.fromisoformat(r.json()["pinned_at"]) == clock()
+
+
 # --- refusals ------------------------------------------------------------------------------
 
 
@@ -217,6 +232,20 @@ def test_pin_refused_when_pdf_not_held(
     r = send_feedback(api_client, user, invoice_id, pin_pdf=True, note="please check")
 
     assert r.status_code == 409 and r.json()["error"]["code"] == "pdf_not_available"
+    assert feedback_rows(stack, user) == []
+
+
+@pytest.mark.db
+def test_pin_on_a_processing_invoice_is_409(
+    stack: Stack, api_client: TestClient, uploader: Uploader, clock: FakeClock
+) -> None:
+    """Nothing is parsed yet, so there is no result to report on and no PDF to keep."""
+    user = uploader()
+    invoice_id = make_invoice(stack, user, frozen_now(clock), status="processing")
+
+    r = send_feedback(api_client, user, invoice_id, pin_pdf=True)
+
+    assert_error(r, 409, "pdf_not_available")
     assert feedback_rows(stack, user) == []
 
 
