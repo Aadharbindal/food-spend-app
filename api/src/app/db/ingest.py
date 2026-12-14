@@ -42,7 +42,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Final, Literal, LiteralString, cast
+from typing import Final, Literal, LiteralString
 
 from app.crypto.envelope import InvoiceBlob, invoice_aad, seal
 from app.crypto.keys import UserKey
@@ -164,8 +164,9 @@ def ingest(
         _replace_children(conn, adopt, invoice_id, invoice)
     fault("children")
 
-    if adopt is not None:
-        recompute_order_totals(conn, cast(uuid.UUID, adopt["order_id"]), user_id)
+    # An adopting invoice always has its order; the second test only narrows the type.
+    if adopt is not None and placement.order_id is not None:
+        recompute_order_totals(conn, placement.order_id, user_id)
     fault("totals")
 
     if outcome.snapshot is not None:

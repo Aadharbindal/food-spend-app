@@ -14,8 +14,6 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from app.api.routers.orders import MAX_AMOUNT_PAISE
-from app.db.corrections import InvalidCorrection, LineChange, OrderChanges, correct_order
 from tests.db_harness import MakeUser, Stack, TestUser, admin_rows
 from tests.order_support import (
     COMBINED,
@@ -31,6 +29,13 @@ from tests.order_support import (
 )
 from tests.upload_support import Uploader
 
+from app.db.corrections import (
+    MAX_AMOUNT_PAISE,
+    InvalidCorrection,
+    LineChange,
+    OrderChanges,
+    correct_order,
+)
 from app.db.errors import NotFound
 from app.db.pool import Conn
 from app.parsers.models import Merchant

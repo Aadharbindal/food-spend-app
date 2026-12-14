@@ -35,6 +35,7 @@ from app.api.state import clock_of
 from app.db.corrections import (
     CHARGE_FIELDS,
     ITEM_FIELDS,
+    MAX_AMOUNT_PAISE,
     ORDER_FIELDS,
     InvalidCorrection,
     LineChange,
@@ -45,19 +46,19 @@ from app.db.errors import NotFound
 from app.db.orders import read_order
 from app.db.pool import Conn
 from app.identity import Caller
-from app.parsers.models import ChargeKind
+from app.parsers.models import ChargeKind, LineKind
 
-__all__ = ["MAX_AMOUNT_PAISE", "ChargePatch", "ItemPatch", "OrderOut", "OrderPatch", "router"]
+__all__ = ["MAX_LINES_PER_PATCH", "ChargePatch", "ItemPatch", "OrderOut", "OrderPatch", "router"]
 
 router = APIRouter(tags=["orders"])
 
-# ₹1 crore: far above any food order, and small enough that the sums of an order's lines stay
-# inside bigint, so the table checks, not an overflow, decide what a correction may be.
-MAX_AMOUNT_PAISE = 1_000_000_000
 # Matches what the parser can read and what a client needs to show.
 MERCHANT_NAME_MAX_CHARS = 200
 ITEM_NAME_MAX_CHARS = 500
 VARIANT_MAX_CHARS = 200
+# Lines one correction may name, per list: well above any real invoice, and a bound on the work
+# one request can ask for.
+MAX_LINES_PER_PATCH = 500
 
 _T = TypeVar("_T")
 
@@ -114,8 +115,10 @@ class OrderPatch(_Patch):
     merchant_name_raw: (
         Annotated[PlainText, Field(min_length=1, max_length=MERCHANT_NAME_MAX_CHARS)] | None
     ) = None
-    items: list[ItemPatch] = Field(default_factory=list[ItemPatch])
-    charges: list[ChargePatch] = Field(default_factory=list[ChargePatch])
+    items: list[ItemPatch] = Field(default_factory=list[ItemPatch], max_length=MAX_LINES_PER_PATCH)
+    charges: list[ChargePatch] = Field(
+        default_factory=list[ChargePatch], max_length=MAX_LINES_PER_PATCH
+    )
 
     @model_validator(mode="after")
     def _each_line_once(self) -> Self:
@@ -142,7 +145,7 @@ class _Out(BaseModel):
 class ItemOut(_Out):
     id: uuid.UUID
     line_no: int
-    line_kind: str
+    line_kind: LineKind
     parent_item_id: uuid.UUID | None
     raw_name: str
     variant_raw: str | None
@@ -155,7 +158,7 @@ class ItemOut(_Out):
 
 class ChargeOut(_Out):
     id: uuid.UUID
-    kind: str
+    kind: ChargeKind
     label_raw: str
     amount: int
     tax_component: str | None

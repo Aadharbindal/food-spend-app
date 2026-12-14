@@ -17,17 +17,6 @@ from typing import Any
 
 import httpx
 import pytest
-from app.api.routers.orders import (
-    MAX_AMOUNT_PAISE,
-    ChargeOut,
-    ChargePatch,
-    ItemOut,
-    ItemPatch,
-    OrderOut,
-    OrderPatch,
-)
-from app.db.corrections import CHARGE_FIELDS, ITEM_FIELDS, ORDER_FIELDS
-from app.db.orders import ChargeView, ItemView, OrderView
 from fastapi.testclient import TestClient
 from tests.api.support import assert_error
 from tests.db_harness import (
@@ -58,6 +47,17 @@ from tests.order_support import (
 from tests.upload_support import Uploader, other_bytes, upload
 
 from app.api import upload as flow
+from app.api.routers.orders import (
+    MAX_LINES_PER_PATCH,
+    ChargeOut,
+    ChargePatch,
+    ItemOut,
+    ItemPatch,
+    OrderOut,
+    OrderPatch,
+)
+from app.db.corrections import CHARGE_FIELDS, ITEM_FIELDS, MAX_AMOUNT_PAISE, ORDER_FIELDS
+from app.db.orders import ChargeView, ItemView, OrderView
 from app.db.pool import Conn
 from app.db.rate_limit import BUCKETS
 from app.parsers.models import Merchant
@@ -286,6 +286,12 @@ INVALID_BODIES = {
     "null_kind": charge_body("kind", None),
     "null_amount": charge_body("amount", None),
     "item_without_id": {"items": [{"raw_name": "No id"}]},
+    "too_many_items": {
+        "items": [{"id": str(uuid.uuid4())} for _ in range(MAX_LINES_PER_PATCH + 1)]
+    },
+    "too_many_charges": {
+        "charges": [{"id": str(uuid.uuid4())} for _ in range(MAX_LINES_PER_PATCH + 1)]
+    },
 }
 
 

@@ -21,7 +21,7 @@ from tests.upload_support import Uploader
 
 from app.db.orders import read_order
 from app.db.pool import Conn
-from app.parsers.models import Merchant
+from app.parsers.models import ChargeKind, LineKind, Merchant
 
 pytestmark = pytest.mark.db
 
@@ -46,6 +46,9 @@ def test_read_order_answers_the_order_with_its_lines(
     assert {str(charge.id) for charge in order.charges} == {
         c["id"] for c in charges_of(stack, order_id)
     }
+    # The kinds are the parser's enums, not the rows' text.
+    assert [type(item.line_kind) for item in order.items] == [LineKind]
+    assert {type(charge.kind) for charge in order.charges} == {ChargeKind}
 
 
 def test_read_order_of_another_user_or_none_is_none(

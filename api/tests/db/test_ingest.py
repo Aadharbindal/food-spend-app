@@ -7,7 +7,6 @@ an order or a merchant. Each test owns its user, profile and invoice rows.
 
 from __future__ import annotations
 
-import os
 import threading
 import uuid
 from collections.abc import Callable
@@ -17,7 +16,6 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from app.db.corrections import LineChange, OrderChanges, correct_order
 from tests.db_harness import (
     LOCK_WAIT_SECONDS,
     InjectedFault,
@@ -54,6 +52,7 @@ from tests.order_support import (
 
 from app.crypto.envelope import InvoiceBlob, invoice_aad, open_sealed
 from app.crypto.keys import UserKey
+from app.db.corrections import LineChange, OrderChanges, correct_order
 from app.db.ingest import FAULT_POINTS, ClaimLost, IngestResult, Tombstoned, ingest
 from app.db.pool import Conn
 from app.parsers.document import SNAPSHOT_SCHEMA_VERSION, ExtractedDocument
@@ -758,7 +757,7 @@ def test_ingest_refuses_a_failed_outcome() -> None:
             user_id=uuid.uuid4(),
             invoice_id=uuid.uuid4(),
             outcome=failed,
-            key=UserKey(dek_id=uuid.uuid4(), dek=os.urandom(32)),
+            key=random_user_key(),
             storage_path=None,
             now=NOW,
             claimed_at=CLAIMED_AT,

@@ -37,6 +37,7 @@ from app.db.profiles import lock_live_profile
 __all__ = [
     "CHARGE_FIELDS",
     "ITEM_FIELDS",
+    "MAX_AMOUNT_PAISE",
     "ORDER_FIELDS",
     "InvalidCorrection",
     "LineChange",
@@ -48,6 +49,11 @@ __all__ = [
 ORDER_FIELDS: Final = ("ordered_at", "merchant_name_raw")
 ITEM_FIELDS: Final = ("raw_name", "variant_raw", "quantity", "unit_price", "line_total", "is_veg")
 CHARGE_FIELDS: Final = ("kind", "amount")
+
+# The largest amount a correction may set, in paise (₹1 crore; the API refuses more): far above
+# any food order, and small enough that the sums of an order's lines stay inside bigint, so the
+# table checks, not an overflow, decide what a correction may be.
+MAX_AMOUNT_PAISE: Final = 1_000_000_000
 
 
 @dataclass(frozen=True)

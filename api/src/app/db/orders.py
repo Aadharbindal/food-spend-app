@@ -18,6 +18,7 @@ from psycopg.rows import class_row, dict_row
 
 from app.db.pool import Conn, as_user
 from app.identity import Caller
+from app.parsers.models import ChargeKind, LineKind
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
@@ -29,7 +30,7 @@ __all__ = ["ChargeView", "ItemView", "OrderView", "read_order"]
 class ItemView:
     id: uuid.UUID
     line_no: int
-    line_kind: str
+    line_kind: LineKind
     parent_item_id: uuid.UUID | None
     raw_name: str
     variant_raw: str | None
@@ -39,17 +40,25 @@ class ItemView:
     unit_price: int
     line_total: int
 
+    def __post_init__(self) -> None:
+        # The row holds the enum's text; the view holds the enum.
+        object.__setattr__(self, "line_kind", LineKind(self.line_kind))
+
 
 @dataclass(frozen=True)
 class ChargeView:
     id: uuid.UUID
-    kind: str
+    kind: ChargeKind
     label_raw: str
     amount: int
     tax_component: str | None
     tax_rate_bp: int | None
     taxed_charge_kind: str | None
     discount_funder: str | None
+
+    def __post_init__(self) -> None:
+        # The row holds the enum's text; the view holds the enum.
+        object.__setattr__(self, "kind", ChargeKind(self.kind))
 
 
 @dataclass(frozen=True)
