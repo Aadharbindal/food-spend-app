@@ -18,14 +18,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from http import HTTPStatus
 from typing import Annotated, LiteralString
 
 from fastapi import Depends, Request
 
 from app.api.auth import current_caller
 from app.api.dependencies import get_conn
-from app.api.errors import ApiError, ApiErrorCode
+from app.api.errors import ApiErrorCode, error_for
 from app.api.state import settings_of
 from app.config import Settings
 from app.db.pool import Conn
@@ -112,4 +111,4 @@ def require_consent(
         "select consent_version from public.profiles where id = %s", (caller.user_id,)
     ).fetchone()
     if row is None or row[0] != settings_of(request).consent_notice_version:
-        raise ApiError(ApiErrorCode.CONSENT_REQUIRED, HTTPStatus.FORBIDDEN)
+        raise error_for(ApiErrorCode.CONSENT_REQUIRED)

@@ -181,22 +181,21 @@ class ApiError(Exception):
         self.headers = headers
 
 
-def error_for(code: ApiErrorCode) -> ApiError:
-    """``code`` with the status ``ERROR_STATUS`` gives it, for errors that need no headers."""
-    return ApiError(code, ERROR_STATUS[code])
+def error_for(code: ApiErrorCode, headers: dict[str, str] | None = None) -> ApiError:
+    """``code`` with the status ``ERROR_STATUS`` gives it (so the two cannot drift apart), and
+    optional response headers."""
+    return ApiError(code, ERROR_STATUS[code], headers)
 
 
 def rate_limited(retry_after_seconds: int) -> ApiError:
     """429 ``rate_limited``, with ``Retry-After`` saying how many seconds to wait."""
-    retry_after = {"Retry-After": str(retry_after_seconds)}
-    return ApiError(ApiErrorCode.RATE_LIMITED, HTTPStatus.TOO_MANY_REQUESTS, retry_after)
+    return error_for(ApiErrorCode.RATE_LIMITED, {"Retry-After": str(retry_after_seconds)})
 
 
 def unauthorized() -> ApiError:
     """401 ``unauthorized``, asking for a bearer token: no valid token, or the account is being
     deleted (tombstoned)."""
-    bearer = {"WWW-Authenticate": "Bearer"}
-    return ApiError(ApiErrorCode.UNAUTHORIZED, HTTPStatus.UNAUTHORIZED, bearer)
+    return error_for(ApiErrorCode.UNAUTHORIZED, {"WWW-Authenticate": "Bearer"})
 
 
 def error_body(code: ApiErrorCode, request_id: str) -> dict[str, Any]:
@@ -244,7 +243,8 @@ def install_error_handlers(app: FastAPI) -> None:
     async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
         # The errors hold the rejected input, so only the request ID is logged.
         logger.info("request validation failed")
-        return error_response(ApiErrorCode.VALIDATION_ERROR, HTTPStatus.UNPROCESSABLE_ENTITY)
+        code = ApiErrorCode.VALIDATION_ERROR
+        return error_response(code, ERROR_STATUS[code])
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:

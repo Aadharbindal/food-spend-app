@@ -5,13 +5,12 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from datetime import timedelta
-from http import HTTPStatus
 from typing import Annotated
 
 from fastapi import Depends, Header, Request, Response
 
 from app.api.auth import current_caller
-from app.api.errors import ApiError, ApiErrorCode, rate_limited
+from app.api.errors import ApiErrorCode, error_for, rate_limited
 from app.api.state import pool_of, settings_of
 from app.config import parse_version
 from app.db.pool import Conn
@@ -35,7 +34,7 @@ def require_app_version(
     # Settings validation guarantees the minimum parses; the fallback only satisfies typing.
     minimum = parse_version(settings_of(request).min_app_version) or (0, 0, 0)
     if version is None or version < minimum:
-        raise ApiError(ApiErrorCode.APP_UPDATE_REQUIRED, HTTPStatus.UPGRADE_REQUIRED)
+        raise error_for(ApiErrorCode.APP_UPDATE_REQUIRED)
 
 
 def enforce_rate_limit(

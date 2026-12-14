@@ -62,7 +62,6 @@ import uuid
 from contextlib import aclosing
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from http import HTTPStatus
 from typing import TYPE_CHECKING, Final, Literal, LiteralString, NoReturn, cast
 
 import anyio
@@ -75,7 +74,7 @@ from python_multipart.exceptions import FormParserError
 from python_multipart.multipart import MultipartParser, parse_options_header
 
 from app.api.admission import AdmissionGate
-from app.api.errors import ApiError, ApiErrorCode, rate_limited
+from app.api.errors import ApiError, ApiErrorCode, error_for, rate_limited
 from app.api.state import RequestContext
 from app.config import Settings
 from app.crypto.envelope import InvoiceBlob, invoice_aad, seal
@@ -147,11 +146,11 @@ def inject_fault(point: str) -> None:
 
 
 def _too_large() -> ApiError:
-    return ApiError(ApiErrorCode.FILE_TOO_LARGE, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+    return error_for(ApiErrorCode.FILE_TOO_LARGE)
 
 
 def _not_one_file_part() -> ApiError:
-    return ApiError(ApiErrorCode.VALIDATION_ERROR, HTTPStatus.UNPROCESSABLE_ENTITY)
+    return error_for(ApiErrorCode.VALIDATION_ERROR)
 
 
 class _FilePart:
@@ -362,7 +361,7 @@ async def _claim_and_process(context: RequestContext, caller: Caller, pdf: bytes
     # Tombstoned: the account deletion began after the claim; the app's handler answers 401.
     if not isinstance(failure, Exception) or isinstance(failure, Tombstoned):
         raise failure
-    raise ApiError(ApiErrorCode.INTERNAL_ERROR, HTTPStatus.INTERNAL_SERVER_ERROR)
+    raise error_for(ApiErrorCode.INTERNAL_ERROR)
 
 
 def new_upload_gate(settings: Settings) -> AdmissionGate:
@@ -380,7 +379,7 @@ def _reject_not_a_pdf(context: RequestContext, caller: Caller) -> NoReturn:
     """415, recorded as a ``pdf_rejected`` event under the caller's pseudonymous subject hash."""
     _, subject = subject_hash(context.settings, caller.email)
     record_security_event(context.pool, PDF_REJECTED_EVENT, context.request_id, subject)
-    raise ApiError(ApiErrorCode.NOT_A_PDF, HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
+    raise error_for(ApiErrorCode.NOT_A_PDF)
 
 
 def _claim_or_stored(context: RequestContext, caller: Caller, pdf: bytes) -> _Claim | InvoiceOut:
@@ -400,7 +399,7 @@ def _claim_or_stored(context: RequestContext, caller: Caller, pdf: bytes) -> _Cl
     if at_cap and retryable:
         raise _busy()  # parsing it (again) would be one more upload in flight
     if stored is None:  # another attempt holds the row (or it was deleted meanwhile)
-        raise ApiError(ApiErrorCode.UPLOAD_IN_PROGRESS, HTTPStatus.CONFLICT)
+        raise error_for(ApiErrorCode.UPLOAD_IN_PROGRESS)
     return stored
 
 
