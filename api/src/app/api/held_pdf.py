@@ -12,8 +12,8 @@ import logging
 import uuid
 
 from app.api.errors import ApiError, ApiErrorCode, error_for
-from app.crypto.envelope import DecryptError, InvoiceBlob, invoice_aad, open_sealed
-from app.crypto.keys import UserKey
+from app.crypto.envelope import DecryptError, InvoiceBlob
+from app.crypto.keys import UserKey, open_invoice_blob
 from app.storage import NO_SUCH_KEY, InvoiceStore, StorageError
 
 __all__ = ["cannot_open", "open_held_pdf"]
@@ -41,9 +41,8 @@ def open_held_pdf(
         fields = {"operation": "get", "status": error.status_code}
         logger.warning("held invoice pdf missing from storage", extra={"fields": fields})
         return None
-    aad = invoice_aad(InvoiceBlob.PDF, invoice_id, user_id, key.dek_id)
     try:
-        return open_sealed(key.dek, sealed, aad)
+        return open_invoice_blob(key, InvoiceBlob.PDF, invoice_id, user_id, sealed)
     except DecryptError as error:
         raise cannot_open(type(error).__name__) from None
 

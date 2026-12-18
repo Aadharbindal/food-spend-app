@@ -1,5 +1,6 @@
 """What the running app holds for its requests (the lifespan in ``create_app`` stores it on
-``app.state``): the pool, the settings, the invoice store and the upload's limits.
+``app.state``): the pool, the settings, the invoice store, the Auth admin client and the
+upload's limits.
 
 Spec 7.9 names ``app.api.dependencies`` as the home of ``pool_of``. It lives here instead:
 ``dependencies`` imports ``app.api.auth``, and ``auth`` needs ``pool_of``, so that would be an
@@ -19,9 +20,17 @@ from app.api.clock import Clock
 from app.api.logging import request_id_var
 from app.config import Settings
 from app.db.pool import Pool
+from app.identity import AuthAdminClient
 from app.storage import InvoiceStore
 
-__all__ = ["RequestContext", "clock_of", "invoice_store_of", "pool_of", "settings_of"]
+__all__ = [
+    "RequestContext",
+    "auth_admin_of",
+    "clock_of",
+    "invoice_store_of",
+    "pool_of",
+    "settings_of",
+]
 
 
 def pool_of(request: Request) -> Pool:
@@ -44,12 +53,18 @@ def invoice_store_of(request: Request) -> InvoiceStore:
     return cast(InvoiceStore, request.app.state.invoice_store)
 
 
+def auth_admin_of(request: Request) -> AuthAdminClient:
+    """The running app's Auth admin client (the lifespan in ``create_app`` opens it)."""
+    return cast(AuthAdminClient, request.app.state.auth_admin)
+
+
 @dataclass(frozen=True)
 class RequestContext:
     """What a long route (the upload) uses from the running app, taken from the request once."""
 
     pool: Pool
     store: InvoiceStore
+    auth_admin: AuthAdminClient
     settings: Settings
     clock: Clock
     # Parse slots; its waiters are the parse queue (created in the app lifespan).
@@ -64,6 +79,7 @@ class RequestContext:
         return cls(
             pool=pool_of(request),
             store=invoice_store_of(request),
+            auth_admin=auth_admin_of(request),
             settings=settings_of(request),
             clock=clock_of(request),
             parse_limiter=cast(anyio.CapacityLimiter, state.parse_limiter),

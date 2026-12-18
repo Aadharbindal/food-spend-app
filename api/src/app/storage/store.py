@@ -26,12 +26,11 @@ import uuid
 from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from typing import cast
 
 import httpx
 from pydantic import SecretStr
 
-from app.config import SERVICE_HTTP_TIMEOUT, Settings
+from app.config import SERVICE_HTTP_TIMEOUT, Settings, body_string, service_role_headers
 from app.crypto.envelope import SEAL_OVERHEAD_BYTES
 from app.parsers.limits import MAX_PDF_BYTES
 
@@ -98,12 +97,8 @@ class StorageError(Exception):
 
 def _storage_code(response: httpx.Response) -> str | None:
     """Storage's error ``code`` from a JSON error body, if it is a plain identifier."""
-    try:
-        body: object = response.json()
-    except ValueError:
-        return None
-    code = cast(dict[str, object], body).get("code") if isinstance(body, dict) else None
-    return code if isinstance(code, str) and _STORAGE_CODE.fullmatch(code) else None
+    code = body_string(response, "code")
+    return code if code is not None and _STORAGE_CODE.fullmatch(code) else None
 
 
 class InvoiceStore:
@@ -156,13 +151,12 @@ class InvoiceStore:
     ) -> httpx.Response:
         if not _STORAGE_PATH.fullmatch(path):
             raise ValueError("an object path must be built by storage_path()")
-        key = self._key.get_secret_value()
         try:
             response = self._http.request(
                 method,
                 f"{self._objects_url}/{path}",
                 content=content,
-                headers={"apikey": key, "Authorization": f"Bearer {key}", **(headers or {})},
+                headers={**service_role_headers(self._key), **(headers or {})},
             )
         except httpx.HTTPError:
             # The transport error's text may name the URL; it is dropped, not chained.

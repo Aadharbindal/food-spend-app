@@ -72,6 +72,7 @@ def test_buckets() -> None:
         "pdf": RateLimit(60, HOUR),
         "correction": RateLimit(60, HOUR),
         "item_delete": RateLimit(60, HOUR),
+        "export": RateLimit(5, timedelta(days=1)),
     } == BUCKETS
 
 

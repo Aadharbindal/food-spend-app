@@ -23,8 +23,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import LiteralString
 
-from app.crypto.envelope import InvoiceBlob, invoice_aad, open_sealed
-from app.crypto.keys import UserKey
+from app.crypto.envelope import InvoiceBlob
+from app.crypto.keys import UserKey, open_invoice_blob
 from app.db.conflicts import conflict_checked, read_source_fields, review_confidence, review_status
 from app.db.merchants import find_invoice_merchant, upsert_invoice_merchant
 from app.db.order_children import (
@@ -167,8 +167,8 @@ def replay_snapshot(
     row = conn.execute(_SNAPSHOT, (invoice_id, user_id)).fetchone()
     if row is None:
         return None
-    aad = invoice_aad(InvoiceBlob.SNAPSHOT, invoice_id, user_id, key.dek_id)
-    document = ExtractedDocument.from_json(open_sealed(key.dek, row[0], aad).decode())
+    plaintext = open_invoice_blob(key, InvoiceBlob.SNAPSHOT, invoice_id, user_id, row[0])
+    document = ExtractedDocument.from_json(plaintext.decode())
     invoice = parse_document(document, default_registry()).invoice
     if invoice is None:
         raise SnapshotReplayFailed

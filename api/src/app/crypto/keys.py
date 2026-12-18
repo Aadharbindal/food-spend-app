@@ -18,10 +18,17 @@ from dataclasses import dataclass, field
 from typing import LiteralString, cast
 
 from app.config import KEY_BYTES, Settings, key_bytes
-from app.crypto.envelope import DecryptError, open_sealed, seal
+from app.crypto.envelope import DecryptError, InvoiceBlob, invoice_aad, open_sealed, seal
 from app.db.pool import Conn
 
-__all__ = ["UserKey", "get_or_create_user_key", "get_user_key", "unwrap_dek", "wrap_dek"]
+__all__ = [
+    "UserKey",
+    "get_or_create_user_key",
+    "get_user_key",
+    "open_invoice_blob",
+    "unwrap_dek",
+    "wrap_dek",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +38,18 @@ class UserKey:
     dek_id: uuid.UUID
     # Kept out of repr so a UserKey in a traceback, log or test failure never prints the key.
     dek: bytes = field(repr=False)
+
+
+def open_invoice_blob(
+    key: UserKey,
+    kind: InvoiceBlob,
+    invoice_id: uuid.UUID,
+    user_id: uuid.UUID,
+    sealed: bytes,
+) -> bytes:
+    """The plaintext of the invoice's sealed PDF or snapshot (``kind``) under the user's DEK.
+    Raises ``DecryptError`` for another key, invoice, user or kind, and for a damaged blob."""
+    return open_sealed(key.dek, sealed, invoice_aad(kind, invoice_id, user_id, key.dek_id))
 
 
 def _wrap_aad(user_id: uuid.UUID, kid: str) -> bytes:

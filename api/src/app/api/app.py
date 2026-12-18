@@ -23,6 +23,7 @@ from app.api.routers import build_v1_router
 from app.api.upload import new_upload_gate
 from app.config import Settings, get_settings
 from app.db.pool import open_pool
+from app.identity import open_auth_admin
 from app.storage import open_invoice_store
 
 __all__ = ["create_app"]
@@ -36,11 +37,16 @@ def create_app(settings: Settings | None = None, *, clock: Clock = utc_now) -> F
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-        # The database pool and the Storage client live as long as the app: requests take
-        # connections from the pool and share the store's HTTP client.
-        with open_pool(settings) as pool, open_invoice_store(settings) as invoice_store:
+        # The database pool and the Storage and Auth admin clients live as long as the app:
+        # requests take connections from the pool and share the clients' HTTP connections.
+        with (
+            open_pool(settings) as pool,
+            open_invoice_store(settings) as invoice_store,
+            open_auth_admin(settings) as auth_admin,
+        ):
             app.state.pool = pool
             app.state.invoice_store = invoice_store
+            app.state.auth_admin = auth_admin
             # At most this many sandboxed parses run at once; further uploads wait for a slot
             # without holding a thread. Made here, on the event loop that serves the requests.
             app.state.parse_limiter = anyio.CapacityLimiter(settings.max_concurrent_parses)

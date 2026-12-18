@@ -1,6 +1,20 @@
 {
   "components": {
     "schemas": {
+      "AccountOut": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "AccountOut",
+        "type": "object"
+      },
       "ApiErrorCode": {
         "description": "Every code the API returns. The strings are part of the public contract.",
         "enum": [
@@ -244,6 +258,66 @@
           "error"
         ],
         "title": "ErrorResponse",
+        "type": "object"
+      },
+      "ExportOut": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/AccountOut"
+          },
+          "consent_audit": {
+            "items": {
+              "$ref": "#/components/schemas/JsonRow"
+            },
+            "title": "Consent Audit",
+            "type": "array"
+          },
+          "exported_at": {
+            "format": "date-time",
+            "title": "Exported At",
+            "type": "string"
+          },
+          "merchants": {
+            "items": {
+              "$ref": "#/components/schemas/JsonRow"
+            },
+            "title": "Merchants",
+            "type": "array"
+          },
+          "pdfs": {
+            "items": {
+              "$ref": "#/components/schemas/PdfOut"
+            },
+            "title": "Pdfs",
+            "type": "array"
+          },
+          "schema_version": {
+            "const": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "tables": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/JsonRow"
+              },
+              "type": "array"
+            },
+            "title": "Tables",
+            "type": "object"
+          }
+        },
+        "required": [
+          "schema_version",
+          "exported_at",
+          "account",
+          "tables",
+          "merchants",
+          "consent_audit",
+          "pdfs"
+        ],
+        "title": "ExportOut",
         "type": "object"
       },
       "FeedbackIn": {
@@ -570,6 +644,10 @@
         "title": "ItemPatch",
         "type": "object"
       },
+      "JsonRow": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "LineKind": {
         "enum": [
           "item",
@@ -732,6 +810,60 @@
           }
         },
         "title": "OrderPatch",
+        "type": "object"
+      },
+      "PdfOut": {
+        "additionalProperties": false,
+        "properties": {
+          "held_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held Until"
+          },
+          "invoice_id": {
+            "format": "uuid",
+            "title": "Invoice Id",
+            "type": "string"
+          },
+          "pdf_deleted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pdf Deleted At"
+          },
+          "pdf_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pdf Expires At"
+          }
+        },
+        "required": [
+          "invoice_id",
+          "pdf_expires_at",
+          "pdf_deleted_at",
+          "held_until"
+        ],
+        "title": "PdfOut",
         "type": "object"
       },
       "ReviewReason": {
@@ -1498,6 +1630,113 @@
         "summary": "Get Invoice Pdf",
         "tags": [
           "invoices"
+        ]
+      }
+    },
+    "/v1/me/export": {
+      "get": {
+        "description": "Everything the account holds: each table's rows, the invoices' redacted snapshots, the\nmerchants the orders name, the consent record and the list of kept PDFs (fetch one through\n`GET /v1/invoices/{id}/pdf`). Money is integer paise.",
+        "operationId": "export_my_data_v1_me_export_get",
+        "parameters": [
+          {
+            "description": "The app's version, MAJOR.MINOR.PATCH.",
+            "in": "header",
+            "name": "x-app-version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The app's version, MAJOR.MINOR.PATCH.",
+              "title": "X-App-Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportOut"
+                }
+              }
+            },
+            "description": "Everything the account holds, as a JSON attachment."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid access token (`unauthorized`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The current privacy notice has not been accepted (`consent_required`)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid (`validation_error`)."
+          },
+          "426": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The app is too old or sent no version (`app_update_required`)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests; see `Retry-After` (`rate_limited`)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unexpected error (`internal_error`)."
+          }
+        },
+        "security": [
+          {
+            "SupabaseAccessToken": []
+          }
+        ],
+        "summary": "Export My Data",
+        "tags": [
+          "me"
         ]
       }
     },
