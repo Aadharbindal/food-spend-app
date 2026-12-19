@@ -13,12 +13,13 @@ from typing import Any, cast
 
 import httpx
 import psycopg
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from psycopg import sql
 from tests.api.support import consent
 from tests.db_harness import Stack, TestUser, admin_rows, auth_headers
-from tests.upload_support import stored_blobs, upload
+from tests.upload_support import Uploader, stored_blobs, upload
 
 from app.config import Settings
 from app.db.export import EXPORT_REGISTRY
@@ -32,8 +33,9 @@ NO_FAULT = ""
 # The injected fault's message carries this: an error message must never reach the logs.
 FAULT_MARKER = "secret-marker@example.com"
 
-# The tables of `public` that have a `user_id` column; a registry table without one is keyed by
-# the user's id itself (`profiles`).
+# The one registry table keyed by the user's id itself rather than a `user_id` column.
+PROFILES = "profiles"
+# The tables of `public` that have a `user_id` column.
 _USER_ID_TABLES = """
 select table_name from information_schema.columns
 where table_schema = 'public' and column_name = 'user_id'
@@ -44,6 +46,17 @@ def delete_me(client: TestClient, user: TestUser) -> httpx.Response:
     return client.delete(ME_PATH, headers=auth_headers(user))
 
 
+def _user_key_column(table: str, with_user_id: set[str]) -> str:
+    """The column that names the user in `table`: `id` for `profiles`, else `user_id`. Any other
+    table without a `user_id` column fails the test rather than being counted on a column
+    that may not name the user."""
+    if table == PROFILES:
+        return "id"
+    if table not in with_user_id:
+        pytest.fail(f"registry table {table} has no user_id column: say how to count its rows")
+    return "user_id"
+
+
 def registry_rows(stack: Stack, user: TestUser) -> dict[str, list[dict[str, Any]]]:
     """Table -> the user's rows of it (each as JSON, in a stable order), for every table of
     `EXPORT_REGISTRY` (excluded ones too), read as the superuser so RLS hides nothing."""
@@ -51,7 +64,7 @@ def registry_rows(stack: Stack, user: TestUser) -> dict[str, list[dict[str, Any]
         with_user_id = {name for (name,) in admin.execute(_USER_ID_TABLES).fetchall()}
         rows: dict[str, list[dict[str, Any]]] = {}
         for table in EXPORT_REGISTRY:
-            key = "user_id" if table in with_user_id else "id"
+            key = _user_key_column(table, with_user_id)
             query = sql.SQL(
                 "select to_jsonb(t) from public.{table} t where t.{key} = %s"
                 " order by to_jsonb(t)::text"
@@ -66,6 +79,13 @@ def account_state(
     """Everything the user holds, as the superuser sees it: their rows of every registry table
     and the names of their Storage blobs."""
     return registry_rows(stack, user), sorted(stored_blobs(stack, user))
+
+
+def populated_user(client: TestClient, stack: Stack, uploader: Uploader) -> TestUser:
+    """A consented user (from `uploader`) holding rows in every registry table."""
+    user = uploader()
+    populate_every_table(client, stack, user)
+    return user
 
 
 def populate_every_table(client: TestClient, stack: Stack, user: TestUser) -> None:
@@ -102,7 +122,12 @@ def auth_email(settings: Settings, user: TestUser) -> str | None:
 
 def deleted_events(stack: Stack, settings: Settings, user: TestUser) -> int:
     """How many `account_deleted` events name the user's email (under the active key)."""
-    _, subject = subject_hash(settings, user.email)
+    return deleted_events_of(stack, settings, user.email)
+
+
+def deleted_events_of(stack: Stack, settings: Settings, email: str) -> int:
+    """How many `account_deleted` events name `email` (under the active key)."""
+    _, subject = subject_hash(settings, email)
     [(count,)] = admin_rows(
         stack,
         "select count(*) from public.security_events where event = %s and subject_hash = %s",
@@ -137,12 +162,13 @@ def assert_gone(stack: Stack, settings: Settings, user: TestUser) -> None:
     assert not leftovers, leftovers
 
 
-def assert_account_deleted(stack: Stack, settings: Settings, user: TestUser) -> None:
-    """A finished deletion of a user who consented through the API (so has audit rows): nothing
-    is left, every consent_audit row of their email is marked, and one `account_deleted` event
-    names them. The user's email is the one Auth held (it was never changed)."""
+def assert_account_deleted(stack: Stack, settings: Settings, user: TestUser, email: str) -> None:
+    """A finished deletion of a user who consented through the API (so has audit rows), whose
+    email in Auth was `email` (read through the Auth admin API before the deletion): nothing
+    is left, every consent_audit row of that email is marked, and one `account_deleted` event
+    names it."""
     assert_gone(stack, settings, user)
-    marks = audit_marks(stack, settings, user)
+    marks = audit_marks_of(stack, settings, email)
     assert marks
     assert all(marks), marks
-    assert deleted_events(stack, settings, user) == 1
+    assert deleted_events_of(stack, settings, email) == 1

@@ -29,7 +29,7 @@ from tests.api.account_support import (
     auth_email,
     delete_me,
     deleted_events,
-    populate_every_table,
+    populated_user,
 )
 from tests.api.support import assert_error, consent
 from tests.db_harness import (
@@ -75,8 +75,7 @@ def account_with_data(
 ) -> TestUser:
     """A consented user (with one consent audit row) holding rows in every registry table: an
     upload, a feedback report that pins its PDF, a correction of its order and more."""
-    user = uploader()
-    populate_every_table(client, stack, user)
+    user = populated_user(client, stack, uploader)
     assert stored_blobs(stack, user) != []
     assert audit_marks(stack, settings, user) == [False]
     return user

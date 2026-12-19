@@ -11,6 +11,7 @@ the test even when the account is gone. The only other fakes are the clock and t
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,8 +19,9 @@ from tests.api.account_support import (
     NO_FAULT,
     account_state,
     assert_account_deleted,
+    auth_email,
     delete_me,
-    populate_every_table,
+    populated_user,
     registry_rows,
 )
 from tests.api.support import assert_error
@@ -32,17 +34,29 @@ from app.db.export import EXPORT_REGISTRY, Excluded, Rows
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures("parsed_upload")]
 
-# Key material: never in any exported row.
+# Key material: never anywhere in the export.
 KEY_COLUMNS = {"ciphertext", "wrapped_dek", "dek_id"}
+# The consent_audit columns the export omits, written out on purpose.
+OMITTED_AUDIT_COLUMNS = {"subject_hash", "hmac_key_id"}
 # The invoice columns the export omits (`EXPORT_REGISTRY["invoices"]`), written out on purpose.
 OMITTED_INVOICE_COLUMNS = {"layout_fingerprint", "storage_path"}
 
 
-def populated_user(client: TestClient, stack: Stack, uploader: Uploader) -> TestUser:
-    """A consented user holding rows in every registry table."""
-    user = uploader()
-    populate_every_table(client, stack, user)
-    return user
+def keys_anywhere(value: object) -> set[str]:
+    """Every object key anywhere in a JSON value, at any depth."""
+    if isinstance(value, dict):
+        entries = cast(dict[str, object], value)
+        return set(entries) | {key for child in entries.values() for key in keys_anywhere(child)}
+    if isinstance(value, list):
+        return {key for child in cast(list[object], value) for key in keys_anywhere(child)}
+    return set()
+
+
+def auth_email_of(settings: Settings, user: TestUser) -> str:
+    """The email Auth holds for the user now, read through the Auth admin API."""
+    email = auth_email(settings, user)
+    assert email is not None
+    return email
 
 
 def ids_of(stack: Stack, user: TestUser) -> set[str]:
@@ -70,12 +84,9 @@ def test_export_holds_every_rows_table(
         else:
             assert isinstance(rule, Excluded)
             assert name not in tables
-    every_row = [
-        *(row for rows in tables.values() for row in rows),
-        *body["merchants"],
-        *body["consent_audit"],
-    ]
-    assert all(not KEY_COLUMNS & row.keys() for row in every_row)
+    assert not KEY_COLUMNS & keys_anywhere(body)
+    assert body["consent_audit"]
+    assert not OMITTED_AUDIT_COLUMNS & keys_anywhere(body["consent_audit"])
     for invoice in tables["invoices"]:
         assert not OMITTED_INVOICE_COLUMNS & invoice.keys()
         if invoice["snapshot_status"] == "stored":
@@ -97,11 +108,12 @@ def test_delete_me_leaves_nothing_for_any_registry_table(
 ) -> None:
     """A second call, once everything is gone, answers 204 too and changes nothing."""
     user = populated_user(api_client, stack, uploader)
+    email = auth_email_of(stack_settings, user)
 
     for _ in range(runs):
         assert delete_me(api_client, user).status_code == 204
 
-    assert_account_deleted(stack, stack_settings, user)
+    assert_account_deleted(stack, stack_settings, user, email)
 
 
 @pytest.mark.parametrize("step", DELETION_STEPS)
@@ -114,13 +126,14 @@ def test_delete_me_fault_after_each_step_then_retry_finishes(
     step: str,
 ) -> None:
     user = populated_user(api_client, stack, uploader)
+    email = auth_email_of(stack_settings, user)
     fail_after(step)
 
     assert_error(delete_me(api_client, user), 500, "internal_error")
     fail_after(NO_FAULT)
     assert delete_me(api_client, user).status_code == 204
 
-    assert_account_deleted(stack, stack_settings, user)
+    assert_account_deleted(stack, stack_settings, user, email)
 
 
 # --- one user against another's data -------------------------------------------------------
@@ -129,7 +142,8 @@ def test_delete_me_fault_after_each_step_then_retry_finishes(
 def test_user_a_cannot_touch_user_bs_data(
     stack: Stack, api_client: TestClient, uploader: Uploader
 ) -> None:
-    """User A's token on user B's IDs is answered as for missing rows, and B holds exactly what
+    """User A's token on user B's IDs (on B's rows, and B's item and charge named in a PATCH of
+    A's own order) is answered as for missing rows, and B holds exactly what
     they held before, rows and blobs."""
     user_a = uploader()
     a_order = created(api_client, user_a)["order_id"]
@@ -139,6 +153,12 @@ def test_user_a_cannot_touch_user_bs_data(
     )
     [(b_item,)] = admin_rows(
         stack, "select id from public.order_items where order_id = %s", (b_order,)
+    )
+    [(b_charge,), *_] = admin_rows(
+        stack,
+        "select id from public.order_charges where order_id = %s and kind <> 'discount'"
+        " order by created_at, id",
+        (b_order,),
     )
     before = account_state(stack, user_b)
 
@@ -161,6 +181,11 @@ def test_user_a_cannot_touch_user_bs_data(
         "patch item": api_client.patch(
             f"/v1/orders/{a_order}",
             json={"items": [{"id": str(b_item), "quantity": 2}]},
+            headers=auth_headers(user_a),
+        ),
+        "patch charge": api_client.patch(
+            f"/v1/orders/{a_order}",
+            json={"charges": [{"id": str(b_charge), "amount": 1}]},
             headers=auth_headers(user_a),
         ),
     }
