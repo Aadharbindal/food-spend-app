@@ -23,6 +23,7 @@ from app.db.pool import Conn
 
 __all__ = [
     "UserKey",
+    "UserKeyMissing",
     "get_or_create_user_key",
     "get_user_key",
     "open_invoice_blob",
@@ -38,6 +39,13 @@ class UserKey:
     dek_id: uuid.UUID
     # Kept out of repr so a UserKey in a traceback, log or test failure never prints the key.
     dek: bytes = field(repr=False)
+
+
+class UserKeyMissing(Exception):
+    """The user has sealed data (a PDF or a snapshot) but no key: nothing can open it."""
+
+    def __init__(self) -> None:
+        super().__init__("sealed data is stored but the user has no key")
 
 
 def open_invoice_blob(

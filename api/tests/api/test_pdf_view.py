@@ -35,7 +35,7 @@ from app.config import Settings
 from app.crypto.envelope import seal
 from app.db.ingest import PDF_RETENTION
 from app.db.rate_limit import BUCKETS
-from app.storage import StorageError, open_invoice_store
+from app.storage import InvoiceStore, StorageError
 
 pytestmark = pytest.mark.db
 
@@ -170,7 +170,7 @@ def test_no_pdf_is_404(
 
 def test_held_pdf_with_missing_blob_is_404(
     stack: Stack,
-    stack_settings: Settings,
+    store: InvoiceStore,
     api_client: TestClient,
     uploader: Uploader,
     clock: FakeClock,
@@ -180,8 +180,7 @@ def test_held_pdf_with_missing_blob_is_404(
     user = uploader()
     invoice_id = uploaded(api_client, user)
     path = blob_path(stack, invoice_id)
-    with open_invoice_store(stack_settings) as store:
-        store.delete(path)
+    store.delete(path)
 
     r = get_pdf(api_client, user, invoice_id)
 
@@ -194,7 +193,7 @@ def test_held_pdf_with_missing_blob_is_404(
 
 def test_blob_that_fails_to_open_is_500(
     stack: Stack,
-    stack_settings: Settings,
+    store: InvoiceStore,
     api_client: TestClient,
     uploader: Uploader,
     clock: FakeClock,
@@ -204,9 +203,8 @@ def test_blob_that_fails_to_open_is_500(
     user = uploader()
     invoice_id = uploaded(api_client, user)
     path = blob_path(stack, invoice_id)
-    with open_invoice_store(stack_settings) as store:
-        store.delete(path)
-        store.put(path, seal(os.urandom(32), b"%PDF-1.4 someone else's", b"other aad"))
+    store.delete(path)
+    store.put(path, seal(os.urandom(32), b"%PDF-1.4 someone else's", b"other aad"))
 
     r = get_pdf(api_client, user, invoice_id)
 
@@ -255,7 +253,9 @@ def test_a_held_pdf_without_a_user_key_is_500(
     r = get_pdf(api_client, user, invoice_id)
 
     assert_error(r, 500, "internal_error")
-    assert "NoUserKey" in log_output.getvalue()
+    logs = log_output.getvalue()
+    assert "sealed invoice data could not be opened" in logs
+    assert '"error_type": "UserKeyMissing"' in logs
     assert security_event_subjects(stack, PDF_VIEWED_EVENT, r) == []
 
 

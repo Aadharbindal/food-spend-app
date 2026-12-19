@@ -36,11 +36,10 @@ import anyio.to_thread
 from fastapi.concurrency import run_in_threadpool
 
 from app.api.errors import ApiErrorCode, error_for
-from app.api.held_pdf import cannot_open, open_held_pdf
+from app.api.held_pdf import open_held_pdf, sealed_data_must_open
 from app.api.state import RequestContext
 from app.api.upload import busy
-from app.crypto.envelope import DecryptError
-from app.crypto.keys import UserKey, get_user_key
+from app.crypto.keys import UserKey, UserKeyMissing, get_user_key
 from app.db.errors import InvoiceProcessing, NotFound
 from app.db.item_deletion import (
     InvoiceDeletionPlan,
@@ -179,12 +178,10 @@ def _candidates_and_key(
         candidates = rebuild_candidates(conn, user_id, state, plan.invoice_id, context.clock())
         if not candidates:
             return None
-        try:
+        with sealed_data_must_open():  # a key that does not unwrap, or none
             key = get_user_key(conn, context.settings, user_id)
-        except DecryptError as error:  # the stored key does not unwrap
-            raise cannot_open(type(error).__name__) from None
-    if key is None:
-        raise cannot_open("NoUserKey")
+            if key is None:
+                raise UserKeyMissing
     return candidates, key
 
 
@@ -217,10 +214,8 @@ def _replayed(
     exists but does not replay is a 500 (review M4): a parser regression must never make the
     order look unrebuildable and get it deleted."""
     try:
-        with context.pool.connection() as conn:
+        with sealed_data_must_open(), context.pool.connection() as conn:
             return replay_snapshot(conn, user_id, candidate.invoice_id, key)
-    except DecryptError as error:
-        raise cannot_open(type(error).__name__) from None
     except (SnapshotFormatError, SnapshotReplayFailed) as error:
         fields = {"error_type": type(error).__name__}
         logger.error("invoice snapshot could not be replayed", extra={"fields": fields})

@@ -5,13 +5,15 @@ from __future__ import annotations
 import hashlib
 import uuid
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from typing import Annotated, Any
 
+import psycopg
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
-from tests.api.support import CONSENT_PATH, consent_body
+from tests.api.support import CONSENT_PATH, assert_error, consent_body
 from tests.db_harness import (
     MakeUser,
     Stack,
@@ -19,9 +21,12 @@ from tests.db_harness import (
     admin_rows,
     auth_headers,
     single_connection_pool,
+    tombstone,
+    wait_until_blocked_on_a_lock,
 )
 from tests.identity.support import hmac_hex
 
+from app.api import consent as consent_flow
 from app.api.consent import require_consent
 from app.api.dependencies import enforce_rate_limit, get_conn
 from app.config import Settings
@@ -355,3 +360,63 @@ def test_guarded_route_holds_one_pooled_connection_at_a_time(
         responses = [api_client.get(GUARDED_PATH, headers=auth_headers(user)) for _ in range(6)]
 
     assert [response.status_code for response in responses] == [200] * 5 + [429]
+
+
+def _consent_events(stack: Stack, user: TestUser) -> int:
+    [(count,)] = admin_rows(
+        stack, "select count(*) from public.consent_events where user_id = %s", (user.id,)
+    )
+    return int(count)
+
+
+@pytest.mark.db
+def test_consent_tombstoned_after_the_caller_check_is_401_and_writes_nothing(
+    stack: Stack,
+    stack_settings: Settings,
+    api_client: TestClient,
+    make_user: MakeUser,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`DELETE /v1/me` tombstones the profile after `current_caller` let the consent in: the
+    consent's profile lock sees the tombstone, so no audit row escapes the deletion's marking
+    (review M1), and the answer is the 401 a tombstoned caller gets."""
+    user = make_user()
+    assert _consent(api_client, user, consent_body(stack_settings)).status_code == 200
+    hash_subject = consent_flow.subject_hash
+
+    def tombstoned_first(settings: Settings, email: str) -> tuple[str, str]:
+        tombstone(stack, user)
+        return hash_subject(settings, email)
+
+    monkeypatch.setattr("app.api.consent.subject_hash", tombstoned_first)
+
+    response = _consent(api_client, user, consent_body(stack_settings))
+
+    assert_error(response, 401, "unauthorized")
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert len(_audit_rows(stack, stack_settings, user)) == 1
+    assert _consent_events(stack, user) == 1
+
+
+@pytest.mark.db
+def test_consent_waiting_on_a_tombstone_insert_is_401_and_writes_nothing(
+    stack: Stack, stack_settings: Settings, api_client: TestClient, make_user: MakeUser
+) -> None:
+    """A user with no profile consents while step 1 of the deletion inserts the tombstoned
+    profile: the consent's upsert waits on that insert, then refuses the tombstone it finds."""
+    user = make_user()
+    with (
+        psycopg.connect(stack.postgres_url) as deletion,
+        ThreadPoolExecutor(max_workers=1) as executor,
+    ):
+        deletion.execute(
+            "insert into public.profiles (id, tombstoned_at) values (%s, now())", (user.id,)
+        )
+        in_flight = executor.submit(_consent, api_client, user, consent_body(stack_settings))
+        wait_until_blocked_on_a_lock(stack, "%insert into public.profiles as p%")
+        deletion.commit()
+        response = in_flight.result()
+
+    assert_error(response, 401, "unauthorized")
+    assert _audit_rows(stack, stack_settings, user) == []
+    assert _consent_events(stack, user) == 0

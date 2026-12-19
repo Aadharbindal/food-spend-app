@@ -29,7 +29,7 @@ from psycopg import sql
 
 from app.config import Settings
 from app.crypto.envelope import InvoiceBlob
-from app.crypto.keys import get_user_key, open_invoice_blob
+from app.crypto.keys import UserKeyMissing, get_user_key, open_invoice_blob
 from app.db.consent_audit import OWN_CONSENT_AUDIT, own_consent_audit_params
 from app.db.pool import Conn, as_user
 from app.identity import Caller
@@ -40,7 +40,6 @@ __all__ = [
     "Excluded",
     "Rows",
     "UnregisteredTables",
-    "UserKeyMissing",
     "build_export",
     "user_tables",
 ]
@@ -102,13 +101,6 @@ class UnregisteredTables(Exception):
             f"user tables not in EXPORT_REGISTRY: {sorted(unregistered)}; "
             f"registered tables not in the catalog: {sorted(gone)}"
         )
-
-
-class UserKeyMissing(Exception):
-    """The user has stored snapshots but no key: nothing can open them."""
-
-    def __init__(self) -> None:
-        super().__init__("snapshots are stored but the user has no key")
 
 
 _USER_TABLES: LiteralString = """

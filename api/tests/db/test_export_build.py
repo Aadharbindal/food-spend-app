@@ -18,14 +18,13 @@ from tests.upload_support import Uploader
 
 from app.api.consent import record_consent
 from app.config import KEY_BYTES, Settings
-from app.crypto.keys import get_or_create_user_key
+from app.crypto.keys import UserKeyMissing, get_or_create_user_key
 from app.db import export as export_module
 from app.db.export import (
     EXPORT_REGISTRY,
     Excluded,
     Rows,
     UnregisteredTables,
-    UserKeyMissing,
     build_export,
     user_tables,
 )

@@ -24,12 +24,11 @@ from app.api.auth import current_caller
 from app.api.consent import require_consent
 from app.api.dependencies import enforce_rate_limit, get_conn, no_store, release_conn
 from app.api.errors import ApiErrorCode, error_for, error_responses
-from app.api.held_pdf import cannot_open, open_held_pdf
+from app.api.held_pdf import open_held_pdf, sealed_data_must_open
 from app.api.invoice_deletion import delete_invoice_flow
 from app.api.logging import request_id_var
 from app.api.state import RequestContext, clock_of, invoice_store_of, pool_of, settings_of
 from app.api.upload import InvoiceOut, read_pdf_upload, upload_pdf
-from app.crypto.envelope import DecryptError
 from app.crypto.keys import get_user_key
 from app.db.pdfs import held_pdf_path
 from app.db.pool import Conn
@@ -142,10 +141,8 @@ def get_invoice_pdf(
     path = held_pdf_path(conn, caller.user_id, invoice_id, clock_of(request)())
     if path is None:
         raise error_for(ApiErrorCode.NOT_FOUND)
-    try:
+    with sealed_data_must_open():  # the stored key may not unwrap
         key = get_user_key(conn, settings, caller.user_id)
-    except DecryptError as error:  # the stored key does not unwrap
-        raise cannot_open(type(error).__name__) from None
     # Storage is slow next to the database: the pooled connection goes back first.
     release_conn(request)
     pdf = open_held_pdf(invoice_store_of(request), key, caller.user_id, invoice_id, path)

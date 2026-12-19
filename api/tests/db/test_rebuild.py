@@ -8,7 +8,6 @@ key, and sealed fixture PDFs in the local Storage bucket.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -45,15 +44,9 @@ from app.db.rebuild import (
     rebuild_order,
     replay_snapshot,
 )
-from app.storage import InvoiceStore, open_invoice_store
+from app.storage import InvoiceStore
 
 pytestmark = pytest.mark.db
-
-
-@pytest.fixture
-def store(stack_settings: Settings) -> Iterator[InvoiceStore]:
-    with open_invoice_store(stack_settings) as opened:
-        yield opened
 
 
 def state_of(conn: Conn, user: TestUser, order_id: uuid.UUID) -> OrderState:

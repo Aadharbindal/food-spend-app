@@ -4,6 +4,7 @@
 - `make_user`: creates signed-in users and deletes them when the test ends.
 - `db_pool`: a connection pool as the API's own login role (`fsa_api_local`).
 - `api_conn`: one connection of its own as that role, in autocommit mode like pooled ones.
+- `store`: the invoice store (Supabase Storage) of the local stack.
 - `merchant_key`: fresh merchant identifiers; their merchants (shared rows that outlive the test
   users) are deleted afterwards.
 - `uploader`: signed-in users who accepted the notice; their stored PDFs, and the merchants
@@ -52,7 +53,7 @@ from app.api.logging import build_log_handler
 from app.config import KEY_BYTES, Settings
 from app.db.pool import Conn, Pool, open_pool
 from app.parsers.models import Merchant
-from app.storage import open_invoice_store
+from app.storage import InvoiceStore, open_invoice_store
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
@@ -99,6 +100,12 @@ def db_pool(stack_settings: Settings) -> Iterator[Pool]:
 def api_conn(stack: Stack) -> Iterator[Conn]:
     with connect_as_api(stack) as conn:
         yield conn
+
+
+@pytest.fixture
+def store(stack_settings: Settings) -> Iterator[InvoiceStore]:
+    with open_invoice_store(stack_settings) as invoice_store:
+        yield invoice_store
 
 
 @pytest.fixture

@@ -15,7 +15,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from tests.api.support import assert_error, security_event_subjects
-from tests.db_harness import MakeUser, Stack, TestUser, admin_rows, auth_headers
+from tests.db_harness import AuthAdmin, MakeUser, Stack, TestUser, admin_rows, auth_headers
 from tests.fake_clock import FakeClock, frozen_now
 from tests.upload_support import Uploader, uploaded
 
@@ -124,6 +124,28 @@ def test_a_deleted_pdf_is_listed_as_not_held(
     assert pdf["held_until"] is None
 
 
+def test_the_event_hashes_the_email_auth_holds_now(
+    stack: Stack,
+    stack_settings: Settings,
+    api_client: TestClient,
+    uploader: Uploader,
+    auth_admin: AuthAdmin,
+    log_output: io.StringIO,
+) -> None:
+    """The account changed its email after the token was issued: the export names the address
+    Auth holds now, and so does its event's subject hash (review M2), as the deletion's does."""
+    user = uploader()
+    current = auth_admin.change_email(user.id)
+
+    r = get_export(api_client, user)
+
+    assert r.status_code == 200
+    assert r.json()["account"]["email"] == current
+    _, subject = subject_hash(stack_settings, current)
+    assert security_event_subjects(stack, EXPORT_REQUESTED_EVENT, r) == [subject]
+    assert current not in log_output.getvalue()
+
+
 def test_an_account_gone_from_auth_is_401(
     stack: Stack,
     api_app: FastAPI,
@@ -145,6 +167,40 @@ def test_an_account_gone_from_auth_is_401(
 
     assert_error(r, 401, "unauthorized")
     assert "content-disposition" not in r.headers
+    assert security_event_subjects(stack, EXPORT_REQUESTED_EVENT, r) == []
+
+
+# What breaks the user's sealed data, by the error class the export logs for it.
+UNOPENABLE = {
+    "UserKeyMissing": "delete from public.user_keys where user_id = %s returning 1",
+    "DecryptError": "update public.invoice_snapshots set ciphertext = '\\x00'::bytea"
+    " where user_id = %s returning 1",
+}
+
+
+@pytest.mark.parametrize("error_type", UNOPENABLE)
+def test_a_snapshot_that_does_not_open_is_500_logged_like_the_pdf_route(
+    stack: Stack,
+    api_client: TestClient,
+    uploader: Uploader,
+    clock: FakeClock,
+    log_output: io.StringIO,
+    error_type: str,
+) -> None:
+    """A missing key or a snapshot that does not decrypt is the 500 the PDF route and the
+    invoice delete give (review M4): one log line with the error class, no stack, no event."""
+    frozen_now(clock)
+    user = uploader()
+    uploaded(api_client, user)
+    assert admin_rows(stack, UNOPENABLE[error_type], (user.id,)) != []
+
+    r = get_export(api_client, user)
+
+    assert_error(r, 500, "internal_error")
+    logs = log_output.getvalue()
+    assert "sealed invoice data could not be opened" in logs
+    assert f'"error_type": "{error_type}"' in logs
+    assert "unhandled error" not in logs
     assert security_event_subjects(stack, EXPORT_REQUESTED_EVENT, r) == []
 
 

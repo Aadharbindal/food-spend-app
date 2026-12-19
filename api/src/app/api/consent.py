@@ -27,7 +27,8 @@ from app.api.dependencies import get_conn
 from app.api.errors import ApiErrorCode, error_for
 from app.api.state import settings_of
 from app.config import Settings
-from app.db.pool import Conn
+from app.db.pool import Conn, read_committed_transaction
+from app.db.profiles import Tombstoned, lock_profile
 from app.identity import Caller, subject_hash
 
 __all__ = [
@@ -50,7 +51,8 @@ class ConsentRecord:
 
 
 # All three statements read now(), the transaction's start: the rows share one instant.
-# Accepting the version already on file again keeps the time it was first accepted.
+# Accepting the version already on file again keeps the time it was first accepted. A tombstoned
+# profile is never updated (no row is returned): the account is being deleted.
 _UPSERT_PROFILE: LiteralString = """
 insert into public.profiles as p (id, consent_version, consented_at, last_active_at)
 values (%(user_id)s, %(notice_version)s, now(), now())
@@ -61,6 +63,7 @@ on conflict (id) do update set
     else excluded.consented_at
   end,
   last_active_at = excluded.last_active_at
+where p.tombstoned_at is null
 returning consent_version, consented_at
 """
 _INSERT_EVENT: LiteralString = """
@@ -79,7 +82,12 @@ def record_consent(conn: Conn, caller: Caller, settings: Settings) -> ConsentRec
     """Records that ``caller`` (18+, confirmed by the caller) accepted the settings' current
     notice. Every call adds an event and an audit row; the profile is created or updated.
 
-    Runs in its own transaction on ``conn``, which must be idle."""
+    Runs in its own READ COMMITTED transaction on ``conn``, which must be idle. It takes the
+    profile lock first, like every writer that can race the account deletion (M2c-1 spec 7.1):
+    a profile tombstoned before it raises ``Tombstoned`` (401) and writes nothing, so no audit
+    row escapes the deletion's marking. A user with no profile yet may consent; if step 1 of a
+    deletion inserts the tombstoned profile meanwhile, the upsert waits for it and then refuses
+    the tombstone it finds."""
     hmac_key_id, hashed_subject = subject_hash(settings, caller.email)
     params = {
         "user_id": caller.user_id,
@@ -89,8 +97,13 @@ def record_consent(conn: Conn, caller: Caller, settings: Settings) -> ConsentRec
         "subject_hash": hashed_subject,
         "hmac_key_id": hmac_key_id,
     }
-    with conn.transaction():
-        [(consent_version, consented_at)] = conn.execute(_UPSERT_PROFILE, params).fetchall()
+    with read_committed_transaction(conn):
+        if lock_profile(conn, caller.user_id) == "tombstoned":
+            raise Tombstoned
+        profile = conn.execute(_UPSERT_PROFILE, params).fetchall()
+        if not profile:
+            raise Tombstoned
+        [(consent_version, consented_at)] = profile
         conn.execute(_INSERT_EVENT, params)
         conn.execute(_INSERT_AUDIT, params)
     return ConsentRecord(consent_version=consent_version, consented_at=consented_at)

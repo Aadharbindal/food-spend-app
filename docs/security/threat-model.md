@@ -353,6 +353,8 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
     `user_id` column (plus `profiles`), and the export fails closed when that list differs from
     `EXPORT_REGISTRY` (a table missing from the registry, or a registered table that is gone),
     so a new table is never silently left out.
+  - A snapshot or key that does not open is a 500 logged exactly as the PDF route and the
+    invoice delete log it (`app.api.held_pdf.sealed_data_must_open`: the error class only).
   - It holds no key material: `user_keys` is excluded, snapshots are exported decrypted and
     redacted (never their ciphertext), and `invoices.layout_fingerprint` and
     `invoices.storage_path` are omitted. `consent_audit` rows are exported without their
@@ -361,7 +363,8 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
     the subject hash under any key of the HMAC ring, plus `account_deleted_at is null`, plus
     `created_at >=` the profile's `created_at`. An email used again by a later account never
     shows the former account's rows.
-  - The account email is the one Auth holds now; an account Auth no longer knows answers 401.
+  - The account email is the one Auth holds now, and so is the `export_requested` event's
+    subject hash; an account Auth no longer knows answers 401.
   - It is sent as an attachment (`Content-Disposition: attachment;
     filename="food-spend-export.json"`) and writes one `export_requested` event.
 - **Controls: the account deletion (`DELETE /v1/me`, `app.db.deletion.delete_account`)**
@@ -379,6 +382,9 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
     ciphertext next to its key. A failure at any step answers 500 with the earlier steps
     committed; a retry by the same (tombstoned or vanished) caller finishes the rest, and once
     everything is gone a repeat answers 204 and writes nothing.
+  - `POST /v1/consent` takes the profile lock too (READ COMMITTED), and its profile upsert
+    refuses a tombstone, so a consent racing step 1 either commits its `consent_audit` row
+    before the tombstone (step 2 then marks it) or answers 401 and writes nothing.
   - The `account_deleted` event is written once, by the transaction that sets the tombstone, so
     retries and two concurrent deletes never write a second one.
   - Step 2 marks only this account's `consent_audit` rows, with `and account_deleted_at is null`
@@ -412,7 +418,9 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
   `api/test_data_rights.py::test_export_holds_every_rows_table` (no key column anywhere, no
   omitted audit or invoice column), `api/test_export_route.py`
   (`test_export_answers_with_headers_and_event`, `test_an_account_gone_from_auth_is_401`,
-  `test_export_requires_consent`, `test_export_rate_limited_after_5_per_day`).
+  `test_export_requires_consent`, `test_export_rate_limited_after_5_per_day`,
+  `test_the_event_hashes_the_email_auth_holds_now`,
+  `test_a_snapshot_that_does_not_open_is_500_logged_like_the_pdf_route`).
   The account deletion: `api/test_data_rights.py`
   (`test_delete_me_leaves_nothing_for_any_registry_table`, run once and twice,
   `test_delete_me_fault_after_each_step_then_retry_finishes`), `api/test_me_delete.py`
@@ -427,7 +435,9 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
   `test_a_rate_limited_delete_never_calls_auth`, `test_delete_me_rate_limited_after_3`,
   `test_two_deletes_at_once_both_answer_204_with_one_event`,
   `test_delete_holds_one_pooled_connection_at_a_time`,
-  `test_deletion_against_an_in_flight_upload`), `db/test_deletion.py`
+  `test_deletion_against_an_in_flight_upload`), `api/test_consent.py`
+  (`test_consent_tombstoned_after_the_caller_check_is_401_and_writes_nothing`,
+  `test_consent_waiting_on_a_tombstone_insert_is_401_and_writes_nothing`), `db/test_deletion.py`
   (`test_a_tombstone_inserted_meanwhile_is_not_set_twice`,
   `test_without_an_email_nothing_is_marked_and_the_event_has_no_subject`),
   `storage/test_store.py` (`test_delete_user_prefix_removes_every_attempt`,
@@ -452,9 +462,12 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
     premise of spec 7.11 ("the app offers no email change") does not hold at the Auth layer.
     The consent hash and the export and deletion matching follow the email Auth holds now, so
     `consent_audit` rows hashed under an old address are missed by both the export and the
-    deletion (they are not marked `account_deleted_at`). `export_requested` hashes the token's
-    email (audit correlation only). Open decision for M2c-2 or launch: block email change in
-    Auth, or re-record consent on a change.
+    deletion (they are not marked `account_deleted_at`). `account_deleted` and
+    `export_requested` hash the email Auth holds now. `order_deleted`, `invoice_deleted`,
+    `pdf_viewed` and `pdf_rejected` hash the token's email (audit correlation only), and so does
+    `POST /v1/consent` for its `consent_audit` row: after a change, one account's events split
+    across two subject hashes. Open decision for M2c-2 or launch: block email change in Auth, or
+    re-record consent on a change.
   - **A blob put after the prefix delete.** An upload that claimed before the tombstone and
     puts its blob after step 4 leaves a blob no row names. It is unreadable (the DEK is
     shredded) and waits for M2c-2's `sweep-orphans`.

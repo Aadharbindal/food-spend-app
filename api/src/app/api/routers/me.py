@@ -24,6 +24,7 @@ from app.api.auth import current_caller, deletion_caller
 from app.api.consent import require_consent
 from app.api.dependencies import charge_rate_limit, enforce_rate_limit, no_store, release_conn
 from app.api.errors import ApiErrorCode, error_for, error_responses
+from app.api.held_pdf import sealed_data_must_open
 from app.api.logging import request_id_var
 from app.api.state import auth_admin_of, clock_of, invoice_store_of, pool_of, settings_of
 from app.db.deletion import DeletionServices, delete_account
@@ -113,10 +114,13 @@ def export_my_data(
         raise error_for(ApiErrorCode.UNAUTHORIZED)
     settings = settings_of(request)
     pool = pool_of(request)
-    with pool.connection() as conn:
+    # A snapshot or key that does not open is the 500 the PDF route and invoice delete give.
+    with sealed_data_must_open(), pool.connection() as conn:
         export = build_export(conn, caller, settings, email=email, now=clock_of(request)())
     body = ExportOut.model_validate(export).model_dump_json()
-    _, subject = subject_hash(settings, caller.email)
+    # The email Auth holds now, as in the export itself and the deletion's event: the token's
+    # may be older (Auth lets a user change their email).
+    _, subject = subject_hash(settings, email)
     record_security_event(pool, EXPORT_REQUESTED_EVENT, request_id_var.get(), subject)
     return Response(
         body,

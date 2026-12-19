@@ -22,7 +22,6 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from tests.db_harness import Stack
 
-from app.config import Settings
 from app.crypto.envelope import InvoiceBlob, invoice_aad, seal
 from app.parsers import limits
 from app.parsers.sandbox import DEFAULT_LIMITS
@@ -33,7 +32,6 @@ from app.storage import (
     InvoiceStore,
     StorageError,
     delete_blobs_best_effort,
-    open_invoice_store,
     storage_path,
 )
 from app.storage import store as store_module
@@ -48,12 +46,6 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 # A function that returns a fresh object path and deletes the object after the test.
 type NewPath = Callable[[], str]
-
-
-@pytest.fixture
-def store(stack_settings: Settings) -> Iterator[InvoiceStore]:
-    with open_invoice_store(stack_settings) as invoice_store:
-        yield invoice_store
 
 
 @pytest.fixture
