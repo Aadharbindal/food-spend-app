@@ -104,8 +104,13 @@ with `supabase/tests/` (pgTAP). Residual risks are listed per threat and collect
     an unauthenticated flood of bad tokens turns into database writes. Mitigation before launch
     (M4): rate limiting at the edge or proxy in front of the API, and a cap or sampling on the
     event.
-  - A hard-deleted user with no profile row keeps a valid token until expiry and can reach only
-    `/v1/health`-level endpoints (ruling R3).
+  - A hard-deleted user (after `DELETE /v1/me` step 5, or an operator delete) has no profile row
+    and keeps a valid token until expiry. Every guarded route answers it 401 `unauthorized`: the
+    rate limit, the first dependency of each, cannot reference the gone Auth user
+    (`app.db.rate_limit.UserGone`, 23503). Only `/v1/health` and a repeat `DELETE /v1/me` (204)
+    answer otherwise (ruling R3;
+    `api/test_me_delete.py::test_a_deleted_accounts_token_is_401_on_every_guarded_route`,
+    `db/test_rate_limit.py::test_a_user_gone_from_auth_raises_user_gone`).
 
 ### 2.3 A malicious PDF
 
@@ -414,6 +419,7 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
   (`test_the_event_name_and_steps_are_pinned`, `test_the_steps_run_in_order`,
   `test_a_failure_after_each_step_is_finished_by_a_retry`,
   `test_repeat_after_completion_answers_204_without_writes`,
+  `test_a_deleted_accounts_token_is_401_on_every_guarded_route`,
   `test_tombstoned_profile_can_resume_deletion`,
   `test_delete_without_current_consent_is_allowed`,
   `test_the_email_auth_holds_now_is_hashed_not_the_tokens`,
@@ -458,8 +464,10 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
     after step 3.
   - **A stalled upload during the deletion.** A repeat upload paused after its claim, before it
     reads its stored result, while `DELETE /v1/me` runs, answers a transient 409
-    `upload_in_progress`; the client's retry then gets 401
-    (`api/test_me_delete.py::test_deletion_against_an_in_flight_upload`).
+    `upload_in_progress` (`api/test_me_delete.py::test_deletion_against_an_in_flight_upload`).
+    The client's retry then gets 401: while the account is tombstoned
+    (`api/test_auth.py::test_tombstoned_user_is_rejected`), and once it is gone
+    (`api/test_me_delete.py::test_a_deleted_accounts_token_is_401_on_every_guarded_route`).
   - **Orphaned merchants.** Shared `merchants` rows named only by a deleted user's orders stay.
     They are shared reference data (a restaurant's public trading details), not personal data.
   - **A rebuild failure.** A snapshot that no longer replays on an invoice-delete rebuild

@@ -18,7 +18,6 @@ from http import HTTPStatus
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
-from psycopg import errors
 from pydantic import BaseModel, ConfigDict
 
 from app.api.auth import current_caller, deletion_caller
@@ -29,6 +28,7 @@ from app.api.logging import request_id_var
 from app.api.state import auth_admin_of, clock_of, invoice_store_of, pool_of, settings_of
 from app.db.deletion import DeletionServices, delete_account
 from app.db.export import build_export
+from app.db.rate_limit import UserGone
 from app.db.security_events import record_security_event
 from app.identity import Caller, subject_hash
 
@@ -155,8 +155,7 @@ def delete_my_account(
     with pool.connection() as conn:
         try:
             charge_rate_limit(conn, caller.user_id, "delete")
-        except errors.ForeignKeyViolation:
-            # The count's row needs the Auth user: it is gone, so step 5 is done already.
+        except UserGone:  # step 5 is done already: nothing is left to delete
             return
     auth_admin = auth_admin_of(request)
     # The email Auth holds now names the account in the consent audit and the event, not the

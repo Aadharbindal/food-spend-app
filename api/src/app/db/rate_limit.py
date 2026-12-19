@@ -17,9 +17,11 @@ from datetime import timedelta
 from types import MappingProxyType
 from typing import LiteralString, NamedTuple, cast
 
+from psycopg import errors
+
 from app.db.pool import Conn, read_committed_transaction
 
-__all__ = ["BUCKETS", "RateLimit", "RateLimitDecision", "take_rate_limit"]
+__all__ = ["BUCKETS", "RateLimit", "RateLimitDecision", "UserGone", "take_rate_limit"]
 
 
 class RateLimit(NamedTuple):
@@ -40,6 +42,15 @@ BUCKETS: MappingProxyType[str, RateLimit] = MappingProxyType(
         "delete": RateLimit(3, timedelta(hours=1)),
     }
 )
+
+
+class UserGone(Exception):
+    """The Auth user no longer exists (their account deletion finished), so no call of theirs
+    can be counted: the count's row references ``auth.users`` (23503). Their access token may
+    still verify until it expires; the API answers it 401, and ``DELETE /v1/me`` 204."""
+
+    def __init__(self) -> None:
+        super().__init__("the auth user no longer exists")
 
 
 @dataclass(frozen=True)
@@ -78,9 +89,15 @@ def take_rate_limit(
     """Counts one call for ``(user_id, bucket)``; allowed while within ``limit`` per ``window``.
 
     ``conn`` must be idle and in autocommit mode (a request's ``get_conn`` connection before the
-    route writes): the count commits on its own and never joins the caller's transaction."""
+    route writes): the count commits on its own and never joins the caller's transaction.
+    Raises ``UserGone`` when the Auth user no longer exists."""
     with read_committed_transaction(conn):
-        if _scalar(conn, _TAKE, (user_id, bucket, limit, window)) is True:
+        try:
+            allowed = _scalar(conn, _TAKE, (user_id, bucket, limit, window)) is True
+        except errors.ForeignKeyViolation:
+            # The only foreign key the count's row has is its user's (rate_limits.user_id).
+            raise UserGone from None
+        if allowed:
             return RateLimitDecision(allowed=True, retry_after_seconds=0)
         seconds_left = _scalar(
             conn,

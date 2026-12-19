@@ -9,11 +9,13 @@ shared merchant rows they create are deleted after the test even though the user
 from __future__ import annotations
 
 import io
+import re
 import threading
 import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from typing import cast
 
 import pytest
 from fastapi import FastAPI
@@ -39,6 +41,7 @@ from tests.db_harness import (
     Stack,
     TestUser,
     admin_rows,
+    auth_headers,
     insert_audit_row,
     single_connection_pool,
     tombstone,
@@ -203,6 +206,42 @@ def test_repeat_after_completion_answers_204_without_writes(
     assert count_for_user(stack, "rate_limits", user) == 0
     assert deleted_events(stack, stack_settings, user) == 1
     assert_gone(stack, stack_settings, user)
+
+
+def fresh_uuid(_: re.Match[str]) -> str:
+    return str(uuid.uuid4())
+
+
+def guarded_operations(app: FastAPI) -> list[tuple[str, str]]:
+    """Every operation of the OpenAPI document that can answer 401, but `DELETE /v1/me` (which
+    answers 204 once the account is gone), as (method, path) with each path parameter set to a
+    fresh UUID."""
+    operations: list[tuple[str, str]] = []
+    for template, methods in app.openapi()["paths"].items():
+        path = re.sub(r"\{[^}]+\}", fresh_uuid, template)
+        for method, operation in methods.items():
+            if "401" in operation["responses"] and (method, template) != ("delete", ME_PATH):
+                operations.append((method.upper(), path))
+    return operations
+
+
+def test_a_deleted_accounts_token_is_401_on_every_guarded_route(
+    stack: Stack, api_client: TestClient, uploader: Uploader
+) -> None:
+    """After step 5 the profile is gone with the Auth user, but the token still verifies until
+    it expires. Every guarded route refuses it as it refuses a tombstoned caller (review I1):
+    the rate limit's row cannot reference the gone user, which is a 401, never a 500."""
+    user = uploader()
+    assert delete_me(api_client, user).status_code == 204
+    operations = guarded_operations(cast(FastAPI, api_client.app))
+    assert len(operations) == 8  # a new guarded route joins this test by itself
+
+    for method, path in operations:
+        response = api_client.request(method, path, headers=auth_headers(user))
+
+        assert_error(response, 401, "unauthorized")
+        assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert count_for_user(stack, "rate_limits", user) == 0
 
 
 def test_user_who_never_consented_can_delete(
