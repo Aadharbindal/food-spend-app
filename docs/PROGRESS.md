@@ -135,3 +135,27 @@ Branch `feat/m2b-upload-pipeline`. Quality gate (`bash scripts/check`) passes: f
 - CI for the database section and the upload tests has not run yet (no push so far).
 
 **Next:** M2c (data rights and jobs). Open items and hand-offs are in `docs/M2-backlog.md`.
+
+## 2026-12-19 - M2c-1 complete (data rights)
+Branch `feat/m2c1-data-rights`. Quality gate (`bash scripts/check`) passes: format, lint, pyright strict, OpenAPI freshness, database section (reset, 366 pgTAP tests in 8 files, no schema drift, migrations immutable), 1700 tests passed and 3 skipped (POSIX-only), scorecard gate, gitleaks (no leaks). Branch coverage per package: `app.parsers` 98.81% (floor 95%), `app.api` 97.37%, `app.db` 97.86%, `app.crypto` 100%, `app.storage` 94.44%, `app.config` 100%, `app.identity` 100% (floor 90%); total statement + branch coverage 99%. A full gate run now takes about 20 minutes (the pytest section about 18), most of it the sandboxed parses in the upload, deletion and data-rights tests.
+
+**Delivered**
+- Layering (backlog M6): `app.config` (settings, key maps, app versions, service HTTP settings) and `app.identity` (`Caller`, subject hashes under every HMAC key, the Auth admin client); `pool_of` in `app.api.state`. No module under `app.db`, `app.crypto`, `app.storage` or `app.config` imports `app.api` or `fastapi` (`tests/repo/test_layering.py`).
+- `GET /v1/me/export`: catalog-driven (`EXPORT_REGISTRY` must match every `public` table with a `user_id`, or the export fails closed), decrypted redacted snapshots, the merchants the orders name, this account's own `consent_audit` rows, the account email Auth holds now, and the list of held PDFs; no key material.
+- `DELETE /v1/me`: recent sign-in (`amr` within 5 minutes, else 403 `reauth_required`), no consent needed, rate limit charged before the Auth read, five idempotent steps (tombstone with the one `account_deleted` event, consent-audit mark, crypto-shred, Storage prefix delete, Auth user delete), each finished by a retry after a fault at any step.
+- `GET /v1/invoices/{id}/pdf` (held PDFs only, one SQL predicate `public.pdf_held_until`, `pdf_viewed` event), `POST /v1/feedback` with 60-day PDF pins (`parse_feedback.pinned_at`), `PATCH /v1/orders/{id}` corrections audited per field (`orders.corrected_at`; ingest keeps a corrected order's children), `DELETE /v1/orders/{id}`, and `DELETE /v1/invoices/{id}` with a rebuild of the order from the next source (snapshot replay or held-PDF parse, applied in one transaction after a re-check).
+- New error codes `reauth_required`, `pdf_not_available`, `invoice_processing`; new rate buckets and security events; `Cache-Control: no-store` on every new route.
+- M2b re-review Minors: a re-claim never shares a claim token at one instant (m1); a failed parse takes the profile lock (m2).
+- Two forward migrations (feedback pin time and the held-PDF functions, `fsa_api`-only; `orders.corrected_at`) with pgTAP `007` and `008`.
+- Tests over the whole catalog (`tests/api/test_data_rights.py`: export, deletion with a fault after each step, an IDOR sweep of every new route) and the log-privacy test extended to every new route.
+- Threat model section 2.11 and the M2c-2 hand-offs in `docs/M2-backlog.md`.
+
+**Real samples (counts only):** scorecard item fields 70/70; 5 of 5 order IDs and grand totals match.
+
+**Known limitations** (details and owners in the threat model and `docs/M2-backlog.md`)
+- Supabase Auth lets a client change its email; `consent_audit` rows hashed under an old address are missed by the export and the deletion (decision open for M2c-2 or launch).
+- An interrupted deletion finishes only on the user's retry until M2c-2's `finish-deletions`; leftover blobs wait for `sweep-orphans`.
+- The hosted Storage must support list-v2 (deploy-time check).
+- CI has not run yet (no push so far).
+
+**Next:** M2c-2 (jobs: `finish-deletions`, `purge-pdfs`, `reparse`, `sweep-orphans`, `reset-stuck`). Open items and hand-offs are in `docs/M2-backlog.md`.
