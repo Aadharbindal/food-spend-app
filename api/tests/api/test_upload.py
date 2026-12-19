@@ -26,7 +26,7 @@ import psycopg
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
-from tests.api.support import assert_error
+from tests.api.support import ParseStub, assert_error
 from tests.db_harness import (
     LOCK_WAIT_SECONDS,
     MakeUser,
@@ -42,7 +42,7 @@ from tests.db_harness import (
 from tests.fake_clock import FakeClock, frozen_now
 from tests.fixtures.hostile.build import not_a_pdf, oversized, pages
 from tests.fixtures.synth.generate import build_simple_pdf
-from tests.order_support import count_for_user
+from tests.order_support import count_for_user, invoice_state
 from tests.upload_support import (
     PARSED_PDF,
     UPLOAD_PATH,
@@ -94,7 +94,7 @@ def parsed_outcome() -> ParseOutcome:
 
 
 @pytest.fixture
-def cached_parse(parse_stub: Callable[[Callable[[bytes], ParseOutcome]], None]) -> None:
+def cached_parse(parse_stub: ParseStub) -> None:
     """For tests whose subject is not the parse: every upload gets `PARSED_PDF`'s real outcome
     without spawning the sandbox again (the parse itself is tested on real parses)."""
     parse_stub(lambda _pdf: parsed_outcome())
@@ -226,7 +226,7 @@ def test_retryable_failure_is_reparsed(
     stack: Stack,
     api_client: TestClient,
     uploader: Uploader,
-    parse_stub: Callable[[Callable[[bytes], ParseOutcome]], None],
+    parse_stub: ParseStub,
 ) -> None:
     """A timeout or crash (`pdf_unprocessable`) is not the file's fault: the same bytes are
     parsed again on the same row."""
@@ -247,6 +247,39 @@ def test_retryable_failure_is_reparsed(
     )
     [invoice] = invoices_of(stack, user)
     assert (invoice["status"], invoice["error_code"]) == ("parsed", None)
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures("cached_parse")
+def test_a_retry_at_the_same_instant_never_shares_a_claim(
+    stack: Stack,
+    api_client: TestClient,
+    uploader: Uploader,
+    monkeypatch: pytest.MonkeyPatch,
+    clock: FakeClock,
+) -> None:
+    """A claim's `uploaded_at` is its token: a retry at the instant of the failed attempt would
+    take the same token (and blob path), so it gets the stored result instead. One microsecond
+    later the row is claimed again."""
+    user = uploader()
+    frozen_now(clock)
+    fault_at(monkeypatch, "after_put")
+    failed = upload(api_client, user)
+    assert_error(failed, 500, "internal_error")
+    [invoice] = invoices_of(stack, user)
+    invoice_id = uuid.UUID(invoice["id"])
+    assert (invoice["status"], invoice["error_code"]) == ("failed", "pdf_unprocessable")
+    first_claim = invoice["uploaded_at"]
+    monkeypatch.setattr(flow, "inject_fault", lambda _point: None)
+
+    r = upload(api_client, user)
+
+    assert r.status_code == 200 and r.json()["duplicate"] is True
+    assert invoice_state(stack, invoice_id)["uploaded_at"] == first_claim
+    clock.advance(timedelta(microseconds=1))
+    retry = upload(api_client, user)
+    assert retry.status_code == 201
+    assert (retry.json()["invoice_id"], retry.json()["status"]) == (str(invoice_id), "parsed")
 
 
 @pytest.mark.db
@@ -584,6 +617,28 @@ def test_an_upload_tombstoned_before_its_ingest_is_refused_and_keeps_nothing(
 
 
 @pytest.mark.db
+def test_tombstone_found_by_a_failed_parse_answers_401(
+    stack: Stack, api_client: TestClient, uploader: Uploader, parse_stub: ParseStub
+) -> None:
+    """The account deletion lands while the parse runs, and the parse fails: marking the row
+    takes the profile lock, sees the tombstone, and the recovery path answers 401."""
+    user = uploader()
+    too_many_pages = pages(11)
+
+    def tombstoned_while_parsing(pdf: bytes) -> ParseOutcome:
+        tombstone(stack, user)
+        return parse_pdf_sandboxed(pdf)
+
+    parse_stub(tombstoned_while_parsing)
+
+    r = upload(api_client, user, too_many_pages)
+
+    assert r.status_code == 401 and r.json()["error"]["code"] == "unauthorized"
+    [invoice] = invoices_of(stack, user)
+    assert (invoice["status"], invoice["error_code"]) == ("failed", "pdf_unprocessable")
+
+
+@pytest.mark.db
 @pytest.mark.usefixtures("cached_parse")
 def test_user_b_cannot_see_user_a_upload(
     stack: Stack, api_client: TestClient, uploader: Uploader
@@ -608,7 +663,7 @@ def test_concurrent_same_bytes_create_one_invoice(
     stack: Stack,
     api_client: TestClient,
     uploader: Uploader,
-    parse_stub: Callable[[Callable[[bytes], ParseOutcome]], None],
+    parse_stub: ParseStub,
 ) -> None:
     """The second request finds the first one's row still processing and gets 409; the parse
     is held until then, so the two requests overlap whichever claims the row first."""
@@ -695,7 +750,7 @@ def test_no_pooled_connection_is_held_while_the_parse_runs(
     api_app: FastAPI,
     api_client: TestClient,
     uploader: Uploader,
-    parse_stub: Callable[[Callable[[bytes], ParseOutcome]], None],
+    parse_stub: ParseStub,
 ) -> None:
     """With a one-connection pool, the parse can only take a connection if the request has
     given its own back (the guards' and the claim's)."""
@@ -814,7 +869,7 @@ def test_a_failed_reparse_names_no_blob_and_never_touches_an_earlier_attempts(
     api_client: TestClient,
     uploader: Uploader,
     monkeypatch: pytest.MonkeyPatch,
-    parse_stub: Callable[[Callable[[bytes], ParseOutcome]], None],
+    parse_stub: ParseStub,
 ) -> None:
     """No PDF is named by a failed invoice (M2 design 7.9). The first attempt fails after its
     put and cannot delete its blob; the retry's parse fails. The failed row names no blob, and
@@ -855,7 +910,7 @@ def test_a_late_recovery_never_deletes_a_retrys_blob(
     api_app: FastAPI,
     api_client: TestClient,
     uploader: Uploader,
-    parse_stub: Callable[[Callable[[bytes], ParseOutcome]], None],
+    parse_stub: ParseStub,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Attempt A's parse crashes before any put. Its recovery marks the row failed
@@ -985,7 +1040,7 @@ def test_waiting_uploads_hold_no_worker_thread_and_a_full_queue_is_refused(
     api_app: FastAPI,
     api_client: TestClient,
     uploader: Uploader,
-    parse_stub: Callable[[Callable[[bytes], ParseOutcome]], None],
+    parse_stub: ParseStub,
 ) -> None:
     """One parse slot, two waiting places. While the first parse is held, two more uploads
     wait without holding any worker thread (the API keeps answering), and a fourth is refused
@@ -1025,7 +1080,7 @@ def test_a_burst_cannot_overfill_the_parse_queue(
     api_app: FastAPI,
     api_client: TestClient,
     uploader: Uploader,
-    parse_stub: Callable[[Callable[[bytes], ParseOutcome]], None],
+    parse_stub: ParseStub,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """One parse slot and one waiting place, and five uploads at once. A barrier lets all five
@@ -1183,7 +1238,7 @@ def test_a_late_attempt_never_touches_a_row_claimed_again(
     api_app: FastAPI,
     api_client: TestClient,
     uploader: Uploader,
-    parse_stub: Callable[[Callable[[bytes], ParseOutcome]], None],
+    parse_stub: ParseStub,
     monkeypatch: pytest.MonkeyPatch,
     clock: FakeClock,
     a_stalls_at: str,

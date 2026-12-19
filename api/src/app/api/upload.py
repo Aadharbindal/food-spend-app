@@ -27,7 +27,8 @@ The router stays thin; the flow is here, one small function per step:
 5. The sandbox parses, at most ``max_concurrent_parses`` at a time. Waiting for a slot is
    asynchronous and holds no worker thread, so queued uploads never starve the other routes
    of the threads their sync code runs on.
-6. A failed outcome marks the row ``failed`` with its code, naming no PDF (201).
+6. A failed outcome marks the row ``failed`` with its code, naming no PDF (201). The mark
+   takes the profile lock, so a tombstone found there ends like an ingest's (401).
 7. A parsed or needs-review outcome: the user's key, the PDF sealed and put to Storage at this
    attempt's own path, then one ingest transaction that names that path (201). If anything
    fails after the claim, the row is marked ``failed`` / ``pdf_unprocessable`` if it is still
@@ -48,7 +49,9 @@ so slow uploads cannot starve the pool that every other request needs.
 A claim sets the row's ``uploaded_at`` to now; that value is the attempt's token. A row
 parsed again therefore gets a new ``uploaded_at`` (the retry is the upload whose PDF is kept,
 so ``pdf_expires_at``, now + 30 days, stays ``uploaded_at`` + 30 days), and an attempt whose
-row was claimed again (it went stale) can no longer mark it failed or write its result.
+row was claimed again (it went stale) can no longer mark it failed or write its result. A
+failed row is therefore claimed again only at a later instant than its last claim, never at
+the same one, which would share the failed attempt's token and blob path.
 
 Logs carry error classes, SQLSTATEs and Storage statuses only: never the file, its name, order
 contents or exception text (a constraint error's detail quotes the failing row).
@@ -293,13 +296,15 @@ on conflict (user_id, sha256) do nothing
 returning id
 """
 # An existing row is claimed again only from a state that may be parsed again; the update
-# checks the condition itself, so of two concurrent retries only one claims the row.
+# checks the condition itself, so of two concurrent retries only one claims the row. A failed
+# row is claimed again only after the instant of its last claim: a retry at that same instant
+# would take the same token (and blob path) as the attempt that failed.
 _CLAIM_AGAIN: LiteralString = """
 update public.invoices
 set status = 'processing', error_code = null, uploaded_at = %(now)s
 where user_id = %(user_id)s and sha256 = %(sha256)s
   and (
-    (status = 'failed' and error_code = %(retryable)s)
+    (status = 'failed' and error_code = %(retryable)s and uploaded_at < %(now)s)
     or (status = 'processing' and uploaded_at <= %(stale_before)s)
   )
 returning id
@@ -457,9 +462,12 @@ def _stored_result(conn: Conn, caller: Caller, sha256: str) -> InvoiceOut | None
 def _record_outcome(
     context: RequestContext, claim: _Claim, pdf: bytes, outcome: ParseOutcome
 ) -> InvoiceOut:
-    """Step 6 or 7 for a parse outcome, on this attempt's claim."""
+    """Step 6 or 7 for a parse outcome, on this attempt's claim. ``Tombstoned`` if the
+    account deletion began meanwhile: the failure mark takes the profile lock like every write
+    that can race the deletion, and the recovery then answers 401."""
     if outcome.error_code is not None:
-        with context.pool.connection() as conn:
+        with context.pool.connection() as conn, read_committed_transaction(conn):
+            lock_live_profile(conn, claim.user_id)
             if not mark_failed(conn, claim, outcome.error_code):
                 raise ClaimLost
         return InvoiceOut(
