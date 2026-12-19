@@ -94,7 +94,9 @@ def export_my_data(
     # call to Auth, and the export takes a connection of its own afterwards.
     release_conn(request)
     email = auth_admin_of(request).user_email(caller.user_id)
-    if email is None:  # Auth no longer knows the user: their account is being deleted
+    # None: Auth no longer knows the user (their account is being deleted), or their record has
+    # no email (none of ours: sign-in is by email). Either way there is no account to export.
+    if email is None:
         raise error_for(ApiErrorCode.UNAUTHORIZED)
     settings = settings_of(request)
     pool = pool_of(request)

@@ -72,8 +72,10 @@ EXPORT_REGISTRY: Mapping[str, Rows | Excluded] = MappingProxyType(
         "order_items": Rows(),
         "order_charges": Rows(),
         # layout_fingerprint is a SHA-256 over template anchors: of no use to the user
-        # (pre-flight F15). sha256 stays: it lets the user match a file they hold.
-        "invoices": Rows(omit=frozenset({"layout_fingerprint"})),
+        # (pre-flight F15). storage_path is the internal Storage object path: the user fetches
+        # a PDF through GET /v1/invoices/{id}/pdf instead. sha256 stays: it lets the user
+        # match a file they hold.
+        "invoices": Rows(omit=frozenset({"layout_fingerprint", "storage_path"})),
         "parse_feedback": Rows(),
         "order_corrections": Rows(),
         "events": Rows(),
@@ -132,7 +134,15 @@ _OWN_PROFILE = sql.SQL("t.id = %(user_id)s")
 _OWN_MERCHANTS = sql.SQL(
     "t.id in (select o.merchant_id from public.orders o where o.user_id = %(user_id)s)"
 )
-_OWN_CONSENT_AUDIT = sql.SQL("t.subject_hash = any(%(subject_hashes)s)")
+# consent_audit has no user id and outlives its account: an email used again by a later
+# account has the same subject hash. Only this account's rows are its own (spec 7.1, 7.2):
+# rows a deletion marked are a former account's, and so is any row older than this account's
+# profile (an account deleted outside DELETE /v1/me is not marked). Consent is recorded in the
+# same transaction as the profile upsert, so the account's first row is never older.
+_OWN_CONSENT_AUDIT = sql.SQL(
+    "t.subject_hash = any(%(subject_hashes)s) and t.account_deleted_at is null"
+    " and t.created_at >= (select p.created_at from public.profiles p where p.id = %(user_id)s)"
+)
 
 
 def _json_rows(
@@ -211,10 +221,15 @@ def build_export(
     """The caller's export: ``schema_version``, ``exported_at`` (``now``), ``account.email``
     (``email``, as Auth holds it), every ``Rows`` table under ``tables`` (each invoice with its
     decrypted ``snapshot`` or null), the ``merchants`` the orders name, the ``consent_audit``
-    rows under any key of the HMAC ring, and the ``pdfs`` list.
+    rows of this account under any key of the HMAC ring, and the ``pdfs`` list.
 
     ``conn`` must be idle and in autocommit mode (``as_user`` opens its own transaction). Money
-    stays integer paise: ``bigint`` columns are JSON integers."""
+    stays integer paise: ``bigint`` columns are JSON integers.
+
+    The ``as_user`` reads and the later ``fsa_api`` reads (snapshots, consent audit, PDFs) are
+    separate moments: an upload or delete running meanwhile can skew them by one invoice (an
+    invoice without its snapshot, or a PDF entry without its invoice row). Every read is still
+    the caller's own; nothing crosses between users. Exporting again gives a consistent copy."""
     user_id = caller.user_id
     own = {"user_id": user_id}
     tables = _registered_tables(conn)
@@ -233,7 +248,7 @@ def build_export(
         conn,
         "consent_audit",
         _OWN_CONSENT_AUDIT,
-        {"subject_hashes": sorted(subject_hashes(settings, email))},
+        {**own, "subject_hashes": sorted(subject_hashes(settings, email))},
         _CONSENT_AUDIT_OMIT,
     )
     return {

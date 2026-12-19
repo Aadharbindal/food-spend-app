@@ -7,7 +7,7 @@ from __future__ import annotations
 import base64
 import json
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -73,15 +73,32 @@ def test_registry_covers_every_user_table(api_conn: Conn) -> None:
     )
 
 
+def test_rows_tables_have_the_export_order_columns(api_conn: Conn) -> None:
+    """The export orders every table by `created_at, id`: a table without them would fail the
+    export at run time instead of here."""
+    rows_tables = sorted(name for name, rule in EXPORT_REGISTRY.items() if isinstance(rule, Rows))
+    found = api_conn.execute(
+        "select table_name, array_agg(column_name::text) from information_schema.columns"
+        " where table_schema = 'public' and table_name = any(%s) group by table_name",
+        (rows_tables,),
+    ).fetchall()
+    columns = {table: set(names) for table, names in found}
+    missing = {t: {"created_at", "id"} - columns.get(t, set()) for t in rows_tables}
+    assert not {t: m for t, m in missing.items() if m}
+
+
 def test_registry_reasons_are_written() -> None:
     excluded = [rule for rule in EXPORT_REGISTRY.values() if isinstance(rule, Excluded)]
     assert excluded
     assert all(rule.reason.strip() for rule in excluded)
 
 
-def test_invoices_omit_the_layout_fingerprint() -> None:
-    """A hash the user cannot use is not exported (pre-flight F15); `sha256` is."""
-    assert EXPORT_REGISTRY["invoices"] == Rows(omit=frozenset({"layout_fingerprint"}))
+def test_invoices_omit_internal_columns() -> None:
+    """A hash the user cannot use (pre-flight F15) and the internal Storage object path are not
+    exported; `sha256` is (it lets the user match a file they hold)."""
+    assert EXPORT_REGISTRY["invoices"] == Rows(
+        omit=frozenset({"layout_fingerprint", "storage_path"})
+    )
 
 
 def test_a_table_missing_from_the_registry_fails_the_export(
@@ -135,6 +152,8 @@ def test_snapshot_is_decrypted_under_its_invoice(
     assert invoice["id"] == invoice_id
     assert invoice["snapshot"] == json.loads(outcome.snapshot.to_json())
     assert "layout_fingerprint" not in invoice
+    assert "storage_path" not in invoice
+    assert "sha256" in invoice
     [order] = export["tables"]["orders"]
     assert order["merchant_name_raw"] == "Snapshot Kitchen"
     assert [m["id"] for m in export["merchants"]] == [order["merchant_id"]]
@@ -193,6 +212,41 @@ def test_consent_audit_found_under_an_old_hmac_key(
     assert row["age_confirmed"] is True
     assert "subject_hash" not in row
     assert "hmac_key_id" not in row
+
+
+_FORMER_ACCOUNT_AUDIT = """
+insert into public.consent_audit
+  (subject_hash, hmac_key_id, notice_version, age_confirmed, granted_at, account_deleted_at,
+   created_at)
+values (%s, %s, 'a former notice', true, now() - interval '3 days', %s,
+        now() - interval '3 days')
+returning id
+"""
+
+
+@pytest.mark.parametrize(
+    "deleted_via_api", [True, False], ids=["marked deleted", "deleted outside the api"]
+)
+def test_a_former_accounts_consent_audit_is_not_exported(
+    stack: Stack,
+    api_conn: Conn,
+    stack_settings: Settings,
+    uploader: Uploader,
+    deleted_via_api: bool,
+) -> None:
+    """An earlier account with the same email (deleted, then the address signed up again) left
+    rows under the same subject hash: they are not this account's and never appear (7.1)."""
+    user = uploader()
+    kid, subject = subject_hash(stack_settings, user.email)
+    deleted_at = datetime.now(UTC) - timedelta(days=2) if deleted_via_api else None
+    [(former_id,)] = admin_rows(stack, _FORMER_ACCOUNT_AUDIT, (subject, kid, deleted_at))
+    record_consent(api_conn, user.caller(), stack_settings)
+
+    export = export_of(api_conn, user, stack_settings)
+
+    [own] = export["consent_audit"]
+    assert own["notice_version"] == stack_settings.consent_notice_version
+    assert str(former_id) not in json.dumps(export, default=str)
 
 
 def test_other_users_rows_never_appear(

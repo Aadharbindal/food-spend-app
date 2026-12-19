@@ -132,7 +132,11 @@ and M2c-2's `reparse` job reuses the same helper.
 - **Outside `public` user tables:**
   - `merchants` rows that the user's orders reference are included (shared table, but the user
     needs the name and GSTIN their orders point to).
-  - `consent_audit` rows matching the user's subject hash are included (their own consent proof).
+  - `consent_audit` rows matching the user's subject hash are included (their own consent proof),
+    but only this account's: rows not marked `account_deleted_at` and no older than the
+    account's profile. `consent_audit` has no user ID and outlives its account, so an email
+    used again by a later account has the same subject hash; without this bound the new
+    account would see the former account's rows, and another user's data never appears (7.1).
   - `security_events` are not included: they hold no personal data beyond the subject hash, and
     exporting them would expose internal detection signals *(call)*.
   - The account email from `auth.users` is included as `account.email`.
