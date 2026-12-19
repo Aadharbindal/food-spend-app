@@ -12,16 +12,16 @@ across the Storage or Auth calls), each followed by the fault hook:
    another request already finished step 5: the deletion is complete and nothing else runs.
 2. ``audit``: mark this account's ``consent_audit`` rows ``account_deleted_at`` (only rows not
    marked yet, so a retry updates none). Needs the email, so it runs before step 5.
-
-The email is the one Auth holds now (the caller reads it), never a token's: Auth lets a user
-change their email, and an older token's address may by now be another account's. With no email
-(Auth no longer has the user) the event has no subject and step 2 marks nothing.
 3. ``shred``: delete the ``user_keys`` row. Committed before Storage and Auth are touched, so a
    later failure never leaves ciphertext next to its key. An upload that claimed before the
    tombstone may still create a key after this; step 5's cascade removes it (spec 7.11).
 4. ``storage``: delete every object under ``{user_id}/``.
 5. ``auth_user``: delete the Auth user (404 counts as done). The ``on delete cascade`` foreign
    keys remove every row of every user table, the profile and the key included.
+
+The email is the one Auth holds now (the caller reads it), never a token's: Auth lets a user
+change their email, and an older token's address may by now be another account's. With no email
+(Auth no longer has the user) the event has no subject and step 2 marks nothing.
 
 A failure raises out of ``delete_account`` with the earlier steps committed; repeating the call
 finishes the rest. Nothing here logs: errors carry only their operation and status.

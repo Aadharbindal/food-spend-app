@@ -70,6 +70,19 @@ def tombstoned(stack: Stack, user: TestUser) -> bool:
     return bool(rows and rows[0][0])
 
 
+def auth_email_down(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> list[uuid.UUID]:
+    """Reading the email from Auth fails (503) from now on; returns the users it was asked
+    for, call by call."""
+    calls: list[uuid.UUID] = []
+
+    def auth_down(user_id: uuid.UUID) -> str | None:
+        calls.append(user_id)
+        raise AuthAdminError("get user", 503)
+
+    monkeypatch.setattr(app.state.auth_admin, "user_email", auth_down)
+    return calls
+
+
 def account_with_data(
     stack: Stack, settings: Settings, client: TestClient, uploader: Uploader
 ) -> TestUser:
@@ -277,17 +290,15 @@ def test_an_auth_failure_reading_the_email_is_500_before_any_step(
     log_output: io.StringIO,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """The call has counted against the rate limit (charged before Auth is asked), but no
+    step has run."""
     user = uploader()
-
-    def auth_down(_user_id: uuid.UUID) -> str | None:
-        raise AuthAdminError("get user", 503)
-
-    monkeypatch.setattr(api_app.state.auth_admin, "user_email", auth_down)
+    auth_email_down(api_app, monkeypatch)
 
     assert_error(delete_me(api_client, user), 500, "internal_error")
 
     assert not tombstoned(stack, user)
-    assert count_for_user(stack, "rate_limits", user) == 0
+    assert count_for_user(stack, "rate_limits", user) == 1
     assert deleted_events(stack, stack_settings, user) == 0
     assert auth_email(stack_settings, user) == user.email
     logs = log_output.getvalue()
@@ -331,6 +342,27 @@ def test_delete_me_rate_limited_after_3(
     assert_error(response, 429, "rate_limited")
     assert 3590 <= int(response.headers["Retry-After"]) <= 3600
     assert tombstoned(stack, user)
+
+
+def test_a_rate_limited_delete_never_calls_auth(
+    stack: Stack,
+    api_app: FastAPI,
+    api_client: TestClient,
+    uploader: Uploader,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The rate limit is charged before the email is read: calls past the limit are refused
+    without a request to Auth."""
+    user = uploader()
+    calls = auth_email_down(api_app, monkeypatch)
+    for _ in range(DELETE_LIMIT):
+        assert_error(delete_me(api_client, user), 500, "internal_error")
+
+    response = delete_me(api_client, user)
+
+    assert_error(response, 429, "rate_limited")
+    assert calls == [user.id] * DELETE_LIMIT
+    assert not tombstoned(stack, user)
 
 
 def test_delete_holds_one_pooled_connection_at_a_time(
