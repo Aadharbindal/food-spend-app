@@ -1,0 +1,92 @@
+"""The `fsa-jobs` CLI itself: settings from `--env-file`, a refused configuration (exit 2, one
+summary line, the error class only), the common options and the console-script entry."""
+
+from __future__ import annotations
+
+import io
+import json
+import sys
+from pathlib import Path
+
+import pytest
+from pydantic import SecretStr
+from tests.jobs.conftest import invoke_cli
+from typer.testing import CliRunner
+
+from app.config import Settings
+from app.jobs import cli
+
+
+def env_file_lines(settings: Settings) -> list[str]:
+    """`settings` written as an env file, as an operator writes `api/.env.jobs`."""
+
+    def key_map(keys: dict[str, SecretStr]) -> str:
+        return json.dumps({kid: key.get_secret_value() for kid, key in keys.items()})
+
+    return [
+        f"DATABASE_URL={settings.database_url.get_secret_value()}",
+        f"SUPABASE_URL={settings.supabase_url}",
+        f"SUPABASE_SERVICE_ROLE_KEY={settings.supabase_service_role_key.get_secret_value()}",
+        f"INVOICE_MASTER_KEYS={key_map(settings.invoice_master_keys)}",
+        f"ACTIVE_MASTER_KID={settings.active_master_kid}",
+        f"CONSENT_HMAC_KEYS={key_map(settings.consent_hmac_keys)}",
+        f"ACTIVE_HMAC_KID={settings.active_hmac_kid}",
+        f"CONSENT_NOTICE_VERSION={settings.consent_notice_version}",
+        f"CONSENT_NOTICE_SHA256={settings.consent_notice_sha256}",
+        f"MIN_APP_VERSION={settings.min_app_version}",
+    ]
+
+
+@pytest.mark.db
+def test_the_env_file_supplies_the_settings(tmp_path: Path, jobs_settings: Settings) -> None:
+    """The real context path: settings from the env file, the real clock. A dry run, so the
+    shared database is left as it was."""
+    env_file = tmp_path / ".env.jobs"
+    env_file.write_text("\n".join(env_file_lines(jobs_settings)) + "\n", encoding="utf-8")
+
+    result = invoke_cli("reset-stuck", "--env-file", str(env_file), "--dry-run")
+
+    assert (result.exit_code, result.summary["outcome"]) == (0, "ok")
+    assert result.summary["command"] == "reset-stuck"
+    assert "would_reset" in result.summary["counts"]
+
+
+def test_refused_settings_exit_2_naming_only_the_class(
+    tmp_path: Path, log_output: io.StringIO
+) -> None:
+    leaked_url = "postgresql://someone:Secret-Password@db.example.com/postgres"
+    env_file = tmp_path / ".env.jobs"
+    env_file.write_text(f"DATABASE_URL={leaked_url}\n", encoding="utf-8")
+
+    result = invoke_cli("reset-stuck", "--env-file", str(env_file))
+
+    assert result.exit_code == 2
+    assert result.summary == {
+        "command": "reset-stuck",
+        "outcome": "config_error",
+        "counts": {},
+        "seconds": 0.0,
+    }
+    [line] = [json.loads(line) for line in log_output.getvalue().splitlines()]
+    assert line["error_type"] == "ValidationError"
+    output = log_output.getvalue() + result.stdout + result.stderr
+    assert "Secret-Password" not in output
+    assert "supabase_url" not in output  # not even which settings were missing
+
+
+def test_the_batch_size_must_be_at_least_1() -> None:
+    result = CliRunner().invoke(cli.app, ["reset-stuck", "--batch-size", "0"])
+    assert result.exit_code == 2
+    assert result.stdout == ""  # refused before any run: no summary
+
+
+def test_the_common_options_have_their_defaults() -> None:
+    assert Path(".env.jobs") == cli.DEFAULT_ENV_FILE
+    assert cli.CliOptions(cli.DEFAULT_ENV_FILE, dry_run=False, batch_size=500).batch_size == 500
+
+
+def test_main_configures_logging_and_runs_the_app(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["fsa-jobs", "--help"])
+    with pytest.raises(SystemExit) as exited:
+        cli.main()
+    assert exited.value.code == 0

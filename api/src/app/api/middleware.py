@@ -9,16 +9,14 @@ from __future__ import annotations
 import logging
 import re
 import time
-import traceback
 import uuid
 from http import HTTPStatus
-from pathlib import Path
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.errors import ERROR_STATUS, ApiErrorCode, error_response
-from app.api.logging import request_id_var
+from app.config.logging import request_id_var, stack_summary
 
 __all__ = ["REQUEST_ID_HEADER", "RequestContextMiddleware"]
 
@@ -34,17 +32,6 @@ def _request_id(scope: Scope) -> str:
     if inbound is not None and INBOUND_REQUEST_ID.fullmatch(inbound):
         return inbound
     return str(uuid.uuid4())
-
-
-def _stack_summary(exc: BaseException) -> list[str]:
-    """Where the error happened (file name, line, function), without the exception's message.
-
-    File names only: full paths would add the deployment's directory layout to every log line.
-    """
-    return [
-        f"{Path(frame.filename).name}:{frame.lineno} {frame.name}"
-        for frame in traceback.extract_tb(exc.__traceback__)
-    ]
 
 
 class RequestContextMiddleware:
@@ -76,7 +63,7 @@ class RequestContextMiddleware:
             # The exception text can quote user data: log only its type and location.
             logger.error(
                 "unhandled error",
-                extra={"fields": {"error_type": type(exc).__name__, "stack": _stack_summary(exc)}},
+                extra={"fields": {"error_type": type(exc).__name__, "stack": stack_summary(exc)}},
             )
             if response_started:  # too late for an error body; let the server drop the response
                 raise

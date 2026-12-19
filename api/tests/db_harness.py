@@ -40,9 +40,10 @@ from app.db.pool import Conn
 from app.identity import AuthAdminClient, Caller, subject_hash
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-# The API's local login role (created by supabase/seed.sql) is read from the env template, so its
-# local-only password stays in the files the seed's comment lists.
+# The API's and the jobs' local login roles (created by supabase/seed.sql) are read from their
+# env templates, so the local-only passwords stay in the files the seed's comment lists.
 ENV_EXAMPLE = REPO_ROOT / "api" / ".env.example"
+JOBS_ENV_EXAMPLE = REPO_ROOT / "api" / ".env.jobs.example"
 
 # The app version the stack settings (`tests/conftest.py`) require; send it as X-App-Version.
 STACK_APP_VERSION = "1.0.0"
@@ -67,6 +68,8 @@ class Stack:
     postgres_url: str
     # The API's own login role, a member of fsa_api.
     api_database_url: str
+    # The jobs' login role (fsa_jobs_local), a member of fsa_jobs.
+    jobs_database_url: str
     publishable_key: str
     service_role_key: str
     # The legacy HS256 secret: only used to prove that HS256 tokens are refused.
@@ -293,11 +296,12 @@ def random_fssai() -> str:
 type MerchantKey = Callable[..., tuple[str | None, str]]
 
 
-def _api_database_url() -> str:
-    for line in ENV_EXAMPLE.read_text(encoding="utf-8").splitlines():
+def _database_url(env_example: Path) -> str:
+    """The ``DATABASE_URL`` line of an env template."""
+    for line in env_example.read_text(encoding="utf-8").splitlines():
         if line.startswith("DATABASE_URL="):
             return line.removeprefix("DATABASE_URL=").strip()
-    raise RuntimeError(f"DATABASE_URL is missing from {ENV_EXAMPLE}")
+    raise RuntimeError(f"DATABASE_URL is missing from {env_example}")
 
 
 def _supabase_status() -> dict[str, Any] | None:
@@ -338,7 +342,8 @@ def load_stack() -> Stack | None:
     stack = Stack(
         api_url=str(status["API_URL"]).rstrip("/"),
         postgres_url=str(status["DB_URL"]),
-        api_database_url=_api_database_url(),
+        api_database_url=_database_url(ENV_EXAMPLE),
+        jobs_database_url=_database_url(JOBS_ENV_EXAMPLE),
         publishable_key=str(status["PUBLISHABLE_KEY"]),
         service_role_key=str(status["SECRET_KEY"]),
         legacy_jwt_secret=str(status["JWT_SECRET"]),

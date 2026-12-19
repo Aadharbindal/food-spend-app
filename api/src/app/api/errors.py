@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.api.logging import request_id_var
+from app.config.logging import request_id_var
 from app.db.profiles import Tombstoned
 from app.parsers.pipeline import ErrorCode
 

@@ -25,8 +25,8 @@ from app.api.consent import require_consent
 from app.api.dependencies import charge_rate_limit, enforce_rate_limit, no_store, release_conn
 from app.api.errors import ApiErrorCode, error_for, error_responses
 from app.api.held_pdf import sealed_data_must_open
-from app.api.logging import request_id_var
 from app.api.state import auth_admin_of, clock_of, invoice_store_of, pool_of, settings_of
+from app.config.logging import request_id_var
 from app.db.deletion import DeletionServices, delete_account
 from app.db.export import build_export
 from app.db.rate_limit import UserGone

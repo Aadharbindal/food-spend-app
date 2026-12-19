@@ -19,6 +19,7 @@
 -- fsa_jobs_local: the login role the `fsa-jobs` CLI uses on the local stack, a member of the
 -- fsa_jobs group role (which is itself in fsa_api). Same rules: a fixed local test password,
 -- and each hosted environment creates its own member role with a secret password.
+-- Its password is also in api/.env.jobs.example (DATABASE_URL); change both together.
 do $$
 begin
   -- Guard: refuse to run anywhere but the Supabase CLI's local stack. That stack runs without

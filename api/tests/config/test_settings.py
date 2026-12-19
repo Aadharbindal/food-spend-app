@@ -119,9 +119,11 @@ def test_get_settings_is_cached(env: dict[str, str], monkeypatch: pytest.MonkeyP
         get_settings.cache_clear()
 
 
-def test_env_example_lists_every_setting() -> None:
-    """Every field appears in api/.env.example, as a line or a commented default."""
-    example = (Path(__file__).resolve().parents[2] / ".env.example").read_text(encoding="utf-8")
+@pytest.mark.parametrize("template", [".env.example", ".env.jobs.example"])
+def test_env_example_lists_every_setting(template: str) -> None:
+    """Every field appears in each env template (the API's and the jobs', which read the same
+    Settings), as a line or a commented default."""
+    example = (Path(__file__).resolve().parents[2] / template).read_text(encoding="utf-8")
     names = re.findall(r"^#? ?([A-Z0-9_]+)=", example, flags=re.MULTILINE)
     assert {name.lower() for name in names} == set(Settings.model_fields)
 

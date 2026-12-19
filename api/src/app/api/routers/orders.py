@@ -35,9 +35,9 @@ from app.api.auth import current_caller
 from app.api.consent import require_consent
 from app.api.dependencies import enforce_rate_limit, get_conn, no_store, release_conn
 from app.api.errors import ApiErrorCode, error_for, error_responses
-from app.api.logging import request_id_var
 from app.api.models import PlainText
 from app.api.state import clock_of, invoice_store_of, settings_of
+from app.config.logging import request_id_var
 from app.db.corrections import (
     CHARGE_FIELDS,
     ITEM_FIELDS,

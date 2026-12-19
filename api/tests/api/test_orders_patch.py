@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from tests.api.support import ParseStub, assert_error
+from tests.api.support import assert_error
 from tests.db_harness import (
     LOCK_WAIT_SECONDS,
     MakeUser,
@@ -44,7 +44,7 @@ from tests.order_support import (
     order_totals,
     outcome_of,
 )
-from tests.upload_support import Uploader, other_bytes, upload
+from tests.upload_support import ParseStub, Uploader, other_bytes, upload
 
 from app.api import upload as flow
 from app.api.routers.orders import (

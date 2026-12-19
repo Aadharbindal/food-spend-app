@@ -16,9 +16,9 @@ import anyio
 from fastapi import Request
 
 from app.api.admission import AdmissionGate
-from app.api.clock import Clock
-from app.api.logging import request_id_var
 from app.config import Settings
+from app.config.clock import Clock
+from app.config.logging import request_id_var
 from app.db.pool import Pool
 from app.identity import AuthAdminClient
 from app.storage import InvoiceStore

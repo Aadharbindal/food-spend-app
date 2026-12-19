@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
+from functools import cache
 from typing import Any
 
 import httpx
@@ -23,6 +24,8 @@ from tests.db_harness import (
 from tests.fixtures.synth.build_all import FIXTURE_DIR
 
 from app.api import upload as flow
+from app.parsers.pipeline import ParseOutcome
+from app.parsers.sandbox import parse_pdf_sandboxed
 from app.storage import BUCKET, InvoiceStore
 
 UPLOAD_PATH = "/v1/invoices"
@@ -32,6 +35,15 @@ PARSED_PDF = (FIXTURE_DIR / "zomato_single_item.pdf").read_bytes()
 FAKE_UPLOAD_FILE_NAME = "Ravi Kumar 9876543210.pdf"
 
 type Uploader = Callable[[], TestUser]
+# The `parse_stub` fixture: `parse_stub(fn)` makes the upload parse with `fn` instead of the
+# sandbox.
+type ParseStub = Callable[[Callable[[bytes], ParseOutcome]], None]
+
+
+@cache
+def parsed_outcome() -> ParseOutcome:
+    """The real sandbox's outcome for `PARSED_PDF`, parsed once per session."""
+    return parse_pdf_sandboxed(PARSED_PDF)
 
 
 def upload(

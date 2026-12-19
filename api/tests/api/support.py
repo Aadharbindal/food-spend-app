@@ -1,7 +1,6 @@
 """Constants, assertions and row helpers shared by the API tests."""
 
 import uuid
-from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 
@@ -10,15 +9,10 @@ from fastapi.testclient import TestClient
 from tests.db_harness import Stack, TestUser, admin_rows, auth_headers
 
 from app.config import Settings
-from app.parsers.pipeline import ParseOutcome
 
 # The placeholder settings in conftest require app version 1.0.0.
 CURRENT_VERSION = {"X-App-Version": "1.0.0"}
 CONSENT_PATH = "/v1/consent"
-
-# The `parse_stub` fixture (tests/api/conftest.py): `parse_stub(fn)` makes the upload parse
-# with `fn` instead of the sandbox.
-type ParseStub = Callable[[Callable[[bytes], ParseOutcome]], None]
 
 
 def assert_error(response: httpx.Response, status: int, code: str) -> None:

@@ -17,7 +17,6 @@ import uuid
 from collections.abc import AsyncIterator, Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from functools import cache
 from typing import Any
 
 import anyio
@@ -26,7 +25,7 @@ import psycopg
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
-from tests.api.support import ParseStub, assert_error
+from tests.api.support import assert_error
 from tests.db_harness import (
     LOCK_WAIT_SECONDS,
     MakeUser,
@@ -46,9 +45,11 @@ from tests.order_support import count_for_user, invoice_state
 from tests.upload_support import (
     PARSED_PDF,
     UPLOAD_PATH,
+    ParseStub,
     Uploader,
     fault_at,
     other_bytes,
+    parsed_outcome,
     postgrest,
     store_of,
     stored_blobs,
@@ -85,19 +86,6 @@ def invoices_of(stack: Stack, user: TestUser) -> list[dict[str, Any]]:
         stack, "select to_jsonb(i) from public.invoices i where user_id = %s", (user.id,)
     )
     return [row[0] for row in rows]
-
-
-@cache
-def parsed_outcome() -> ParseOutcome:
-    """The real sandbox's outcome for `PARSED_PDF`, parsed once per session."""
-    return parse_pdf_sandboxed(PARSED_PDF)
-
-
-@pytest.fixture
-def cached_parse(parse_stub: ParseStub) -> None:
-    """For tests whose subject is not the parse: every upload gets `PARSED_PDF`'s real outcome
-    without spawning the sandbox again (the parse itself is tested on real parses)."""
-    parse_stub(lambda _pdf: parsed_outcome())
 
 
 class CountingBody:

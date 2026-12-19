@@ -64,7 +64,7 @@ FSA_REQUIRE_DB=1 uv run pytest --cov=app --cov-branch --cov-report=term \
   --cov-report="json:$coverage_json"
 uv run python -I "$repo_root/scripts/check-coverage-floors" "$coverage_json" \
   app.parsers=95! app.api=90! app.db=90! app.crypto=90! app.storage=90! app.config=90! \
-  app.identity=90!
+  app.identity=90! app.jobs=90!
 rm -f "$coverage_json"  # gitignored, so a leftover after a failure is harmless
 
 section "6/7 parser accuracy scorecard"

@@ -24,6 +24,8 @@ dependencies = [
 fsa-parse = "app.tools.cli:main"
 # Regenerates api/openapi.json; `--check` fails when it is stale (app/api/openapi_dump.py).
 fsa-api-openapi = "app.api.openapi_dump:main"
+# Scheduled maintenance jobs, run with the jobs' own database login (app/jobs/cli.py).
+fsa-jobs = "app.jobs.cli:main"
 
 [build-system]
 requires = ["hatchling"]
