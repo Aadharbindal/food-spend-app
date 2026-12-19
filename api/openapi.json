@@ -1633,6 +1633,106 @@
         ]
       }
     },
+    "/v1/me": {
+      "delete": {
+        "description": "Deletes the account and everything it holds: every order, invoice, stored PDF, report and\ncorrection, the encryption key and the sign-in itself. It cannot be undone. The last\nsign-in must be at most 5 minutes old (`reauth_required` otherwise). Consent is not needed.\nIf a deletion was interrupted, calling this again finishes it; once the account is gone,\ncalling it again answers 204 and changes nothing.",
+        "operationId": "delete_my_account_v1_me_delete",
+        "parameters": [
+          {
+            "description": "The app's version, MAJOR.MINOR.PATCH.",
+            "in": "header",
+            "name": "x-app-version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The app's version, MAJOR.MINOR.PATCH.",
+              "title": "X-App-Version"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The account and everything it held are deleted."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid access token (`unauthorized`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The last sign-in is not recent enough for this action (`reauth_required`)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid (`validation_error`)."
+          },
+          "426": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The app is too old or sent no version (`app_update_required`)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests; see `Retry-After` (`rate_limited`)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unexpected error (`internal_error`)."
+          }
+        },
+        "security": [
+          {
+            "SupabaseAccessToken": []
+          }
+        ],
+        "summary": "Delete My Account",
+        "tags": [
+          "me"
+        ]
+      }
+    },
     "/v1/me/export": {
       "get": {
         "description": "Everything the account holds: each table's rows, the invoices' redacted snapshots, the\nmerchants the orders name, the consent record and the list of kept PDFs (fetch one through\n`GET /v1/invoices/{id}/pdf`). Money is integer paise.",

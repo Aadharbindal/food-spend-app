@@ -18,13 +18,16 @@ from tests.fake_clock import FakeClock
 
 from app.api.auth import (
     IAT_FUTURE_SKEW,
+    RECENT_SIGN_IN,
     JwksUnavailableError,
     JwksVerifier,
     TokenRejectedError,
     caller_from_claims,
+    check_recent_sign_in,
     check_time_claims,
     jwks_url_for,
 )
+from app.api.errors import ApiError, ApiErrorCode
 
 NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
 TS = NOW.timestamp()
@@ -141,6 +144,63 @@ def test_caller_repr_hides_email_and_claims() -> None:
     caller = caller_from_claims(GOOD)
     assert "a@example.com" not in repr(caller)
     assert "claims" not in repr(caller)
+
+
+# --- recent sign-in (DELETE /v1/me) ----------------------------------------------------------
+
+
+def _signed_in(*seconds_ago: float) -> list[dict[str, object]]:
+    """An ``amr`` claim with one password sign-in this many seconds before ``NOW`` per entry."""
+    return [{"method": "password", "timestamp": TS - ago} for ago in seconds_ago]
+
+
+def test_recent_sign_in_accepts_amr_within_5_minutes() -> None:
+    """The newest entry decides: an old sign-in next to a fresh one is fine."""
+    assert timedelta(minutes=5) == RECENT_SIGN_IN
+    check_recent_sign_in({**GOOD, "amr": _signed_in(3600, 300)}, NOW)
+    check_recent_sign_in({**GOOD, "amr": _signed_in(0)}, NOW)
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [
+        {**GOOD, "amr": _signed_in(301)},
+        # A refreshed token has a fresh iat but keeps the sign-in's amr timestamp.
+        {**GOOD, "iat": TS, "amr": _signed_in(301)},
+        GOOD,  # no amr
+        {**GOOD, "amr": []},
+        {**GOOD, "amr": "x"},
+        {**GOOD, "amr": [{"method": "password", "timestamp": True}]},
+        {**GOOD, "amr": [{"method": "password"}]},
+        {**GOOD, "amr": [{"method": "password", "timestamp": "1"}]},
+        {**GOOD, "amr": ["password"]},
+        # Every entry must carry a timestamp, not only the newest.
+        {**GOOD, "amr": [*_signed_in(0), {"method": "otp"}]},
+        {**GOOD, "amr": _signed_in(-(IAT_FUTURE_SKEW.total_seconds() + 1))},
+    ],
+    ids=[
+        "301 s old",
+        "fresh iat, old amr",
+        "no amr",
+        "empty amr",
+        "amr not a list",
+        "boolean timestamp",
+        "no timestamp",
+        "string timestamp",
+        "entry not an object",
+        "one entry without timestamp",
+        "61 s in the future",
+    ],
+)
+def test_recent_sign_in_refusals(claims: dict[str, object]) -> None:
+    with pytest.raises(ApiError) as raised:
+        check_recent_sign_in(claims, NOW)
+    assert raised.value.code is ApiErrorCode.REAUTH_REQUIRED
+    assert raised.value.status == 403
+
+
+def test_recent_sign_in_accepts_a_timestamp_up_to_the_skew_ahead() -> None:
+    check_recent_sign_in({**GOOD, "amr": _signed_in(-IAT_FUTURE_SKEW.total_seconds())}, NOW)
 
 
 # --- signature-level checks with a JWKS served from this test --------------------------------

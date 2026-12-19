@@ -12,6 +12,12 @@ Behaviour of the Storage API this module relies on, checked against the local st
 - The bucket's MIME allow-list is checked against the declared ``content-type`` only; the bytes
   are never inspected.
 - ``file_size_limit`` refuses any object larger than the limit (``EntityTooLarge``).
+- ``POST /object/list-v2/{bucket}`` with ``{"prefix", "limit", "with_delimiter": false,
+  "cursor"}`` lists every object under the prefix at every depth (no folder entries) as
+  ``{"objects": [{"name", ...}], "hasNext", "nextCursor"}``; the cursor is opaque.
+- ``DELETE /object/{bucket}`` with ``{"prefixes": [names]}`` deletes those objects and answers
+  the list of the ones it deleted (a name already gone is left out, not an error; an empty list
+  of names is refused).
 
 Nothing here puts the key, the URL, an object path or a response body into an exception, a log
 line or a repr: ``StorageError`` carries only the operation, the HTTP status and Storage's
@@ -23,12 +29,13 @@ from __future__ import annotations
 import logging
 import re
 import uuid
-from collections.abc import Generator, Iterable
+from collections.abc import Generator, Iterable, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from itertools import batched
 
 import httpx
-from pydantic import SecretStr
+from pydantic import BaseModel, SecretStr, TypeAdapter, ValidationError
 
 from app.config import SERVICE_HTTP_TIMEOUT, Settings, body_string, service_role_headers
 from app.crypto.envelope import SEAL_OVERHEAD_BYTES
@@ -39,6 +46,7 @@ __all__ = [
     "MAX_OBJECT_BYTES",
     "MAX_PDF_BYTES",
     "NO_SUCH_KEY",
+    "PREFIX_PAGE_SIZE",
     "InvoiceStore",
     "StorageError",
     "delete_blobs_best_effort",
@@ -56,6 +64,9 @@ MAX_OBJECT_BYTES = MAX_PDF_BYTES + SEAL_OVERHEAD_BYTES
 
 # Storage's "no object at this path" error code (GET and DELETE).
 NO_SUCH_KEY = "NoSuchKey"
+# Objects per list page and per bulk delete when a user's prefix is deleted (Supabase documents
+# 1000 as the most one bulk delete takes).
+PREFIX_PAGE_SIZE = 1000
 # Storage error codes are short identifiers; anything else in that field is not repeated.
 _STORAGE_CODE = re.compile(r"[A-Za-z]{1,64}")
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
@@ -79,6 +90,24 @@ def storage_path(user_id: uuid.UUID, invoice_id: uuid.UUID, claimed_at: datetime
         raise ValueError("a claim token must be timezone-aware")
     attempt = claimed_at.astimezone(UTC).strftime(_ATTEMPT_FORMAT)
     return f"{user_id}/{invoice_id}/{attempt}"
+
+
+# The fields of a list-v2 page the prefix delete reads (the wire names; other fields ignored).
+class _Listed(BaseModel):
+    name: str
+
+
+class _ListPage(BaseModel):
+    objects: list[_Listed]
+    hasNext: bool = False  # noqa: N815 - Storage's field name
+    nextCursor: str | None = None  # noqa: N815 - Storage's field name
+
+
+_LIST_PAGE = TypeAdapter(_ListPage)
+# A bulk delete answers one entry per object it deleted.
+_DELETED = TypeAdapter(list[object])
+# The code a StorageError carries for an answer of an unexpected shape (not one of Storage's).
+_BAD_BODY = "BadBody"
 
 
 class StorageError(Exception):
@@ -109,7 +138,9 @@ class InvoiceStore:
     """
 
     def __init__(self, base_url: str, service_role_key: SecretStr, http: httpx.Client) -> None:
-        self._objects_url = f"{base_url.rstrip('/')}/storage/v1/object/{BUCKET}"
+        object_api = f"{base_url.rstrip('/')}/storage/v1/object"
+        self._objects_url = f"{object_api}/{BUCKET}"
+        self._list_url = f"{object_api}/list-v2/{BUCKET}"
         self._key = service_role_key
         self._http = http
 
@@ -139,6 +170,40 @@ class InvoiceStore:
         error (only Storage's ``NoSuchKey`` counts as gone; every other failure raises)."""
         self._send("delete", "DELETE", path, missing_ok=True)
 
+    def delete_user_prefix(self, user_id: uuid.UUID) -> int:
+        """Deletes every object under ``{user_id}/``, at every depth, and answers how many it
+        deleted. Idempotent: with nothing left it deletes nothing and answers 0.
+
+        The whole prefix is listed first (page by page), then deleted in batches, so deleting
+        never shifts a page still to be read. A listed name outside the prefix is refused
+        (``ValueError``) before anything is deleted."""
+        names = _names_under_prefix(self._list_prefix(f"{user_id}/"), user_id)
+        batches = batched(names, PREFIX_PAGE_SIZE, strict=False)  # the last one may be shorter
+        return sum(self._delete_batch(batch) for batch in batches)
+
+    def _list_prefix(self, prefix: str) -> list[str]:
+        """The name of every object under ``prefix``, following the list's cursor."""
+        names: list[str] = []
+        body: dict[str, object] = {
+            "prefix": prefix,
+            "limit": PREFIX_PAGE_SIZE,
+            "with_delimiter": False,
+        }
+        while True:
+            response = self._request("list", "POST", self._list_url, json=body)
+            page = _parsed(_LIST_PAGE, response, "list")
+            names.extend(listed.name for listed in page.objects)
+            if not page.hasNext:
+                return names
+            if not page.nextCursor:  # more to list, but no way to ask for it
+                raise StorageError("list", response.status_code, _BAD_BODY)
+            body["cursor"] = page.nextCursor
+
+    def _delete_batch(self, names: Sequence[str]) -> int:
+        """Deletes these objects in one call; answers how many Storage deleted."""
+        response = self._request("delete", "DELETE", self._objects_url, json={"prefixes": names})
+        return len(_parsed(_DELETED, response, "delete"))
+
     def _send(
         self,
         operation: str,
@@ -151,11 +216,35 @@ class InvoiceStore:
     ) -> httpx.Response:
         if not _STORAGE_PATH.fullmatch(path):
             raise ValueError("an object path must be built by storage_path()")
+        return self._request(
+            operation,
+            method,
+            f"{self._objects_url}/{path}",
+            content=content,
+            headers=headers,
+            missing_ok=missing_ok,
+        )
+
+    def _request(
+        self,
+        operation: str,
+        method: str,
+        url: str,
+        *,
+        content: bytes | None = None,
+        json: object = None,
+        headers: dict[str, str] | None = None,
+        missing_ok: bool = False,
+    ) -> httpx.Response:
+        """The successful response, or (with ``missing_ok``) Storage's ``NoSuchKey`` answer.
+        Any other failure raises ``StorageError`` naming only ``operation``, the status and
+        Storage's code."""
         try:
             response = self._http.request(
                 method,
-                f"{self._objects_url}/{path}",
+                url,
                 content=content,
+                json=json,
                 headers={**service_role_headers(self._key), **(headers or {})},
             )
         except httpx.HTTPError:
@@ -167,6 +256,24 @@ class InvoiceStore:
         if missing_ok and code == NO_SUCH_KEY:
             return response
         raise StorageError(operation, response.status_code, code)
+
+
+def _parsed[T](adapter: TypeAdapter[T], response: httpx.Response, operation: str) -> T:
+    """The response body as ``adapter`` reads it. A body of another shape is a ``StorageError``
+    (the validation error is dropped: its text may quote object names)."""
+    try:
+        return adapter.validate_json(response.content)
+    except ValidationError:
+        raise StorageError(operation, response.status_code, _BAD_BODY) from None
+
+
+def _names_under_prefix(names: list[str], user_id: uuid.UUID) -> list[str]:
+    """``names``, after checking every one is under ``{user_id}/``: a prefix delete must never
+    reach another user's objects, whatever the listing answered."""
+    prefix = f"{user_id}/"
+    if any(not name.startswith(prefix) for name in names):
+        raise ValueError("Storage listed an object outside the user's prefix")
+    return names
 
 
 @contextmanager

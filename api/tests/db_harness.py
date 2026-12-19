@@ -32,10 +32,11 @@ import psycopg
 import pytest
 from fastapi import FastAPI
 from psycopg_pool import ConnectionPool
+from pydantic import SecretStr
 
 from app.api.auth import caller_from_claims
 from app.db.pool import Conn
-from app.identity import Caller
+from app.identity import AuthAdminClient, Caller
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # The API's local login role (created by supabase/seed.sql) is read from the env template, so its
@@ -359,6 +360,9 @@ class AuthAdmin:
             headers={"apikey": stack.publishable_key},
             timeout=HTTP_TIMEOUT_SECONDS,
         )
+        # Deletes go through the API's own client: one implementation of "404 is already gone".
+        self._http = httpx.Client(timeout=HTTP_TIMEOUT_SECONDS)
+        self._users = AuthAdminClient(stack.api_url, SecretStr(stack.service_role_key), self._http)
 
     def create_user(self, *, aud: str | None = None, role: str | None = None) -> TestUser:
         """A confirmed user with a fresh password, signed in. `aud` and `role` override the
@@ -389,10 +393,10 @@ class AuthAdmin:
         return TestUser(id=user_id, email=email, token=signed_in.json()["access_token"])
 
     def delete_user(self, user_id: uuid.UUID) -> None:
-        response = self._admin.delete(f"/admin/users/{user_id}")
-        if response.status_code != httpx.codes.NOT_FOUND:
-            response.raise_for_status()
+        """Deletes the user; one already gone (a test deleted its account) is fine."""
+        self._users.delete_user(user_id)
 
     def close(self) -> None:
         self._admin.close()
         self._public.close()
+        self._http.close()

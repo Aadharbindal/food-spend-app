@@ -30,8 +30,9 @@ from psycopg import sql
 from app.config import Settings
 from app.crypto.envelope import InvoiceBlob
 from app.crypto.keys import get_user_key, open_invoice_blob
+from app.db.consent_audit import OWN_CONSENT_AUDIT, own_consent_audit_params
 from app.db.pool import Conn, as_user
-from app.identity import Caller, subject_hashes
+from app.identity import Caller
 
 __all__ = [
     "EXPORT_REGISTRY",
@@ -133,15 +134,6 @@ _OWN_ROWS = sql.SQL("t.user_id = %(user_id)s")
 _OWN_PROFILE = sql.SQL("t.id = %(user_id)s")
 _OWN_MERCHANTS = sql.SQL(
     "t.id in (select o.merchant_id from public.orders o where o.user_id = %(user_id)s)"
-)
-# consent_audit has no user id and outlives its account: an email used again by a later
-# account has the same subject hash. Only this account's rows are its own (spec 7.1, 7.2):
-# rows a deletion marked are a former account's, and so is any row older than this account's
-# profile (an account deleted outside DELETE /v1/me is not marked). Consent is recorded in the
-# same transaction as the profile upsert, so the account's first row is never older.
-_OWN_CONSENT_AUDIT = sql.SQL(
-    "t.subject_hash = any(%(subject_hashes)s) and t.account_deleted_at is null"
-    " and t.created_at >= (select p.created_at from public.profiles p where p.id = %(user_id)s)"
 )
 
 
@@ -247,8 +239,8 @@ def build_export(
     consent_audit = _json_rows(
         conn,
         "consent_audit",
-        _OWN_CONSENT_AUDIT,
-        {**own, "subject_hashes": sorted(subject_hashes(settings, email))},
+        OWN_CONSENT_AUDIT,
+        own_consent_audit_params(settings, user_id, email),
         _CONSENT_AUDIT_OMIT,
     )
     return {

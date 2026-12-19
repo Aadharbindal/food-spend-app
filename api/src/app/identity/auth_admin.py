@@ -1,9 +1,12 @@
-"""The account's email from Supabase Auth, through its admin HTTP API with the service-role key.
+"""Supabase Auth's admin HTTP API, with the service-role key: the account's email and the
+account's deletion.
 
 The export names the account by the email Auth holds now (M2c-1 spec 7.2), not the one in a
-token that may predate a change. Nothing here puts the key, the URL, a user id, an email or a
-response body into an exception, a log line or a repr: ``AuthAdminError`` carries only the
-operation and the HTTP status.
+token that may predate a change. ``DELETE /v1/me`` deletes the Auth user last (spec 7.3 step 5);
+the ``on delete cascade`` foreign keys then remove every row of every user table.
+
+Nothing here puts the key, the URL, a user id, an email or a response body into an exception, a
+log line or a repr: ``AuthAdminError`` carries only the operation and the HTTP status.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from app.config import SERVICE_HTTP_TIMEOUT, Settings, body_string, service_role
 __all__ = ["AuthAdminClient", "AuthAdminError", "open_auth_admin"]
 
 _GET_USER = "get user"
+_DELETE_USER = "delete user"
 
 
 class AuthAdminError(Exception):
@@ -38,7 +42,7 @@ class AuthAdminError(Exception):
 
 
 class AuthAdminClient:
-    """Reads users from the Auth admin API.
+    """Reads and deletes users through the Auth admin API.
 
     ``http`` is shared and owned by the caller (the app lifespan, or a test); each request
     carries the service-role key in its own headers, so the client holds no secret.
@@ -55,20 +59,34 @@ class AuthAdminClient:
     def user_email(self, user_id: uuid.UUID) -> str | None:
         """The user's email in Auth, or None when Auth has no such user (404) or the user has no
         email. Any other failure raises ``AuthAdminError``."""
-        try:
-            response = self._http.get(
-                f"{self._users_url}/{user_id}", headers=service_role_headers(self._key)
-            )
-        except httpx.HTTPError:
-            # The transport error's text may name the URL; it is dropped, not chained.
-            raise AuthAdminError(_GET_USER, None) from None
-        if response.status_code == HTTPStatus.NOT_FOUND:
+        response = self._send(_GET_USER, "GET", user_id)
+        if response is None:
             return None
-        if not response.is_success:
-            raise AuthAdminError(_GET_USER, response.status_code)
         # A user record without an email (none of ours: sign-in is by email) counts as no
         # user with one; the export then refuses, as for a missing user.
         return body_string(response, "email") or None
+
+    def delete_user(self, user_id: uuid.UUID) -> None:
+        """Deletes the user. Idempotent: a user Auth no longer has (404) counts as deleted, so a
+        retried account deletion finishes. Any other failure raises ``AuthAdminError``."""
+        self._send(_DELETE_USER, "DELETE", user_id)
+
+    def _send(self, operation: str, method: str, user_id: uuid.UUID) -> httpx.Response | None:
+        """The successful response to ``method`` on the user, or None when Auth has no such user
+        (404). Any other failure raises ``AuthAdminError`` naming only ``operation`` and the
+        status."""
+        try:
+            response = self._http.request(
+                method, f"{self._users_url}/{user_id}", headers=service_role_headers(self._key)
+            )
+        except httpx.HTTPError:
+            # The transport error's text may name the URL; it is dropped, not chained.
+            raise AuthAdminError(operation, None) from None
+        if response.status_code == HTTPStatus.NOT_FOUND:
+            return None
+        if not response.is_success:
+            raise AuthAdminError(operation, response.status_code)
+        return response
 
 
 @contextmanager

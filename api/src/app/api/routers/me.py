@@ -3,6 +3,9 @@
 - ``GET /v1/me/export``: everything the account holds, as one JSON download (M2c-1 spec 7.2;
   the reader is ``app.db.export``). Rate bucket ``export`` (5 per user per day); each export is
   an ``export_requested`` security event.
+- ``DELETE /v1/me``: deletes the account in five retry-safe steps (spec 7.3, 7.11; the steps are
+  ``app.db.deletion``). It needs a recent sign-in but no current consent, and admits a caller
+  whose deletion was interrupted. Rate bucket ``delete`` (3 per user per hour).
 
 The export goes into the response only: never into a log line or an error.
 """
@@ -11,22 +14,32 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from http import HTTPStatus
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
+from psycopg import errors
 from pydantic import BaseModel, ConfigDict
 
-from app.api.auth import current_caller
+from app.api.auth import current_caller, deletion_caller
 from app.api.consent import require_consent
-from app.api.dependencies import enforce_rate_limit, release_conn
+from app.api.dependencies import charge_rate_limit, enforce_rate_limit, no_store, release_conn
 from app.api.errors import ApiErrorCode, error_for, error_responses
 from app.api.logging import request_id_var
-from app.api.state import auth_admin_of, clock_of, pool_of, settings_of
+from app.api.state import auth_admin_of, clock_of, invoice_store_of, pool_of, settings_of
+from app.db.deletion import DeletionServices, delete_account
 from app.db.export import build_export
 from app.db.security_events import record_security_event
 from app.identity import Caller, subject_hash
 
-__all__ = ["EXPORT_REQUESTED_EVENT", "AccountOut", "ExportOut", "PdfOut", "router"]
+__all__ = [
+    "EXPORT_REQUESTED_EVENT",
+    "AccountOut",
+    "ExportOut",
+    "PdfOut",
+    "inject_fault",
+    "router",
+]
 
 EXPORT_REQUESTED_EVENT = "export_requested"
 EXPORT_DISPOSITION = 'attachment; filename="food-spend-export.json"'
@@ -109,4 +122,52 @@ def export_my_data(
         body,
         media_type="application/json",
         headers={"Cache-Control": "no-store", "Content-Disposition": EXPORT_DISPOSITION},
+    )
+
+
+def inject_fault(step: str) -> None:
+    """Fault-injection hook, called after each of ``app.db.deletion.DELETION_STEPS``. It does
+    nothing; tests replace it to raise after one step."""
+
+
+@router.delete(
+    "/me",
+    status_code=HTTPStatus.NO_CONTENT,
+    response_description="The account and everything it held are deleted.",
+    dependencies=[Depends(no_store)],
+    responses=error_responses(
+        ApiErrorCode.UNAUTHORIZED,
+        ApiErrorCode.REAUTH_REQUIRED,
+        ApiErrorCode.RATE_LIMITED,
+    ),
+)
+def delete_my_account(
+    request: Request, caller: Annotated[Caller, Depends(deletion_caller)]
+) -> None:
+    """Deletes the account and everything it holds: every order, invoice, stored PDF, report and
+    correction, the encryption key and the sign-in itself. It cannot be undone. The last
+    sign-in must be at most 5 minutes old (`reauth_required` otherwise). Consent is not needed.
+    If a deletion was interrupted, calling this again finishes it; once the account is gone,
+    calling it again answers 204 and changes nothing."""
+    pool = pool_of(request)
+    # Its own short connection, returned before the steps take theirs.
+    with pool.connection() as conn:
+        try:
+            charge_rate_limit(conn, caller.user_id, "delete")
+        except errors.ForeignKeyViolation:
+            # The count's row needs the Auth user: it is gone, so step 5 is done already.
+            return
+    services = DeletionServices(
+        pool=pool,
+        store=invoice_store_of(request),
+        auth_admin=auth_admin_of(request),
+        settings=settings_of(request),
+    )
+    delete_account(
+        services,
+        user_id=caller.user_id,
+        email=caller.email,
+        now=clock_of(request)(),
+        request_id=request_id_var.get(),
+        fault=inject_fault,
     )

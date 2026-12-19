@@ -4,6 +4,9 @@
   the matching key. Symmetric algorithms (HS256) and ``none`` are never accepted.
 - ``aud`` and ``role`` must be ``authenticated``, ``iss`` must be the configured issuer, ``exp``
   is checked against our clock with zero leeway, ``sub`` must be a UUID and ``email`` is required.
+- ``DELETE /v1/me`` also needs a recent sign-in (``deletion_caller``, M2c-1 spec 7.3): the newest
+  ``amr[].timestamp`` within ``RECENT_SIGN_IN``. ``iat`` cannot date the sign-in: a refreshed
+  token gets a new one.
 - The JWKS is cached in memory. A token with an unknown ``kid`` refetches it at most once per
   ``JWKS_REFRESH_INTERVAL``, and the cache is refetched once it is ``JWKS_CACHE_TTL`` old, so a
   key Supabase removes stops verifying. Both limits follow the injected clock.
@@ -28,9 +31,9 @@ from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.api.clock import Clock
-from app.api.errors import unauthorized
+from app.api.errors import ApiError, ApiErrorCode, error_for, unauthorized
 from app.api.logging import request_id_var
-from app.api.state import pool_of
+from app.api.state import clock_of, pool_of
 from app.db.pool import Conn
 from app.db.security_events import record_security_event
 from app.identity import Caller
@@ -40,12 +43,15 @@ __all__ = [
     "IAT_FUTURE_SKEW",
     "JWKS_CACHE_TTL",
     "JWKS_REFRESH_INTERVAL",
+    "RECENT_SIGN_IN",
     "JwksUnavailableError",
     "JwksVerifier",
     "TokenRejectedError",
     "caller_from_claims",
+    "check_recent_sign_in",
     "check_time_claims",
     "current_caller",
+    "deletion_caller",
     "jwks_url_for",
 ]
 
@@ -60,6 +66,8 @@ JWKS_REFRESH_INTERVAL = timedelta(seconds=60)
 JWKS_CACHE_TTL = timedelta(minutes=10)
 # Tolerated clock skew for a token issued "in the future" (iat ahead of our clock).
 IAT_FUTURE_SKEW = timedelta(seconds=60)
+# How recent the sign-in must be for an irreversible action (deleting the account).
+RECENT_SIGN_IN = timedelta(minutes=5)
 JWKS_TIMEOUT_SECONDS = 5.0
 AUTH_FAILED_EVENT = "auth_failed"
 
@@ -101,6 +109,38 @@ def check_time_claims(claims: Mapping[str, object], now: datetime) -> None:
         raise TokenRejectedError("iat_in_future")
     if "nbf" in claims and timestamp < _numeric_date(claims, "nbf"):
         raise TokenRejectedError("not_yet_valid")
+
+
+def _sign_in_times(claims: Mapping[str, object]) -> list[float] | None:
+    """Every ``amr`` entry's ``timestamp``, or None unless ``amr`` is a non-empty list of objects
+    that each carry a numeric one."""
+    amr = claims.get("amr")
+    if not isinstance(amr, list) or not amr:
+        return None
+    times: list[float] = []
+    for entry in cast(list[object], amr):
+        timestamp = (
+            cast(dict[str, object], entry).get("timestamp") if isinstance(entry, dict) else None
+        )
+        # bool is an int subclass; a JSON true is not a time.
+        if isinstance(timestamp, bool) or not isinstance(timestamp, int | float):
+            return None
+        times.append(float(timestamp))
+    return times
+
+
+def check_recent_sign_in(claims: Mapping[str, object], now: datetime) -> None:
+    """403 ``reauth_required`` unless the newest sign-in in ``amr`` is at most ``RECENT_SIGN_IN``
+    before ``now`` and at most ``IAT_FUTURE_SKEW`` after it. A token without a usable ``amr`` is
+    refused the same way."""
+    times = _sign_in_times(claims)
+    timestamp = now.timestamp()
+    if (
+        times is None
+        or max(times) < timestamp - RECENT_SIGN_IN.total_seconds()
+        or max(times) > timestamp + IAT_FUTURE_SKEW.total_seconds()
+    ):
+        raise error_for(ApiErrorCode.REAUTH_REQUIRED)
 
 
 def caller_from_claims(claims: Mapping[str, object]) -> Caller:
@@ -242,10 +282,24 @@ def _is_tombstoned(conn: Conn, user_id: uuid.UUID) -> bool:
     return row is not None and bool(row[0])
 
 
-def _caller(verifier: JwksVerifier, credentials: HTTPAuthorizationCredentials | None) -> Caller:
-    if credentials is None:  # no header, or a scheme other than Bearer
-        raise TokenRejectedError("no_bearer_token")
-    return caller_from_claims(verifier.verify(credentials.credentials))
+def _refused(request: Request, rejection: TokenRejectedError) -> ApiError:
+    """401 ``unauthorized`` for a refused caller, after logging the fixed reason and recording an
+    ``auth_failed`` security event (no subject: the token is not trusted)."""
+    logger.info("auth rejected", extra={"fields": {"reason": rejection.reason}})
+    record_security_event(pool_of(request), AUTH_FAILED_EVENT, request_id_var.get())
+    return unauthorized()
+
+
+def _verified_caller(request: Request, credentials: HTTPAuthorizationCredentials | None) -> Caller:
+    """The caller the bearer token names, after verifying it (no database work). A missing or
+    bad token is refused (``_refused``)."""
+    verifier = cast(JwksVerifier, request.app.state.jwks_verifier)
+    try:
+        if credentials is None:  # no header, or a scheme other than Bearer
+            raise TokenRejectedError("no_bearer_token")
+        return caller_from_claims(verifier.verify(credentials.credentials))
+    except TokenRejectedError as rejection:
+        raise _refused(request, rejection) from None
 
 
 def current_caller(
@@ -257,16 +311,22 @@ def current_caller(
 
     The token is verified before any database work, and the pooled connection for the tombstone
     check is returned before the route runs."""
-    verifier = cast(JwksVerifier, request.app.state.jwks_verifier)
-    pool = pool_of(request)
-    try:
-        caller = _caller(verifier, credentials)
-        with pool.connection() as conn:
-            tombstoned = _is_tombstoned(conn, caller.user_id)
-        if tombstoned:
-            raise TokenRejectedError("tombstoned")
-    except TokenRejectedError as rejection:
-        logger.info("auth rejected", extra={"fields": {"reason": rejection.reason}})
-        record_security_event(pool, AUTH_FAILED_EVENT, request_id_var.get())
-        raise unauthorized() from None
+    caller = _verified_caller(request, credentials)
+    with pool_of(request).connection() as conn:
+        tombstoned = _is_tombstoned(conn, caller.user_id)
+    if tombstoned:
+        raise _refused(request, TokenRejectedError("tombstoned"))
+    return caller
+
+
+def deletion_caller(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> Caller:
+    """The caller of ``DELETE /v1/me``: verified like ``current_caller`` (401 otherwise), but a
+    tombstoned or missing profile is admitted, so an interrupted deletion can be retried (M2c-1
+    spec 7.11). The sign-in must be recent (``check_recent_sign_in``: 403 ``reauth_required``).
+    It takes no pooled connection."""
+    caller = _verified_caller(request, credentials)
+    check_recent_sign_in(caller.claims, clock_of(request)())
     return caller

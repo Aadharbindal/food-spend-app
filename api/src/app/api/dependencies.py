@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from datetime import timedelta
@@ -17,7 +18,14 @@ from app.db.pool import Conn
 from app.db.rate_limit import BUCKETS, RateLimit, take_rate_limit
 from app.identity import Caller
 
-__all__ = ["enforce_rate_limit", "get_conn", "no_store", "release_conn", "require_app_version"]
+__all__ = [
+    "charge_rate_limit",
+    "enforce_rate_limit",
+    "get_conn",
+    "no_store",
+    "release_conn",
+    "require_app_version",
+]
 
 
 def require_app_version(
@@ -35,6 +43,18 @@ def require_app_version(
     minimum = parse_version(settings_of(request).min_app_version) or (0, 0, 0)
     if version is None or version < minimum:
         raise error_for(ApiErrorCode.APP_UPDATE_REQUIRED)
+
+
+def charge_rate_limit(
+    conn: Conn, user_id: uuid.UUID, bucket: str, rule: RateLimit | None = None
+) -> None:
+    """Counts one call of the user in ``bucket``; past the limit raises 429 ``rate_limited`` with
+    ``Retry-After`` (seconds until the window ends). ``rule`` defaults to the bucket's entry in
+    ``BUCKETS``. The count commits at once (``take_rate_limit``), so ``conn`` must be idle."""
+    rule = rule if rule is not None else BUCKETS[bucket]
+    decision = take_rate_limit(conn, user_id, bucket, rule.limit, rule.window)
+    if not decision.allowed:
+        raise rate_limited(decision.retry_after_seconds)
 
 
 def enforce_rate_limit(
@@ -58,9 +78,7 @@ def enforce_rate_limit(
         caller: Annotated[Caller, Depends(current_caller)],
         conn: Annotated[Conn, Depends(get_conn)],
     ) -> None:
-        decision = take_rate_limit(conn, caller.user_id, bucket, rule.limit, rule.window)
-        if not decision.allowed:
-            raise rate_limited(decision.retry_after_seconds)
+        charge_rate_limit(conn, caller.user_id, bucket, rule)
 
     return count_call
 
