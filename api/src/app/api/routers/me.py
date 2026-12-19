@@ -149,6 +149,11 @@ def delete_my_account(
     sign-in must be at most 5 minutes old (`reauth_required` otherwise). Consent is not needed.
     If a deletion was interrupted, calling this again finishes it; once the account is gone,
     calling it again answers 204 and changes nothing."""
+    # The email Auth holds now names the account in the consent audit and the event, not the
+    # token's: Auth lets a user change their email, and a token issued before keeps the old one,
+    # which may by now be another account's. Read before any pooled connection is taken. None:
+    # Auth no longer has the user, so the deletion has finished (the rate limit then says so).
+    email = auth_admin_of(request).user_email(caller.user_id)
     pool = pool_of(request)
     # Its own short connection, returned before the steps take theirs.
     with pool.connection() as conn:
@@ -166,7 +171,7 @@ def delete_my_account(
     delete_account(
         services,
         user_id=caller.user_id,
-        email=caller.email,
+        email=email,
         now=clock_of(request)(),
         request_id=request_id_var.get(),
         fault=inject_fault,

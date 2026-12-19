@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import threading
+import uuid
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -21,6 +22,7 @@ from fastapi.testclient import TestClient
 from tests.api.support import assert_error
 from tests.db_harness import (
     LOCK_WAIT_SECONDS,
+    AuthAdmin,
     InjectedFault,
     MakeUser,
     Stack,
@@ -41,7 +43,7 @@ from app.api.upload import UPLOAD_FAULT_POINTS
 from app.config import Settings
 from app.db.deletion import ACCOUNT_DELETED_EVENT, DELETION_STEPS
 from app.db.ingest import FAULT_POINTS as INGEST_FAULT_POINTS
-from app.identity import open_auth_admin, subject_hash, subject_hashes
+from app.identity import AuthAdminError, open_auth_admin, subject_hash, subject_hashes
 from app.parsers.models import Merchant
 from app.parsers.pipeline import ParseOutcome
 
@@ -112,13 +114,31 @@ def deleted_events(stack: Stack, settings: Settings, user: TestUser) -> int:
 
 def audit_marks(stack: Stack, settings: Settings, user: TestUser) -> list[bool]:
     """For each `consent_audit` row of the user's email: whether it is marked deleted."""
+    return audit_marks_of(stack, settings, user.email)
+
+
+def audit_marks_of(stack: Stack, settings: Settings, email: str) -> list[bool]:
+    """For each `consent_audit` row of `email`: whether it is marked deleted."""
     rows = admin_rows(
         stack,
         "select account_deleted_at is not null from public.consent_audit"
         " where subject_hash = any(%s) order by created_at",
-        (sorted(subject_hashes(settings, user.email)),),
+        (sorted(subject_hashes(settings, email)),),
     )
     return [marked for (marked,) in rows]
+
+
+def insert_audit_row(stack: Stack, settings: Settings, email: str, age: str = "0 days") -> None:
+    """A consent_audit row of `email` under the active key, created `age` ago."""
+    _, subject = subject_hash(settings, email)
+    admin_rows(
+        stack,
+        "insert into public.consent_audit (subject_hash, hmac_key_id, notice_version,"
+        " age_confirmed, granted_at, created_at)"
+        " values (%s, %s, 'a notice', true, now() - %s::interval, now() - %s::interval)"
+        " returning id",
+        (subject, settings.active_hmac_kid, age, age),
+    )
 
 
 def tombstoned(stack: Stack, user: TestUser) -> bool:
@@ -317,20 +337,71 @@ def test_another_accounts_consent_rows_stay_unmarked(
     """Only this account's rows are marked: a row of the same email older than this account's
     profile (a former account) is left as it is, like the export leaves it out."""
     user = make_user()
-    _, subject = subject_hash(stack_settings, user.email)
-    admin_rows(
-        stack,
-        "insert into public.consent_audit (subject_hash, hmac_key_id, notice_version,"
-        " age_confirmed, granted_at, created_at)"
-        " values (%s, %s, 'a former notice', true, now() - interval '1 day',"
-        " now() - interval '1 day') returning id",
-        (subject, stack_settings.active_hmac_kid),
-    )
+    insert_audit_row(stack, stack_settings, user.email, age="1 day")
     consent(api_client, stack_settings, user)
 
     assert delete_me(api_client, user).status_code == 204
 
     assert audit_marks(stack, stack_settings, user) == [False, True]
+
+
+def test_the_email_auth_holds_now_is_hashed_not_the_tokens(
+    stack: Stack,
+    stack_settings: Settings,
+    api_client: TestClient,
+    uploader: Uploader,
+    auth_admin: AuthAdmin,
+) -> None:
+    """The account changed its email after the token was issued (Supabase Auth allows it). The
+    deletion marks and records under the address Auth holds now, never under the token's: the
+    token's address may by now be another account's, whose consent rows must stay unmarked."""
+    user = uploader()
+    consent(api_client, stack_settings, user)  # a row under the token's (old) address
+    current = auth_admin.change_email(user.id)
+    insert_audit_row(stack, stack_settings, current)  # this account's row under the new one
+
+    response = delete_me(api_client, user)
+
+    assert response.status_code == 204
+    assert audit_marks(stack, stack_settings, user) == [False]
+    assert audit_marks_of(stack, stack_settings, current) == [True]
+    assert deleted_events(stack, stack_settings, user) == 0
+    _, subject = subject_hash(stack_settings, current)
+    [(event_subject,)] = admin_rows(
+        stack,
+        "select subject_hash from public.security_events where event = %s and request_id = %s",
+        (ACCOUNT_DELETED, response.headers["X-Request-ID"]),
+    )
+    assert event_subject == subject
+    assert_gone(stack, stack_settings, user)
+
+
+def test_an_auth_failure_reading_the_email_is_500_before_any_step(
+    stack: Stack,
+    stack_settings: Settings,
+    api_app: FastAPI,
+    api_client: TestClient,
+    uploader: Uploader,
+    log_output: io.StringIO,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = uploader()
+
+    def auth_down(_user_id: uuid.UUID) -> str | None:
+        raise AuthAdminError("get user", 503)
+
+    monkeypatch.setattr(api_app.state.auth_admin, "user_email", auth_down)
+
+    assert_error(delete_me(api_client, user), 500, "internal_error")
+
+    assert not tombstoned(stack, user)
+    assert count_for_user(stack, "rate_limits", user) == 0
+    assert deleted_events(stack, stack_settings, user) == 0
+    assert auth_email(stack_settings, user) == user.email
+    logs = log_output.getvalue()
+    assert "AuthAdminError" in logs
+    for secret in (user.email, user.token, str(user.id)):
+        assert secret not in logs
 
 
 # --- concurrency, limits and pooled connections --------------------------------------------

@@ -392,6 +392,16 @@ class AuthAdmin:
             raise
         return TestUser(id=user_id, email=email, token=signed_in.json()["access_token"])
 
+    def change_email(self, user_id: uuid.UUID) -> str:
+        """Gives the user a fresh, confirmed email in Auth and answers it. Tokens issued before
+        keep the old one in their `email` claim until they expire."""
+        email = f"fsa-test-{uuid.uuid4().hex}@example.com"
+        response = self._admin.put(
+            f"/admin/users/{user_id}", json={"email": email, "email_confirm": True}
+        )
+        response.raise_for_status()
+        return email
+
     def delete_user(self, user_id: uuid.UUID) -> None:
         """Deletes the user; one already gone (a test deleted its account) is fine."""
         self._users.delete_user(user_id)

@@ -415,6 +415,25 @@ def test_delete_user_prefix_transport_failure_names_nothing_secret() -> None:
         assert secret not in message
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"objects": []},  # no hasNext: never read as "no more pages"
+        {"objects": [{"id": "x"}], "hasNext": False},
+        {"hasNext": False},
+        [],
+    ],
+    ids=["no hasNext", "object without name", "no objects", "not an object"],
+)
+def test_a_list_page_of_another_shape_is_a_storage_error(body: object) -> None:
+    """A Storage answer of another shape fails the listing rather than ending it early: a prefix
+    delete must never report success with objects left."""
+    response = httpx.Response(200, json=body)
+    with pytest.raises(StorageError) as caught:
+        store_module._parsed(store_module._LIST_PAGE, response, "list")  # pyright: ignore[reportPrivateUsage]
+    assert (caught.value.status_code, caught.value.code) == (200, "BadBody")
+
+
 def _names_under(stack: Stack, user_id: uuid.UUID) -> list[str]:
     """The object names under the user's prefix, read from the database (not the store)."""
     with psycopg.connect(stack.postgres_url) as admin:

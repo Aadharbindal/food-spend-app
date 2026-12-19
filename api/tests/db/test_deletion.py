@@ -16,6 +16,7 @@ from tests.db_harness import (
     Stack,
     TestUser,
     admin_rows,
+    give_consent,
     wait_until_blocked_on_a_lock,
 )
 
@@ -27,7 +28,7 @@ from app.db.deletion import (
     delete_account,
 )
 from app.db.pool import Pool
-from app.identity import open_auth_admin
+from app.identity import open_auth_admin, subject_hash
 from app.storage import open_invoice_store
 
 pytestmark = pytest.mark.db
@@ -39,13 +40,16 @@ def services(db_pool: Pool, stack_settings: Settings) -> Iterator[DeletionServic
         yield DeletionServices(db_pool, store, admin, stack_settings)
 
 
-def _delete(services: DeletionServices, user: TestUser, request_id: str) -> list[str]:
-    """Runs the deletion for `user`; answers the steps it reached."""
+def _delete(
+    services: DeletionServices, user: TestUser, request_id: str, *, with_email: bool = True
+) -> list[str]:
+    """Runs the deletion for `user` (with their email, or none as when Auth has none); answers
+    the steps it reached."""
     reached: list[str] = []
     delete_account(
         services,
         user_id=user.id,
-        email=user.email,
+        email=user.email if with_email else None,
         now=datetime.now(UTC),
         request_id=request_id,
         fault=reached.append,
@@ -96,3 +100,36 @@ def test_a_tombstone_inserted_meanwhile_is_not_set_twice(
             assert deletion.result() == list(DELETION_STEPS)
 
     assert _deleted_events(stack, request_id) == 0
+
+
+def test_without_an_email_nothing_is_marked_and_the_event_has_no_subject(
+    stack: Stack, services: DeletionServices, make_user: MakeUser
+) -> None:
+    """Auth had no email for the user: no address names their consent rows, so step 2 marks
+    none (never under some other address), and the event carries no subject. The other steps
+    still run."""
+    user = make_user()
+    give_consent(stack, user)
+    _, subject = subject_hash(services.settings, user.email)
+    admin_rows(
+        stack,
+        "insert into public.consent_audit (subject_hash, hmac_key_id, notice_version,"
+        " age_confirmed, granted_at) values (%s, %s, 'a notice', true, now()) returning id",
+        (subject, services.settings.active_hmac_kid),
+    )
+    request_id = str(uuid.uuid4())
+
+    assert _delete(services, user, request_id, with_email=False) == list(DELETION_STEPS)
+
+    marks = admin_rows(
+        stack,
+        "select account_deleted_at is null from public.consent_audit where subject_hash = %s",
+        (subject,),
+    )
+    assert marks == [(True,)]
+    events = admin_rows(
+        stack,
+        "select subject_hash from public.security_events where event = %s and request_id = %s",
+        (ACCOUNT_DELETED_EVENT, request_id),
+    )
+    assert events == [(None,)]

@@ -99,7 +99,8 @@ class _Listed(BaseModel):
 
 class _ListPage(BaseModel):
     objects: list[_Listed]
-    hasNext: bool = False  # noqa: N815 - Storage's field name
+    # Required: a page without it must fail the listing, never end it early.
+    hasNext: bool  # noqa: N815 - Storage's field name
     nextCursor: str | None = None  # noqa: N815 - Storage's field name
 
 
