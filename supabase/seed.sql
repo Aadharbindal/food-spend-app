@@ -1,8 +1,8 @@
 -- ##########################################################################################
 -- ##  WARNING: LOCAL DEVELOPMENT ONLY. NEVER RUN THIS AGAINST A HOSTED PROJECT.            ##
 -- ##  Never use `supabase db push --include-seed` (or paste this file into a hosted SQL    ##
--- ##  editor): it creates a LOGIN role whose password is published in this repository and ##
--- ##  that can read and write every user's data.                                          ##
+-- ##  editor): it creates LOGIN roles whose passwords are published in this repository    ##
+-- ##  and that can read and write every user's data.                                      ##
 -- ##########################################################################################
 --
 -- `npm run db:reset` runs this after the migrations.
@@ -15,6 +15,10 @@
 -- The same local test password is also in these tracked files; change all of them together:
 -- * api/.env.example (DATABASE_URL)
 -- * supabase/tests/002_rls_test.sql (the dblink login as fsa_api_local)
+--
+-- fsa_jobs_local: the login role the `fsa-jobs` CLI uses on the local stack, a member of the
+-- fsa_jobs group role (which is itself in fsa_api). Same rules: a fixed local test password,
+-- and each hosted environment creates its own member role with a secret password.
 do $$
 begin
   -- Guard: refuse to run anywhere but the Supabase CLI's local stack. That stack runs without
@@ -35,6 +39,13 @@ begin
   else
     alter role fsa_api_local login password 'fsa-api-local-only';
     grant fsa_api to fsa_api_local;
+  end if;
+
+  if not exists (select 1 from pg_roles where rolname = 'fsa_jobs_local') then
+    create role fsa_jobs_local login password 'fsa-jobs-local-only' in role fsa_jobs;
+  else
+    alter role fsa_jobs_local login password 'fsa-jobs-local-only';
+    grant fsa_jobs to fsa_jobs_local;
   end if;
 end
 $$;

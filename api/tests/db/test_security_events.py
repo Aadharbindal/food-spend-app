@@ -7,7 +7,7 @@ import uuid
 import psycopg
 import pytest
 from psycopg_pool import ConnectionPool
-from tests.db_harness import Stack
+from tests.db_harness import Stack, admin_rows
 
 from app.db.security_events import record_security_event
 
@@ -43,3 +43,24 @@ def test_records_from_a_pool(stack: Stack) -> None:
     with ConnectionPool(stack.api_database_url, min_size=1, max_size=1) as pool:
         record_security_event(pool, "auth_failed", request_id)
     assert _events(stack, request_id) == [("auth_failed", None)]
+
+
+def test_record_security_event_stores_details(stack: Stack) -> None:
+    request_id = str(uuid.uuid4())
+    details = {"command": "x", "counts": {"a": 1}}
+    with psycopg.connect(stack.api_database_url) as conn:
+        record_security_event(conn, "job_run", request_id, details=details)
+    rows = admin_rows(
+        stack, "select details from public.security_events where request_id = %s", (request_id,)
+    )
+    assert rows == [(details,)]
+
+
+def test_records_no_details_by_default(stack: Stack) -> None:
+    request_id = str(uuid.uuid4())
+    with psycopg.connect(stack.api_database_url) as conn:
+        record_security_event(conn, "auth_failed", request_id)
+    rows = admin_rows(
+        stack, "select details from public.security_events where request_id = %s", (request_id,)
+    )
+    assert rows == [(None,)]

@@ -4,7 +4,8 @@
 --   user tables      : the signed-in user may SELECT their own rows (RLS), nothing else
 --   merchants        : shared reference table, SELECT for `authenticated`
 --   no-client tables : no client privilege at all
--- `fsa_api` (the API's group role) gets SELECT, INSERT, UPDATE, DELETE on every app table.
+-- `fsa_api` (the API's group role) gets SELECT, INSERT, UPDATE, DELETE on every app table,
+-- except `security_events`, which is append-only for it: SELECT and INSERT (M2c-2 spec 5.2).
 -- `anon`, `service_role` and PUBLIC get nothing.
 begin;
 
@@ -15,7 +16,11 @@ create extension if not exists pgtap with schema extensions;
 select plan(84);
 
 -- The table list is pinned first, so the per-table checks below cover every table.
-create temporary table expected_tables (name text primary key, client_read boolean not null)
+create temporary table expected_tables (
+  name text primary key,
+  client_read boolean not null,
+  fsa_api_privileges text[] not null default array['SELECT', 'INSERT', 'UPDATE', 'DELETE']
+)
 on commit drop;
 insert into expected_tables (name, client_read) values
   ('profiles', true),
@@ -34,6 +39,9 @@ insert into expected_tables (name, client_read) values
   ('security_events', false),
   ('rate_limits', false),
   ('invoice_snapshots', false);
+update expected_tables
+set fsa_api_privileges = array['SELECT', 'INSERT']
+where name = 'security_events';
 
 select tables_are(
   'public',
@@ -63,8 +71,8 @@ select table_privs_are(
   'public',
   name,
   'fsa_api',
-  array['SELECT', 'INSERT', 'UPDATE', 'DELETE'],
-  format('fsa_api: DML only on %s', name)
+  fsa_api_privileges,
+  format('fsa_api: %s on %s', array_to_string(fsa_api_privileges, ', '), name)
 )
 from expected_tables order by name;
 
@@ -84,9 +92,8 @@ select set_eq(
     select name, 'authenticated' as grantee, 'SELECT' as privilege
     from expected_tables where client_read
     union all
-    select name, 'fsa_api', privilege
+    select name, 'fsa_api', unnest(fsa_api_privileges)
     from expected_tables
-    cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) p(privilege)
   $$,
   'no other grant exists on any relation in public (PUBLIC, anon, service_role included)'
 );
