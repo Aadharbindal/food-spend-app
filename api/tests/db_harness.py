@@ -35,8 +35,9 @@ from psycopg_pool import ConnectionPool
 from pydantic import SecretStr
 
 from app.api.auth import caller_from_claims
+from app.config import Settings
 from app.db.pool import Conn
-from app.identity import AuthAdminClient, Caller
+from app.identity import AuthAdminClient, Caller, subject_hash
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # The API's local login role (created by supabase/seed.sql) is read from the env template, so its
@@ -148,6 +149,20 @@ def give_consent(stack: Stack, user: TestUser) -> None:
     )
 
 
+def insert_audit_row(stack: Stack, settings: Settings, email: str, age: str = "0 days") -> None:
+    """A `consent_audit` row of `email` under the active HMAC key, created `age` ago (a Postgres
+    interval), as `POST /v1/consent` writes one."""
+    _, subject = subject_hash(settings, email)
+    admin_rows(
+        stack,
+        "insert into public.consent_audit (subject_hash, hmac_key_id, notice_version,"
+        " age_confirmed, granted_at, created_at)"
+        " values (%s, %s, 'a notice', true, now() - %s::interval, now() - %s::interval)"
+        " returning id",
+        (subject, settings.active_hmac_kid, age, age),
+    )
+
+
 def tombstone(stack: Stack, user: TestUser) -> None:
     """What `DELETE /v1/me` (M2c) does first: the profile is tombstoned."""
     admin_rows(
@@ -221,13 +236,20 @@ def delete_merchants(stack: Stack, merchant_ids: list[uuid.UUID]) -> None:
         admin.execute("delete from public.merchants where id = any(%s)", (merchant_ids,))
 
 
+def merchants_named_only_by(stack: Stack, user_ids: list[uuid.UUID]) -> list[uuid.UUID]:
+    """The merchants that only these users' orders and name reports name. Read it before the
+    users' accounts are deleted: the cascade takes the orders and reports that name them, and
+    the merchants (shared rows) stay."""
+    with psycopg.connect(stack.postgres_url) as admin:
+        rows = admin.execute(_MERCHANTS_NAMED_ONLY_BY, {"users": user_ids}).fetchall()
+    return [row[0] for row in rows]
+
+
 def delete_merchants_named_only_by(stack: Stack, user_ids: list[uuid.UUID]) -> None:
     """Deletes the merchants that only these users' orders and name reports name, so no
     merchant (and no published name) the users' uploads created stays in the local database.
     A merchant someone else also names is left alone."""
-    with psycopg.connect(stack.postgres_url) as admin:
-        rows = admin.execute(_MERCHANTS_NAMED_ONLY_BY, {"users": user_ids}).fetchall()
-    delete_merchants(stack, [row[0] for row in rows])
+    delete_merchants(stack, merchants_named_only_by(stack, user_ids))
 
 
 class UserAdmin(Protocol):

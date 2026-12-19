@@ -11,6 +11,7 @@ from typing import Annotated, Any
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
+from tests.api.support import CONSENT_PATH, consent_body
 from tests.db_harness import (
     MakeUser,
     Stack,
@@ -26,16 +27,7 @@ from app.api.dependencies import enforce_rate_limit, get_conn
 from app.config import Settings
 from app.db.pool import Conn
 
-CONSENT_PATH = "/v1/consent"
 GUARDED_PATH = "/probe/guarded"
-
-
-def _valid_body(settings: Settings) -> dict[str, Any]:
-    return {
-        "notice_version": settings.consent_notice_version,
-        "notice_sha256": settings.consent_notice_sha256,
-        "age_confirmed": True,
-    }
 
 
 def _consent(client: TestClient, user: TestUser, body: dict[str, Any]) -> Any:
@@ -81,7 +73,7 @@ def test_consent_creates_profile_event_and_audit(
 ) -> None:
     user = make_user()
 
-    response = _consent(api_client, user, _valid_body(stack_settings))
+    response = _consent(api_client, user, consent_body(stack_settings))
 
     assert response.status_code == 200
     body = response.json()
@@ -136,9 +128,9 @@ def test_consent_is_idempotent_per_version(
     stack: Stack, stack_settings: Settings, api_client: TestClient, make_user: MakeUser
 ) -> None:
     user = make_user()
-    first = _consent(api_client, user, _valid_body(stack_settings))
+    first = _consent(api_client, user, consent_body(stack_settings))
 
-    second = _consent(api_client, user, _valid_body(stack_settings))
+    second = _consent(api_client, user, consent_body(stack_settings))
 
     assert second.status_code == 200
     # Re-accepting the same notice keeps the time it was first accepted.
@@ -162,11 +154,11 @@ def test_consent_to_a_new_version_moves_the_profile_on(
     api_app: FastAPI, stack_settings: Settings, api_client: TestClient, make_user: MakeUser
 ) -> None:
     user = make_user()
-    first = _consent(api_client, user, _valid_body(stack_settings)).json()
+    first = _consent(api_client, user, consent_body(stack_settings)).json()
     new_settings = stack_settings.model_copy(update={"consent_notice_version": "test-2"})
     api_app.state.settings = new_settings
 
-    second = _consent(api_client, user, _valid_body(new_settings)).json()
+    second = _consent(api_client, user, consent_body(new_settings)).json()
 
     assert second["consent_version"] == "test-2"
     assert datetime.fromisoformat(second["consented_at"]) > datetime.fromisoformat(
@@ -198,7 +190,7 @@ def test_wrong_notice_is_refused(
     spoil: Any,
 ) -> None:
     user = make_user()
-    body = _valid_body(stack_settings)
+    body = consent_body(stack_settings)
     spoil(body)
 
     response = _consent(api_client, user, body)
@@ -225,7 +217,7 @@ def test_age_not_confirmed_is_refused(
     age_confirmed: object,
 ) -> None:
     user = make_user()
-    body = {**_valid_body(stack_settings), "age_confirmed": age_confirmed}
+    body = {**consent_body(stack_settings), "age_confirmed": age_confirmed}
 
     response = _consent(api_client, user, body)
 
@@ -238,7 +230,7 @@ def test_age_not_confirmed_is_refused(
 def test_unknown_field_is_refused(
     stack_settings: Settings, api_client: TestClient, make_user: MakeUser
 ) -> None:
-    body = {**_valid_body(stack_settings), "email": "someone@example.com"}
+    body = {**consent_body(stack_settings), "email": "someone@example.com"}
     response = _consent(api_client, make_user(), body)
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "validation_error"
@@ -249,7 +241,7 @@ def test_consent_needs_a_signed_in_caller(
     stack_settings: Settings, api_client: TestClient, make_user: MakeUser
 ) -> None:
     headers = {k: v for k, v in auth_headers(make_user()).items() if k != "Authorization"}
-    response = api_client.post(CONSENT_PATH, json=_valid_body(stack_settings), headers=headers)
+    response = api_client.post(CONSENT_PATH, json=consent_body(stack_settings), headers=headers)
     assert response.status_code == 401
 
 
@@ -260,7 +252,7 @@ def test_consent_rate_limited_after_10(
     user = make_user()
 
     statuses = [
-        _consent(api_client, user, _valid_body(stack_settings)).status_code for _ in range(11)
+        _consent(api_client, user, consent_body(stack_settings)).status_code for _ in range(11)
     ]
 
     assert statuses == [200] * 10 + [429]
@@ -282,7 +274,7 @@ def test_consent_failure_leaves_no_partial_rows(
         "app.api.consent.subject_hash", lambda settings, _email: (settings.active_hmac_kid, "x")
     )
 
-    response = _consent(api_client, user, _valid_body(stack_settings))
+    response = _consent(api_client, user, consent_body(stack_settings))
 
     assert response.status_code == 500
     assert admin_rows(stack, "select 1 from public.profiles where id = %s", (user.id,)) == []
@@ -302,7 +294,7 @@ def test_consent_holds_one_pooled_connection_at_a_time(
 ) -> None:
     user = make_user()
     with single_connection_pool(stack, api_app):
-        response = _consent(api_client, user, _valid_body(stack_settings))
+        response = _consent(api_client, user, consent_body(stack_settings))
     assert response.status_code == 200
 
 
@@ -327,7 +319,7 @@ def test_require_consent_blocks_until_current(
         }
     }
 
-    assert _consent(api_client, user, _valid_body(stack_settings)).status_code == 200
+    assert _consent(api_client, user, consent_body(stack_settings)).status_code == 200
     assert api_client.get(GUARDED_PATH, headers=auth_headers(user)).status_code == 200
 
     api_app.state.settings = stack_settings.model_copy(update={"consent_notice_version": "test-2"})
@@ -357,7 +349,7 @@ def test_guarded_route_holds_one_pooled_connection_at_a_time(
 ) -> None:
     _guarded_route(api_app, GUARD_ORDERS[order](f"test-{uuid.uuid4().hex}"))
     user = make_user()
-    assert _consent(api_client, user, _valid_body(stack_settings)).status_code == 200
+    assert _consent(api_client, user, consent_body(stack_settings)).status_code == 200
 
     with single_connection_pool(stack, api_app):
         responses = [api_client.get(GUARDED_PATH, headers=auth_headers(user)) for _ in range(6)]

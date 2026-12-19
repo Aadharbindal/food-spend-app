@@ -1,14 +1,24 @@
 """Constants, assertions and row helpers shared by the API tests."""
 
 import uuid
+from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 
 import httpx
-from tests.db_harness import Stack, admin_rows
+from fastapi.testclient import TestClient
+from tests.db_harness import Stack, TestUser, admin_rows, auth_headers
+
+from app.config import Settings
+from app.parsers.pipeline import ParseOutcome
 
 # The placeholder settings in conftest require app version 1.0.0.
 CURRENT_VERSION = {"X-App-Version": "1.0.0"}
+CONSENT_PATH = "/v1/consent"
+
+# The `parse_stub` fixture (tests/api/conftest.py): `parse_stub(fn)` makes the upload parse
+# with `fn` instead of the sandbox.
+type ParseStub = Callable[[Callable[[bytes], ParseOutcome]], None]
 
 
 def assert_error(response: httpx.Response, status: int, code: str) -> None:
@@ -44,3 +54,18 @@ def security_event_subjects(stack: Stack, event: str, response: httpx.Response) 
         (event, response.headers["X-Request-ID"]),
     )
     return [subject for (subject,) in rows]
+
+
+def consent_body(settings: Settings) -> dict[str, Any]:
+    """A `POST /v1/consent` body that accepts the settings' current notice."""
+    return {
+        "notice_version": settings.consent_notice_version,
+        "notice_sha256": settings.consent_notice_sha256,
+        "age_confirmed": True,
+    }
+
+
+def consent(client: TestClient, settings: Settings, user: TestUser) -> None:
+    """`user` accepts the current notice through the API (a `consent_audit` row too)."""
+    response = client.post(CONSENT_PATH, json=consent_body(settings), headers=auth_headers(user))
+    assert response.status_code == 200

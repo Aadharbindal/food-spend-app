@@ -11,30 +11,41 @@ from __future__ import annotations
 import io
 import threading
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
-import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from tests.api.support import assert_error
+from tests.api.account_support import (
+    ACCOUNT_DELETED,
+    FAULT_MARKER,
+    ME_PATH,
+    NO_FAULT,
+    assert_gone,
+    audit_marks,
+    audit_marks_of,
+    auth_email,
+    delete_me,
+    deleted_events,
+    populate_every_table,
+)
+from tests.api.support import assert_error, consent
 from tests.db_harness import (
     LOCK_WAIT_SECONDS,
     AuthAdmin,
-    InjectedFault,
     MakeUser,
     Stack,
     TestUser,
     admin_rows,
-    auth_headers,
+    insert_audit_row,
     single_connection_pool,
     tombstone,
     wait_until_blocked_on_a_lock,
 )
 from tests.fake_clock import FakeClock
-from tests.order_support import COMBINED, count_for_user, new_order_id, outcome_of
+from tests.order_support import count_for_user
 from tests.upload_support import Uploader, stored_blobs, upload
 
 from app.api import upload as upload_flow
@@ -43,102 +54,13 @@ from app.api.upload import UPLOAD_FAULT_POINTS
 from app.config import Settings
 from app.db.deletion import ACCOUNT_DELETED_EVENT, DELETION_STEPS
 from app.db.ingest import FAULT_POINTS as INGEST_FAULT_POINTS
-from app.identity import AuthAdminError, open_auth_admin, subject_hash, subject_hashes
-from app.parsers.models import Merchant
-from app.parsers.pipeline import ParseOutcome
+from app.identity import AuthAdminError, subject_hash
 
 pytestmark = pytest.mark.db
 
-ME_PATH = "/v1/me"
-CONSENT_PATH = "/v1/consent"
-# The wire value, written out on purpose (not imported): stored events and their readers use it.
-ACCOUNT_DELETED = "account_deleted"
 DELETE_LIMIT = 3
 # The query a deletion waits in while an upload's ingest holds the profile lock.
 PROFILE_LOCK_QUERY = "%from public.profiles%for no key update%"
-# No deletion step has this name.
-NO_FAULT = ""
-# The injected fault's message carries this: an error message must never reach the logs.
-FAULT_MARKER = "secret-marker@example.com"
-
-type ParseStub = Callable[[Callable[[bytes], ParseOutcome]], None]
-
-
-def delete_me(client: TestClient, user: TestUser) -> httpx.Response:
-    return client.delete(ME_PATH, headers=auth_headers(user))
-
-
-@pytest.fixture
-def parsed_upload(parse_stub: ParseStub, printed_merchant: Callable[[], Merchant]) -> None:
-    """Every upload in the test parses as the combined fixture of a merchant of this test's own
-    (a new order each time), without the sandbox."""
-    merchant = printed_merchant()
-    parse_stub(lambda _pdf: outcome_of(COMBINED, merchant, new_order_id()))
-
-
-@pytest.fixture
-def fail_after(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[str], None]]:
-    """`fail_after(step)`: from now on the deletion raises `InjectedFault` right after `step`;
-    `fail_after(NO_FAULT)` stops it."""
-    failing = {"step": NO_FAULT}
-
-    def fault(step: str) -> None:
-        if step == failing["step"]:
-            raise InjectedFault(f"{FAULT_MARKER} at {step}")
-
-    monkeypatch.setattr(me, "inject_fault", fault)
-
-    def set_step(step: str) -> None:
-        failing["step"] = step
-
-    yield set_step
-
-
-# --- what the account still holds ----------------------------------------------------------
-
-
-def auth_email(settings: Settings, user: TestUser) -> str | None:
-    with open_auth_admin(settings) as admin:
-        return admin.user_email(user.id)
-
-
-def deleted_events(stack: Stack, settings: Settings, user: TestUser) -> int:
-    _, subject = subject_hash(settings, user.email)
-    [(count,)] = admin_rows(
-        stack,
-        "select count(*) from public.security_events where event = %s and subject_hash = %s",
-        (ACCOUNT_DELETED, subject),
-    )
-    return count
-
-
-def audit_marks(stack: Stack, settings: Settings, user: TestUser) -> list[bool]:
-    """For each `consent_audit` row of the user's email: whether it is marked deleted."""
-    return audit_marks_of(stack, settings, user.email)
-
-
-def audit_marks_of(stack: Stack, settings: Settings, email: str) -> list[bool]:
-    """For each `consent_audit` row of `email`: whether it is marked deleted."""
-    rows = admin_rows(
-        stack,
-        "select account_deleted_at is not null from public.consent_audit"
-        " where subject_hash = any(%s) order by created_at",
-        (sorted(subject_hashes(settings, email)),),
-    )
-    return [marked for (marked,) in rows]
-
-
-def insert_audit_row(stack: Stack, settings: Settings, email: str, age: str = "0 days") -> None:
-    """A consent_audit row of `email` under the active key, created `age` ago."""
-    _, subject = subject_hash(settings, email)
-    admin_rows(
-        stack,
-        "insert into public.consent_audit (subject_hash, hmac_key_id, notice_version,"
-        " age_confirmed, granted_at, created_at)"
-        " values (%s, %s, 'a notice', true, now() - %s::interval, now() - %s::interval)"
-        " returning id",
-        (subject, settings.active_hmac_kid, age, age),
-    )
 
 
 def tombstoned(stack: Stack, user: TestUser) -> bool:
@@ -148,43 +70,14 @@ def tombstoned(stack: Stack, user: TestUser) -> bool:
     return bool(rows and rows[0][0])
 
 
-def assert_gone(stack: Stack, settings: Settings, user: TestUser) -> None:
-    """Everything the account held is gone: the Auth user (so, by the cascade, every user table
-    row), the Storage prefix and the key."""
-    assert auth_email(settings, user) is None
-    assert stored_blobs(stack, user) == []
-    assert count_for_user(stack, "user_keys", user) == 0
-    assert admin_rows(stack, "select 1 from public.profiles where id = %s", (user.id,)) == []
-    for table in ("invoices", "orders", "parse_feedback", "order_corrections", "rate_limits"):
-        assert count_for_user(stack, table, user) == 0
-
-
-def consent(client: TestClient, settings: Settings, user: TestUser) -> None:
-    body = {
-        "notice_version": settings.consent_notice_version,
-        "notice_sha256": settings.consent_notice_sha256,
-        "age_confirmed": True,
-    }
-    assert client.post(CONSENT_PATH, json=body, headers=auth_headers(user)).status_code == 200
-
-
 def account_with_data(
     stack: Stack, settings: Settings, client: TestClient, uploader: Uploader
 ) -> TestUser:
-    """A consented user (with a consent audit row) holding an upload, a feedback report that
-    pins its PDF, and a correction of its order."""
+    """A consented user (with one consent audit row) holding rows in every registry table: an
+    upload, a feedback report that pins its PDF, a correction of its order and more."""
     user = uploader()
-    consent(client, settings, user)
-    response = upload(client, user)
-    assert response.status_code == 201
-    invoice_id, order_id = response.json()["invoice_id"], response.json()["order_id"]
-    feedback = {"invoice_id": invoice_id, "field_path": "items[0].name", "pin_pdf": True}
-    assert client.post("/v1/feedback", json=feedback, headers=auth_headers(user)).status_code == 201
-    correction = {"merchant_name_raw": "My Dosa Place"}
-    patched = client.patch(f"/v1/orders/{order_id}", json=correction, headers=auth_headers(user))
-    assert patched.status_code == 200
+    populate_every_table(client, stack, user)
     assert stored_blobs(stack, user) != []
-    assert count_for_user(stack, "user_keys", user) == 1
     assert audit_marks(stack, settings, user) == [False]
     return user
 

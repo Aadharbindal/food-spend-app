@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from tests.api.support import assert_error
+from tests.api.support import ParseStub, assert_error
 from tests.db_harness import (
     LOCK_WAIT_SECONDS,
     MakeUser,
@@ -61,9 +61,6 @@ from app.db.orders import ChargeView, ItemView, OrderView
 from app.db.pool import Conn
 from app.db.rate_limit import BUCKETS
 from app.parsers.models import Merchant
-from app.parsers.pipeline import ParseOutcome
-
-ParseStub = Callable[[Callable[[bytes], ParseOutcome]], None]
 
 
 def order_url(order_id: uuid.UUID | str) -> str:

@@ -17,6 +17,7 @@ from tests.db_harness import (
     TestUser,
     admin_rows,
     give_consent,
+    insert_audit_row,
     wait_until_blocked_on_a_lock,
 )
 
@@ -110,13 +111,8 @@ def test_without_an_email_nothing_is_marked_and_the_event_has_no_subject(
     still run."""
     user = make_user()
     give_consent(stack, user)
+    insert_audit_row(stack, services.settings, user.email)
     _, subject = subject_hash(services.settings, user.email)
-    admin_rows(
-        stack,
-        "insert into public.consent_audit (subject_hash, hmac_key_id, notice_version,"
-        " age_confirmed, granted_at) values (%s, %s, 'a notice', true, now()) returning id",
-        (subject, services.settings.active_hmac_kid),
-    )
     request_id = str(uuid.uuid4())
 
     assert _delete(services, user, request_id, with_email=False) == list(DELETION_STEPS)
