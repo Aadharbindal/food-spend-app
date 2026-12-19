@@ -17,9 +17,11 @@ from tests.db_harness import (
     single_connection_pool,
 )
 
-from app.api.auth import Caller, current_caller
+from app.api.auth import current_caller
 from app.api.dependencies import enforce_rate_limit, get_conn, release_conn
-from app.db.pool import Conn, pool_of
+from app.api.state import pool_of
+from app.db.pool import Conn
+from app.identity import Caller
 
 LIMITED_PATH = "/probe/limited"
 HOUR = timedelta(hours=1)

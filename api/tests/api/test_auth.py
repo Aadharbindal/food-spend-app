@@ -24,14 +24,14 @@ from app.api.app import create_app
 from app.api.auth import (
     JWKS_CACHE_TTL,
     JWKS_REFRESH_INTERVAL,
-    Caller,
     JwksUnavailableError,
     JwksVerifier,
     TokenRejectedError,
     current_caller,
 )
-from app.api.settings import Settings
+from app.config import Settings
 from app.db.pool import Pool
+from app.identity import Caller
 
 pytestmark = pytest.mark.db
 

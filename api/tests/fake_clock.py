@@ -19,3 +19,11 @@ class FakeClock:
 
     def advance(self, by: timedelta) -> None:
         self.freeze(self() + by)
+
+
+def frozen_now(clock: FakeClock) -> datetime:
+    """Freezes the clock at the current instant. Not earlier: the test users' tokens were
+    issued just now, and a token issued after the clock's time is refused."""
+    now = clock()
+    clock.freeze(now)
+    return now

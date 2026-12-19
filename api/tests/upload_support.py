@@ -4,11 +4,13 @@ fault hook. The `uploader` fixture that uses them is in `tests/conftest.py`."""
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
 from typing import Any
 
 import httpx
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from tests.db_harness import (
     HTTP_TIMEOUT_SECONDS,
@@ -21,7 +23,7 @@ from tests.db_harness import (
 from tests.fixtures.synth.build_all import FIXTURE_DIR
 
 from app.api import upload as flow
-from app.storage import BUCKET
+from app.storage import BUCKET, InvoiceStore
 
 UPLOAD_PATH = "/v1/invoices"
 # A parsed combined invoice (tests/fixtures/synth/specs.py).
@@ -44,6 +46,28 @@ def upload(
         files={"file": (FAKE_UPLOAD_FILE_NAME, pdf, content_type)},
         headers=auth_headers(user, request_id),
     )
+
+
+def created(client: TestClient, user: TestUser, pdf: bytes = PARSED_PDF) -> dict[str, Any]:
+    """The body of uploading `pdf` as `user`, which must make a new invoice (201)."""
+    response = upload(client, user, pdf)
+    assert response.status_code == 201
+    return response.json()
+
+
+def uploaded(client: TestClient, user: TestUser, pdf: bytes = PARSED_PDF) -> uuid.UUID:
+    """The id of the invoice that uploading `pdf` as `user` made (a new one)."""
+    return uuid.UUID(created(client, user, pdf)["invoice_id"])
+
+
+def other_bytes(tag: str) -> bytes:
+    """`PARSED_PDF` with a trailing comment: still a PDF, but another SHA-256 (another row)."""
+    return PARSED_PDF + f"\n% {tag}\n".encode()
+
+
+def store_of(app: FastAPI) -> InvoiceStore:
+    """The running app's invoice store (tests patch its methods to inject Storage faults)."""
+    return app.state.invoice_store
 
 
 def stored_blobs(stack: Stack, user: TestUser) -> list[str]:

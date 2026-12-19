@@ -6,6 +6,8 @@ stored.
 
 from __future__ import annotations
 
+import io
+import json
 import os
 import secrets
 import uuid
@@ -20,7 +22,6 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from tests.db_harness import Stack
 
-from app.api.settings import Settings
 from app.crypto.envelope import InvoiceBlob, invoice_aad, seal
 from app.parsers import limits
 from app.parsers.sandbox import DEFAULT_LIMITS
@@ -30,9 +31,10 @@ from app.storage import (
     MAX_PDF_BYTES,
     InvoiceStore,
     StorageError,
-    open_invoice_store,
+    delete_blobs_best_effort,
     storage_path,
 )
+from app.storage import store as store_module
 
 # A made-up key, random per run, so a leak into a message or repr is unmistakable.
 FAKE_KEY = f"sb_secret_{secrets.token_urlsafe(24)}"
@@ -44,12 +46,6 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 # A function that returns a fresh object path and deletes the object after the test.
 type NewPath = Callable[[], str]
-
-
-@pytest.fixture
-def store(stack_settings: Settings) -> Iterator[InvoiceStore]:
-    with open_invoice_store(stack_settings) as invoice_store:
-        yield invoice_store
 
 
 @pytest.fixture
@@ -301,3 +297,140 @@ def test_the_app_lifespan_opens_a_working_store(
     path = new_path()
     app_store.put(path, b"FSA1")
     assert app_store.get(path) == b"FSA1"
+
+
+@pytest.mark.db
+def test_delete_blobs_best_effort_deletes_each_and_survives_a_failure(
+    store: InvoiceStore,
+    new_path: NewPath,
+    monkeypatch: pytest.MonkeyPatch,
+    log_output: io.StringIO,
+) -> None:
+    """A path Storage refuses to delete is logged (no path) and the others still go."""
+    first, refused, last = new_path(), new_path(), new_path()
+    for path in (first, refused, last):
+        store.put(path, _sealed())
+    working_delete = store.delete
+
+    def delete_refusing_one(path: str) -> None:
+        if path == refused:
+            raise StorageError("delete", 503, "SlowDown")
+        working_delete(path)
+
+    monkeypatch.setattr(store, "delete", delete_refusing_one)
+
+    delete_blobs_best_effort(store, [first, refused, last])
+
+    for gone in (first, last):
+        with pytest.raises(StorageError) as caught:
+            store.get(gone)
+        assert caught.value.code == "NoSuchKey"
+    assert store.get(refused)
+    [record] = [json.loads(line) for line in log_output.getvalue().splitlines()]
+    assert record["message"] == "invoice blob delete failed"
+    assert (record["operation"], record["status"], record["code"]) == ("delete", 503, "SlowDown")
+    assert refused not in log_output.getvalue()
+
+
+# --- deleting a user's prefix (DELETE /v1/me step 4) ----------------------------------------
+
+
+def _put_attempts(store: InvoiceStore, user_id: uuid.UUID, invoices: int, attempts: int) -> None:
+    """Puts `attempts` objects (one per upload attempt) for each of `invoices` invoices."""
+    for _ in range(invoices):
+        invoice_id = uuid.uuid4()
+        for attempt in range(attempts):
+            claimed_at = CLAIMED_AT + timedelta(microseconds=attempt)
+            store.put(storage_path(user_id, invoice_id, claimed_at), _sealed(10))
+
+
+@pytest.mark.db
+def test_delete_user_prefix_removes_every_attempt(
+    store: InvoiceStore, new_path: NewPath, stack: Stack
+) -> None:
+    user_id = uuid.uuid4()
+    _put_attempts(store, user_id, invoices=2, attempts=2)
+    other = new_path()
+    store.put(other, _sealed(10))
+
+    assert store.delete_user_prefix(user_id) == 4
+
+    assert _names_under(stack, user_id) == []
+    assert store.get(other)  # another user's object survives
+    assert store.delete_user_prefix(user_id) == 0
+
+
+@pytest.mark.db
+def test_delete_user_prefix_pages_through_the_listing(
+    store: InvoiceStore, stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """More objects than one page holds: every page is listed and deleted in batches."""
+    monkeypatch.setattr(store_module, "PREFIX_PAGE_SIZE", 2)
+    user_id = uuid.uuid4()
+    _put_attempts(store, user_id, invoices=5, attempts=1)
+
+    assert store.delete_user_prefix(user_id) == 5
+
+    assert _names_under(stack, user_id) == []
+
+
+def test_delete_user_prefix_refuses_a_name_outside_the_prefix() -> None:
+    """A listed name outside `{user_id}/` is never deleted (Storage would have to misbehave for
+    it to be listed: a prefix delete must never reach another user's objects)."""
+    user_id = uuid.uuid4()
+    own = storage_path(user_id, uuid.uuid4(), CLAIMED_AT)
+    for foreign in (storage_path(uuid.uuid4(), uuid.uuid4(), CLAIMED_AT), str(user_id)):
+        with pytest.raises(ValueError, match="outside"):
+            store_module._names_under_prefix([own, foreign], user_id)  # pyright: ignore[reportPrivateUsage]
+    assert store_module._names_under_prefix([own], user_id) == [own]  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.db
+def test_delete_user_prefix_raises_when_storage_refuses(stack: Stack) -> None:
+    with httpx.Client(timeout=10) as http:
+        wrong_key = InvoiceStore(stack.api_url, SecretStr(FAKE_KEY), http)
+        with pytest.raises(StorageError) as caught:
+            wrong_key.delete_user_prefix(uuid.uuid4())
+    assert str(caught.value).startswith("storage list failed")
+    assert caught.value.status_code is not None
+
+
+def test_delete_user_prefix_transport_failure_names_nothing_secret() -> None:
+    user_id = uuid.uuid4()
+    with httpx.Client(timeout=2) as http:
+        invoice_store = InvoiceStore(UNREACHABLE_URL, SecretStr(FAKE_KEY), http)
+        with pytest.raises(StorageError) as caught:
+            invoice_store.delete_user_prefix(user_id)
+    message = str(caught.value)
+    assert message == "storage list failed: no response"
+    for secret in (FAKE_KEY, "127.0.0.1", str(user_id)):
+        assert secret not in message
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"objects": []},  # no hasNext: never read as "no more pages"
+        {"objects": [{"id": "x"}], "hasNext": False},
+        {"hasNext": False},
+        [],
+    ],
+    ids=["no hasNext", "object without name", "no objects", "not an object"],
+)
+def test_a_list_page_of_another_shape_is_a_storage_error(body: object) -> None:
+    """A Storage answer of another shape fails the listing rather than ending it early: a prefix
+    delete must never report success with objects left."""
+    response = httpx.Response(200, json=body)
+    with pytest.raises(StorageError) as caught:
+        store_module._parsed(store_module._LIST_PAGE, response, "list")  # pyright: ignore[reportPrivateUsage]
+    assert (caught.value.status_code, caught.value.code) == (200, "BadBody")
+
+
+def _names_under(stack: Stack, user_id: uuid.UUID) -> list[str]:
+    """The object names under the user's prefix, read from the database (not the store)."""
+    with psycopg.connect(stack.postgres_url) as admin:
+        rows = admin.execute(
+            "select name from storage.objects where bucket_id = %s and name like %s",
+            (BUCKET, f"{user_id}/%"),
+        ).fetchall()
+    return [name for (name,) in rows]

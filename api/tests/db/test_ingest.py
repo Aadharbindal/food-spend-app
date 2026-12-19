@@ -1,21 +1,18 @@
 """`ingest` (M2 design 7.3) against the real database, as the API role.
 
-Outcomes come from the synthetic fixture PDFs through `parse_document`; a test only swaps in its
-own order ID and a merchant with fresh identifiers (see `merchant_key`), so tests never share an
-order or a merchant. Each test owns its user, profile and invoice rows.
+Outcomes come from the synthetic fixture PDFs (`tests/order_support.py`); a test only swaps in
+its own order ID and a merchant with fresh identifiers (`printed_merchant`), so tests never share
+an order or a merchant. Each test owns its user, profile and invoice rows.
 """
 
 from __future__ import annotations
 
-import os
 import threading
 import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
-from functools import cache
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -23,7 +20,6 @@ from tests.db_harness import (
     LOCK_WAIT_SECONDS,
     InjectedFault,
     MakeUser,
-    MerchantKey,
     Stack,
     TestUser,
     admin_rows,
@@ -31,12 +27,35 @@ from tests.db_harness import (
     give_consent,
     wait_until_blocked_on_a_lock,
 )
+from tests.order_support import (
+    CLAIMED_AT,
+    COMBINED,
+    COMBINED_NEEDS_REVIEW,
+    COMBINED_OTHER_TOTALS,
+    MERCHANT_ONLY,
+    NOW,
+    charges_of,
+    child_sums,
+    children_sources,
+    count_for_user,
+    fixture_outcome,
+    invoice_row,
+    invoice_state,
+    items_of,
+    new_order_id,
+    order_row,
+    order_totals,
+    outcome_of,
+    random_user_key,
+    run_ingest,
+)
 
 from app.crypto.envelope import InvoiceBlob, invoice_aad, open_sealed
 from app.crypto.keys import UserKey
+from app.db.corrections import LineChange, OrderChanges, correct_order
 from app.db.ingest import FAULT_POINTS, ClaimLost, IngestResult, Tombstoned, ingest
 from app.db.pool import Conn
-from app.parsers.document import SNAPSHOT_SCHEMA_VERSION, ExtractedDocument, load_document
+from app.parsers.document import SNAPSHOT_SCHEMA_VERSION, ExtractedDocument
 from app.parsers.models import (
     LineKind,
     Merchant,
@@ -44,56 +63,10 @@ from app.parsers.models import (
     ParsedItem,
     ReviewReason,
 )
-from app.parsers.pipeline import ErrorCode, ParseOutcome, SnapshotStatus, parse_document
-from app.parsers.registry import default_registry
+from app.parsers.pipeline import ErrorCode, ParseOutcome, SnapshotStatus
 from app.parsers.timeutil import IST, Precision
 from app.parsers.validation import compute_confidence
 from app.storage import storage_path
-
-SYNTH = Path(__file__).resolve().parents[1] / "fixtures" / "synth"
-NOW = datetime(2026, 12, 13, 10, 30, tzinfo=UTC)
-# When the upload claimed the invoice row (its uploaded_at), the attempt's token.
-CLAIMED_AT = NOW - timedelta(seconds=5)
-# Fixtures by what they are (see tests/fixtures/synth/specs.py).
-COMBINED = "zomato_single_item"  # parsed; same merchant-table totals as MERCHANT_ONLY
-COMBINED_OTHER_TOTALS = "zomato_packaging_charge"  # parsed; other merchant-table totals
-COMBINED_NEEDS_REVIEW = "zomato_unknown_charge_label"
-MERCHANT_ONLY = "zomato_merchant_only"  # parsed
-
-
-@cache
-def fixture_outcome(name: str) -> ParseOutcome:
-    return parse_document(load_document((SYNTH / f"{name}.pdf").read_bytes()), default_registry())
-
-
-def outcome_of(name: str, merchant: Merchant | None, order_id: str, **changes: Any) -> ParseOutcome:
-    """The fixture's outcome for this test's order and merchant, with any other invoice fields
-    changed (and validated, so a missing field must carry ``missing_field``)."""
-    base = fixture_outcome(name)
-    assert base.invoice is not None
-    fields = base.invoice.model_dump() | {
-        "external_order_id": order_id,
-        "merchant": None if merchant is None else merchant.model_dump(),
-        **changes,
-    }
-    invoice = ParsedInvoice.model_validate(fields)
-    assert base.snapshot_status is not None
-    return ParseOutcome.from_invoice(invoice, base.snapshot, base.snapshot_status)
-
-
-def new_order_id() -> str:
-    return str(uuid.uuid4().int % 10**10)
-
-
-@pytest.fixture
-def printed_merchant(merchant_key: MerchantKey) -> Callable[[], Merchant]:
-    """``printed_merchant()``: a merchant as printed, keyed on fresh identifiers."""
-
-    def make() -> Merchant:
-        gstin, fssai = merchant_key()
-        return Merchant(name_raw="Test Kitchen", gstin=gstin, fssai=fssai, city=None, state=None)
-
-    return make
 
 
 @pytest.fixture
@@ -106,97 +79,7 @@ def user(stack: Stack, make_user: MakeUser) -> TestUser:
 
 @pytest.fixture
 def key() -> UserKey:
-    # ingest only seals with the key it is given; where the key comes from is Task 5's concern.
-    return UserKey(dek_id=uuid.uuid4(), dek=os.urandom(32))
-
-
-def invoice_row(
-    stack: Stack,
-    user: TestUser,
-    *,
-    status: str = "processing",
-    claimed_at: datetime = CLAIMED_AT,
-) -> uuid.UUID:
-    """A fresh invoice row as the upload route leaves it before ingest: ``processing``, claimed
-    at ``claimed_at``. Another status (with a retryable error when failed) is a row that this
-    attempt does not hold."""
-    error_code = ErrorCode.PDF_UNPROCESSABLE.value if status == "failed" else None
-    [(invoice_id,)] = admin_rows(
-        stack,
-        "insert into public.invoices (user_id, sha256, status, error_code, uploaded_at)"
-        " values (%s, %s, %s, %s, %s) returning id",
-        (user.id, os.urandom(32).hex(), status, error_code, claimed_at),
-    )
-    return invoice_id
-
-
-def run_ingest(
-    conn: Conn,
-    user: TestUser,
-    invoice_id: uuid.UUID,
-    outcome: ParseOutcome,
-    key: UserKey,
-    fault: Callable[[str], None] = lambda _: None,
-) -> IngestResult:
-    """One ingest in a READ COMMITTED transaction of its own, committed unless it raises."""
-    with conn.transaction():
-        return ingest(
-            conn,
-            user_id=user.id,
-            invoice_id=invoice_id,
-            outcome=outcome,
-            key=key,
-            storage_path=storage_path(user.id, invoice_id, CLAIMED_AT),
-            now=NOW,
-            claimed_at=CLAIMED_AT,
-            fault=fault,
-        )
-
-
-def invoice_state(stack: Stack, invoice_id: uuid.UUID) -> dict[str, Any]:
-    [row] = admin_rows(
-        stack,
-        "select to_jsonb(i) from public.invoices i where id = %s",
-        (invoice_id,),
-    )
-    return row[0]
-
-
-def order_row(stack: Stack, order_id: uuid.UUID | None) -> dict[str, Any]:
-    [row] = admin_rows(stack, "select to_jsonb(o) from public.orders o where id = %s", (order_id,))
-    return row[0]
-
-
-def items_of(stack: Stack, order_id: uuid.UUID | None) -> list[dict[str, Any]]:
-    rows = admin_rows(
-        stack,
-        "select to_jsonb(i) from public.order_items i where order_id = %s order by line_no",
-        (order_id,),
-    )
-    return [row[0] for row in rows]
-
-
-def charges_of(stack: Stack, order_id: uuid.UUID | None) -> list[dict[str, Any]]:
-    rows = admin_rows(
-        stack,
-        "select to_jsonb(c) from public.order_charges c where order_id = %s order by created_at",
-        (order_id,),
-    )
-    return [row[0] for row in rows]
-
-
-def children_sources(stack: Stack, order_id: uuid.UUID | None) -> set[str]:
-    rows = [*items_of(stack, order_id), *charges_of(stack, order_id)]
-    return {row["source_invoice_id"] for row in rows}
-
-
-def count_for_user(stack: Stack, table: str, user: TestUser) -> int:
-    [(count,)] = admin_rows(
-        stack,
-        f"select count(*) from public.{table} where user_id = %s",  # noqa: S608 - fixed names
-        (user.id,),
-    )
-    return count
+    return random_user_key()
 
 
 def with_addon_and_combo_component(outcome: ParseOutcome) -> ParseOutcome:
@@ -286,26 +169,10 @@ def test_parsed_invoice_creates_order_children_snapshot(
         assert stored["parent_item_id"] == parent
 
     # Totals equal the sums over the stored children (a combo component is informational).
-    counted = [i for i in items if i["line_kind"] != LineKind.COMBO_COMPONENT.value]
-    item_total = sum(item["line_total"] for item in counted)
-    discount_total = sum(c["amount"] for c in charges if c["kind"] == "discount")
-    tax_total = sum(c["amount"] for c in charges if c["kind"] == "tax")
-    fee_total = sum(c["amount"] for c in charges if c["kind"] not in ("discount", "tax"))
-    assert (
-        order["item_total"],
-        order["discount_total"],
-        order["fee_total"],
-        order["tax_total"],
-        order["grand_total"],
-    ) == (
-        item_total,
-        discount_total,
-        fee_total,
-        tax_total,
-        item_total + discount_total + fee_total + tax_total,
-    )
+    sums = child_sums(stack, result.order_id)
+    assert order_totals(stack, result.order_id) == sums
     assert order["grand_total"] == invoice.grand_total
-    assert discount_total < 0 < tax_total and fee_total > 0
+    assert sums["discount_total"] < 0 < sums["tax_total"] and sums["fee_total"] > 0
 
     state = invoice_state(stack, invoice_id)
     assert {
@@ -667,6 +534,45 @@ def test_worse_ranked_invoice_replaces_nothing(
 
 
 @pytest.mark.db
+def test_a_corrected_order_keeps_its_children_and_status(
+    stack: Stack,
+    api_conn: Conn,
+    user: TestUser,
+    key: UserKey,
+    printed_merchant: Callable[[], Merchant],
+) -> None:
+    """The user is the authority (M2c-1 spec 7.11): a better-ranked invoice of a corrected
+    order attaches to it, but neither replaces its children nor is checked for conflicts. The
+    corrected line total makes the merchant-table totals disagree, so without the second rule
+    the invoice would be `needs_review`; without the first it would become the source."""
+    merchant, external_id = printed_merchant(), new_order_id()
+    first_id, second_id = invoice_row(stack, user), invoice_row(stack, user)
+    first_outcome = outcome_of(MERCHANT_ONLY, merchant, external_id)
+    order_id = run_ingest(api_conn, user, first_id, first_outcome, key).order_id
+    assert order_id is not None
+    [item] = items_of(stack, order_id)
+    correct_order(
+        api_conn,
+        user_id=user.id,
+        order_id=order_id,
+        changes=OrderChanges(
+            order={},
+            items=[LineChange(uuid.UUID(item["id"]), {"line_total": item["line_total"] + 100})],
+        ),
+        now=NOW,
+    )
+    corrected = order_row(stack, order_id)
+
+    second_outcome = outcome_of(COMBINED, merchant, external_id)
+    second = run_ingest(api_conn, user, second_id, second_outcome, key)
+
+    assert children_sources(stack, order_id) == {str(first_id)}
+    assert second.status == "parsed"
+    assert invoice_state(stack, second_id)["order_id"] == str(order_id)
+    assert order_row(stack, order_id) == corrected
+
+
+@pytest.mark.db
 def test_an_order_without_children_takes_the_next_invoice_as_source(
     stack: Stack,
     api_conn: Conn,
@@ -851,7 +757,7 @@ def test_ingest_refuses_a_failed_outcome() -> None:
             user_id=uuid.uuid4(),
             invoice_id=uuid.uuid4(),
             outcome=failed,
-            key=UserKey(dek_id=uuid.uuid4(), dek=os.urandom(32)),
+            key=random_user_key(),
             storage_path=None,
             now=NOW,
             claimed_at=CLAIMED_AT,

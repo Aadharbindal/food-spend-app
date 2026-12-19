@@ -1,9 +1,10 @@
-"""`lock_live_profile`: the profile lock that serialises one user's claims and ingests and
-refuses an account being deleted, against the real database as the API role."""
+"""`lock_profile` and `lock_live_profile`: the profile lock that serialises one user's claims
+and ingests and refuses an account being deleted, against the real database as the API role."""
 
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 
 import psycopg
 import pytest
@@ -11,7 +12,7 @@ from psycopg import errors
 from tests.db_harness import MakeUser, Stack, admin_rows, give_consent
 
 from app.db.pool import Pool, read_committed_transaction
-from app.db.profiles import Tombstoned, lock_live_profile
+from app.db.profiles import Tombstoned, lock_live_profile, lock_profile
 
 pytestmark = pytest.mark.db
 
@@ -69,3 +70,27 @@ def test_the_lock_is_refused_outside_a_transaction(db_pool: Pool, make_user: Mak
     user = make_user()
     with db_pool.connection() as conn, pytest.raises(RuntimeError, match="READ COMMITTED"):
         lock_live_profile(conn, user.id)
+
+
+@pytest.mark.parametrize("profile", ["live", "tombstoned", "missing"])
+def test_lock_profile_states(
+    db_pool: Pool, stack: Stack, make_user: MakeUser, profile: str
+) -> None:
+    """The account deletion's lock: it reports the state instead of refusing, and still locks
+    a profile that exists (tombstoned or not) until the transaction ends."""
+    user = make_user()
+    if profile != "missing":
+        admin_rows(
+            stack,
+            "insert into public.profiles (id, tombstoned_at) values (%s, %s) returning id",
+            (user.id, None if profile == "live" else datetime.now(UTC)),
+        )
+    with db_pool.connection() as conn, read_committed_transaction(conn):
+        assert lock_profile(conn, user.id) == profile
+        assert _try_lock(stack, user.id, "no key update") == (profile == "missing")
+
+
+def test_lock_profile_is_refused_outside_a_transaction(db_pool: Pool, make_user: MakeUser) -> None:
+    user = make_user()
+    with db_pool.connection() as conn, pytest.raises(RuntimeError, match="READ COMMITTED"):
+        lock_profile(conn, user.id)

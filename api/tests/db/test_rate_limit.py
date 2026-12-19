@@ -14,9 +14,15 @@ from psycopg import pq
 from pydantic import SecretStr
 from tests.db_harness import MakeUser, Stack, TestUser
 
-from app.api.settings import Settings
+from app.config import Settings
 from app.db.pool import Pool, open_pool
-from app.db.rate_limit import BUCKETS, RateLimit, RateLimitDecision, take_rate_limit
+from app.db.rate_limit import (
+    BUCKETS,
+    RateLimit,
+    RateLimitDecision,
+    UserGone,
+    take_rate_limit,
+)
 
 pytestmark = pytest.mark.db
 
@@ -65,7 +71,16 @@ def serializable_pool(stack_settings: Settings) -> Iterator[Pool]:
 
 
 def test_buckets() -> None:
-    assert {"upload": RateLimit(30, HOUR), "consent": RateLimit(10, HOUR)} == BUCKETS
+    assert {
+        "upload": RateLimit(30, HOUR),
+        "consent": RateLimit(10, HOUR),
+        "feedback": RateLimit(30, HOUR),
+        "pdf": RateLimit(60, HOUR),
+        "correction": RateLimit(60, HOUR),
+        "item_delete": RateLimit(60, HOUR),
+        "export": RateLimit(5, timedelta(days=1)),
+        "delete": RateLimit(3, HOUR),
+    } == BUCKETS
 
 
 def test_rate_limit_allows_limit_then_refuses(db_pool: Pool, make_user: MakeUser) -> None:
@@ -159,3 +174,12 @@ def test_rate_limit_refuses_a_connection_outside_autocommit(
     ):
         take_rate_limit(conn, user.id, bucket, 3, HOUR)
     assert _count(stack, user, bucket) is None
+
+
+def test_a_user_gone_from_auth_raises_user_gone(db_pool: Pool) -> None:
+    """The count's row references the Auth user (23503 once it is deleted): a typed error the
+    API answers with 401, and the connection is left idle for the request's next use."""
+    with db_pool.connection() as conn:
+        with pytest.raises(UserGone):
+            take_rate_limit(conn, uuid.uuid4(), _bucket(), 3, HOUR)
+        assert conn.info.transaction_status == pq.TransactionStatus.IDLE

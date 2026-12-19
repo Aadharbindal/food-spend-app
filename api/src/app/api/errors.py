@@ -10,6 +10,7 @@ import logging
 from collections.abc import Mapping
 from enum import StrEnum
 from http import HTTPStatus
+from types import MappingProxyType
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -19,15 +20,18 @@ from pydantic import BaseModel, ConfigDict
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.logging import request_id_var
+from app.db.profiles import Tombstoned
 from app.parsers.pipeline import ErrorCode
 
 __all__ = [
     "ERROR_RESPONSES",
+    "ERROR_STATUS",
     "SAFE_MESSAGES",
     "ApiError",
     "ApiErrorCode",
     "ErrorResponse",
     "error_body",
+    "error_for",
     "error_responses",
     "error_response",
     "install_error_handlers",
@@ -59,6 +63,9 @@ class ApiErrorCode(StrEnum):
     VALIDATION_ERROR = "validation_error"
     NOT_FOUND = "not_found"
     INTERNAL_ERROR = "internal_error"
+    PDF_NOT_AVAILABLE = "pdf_not_available"
+    REAUTH_REQUIRED = "reauth_required"
+    INVOICE_PROCESSING = "invoice_processing"
 
 
 SAFE_MESSAGES: dict[ApiErrorCode, str] = {
@@ -78,6 +85,9 @@ SAFE_MESSAGES: dict[ApiErrorCode, str] = {
     ApiErrorCode.VALIDATION_ERROR: "The request is not valid.",
     ApiErrorCode.NOT_FOUND: "Not found.",
     ApiErrorCode.INTERNAL_ERROR: "Something went wrong. Try again.",
+    ApiErrorCode.PDF_NOT_AVAILABLE: "The PDF of this invoice is no longer kept.",
+    ApiErrorCode.REAUTH_REQUIRED: "Sign in again to confirm it is you.",
+    ApiErrorCode.INVOICE_PROCESSING: "This invoice is still being processed. Try again shortly.",
 }
 
 
@@ -95,30 +105,68 @@ class ErrorResponse(BaseModel):
     error: ErrorDetail
 
 
-# The OpenAPI description of each error status a route can document.
-_ERROR_DESCRIPTIONS: dict[int, str] = {
-    401: "No valid access token (`unauthorized`).",
-    403: "The current privacy notice has not been accepted (`consent_required`).",
-    409: "The same file is being uploaded by another request (`upload_in_progress`).",
-    413: "The file is larger than 5 MiB (`file_too_large`).",
-    415: "The file is not a PDF (`not_a_pdf`).",
-    422: "The request is not valid (`validation_error`).",
-    426: "The app is too old or sent no version (`app_update_required`).",
-    429: "Too many requests; see `Retry-After` (`rate_limited`).",
-    500: "Unexpected error (`internal_error`).",
+# Every code the API answers with as an HTTP error: its status and what the OpenAPI document
+# says it means. The parser's codes are not here: they are ``error_code`` values in a 2xx body.
+_HTTP_ERRORS: dict[ApiErrorCode, tuple[HTTPStatus, str]] = {
+    ApiErrorCode.UNAUTHORIZED: (HTTPStatus.UNAUTHORIZED, "No valid access token"),
+    ApiErrorCode.CONSENT_REQUIRED: (
+        HTTPStatus.FORBIDDEN,
+        "The current privacy notice has not been accepted",
+    ),
+    ApiErrorCode.REAUTH_REQUIRED: (
+        HTTPStatus.FORBIDDEN,
+        "The last sign-in is not recent enough for this action",
+    ),
+    ApiErrorCode.NOT_FOUND: (HTTPStatus.NOT_FOUND, "No such resource for this user"),
+    ApiErrorCode.UPLOAD_IN_PROGRESS: (
+        HTTPStatus.CONFLICT,
+        "The same file is being uploaded by another request",
+    ),
+    ApiErrorCode.PDF_NOT_AVAILABLE: (HTTPStatus.CONFLICT, "The invoice's PDF is no longer kept"),
+    ApiErrorCode.INVOICE_PROCESSING: (
+        HTTPStatus.CONFLICT,
+        "The invoice is being processed or changed meanwhile; try again",
+    ),
+    ApiErrorCode.FILE_TOO_LARGE: (
+        HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+        "The file is larger than 5 MiB",
+    ),
+    ApiErrorCode.NOT_A_PDF: (HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "The file is not a PDF"),
+    ApiErrorCode.VALIDATION_ERROR: (HTTPStatus.UNPROCESSABLE_ENTITY, "The request is not valid"),
+    ApiErrorCode.APP_UPDATE_REQUIRED: (
+        HTTPStatus.UPGRADE_REQUIRED,
+        "The app is too old or sent no version",
+    ),
+    ApiErrorCode.RATE_LIMITED: (
+        HTTPStatus.TOO_MANY_REQUESTS,
+        "Too many requests; see `Retry-After`",
+    ),
+    ApiErrorCode.INTERNAL_ERROR: (HTTPStatus.INTERNAL_SERVER_ERROR, "Unexpected error"),
 }
 
+# The HTTP status each error code is answered with.
+ERROR_STATUS: Mapping[ApiErrorCode, HTTPStatus] = MappingProxyType(
+    {code: status for code, (status, _) in _HTTP_ERRORS.items()}
+)
 
-def error_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
-    """The ``responses`` entry documenting these error statuses with the error body."""
+
+def error_responses(*codes: ApiErrorCode) -> dict[int | str, dict[str, Any]]:
+    """The ``responses`` entry documenting these error codes with the error body: one entry per
+    status, whose description names every code given for it."""
+    descriptions: dict[int | str, list[str]] = {}
+    for code in codes:
+        status, meaning = _HTTP_ERRORS[code]
+        descriptions.setdefault(status, []).append(f"{meaning} (`{code.value}`).")
     return {
-        status: {"model": ErrorResponse, "description": _ERROR_DESCRIPTIONS[status]}
-        for status in statuses
+        status: {"model": ErrorResponse, "description": " ".join(lines)}
+        for status, lines in descriptions.items()
     }
 
 
 # Documented on every /v1 route; also replaces FastAPI's default 422 schema.
-ERROR_RESPONSES = error_responses(422, 426, 500)
+ERROR_RESPONSES = error_responses(
+    ApiErrorCode.VALIDATION_ERROR, ApiErrorCode.APP_UPDATE_REQUIRED, ApiErrorCode.INTERNAL_ERROR
+)
 
 
 class ApiError(Exception):
@@ -133,17 +181,21 @@ class ApiError(Exception):
         self.headers = headers
 
 
+def error_for(code: ApiErrorCode, headers: dict[str, str] | None = None) -> ApiError:
+    """``code`` with the status ``ERROR_STATUS`` gives it (so the two cannot drift apart), and
+    optional response headers."""
+    return ApiError(code, ERROR_STATUS[code], headers)
+
+
 def rate_limited(retry_after_seconds: int) -> ApiError:
     """429 ``rate_limited``, with ``Retry-After`` saying how many seconds to wait."""
-    retry_after = {"Retry-After": str(retry_after_seconds)}
-    return ApiError(ApiErrorCode.RATE_LIMITED, HTTPStatus.TOO_MANY_REQUESTS, retry_after)
+    return error_for(ApiErrorCode.RATE_LIMITED, {"Retry-After": str(retry_after_seconds)})
 
 
 def unauthorized() -> ApiError:
     """401 ``unauthorized``, asking for a bearer token: no valid token, or the account is being
     deleted (tombstoned)."""
-    bearer = {"WWW-Authenticate": "Bearer"}
-    return ApiError(ApiErrorCode.UNAUTHORIZED, HTTPStatus.UNAUTHORIZED, bearer)
+    return error_for(ApiErrorCode.UNAUTHORIZED, {"WWW-Authenticate": "Bearer"})
 
 
 def error_body(code: ApiErrorCode, request_id: str) -> dict[str, Any]:
@@ -180,11 +232,19 @@ def install_error_handlers(app: FastAPI) -> None:
     async def api_error(_: Request, exc: ApiError) -> JSONResponse:
         return error_response(exc.code, exc.status, exc.headers)
 
+    # A write's profile lock found the account being deleted after ``current_caller`` let the
+    # request in: the same 401 ``current_caller`` gives a tombstoned caller (M2c-1 spec 7.3).
+    @app.exception_handler(Tombstoned)
+    async def tombstoned(_: Request, __: Tombstoned) -> JSONResponse:
+        error = unauthorized()
+        return error_response(error.code, error.status, error.headers)
+
     @app.exception_handler(RequestValidationError)
     async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
         # The errors hold the rejected input, so only the request ID is logged.
         logger.info("request validation failed")
-        return error_response(ApiErrorCode.VALIDATION_ERROR, HTTPStatus.UNPROCESSABLE_ENTITY)
+        code = ApiErrorCode.VALIDATION_ERROR
+        return error_response(code, ERROR_STATUS[code])
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:

@@ -1,20 +1,19 @@
-"""`POST /v1/consent`, the subject hash and the `require_consent` dependency."""
+"""`POST /v1/consent` and the `require_consent` dependency."""
 
 from __future__ import annotations
 
-import base64
 import hashlib
-import hmac
-import unicodedata
 import uuid
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from typing import Annotated, Any
 
+import psycopg
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
+from tests.api.support import CONSENT_PATH, assert_error, consent_body
 from tests.db_harness import (
     MakeUser,
     Stack,
@@ -22,29 +21,18 @@ from tests.db_harness import (
     admin_rows,
     auth_headers,
     single_connection_pool,
+    tombstone,
+    wait_until_blocked_on_a_lock,
 )
+from tests.identity.support import hmac_hex
 
-from app.api.consent import require_consent, subject_hash
+from app.api import consent as consent_flow
+from app.api.consent import require_consent
 from app.api.dependencies import enforce_rate_limit, get_conn
-from app.api.settings import KEY_BYTES, Settings
+from app.config import Settings
 from app.db.pool import Conn
 
-CONSENT_PATH = "/v1/consent"
 GUARDED_PATH = "/probe/guarded"
-
-
-def _hmac_hex(key: SecretStr, text: str) -> str:
-    """The test's own oracle for the subject hash: HMAC-SHA256 over the UTF-8 text."""
-    raw_key = base64.b64decode(key.get_secret_value())
-    return hmac.new(raw_key, text.encode("utf-8"), hashlib.sha256).hexdigest()
-
-
-def _valid_body(settings: Settings) -> dict[str, Any]:
-    return {
-        "notice_version": settings.consent_notice_version,
-        "notice_sha256": settings.consent_notice_sha256,
-        "age_confirmed": True,
-    }
 
 
 def _consent(client: TestClient, user: TestUser, body: dict[str, Any]) -> Any:
@@ -52,7 +40,7 @@ def _consent(client: TestClient, user: TestUser, body: dict[str, Any]) -> Any:
 
 
 def _audit_rows(stack: Stack, settings: Settings, user: TestUser) -> list[tuple[Any, ...]]:
-    expected_hash = _hmac_hex(settings.consent_hmac_keys[settings.active_hmac_kid], user.email)
+    expected_hash = hmac_hex(settings.consent_hmac_keys[settings.active_hmac_kid], user.email)
     return admin_rows(
         stack,
         "select to_jsonb(a)::text, hmac_key_id, notice_version, age_confirmed, granted_at"
@@ -81,47 +69,6 @@ def _guarded_route(app: FastAPI, guards: Sequence[Callable[..., None]] = CONSENT
         return {"ok": True}
 
 
-# --- subject_hash (no database) ----------------------------------------------------------
-
-
-@pytest.fixture
-def hmac_settings() -> Settings:
-    key = SecretStr(base64.b64encode(bytes(range(KEY_BYTES))).decode())
-    return Settings.placeholder().model_copy(
-        update={"consent_hmac_keys": {"old": key, "new": key}, "active_hmac_kid": "new"}
-    )
-
-
-def test_subject_hash_is_hmac_of_the_normalised_email(hmac_settings: Settings) -> None:
-    key = hmac_settings.consent_hmac_keys["new"]
-    assert subject_hash(hmac_settings, "A@Example.com") == ("new", _hmac_hex(key, "a@example.com"))
-
-
-@pytest.mark.parametrize(
-    "variant",
-    [" A@EXAMPLE.COM ", "a@example.com", "\ta@Example.Com\n"],
-    ids=["spaces and capitals", "already normal", "tabs and mixed case"],
-)
-def test_subject_hash_ignores_case_and_surrounding_space(
-    hmac_settings: Settings, variant: str
-) -> None:
-    assert subject_hash(hmac_settings, variant) == subject_hash(hmac_settings, "a@example.com")
-
-
-def test_subject_hash_uses_nfc(hmac_settings: Settings) -> None:
-    decomposed = unicodedata.normalize("NFD", "josé@example.com")
-    assert decomposed != "josé@example.com"
-    assert subject_hash(hmac_settings, decomposed) == subject_hash(
-        hmac_settings, "josé@example.com"
-    )
-
-
-def test_subject_hash_depends_on_the_key(hmac_settings: Settings) -> None:
-    other_key = SecretStr(base64.b64encode(bytes(KEY_BYTES)).decode())
-    rekeyed = hmac_settings.model_copy(update={"consent_hmac_keys": {"new": other_key}})
-    assert subject_hash(rekeyed, "a@example.com") != subject_hash(hmac_settings, "a@example.com")
-
-
 # --- POST /v1/consent ----------------------------------------------------------------------
 
 
@@ -131,7 +78,7 @@ def test_consent_creates_profile_event_and_audit(
 ) -> None:
     user = make_user()
 
-    response = _consent(api_client, user, _valid_body(stack_settings))
+    response = _consent(api_client, user, consent_body(stack_settings))
 
     assert response.status_code == 200
     body = response.json()
@@ -186,9 +133,9 @@ def test_consent_is_idempotent_per_version(
     stack: Stack, stack_settings: Settings, api_client: TestClient, make_user: MakeUser
 ) -> None:
     user = make_user()
-    first = _consent(api_client, user, _valid_body(stack_settings))
+    first = _consent(api_client, user, consent_body(stack_settings))
 
-    second = _consent(api_client, user, _valid_body(stack_settings))
+    second = _consent(api_client, user, consent_body(stack_settings))
 
     assert second.status_code == 200
     # Re-accepting the same notice keeps the time it was first accepted.
@@ -212,11 +159,11 @@ def test_consent_to_a_new_version_moves_the_profile_on(
     api_app: FastAPI, stack_settings: Settings, api_client: TestClient, make_user: MakeUser
 ) -> None:
     user = make_user()
-    first = _consent(api_client, user, _valid_body(stack_settings)).json()
+    first = _consent(api_client, user, consent_body(stack_settings)).json()
     new_settings = stack_settings.model_copy(update={"consent_notice_version": "test-2"})
     api_app.state.settings = new_settings
 
-    second = _consent(api_client, user, _valid_body(new_settings)).json()
+    second = _consent(api_client, user, consent_body(new_settings)).json()
 
     assert second["consent_version"] == "test-2"
     assert datetime.fromisoformat(second["consented_at"]) > datetime.fromisoformat(
@@ -248,7 +195,7 @@ def test_wrong_notice_is_refused(
     spoil: Any,
 ) -> None:
     user = make_user()
-    body = _valid_body(stack_settings)
+    body = consent_body(stack_settings)
     spoil(body)
 
     response = _consent(api_client, user, body)
@@ -275,7 +222,7 @@ def test_age_not_confirmed_is_refused(
     age_confirmed: object,
 ) -> None:
     user = make_user()
-    body = {**_valid_body(stack_settings), "age_confirmed": age_confirmed}
+    body = {**consent_body(stack_settings), "age_confirmed": age_confirmed}
 
     response = _consent(api_client, user, body)
 
@@ -288,7 +235,7 @@ def test_age_not_confirmed_is_refused(
 def test_unknown_field_is_refused(
     stack_settings: Settings, api_client: TestClient, make_user: MakeUser
 ) -> None:
-    body = {**_valid_body(stack_settings), "email": "someone@example.com"}
+    body = {**consent_body(stack_settings), "email": "someone@example.com"}
     response = _consent(api_client, make_user(), body)
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "validation_error"
@@ -299,7 +246,7 @@ def test_consent_needs_a_signed_in_caller(
     stack_settings: Settings, api_client: TestClient, make_user: MakeUser
 ) -> None:
     headers = {k: v for k, v in auth_headers(make_user()).items() if k != "Authorization"}
-    response = api_client.post(CONSENT_PATH, json=_valid_body(stack_settings), headers=headers)
+    response = api_client.post(CONSENT_PATH, json=consent_body(stack_settings), headers=headers)
     assert response.status_code == 401
 
 
@@ -310,7 +257,7 @@ def test_consent_rate_limited_after_10(
     user = make_user()
 
     statuses = [
-        _consent(api_client, user, _valid_body(stack_settings)).status_code for _ in range(11)
+        _consent(api_client, user, consent_body(stack_settings)).status_code for _ in range(11)
     ]
 
     assert statuses == [200] * 10 + [429]
@@ -332,7 +279,7 @@ def test_consent_failure_leaves_no_partial_rows(
         "app.api.consent.subject_hash", lambda settings, _email: (settings.active_hmac_kid, "x")
     )
 
-    response = _consent(api_client, user, _valid_body(stack_settings))
+    response = _consent(api_client, user, consent_body(stack_settings))
 
     assert response.status_code == 500
     assert admin_rows(stack, "select 1 from public.profiles where id = %s", (user.id,)) == []
@@ -352,7 +299,7 @@ def test_consent_holds_one_pooled_connection_at_a_time(
 ) -> None:
     user = make_user()
     with single_connection_pool(stack, api_app):
-        response = _consent(api_client, user, _valid_body(stack_settings))
+        response = _consent(api_client, user, consent_body(stack_settings))
     assert response.status_code == 200
 
 
@@ -377,7 +324,7 @@ def test_require_consent_blocks_until_current(
         }
     }
 
-    assert _consent(api_client, user, _valid_body(stack_settings)).status_code == 200
+    assert _consent(api_client, user, consent_body(stack_settings)).status_code == 200
     assert api_client.get(GUARDED_PATH, headers=auth_headers(user)).status_code == 200
 
     api_app.state.settings = stack_settings.model_copy(update={"consent_notice_version": "test-2"})
@@ -407,9 +354,69 @@ def test_guarded_route_holds_one_pooled_connection_at_a_time(
 ) -> None:
     _guarded_route(api_app, GUARD_ORDERS[order](f"test-{uuid.uuid4().hex}"))
     user = make_user()
-    assert _consent(api_client, user, _valid_body(stack_settings)).status_code == 200
+    assert _consent(api_client, user, consent_body(stack_settings)).status_code == 200
 
     with single_connection_pool(stack, api_app):
         responses = [api_client.get(GUARDED_PATH, headers=auth_headers(user)) for _ in range(6)]
 
     assert [response.status_code for response in responses] == [200] * 5 + [429]
+
+
+def _consent_events(stack: Stack, user: TestUser) -> int:
+    [(count,)] = admin_rows(
+        stack, "select count(*) from public.consent_events where user_id = %s", (user.id,)
+    )
+    return int(count)
+
+
+@pytest.mark.db
+def test_consent_tombstoned_after_the_caller_check_is_401_and_writes_nothing(
+    stack: Stack,
+    stack_settings: Settings,
+    api_client: TestClient,
+    make_user: MakeUser,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`DELETE /v1/me` tombstones the profile after `current_caller` let the consent in: the
+    consent's profile lock sees the tombstone, so no audit row escapes the deletion's marking
+    (review M1), and the answer is the 401 a tombstoned caller gets."""
+    user = make_user()
+    assert _consent(api_client, user, consent_body(stack_settings)).status_code == 200
+    hash_subject = consent_flow.subject_hash
+
+    def tombstoned_first(settings: Settings, email: str) -> tuple[str, str]:
+        tombstone(stack, user)
+        return hash_subject(settings, email)
+
+    monkeypatch.setattr("app.api.consent.subject_hash", tombstoned_first)
+
+    response = _consent(api_client, user, consent_body(stack_settings))
+
+    assert_error(response, 401, "unauthorized")
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert len(_audit_rows(stack, stack_settings, user)) == 1
+    assert _consent_events(stack, user) == 1
+
+
+@pytest.mark.db
+def test_consent_waiting_on_a_tombstone_insert_is_401_and_writes_nothing(
+    stack: Stack, stack_settings: Settings, api_client: TestClient, make_user: MakeUser
+) -> None:
+    """A user with no profile consents while step 1 of the deletion inserts the tombstoned
+    profile: the consent's upsert waits on that insert, then refuses the tombstone it finds."""
+    user = make_user()
+    with (
+        psycopg.connect(stack.postgres_url) as deletion,
+        ThreadPoolExecutor(max_workers=1) as executor,
+    ):
+        deletion.execute(
+            "insert into public.profiles (id, tombstoned_at) values (%s, now())", (user.id,)
+        )
+        in_flight = executor.submit(_consent, api_client, user, consent_body(stack_settings))
+        wait_until_blocked_on_a_lock(stack, "%insert into public.profiles as p%")
+        deletion.commit()
+        response = in_flight.result()
+
+    assert_error(response, 401, "unauthorized")
+    assert _audit_rows(stack, stack_settings, user) == []
+    assert _consent_events(stack, user) == 0

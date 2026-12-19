@@ -4,10 +4,12 @@
 - `make_user`: creates signed-in users and deletes them when the test ends.
 - `db_pool`: a connection pool as the API's own login role (`fsa_api_local`).
 - `api_conn`: one connection of its own as that role, in autocommit mode like pooled ones.
+- `store`: the invoice store (Supabase Storage) of the local stack.
 - `merchant_key`: fresh merchant identifiers; their merchants (shared rows that outlive the test
   users) are deleted afterwards.
 - `uploader`: signed-in users who accepted the notice; their stored PDFs, and the merchants
   only their uploads name, are deleted afterwards.
+- `log_output`: everything the `app` loggers write, formatted and redacted as in production.
 - `api_client`: a `TestClient` for an app configured for the local stack, with master and HMAC
   keys generated for this session only (never written anywhere). The client runs the app's
   lifespan, so the app has its pool.
@@ -17,8 +19,10 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
+import logging
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
 from fastapi import FastAPI
@@ -45,9 +49,11 @@ from tests.fake_clock import FakeClock
 from tests.upload_support import Uploader, stored_blobs
 
 from app.api.app import create_app
-from app.api.settings import KEY_BYTES, Settings
+from app.api.logging import build_log_handler
+from app.config import KEY_BYTES, Settings
 from app.db.pool import Conn, Pool, open_pool
-from app.storage import open_invoice_store
+from app.parsers.models import Merchant
+from app.storage import InvoiceStore, open_invoice_store
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
@@ -97,6 +103,12 @@ def api_conn(stack: Stack) -> Iterator[Conn]:
 
 
 @pytest.fixture
+def store(stack_settings: Settings) -> Iterator[InvoiceStore]:
+    with open_invoice_store(stack_settings) as invoice_store:
+        yield invoice_store
+
+
+@pytest.fixture
 def merchant_key(stack: Stack) -> Iterator[MerchantKey]:
     gstins: list[str] = []
     fssais: list[str] = []
@@ -117,6 +129,17 @@ def merchant_key(stack: Stack) -> Iterator[MerchantKey]:
             (gstins, fssais),
         )
         delete_merchants(stack, [row[0] for row in rows])
+
+
+@pytest.fixture
+def printed_merchant(merchant_key: MerchantKey) -> Callable[[], Merchant]:
+    """``printed_merchant()``: a merchant as printed, keyed on fresh identifiers."""
+
+    def make() -> Merchant:
+        gstin, fssai = merchant_key()
+        return Merchant(name_raw="Test Kitchen", gstin=gstin, fssai=fssai, city=None, state=None)
+
+    return make
 
 
 @pytest.fixture(scope="session")
@@ -175,3 +198,16 @@ def api_app(stack_settings: Settings, clock: FakeClock) -> FastAPI:
 def api_client(api_app: FastAPI) -> Iterator[TestClient]:
     with TestClient(api_app) as client:  # entering runs the lifespan, which opens the pool
         yield client
+
+
+@pytest.fixture
+def log_output() -> Iterator[io.StringIO]:
+    """Everything the ``app`` loggers write, formatted and redacted as in production."""
+    stream = io.StringIO()
+    handler = build_log_handler(stream)
+    logger = logging.getLogger("app")
+    logger.addHandler(handler)
+    try:
+        yield stream
+    finally:
+        logger.removeHandler(handler)

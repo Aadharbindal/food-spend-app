@@ -27,7 +27,8 @@ The router stays thin; the flow is here, one small function per step:
 5. The sandbox parses, at most ``max_concurrent_parses`` at a time. Waiting for a slot is
    asynchronous and holds no worker thread, so queued uploads never starve the other routes
    of the threads their sync code runs on.
-6. A failed outcome marks the row ``failed`` with its code, naming no PDF (201).
+6. A failed outcome marks the row ``failed`` with its code, naming no PDF (201). The mark
+   takes the profile lock, so a tombstone found there ends like an ingest's (401).
 7. A parsed or needs-review outcome: the user's key, the PDF sealed and put to Storage at this
    attempt's own path, then one ingest transaction that names that path (201). If anything
    fails after the claim, the row is marked ``failed`` / ``pdf_unprocessable`` if it is still
@@ -48,7 +49,9 @@ so slow uploads cannot starve the pool that every other request needs.
 A claim sets the row's ``uploaded_at`` to now; that value is the attempt's token. A row
 parsed again therefore gets a new ``uploaded_at`` (the retry is the upload whose PDF is kept,
 so ``pdf_expires_at``, now + 30 days, stays ``uploaded_at`` + 30 days), and an attempt whose
-row was claimed again (it went stale) can no longer mark it failed or write its result.
+row was claimed again (it went stale) can no longer mark it failed or write its result. A
+failed row is therefore claimed again only at a later instant than its last claim, never at
+the same one, which would share the failed attempt's token and blob path.
 
 Logs carry error classes, SQLSTATEs and Storage statuses only: never the file, its name, order
 contents or exception text (a constraint error's detail quotes the failing row).
@@ -62,7 +65,6 @@ import uuid
 from contextlib import aclosing
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from http import HTTPStatus
 from typing import TYPE_CHECKING, Final, Literal, LiteralString, NoReturn, cast
 
 import anyio
@@ -75,23 +77,21 @@ from python_multipart.exceptions import FormParserError
 from python_multipart.multipart import MultipartParser, parse_options_header
 
 from app.api.admission import AdmissionGate
-from app.api.auth import Caller
-from app.api.clock import Clock
-from app.api.consent import subject_hash
-from app.api.errors import ApiError, ApiErrorCode, rate_limited, unauthorized
-from app.api.logging import request_id_var
-from app.api.settings import Settings, settings_of
+from app.api.errors import ApiError, ApiErrorCode, error_for, rate_limited
+from app.api.state import RequestContext
+from app.config import Settings
 from app.crypto.envelope import InvoiceBlob, invoice_aad, seal
 from app.crypto.keys import get_or_create_user_key
 from app.db.ingest import FAULT_POINTS, ClaimLost, IngestResult, ingest
-from app.db.pool import Conn, Pool, as_user, pool_of, read_committed_transaction
+from app.db.pool import Conn, as_user, read_committed_transaction
 from app.db.profiles import Tombstoned, lock_live_profile
 from app.db.security_events import record_security_event
+from app.identity import Caller, subject_hash
 from app.parsers.limits import PARSE_TIMEOUT_SECONDS
 from app.parsers.models import ReviewReason
 from app.parsers.pipeline import ErrorCode, ParseOutcome
 from app.parsers.sandbox import PDF_MAGIC, parse_pdf_sandboxed
-from app.storage import MAX_PDF_BYTES, InvoiceStore, StorageError, storage_path
+from app.storage import MAX_PDF_BYTES, delete_blobs_best_effort, storage_path
 
 if TYPE_CHECKING:
     from python_multipart.multipart import MultipartCallbacks
@@ -100,9 +100,8 @@ __all__ = [
     "MAX_REQUEST_BYTES",
     "UPLOAD_FAULT_POINTS",
     "InvoiceOut",
-    "UploadContext",
+    "busy",
     "inject_fault",
-    "invoice_store_of",
     "mark_failed",
     "new_upload_gate",
     "read_pdf_upload",
@@ -119,9 +118,9 @@ PDF_REJECTED_EVENT = "pdf_rejected"
 # Uploads of one user that may be processing at once, so one account cannot fill the shared
 # parse queue (a multi-file pick is sent a few at a time).
 MAX_UPLOADS_IN_FLIGHT = 2
-# Where ``inject_fault`` is called, in order: after the Storage put, after each ingest step,
-# and after the ingest transaction committed.
-UPLOAD_FAULT_POINTS: Final = ("after_put", *FAULT_POINTS, "after_commit")
+# Where ``inject_fault`` is called: before a duplicate's stored result is read, then, in order on
+# the parse path, after the Storage put, after each ingest step, and after the ingest commit.
+UPLOAD_FAULT_POINTS: Final = ("stored_result", "after_put", *FAULT_POINTS, "after_commit")
 
 
 class InvoiceOut(BaseModel):
@@ -147,48 +146,15 @@ def inject_fault(point: str) -> None:
     replace it to raise at one point."""
 
 
-def invoice_store_of(request: Request) -> InvoiceStore:
-    """The running app's invoice store (the lifespan in ``create_app`` opens it)."""
-    return cast(InvoiceStore, request.app.state.invoice_store)
-
-
-@dataclass(frozen=True)
-class UploadContext:
-    """What the upload uses from the running app, taken from the request once."""
-
-    pool: Pool
-    store: InvoiceStore
-    settings: Settings
-    clock: Clock
-    # Parse slots; its waiters are the parse queue (created in the app lifespan).
-    parse_limiter: anyio.CapacityLimiter
-    # Bounds the uploads between admission and answer, so the parse queue too (lifespan).
-    admission: AdmissionGate
-    request_id: str
-
-    @classmethod
-    def of(cls, request: Request) -> UploadContext:
-        state = request.app.state
-        return cls(
-            pool=pool_of(request),
-            store=invoice_store_of(request),
-            settings=settings_of(request),
-            clock=cast(Clock, state.clock),
-            parse_limiter=cast(anyio.CapacityLimiter, state.parse_limiter),
-            admission=cast(AdmissionGate, state.upload_gate),
-            request_id=request_id_var.get(),
-        )
-
-
 # --- 2. reading the body -------------------------------------------------------------------
 
 
 def _too_large() -> ApiError:
-    return ApiError(ApiErrorCode.FILE_TOO_LARGE, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+    return error_for(ApiErrorCode.FILE_TOO_LARGE)
 
 
 def _not_one_file_part() -> ApiError:
-    return ApiError(ApiErrorCode.VALIDATION_ERROR, HTTPStatus.UNPROCESSABLE_ENTITY)
+    return error_for(ApiErrorCode.VALIDATION_ERROR)
 
 
 class _FilePart:
@@ -330,13 +296,15 @@ on conflict (user_id, sha256) do nothing
 returning id
 """
 # An existing row is claimed again only from a state that may be parsed again; the update
-# checks the condition itself, so of two concurrent retries only one claims the row.
+# checks the condition itself, so of two concurrent retries only one claims the row. A failed
+# row is claimed again only after the instant of its last claim: a retry at that same instant
+# would take the same token (and blob path) as the attempt that failed.
 _CLAIM_AGAIN: LiteralString = """
 update public.invoices
 set status = 'processing', error_code = null, uploaded_at = %(now)s
 where user_id = %(user_id)s and sha256 = %(sha256)s
   and (
-    (status = 'failed' and error_code = %(retryable)s)
+    (status = 'failed' and error_code = %(retryable)s and uploaded_at < %(now)s)
     or (status = 'processing' and uploaded_at <= %(stale_before)s)
   )
 returning id
@@ -361,7 +329,7 @@ select exists (
 """
 
 
-async def upload_pdf(context: UploadContext, caller: Caller, pdf: bytes) -> InvoiceOut:
+async def upload_pdf(context: RequestContext, caller: Caller, pdf: bytes) -> InvoiceOut:
     """Steps 3 to 7 for the caller's uploaded bytes (see the module docstring).
 
     Database and Storage steps run in the threadpool. The parse waits for its slot without
@@ -370,14 +338,14 @@ async def upload_pdf(context: UploadContext, caller: Caller, pdf: bytes) -> Invo
         await run_in_threadpool(_reject_not_a_pdf, context, caller)
     # No await between the check and the take: on the event loop that makes them one step.
     if not context.admission.try_enter():
-        raise _busy()
+        raise busy()
     try:
         return await _claim_and_process(context, caller, pdf)
     finally:
         context.admission.leave()
 
 
-async def _claim_and_process(context: UploadContext, caller: Caller, pdf: bytes) -> InvoiceOut:
+async def _claim_and_process(context: RequestContext, caller: Caller, pdf: bytes) -> InvoiceOut:
     """Steps 4 to 7 for an admitted upload; any failure after the claim releases the claim.
 
     A cancellation while the claim runs needs no shield: once its thread has started, AnyIO
@@ -396,11 +364,10 @@ async def _claim_and_process(context: UploadContext, caller: Caller, pdf: bytes)
     # Shielded: a cancelled request must still release its claim.
     with anyio.CancelScope(shield=True):
         await run_in_threadpool(_recover, context, claim, failure)
-    if not isinstance(failure, Exception):
+    # Tombstoned: the account deletion began after the claim; the app's handler answers 401.
+    if not isinstance(failure, Exception) or isinstance(failure, Tombstoned):
         raise failure
-    if isinstance(failure, Tombstoned):  # the account deletion began after the claim
-        raise unauthorized() from None
-    raise ApiError(ApiErrorCode.INTERNAL_ERROR, HTTPStatus.INTERNAL_SERVER_ERROR)
+    raise error_for(ApiErrorCode.INTERNAL_ERROR)
 
 
 def new_upload_gate(settings: Settings) -> AdmissionGate:
@@ -408,40 +375,39 @@ def new_upload_gate(settings: Settings) -> AdmissionGate:
     return AdmissionGate(settings.max_concurrent_parses + settings.max_waiting_parses)
 
 
-def _busy() -> ApiError:
+def busy() -> ApiError:
     """Too many parses queued, or too many of the user's uploads in flight: try again after
     about one parse."""
     return rate_limited(PARSE_TIMEOUT_SECONDS)
 
 
-def _reject_not_a_pdf(context: UploadContext, caller: Caller) -> NoReturn:
+def _reject_not_a_pdf(context: RequestContext, caller: Caller) -> NoReturn:
     """415, recorded as a ``pdf_rejected`` event under the caller's pseudonymous subject hash."""
     _, subject = subject_hash(context.settings, caller.email)
     record_security_event(context.pool, PDF_REJECTED_EVENT, context.request_id, subject)
-    raise ApiError(ApiErrorCode.NOT_A_PDF, HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
+    raise error_for(ApiErrorCode.NOT_A_PDF)
 
 
-def _claim_or_stored(context: UploadContext, caller: Caller, pdf: bytes) -> _Claim | InvoiceOut:
+def _claim_or_stored(context: RequestContext, caller: Caller, pdf: bytes) -> _Claim | InvoiceOut:
     """A claim on the row to parse, or the stored result of an earlier upload of these bytes.
     409 while another attempt has the row; 429 when the user has too many in flight; 401 (as
     ``current_caller`` answers a tombstoned caller) when the account deletion began after the
-    request was let in."""
+    request was let in (``Tombstoned``, answered by the app's handler)."""
     now = context.clock()
     sha256 = hashlib.sha256(pdf).hexdigest()
     stale_before = now - timedelta(seconds=context.settings.stale_processing_seconds)
     with context.pool.connection() as conn:
-        try:
-            claim, at_cap = _claim(conn, caller.user_id, sha256, now, stale_before)
-        except Tombstoned:
-            raise unauthorized() from None
-        stored = _stored_result(conn, caller, sha256) if claim is None else None
-    if claim is not None:
-        return claim
+        claim, at_cap = _claim(conn, caller.user_id, sha256, now, stale_before)
+        if claim is not None:
+            return claim
+        # An invoice deletion may remove the row between the claim and this read (spec 7.8).
+        inject_fault("stored_result")
+        stored = _stored_result(conn, caller, sha256)
     retryable = stored is None or stored.error_code is ErrorCode.PDF_UNPROCESSABLE
     if at_cap and retryable:
-        raise _busy()  # parsing it (again) would be one more upload in flight
+        raise busy()  # parsing it (again) would be one more upload in flight
     if stored is None:  # another attempt holds the row (or it was deleted meanwhile)
-        raise ApiError(ApiErrorCode.UPLOAD_IN_PROGRESS, HTTPStatus.CONFLICT)
+        raise error_for(ApiErrorCode.UPLOAD_IN_PROGRESS)
     return stored
 
 
@@ -494,11 +460,14 @@ def _stored_result(conn: Conn, caller: Caller, sha256: str) -> InvoiceOut | None
 
 
 def _record_outcome(
-    context: UploadContext, claim: _Claim, pdf: bytes, outcome: ParseOutcome
+    context: RequestContext, claim: _Claim, pdf: bytes, outcome: ParseOutcome
 ) -> InvoiceOut:
-    """Step 6 or 7 for a parse outcome, on this attempt's claim."""
+    """Step 6 or 7 for a parse outcome, on this attempt's claim. ``Tombstoned`` if the
+    account deletion began meanwhile: the failure mark takes the profile lock like every write
+    that can race the deletion, and the recovery then answers 401."""
     if outcome.error_code is not None:
-        with context.pool.connection() as conn:
+        with context.pool.connection() as conn, read_committed_transaction(conn):
+            lock_live_profile(conn, claim.user_id)
             if not mark_failed(conn, claim, outcome.error_code):
                 raise ClaimLost
         return InvoiceOut(
@@ -528,7 +497,7 @@ def mark_failed(conn: Conn, claim: _Claim, code: ErrorCode) -> bool:
 
 
 def _store_and_ingest(
-    context: UploadContext, claim: _Claim, pdf: bytes, outcome: ParseOutcome
+    context: RequestContext, claim: _Claim, pdf: bytes, outcome: ParseOutcome
 ) -> IngestResult:
     """Seals and stores the PDF, then writes the outcome in one READ COMMITTED transaction."""
     user_id = claim.user_id
@@ -563,7 +532,7 @@ def _error_fields(error: BaseException) -> dict[str, object]:
     return {"error_type": type(error).__name__, "sqlstate": sqlstate}
 
 
-def _recover(context: UploadContext, claim: _Claim, error: BaseException) -> None:
+def _recover(context: RequestContext, claim: _Claim, error: BaseException) -> None:
     """After a failure past the claim: mark the row ``failed`` / ``pdf_unprocessable`` (a
     retry parses it again) and delete this attempt's own blob, best effort.
 
@@ -583,20 +552,10 @@ def _recover(context: UploadContext, claim: _Claim, error: BaseException) -> Non
         logger.error("invoice recovery failed", extra={"fields": _error_fields(mark_error)})
         return
     if claim.blob.put_started and not named:
-        _delete_blob(context.store, claim.path)
+        delete_blobs_best_effort(context.store, [claim.path])
 
 
 def _names_blob(conn: Conn, claim: _Claim) -> bool:
     """True if the invoice row names this attempt's blob."""
     [(named,)] = conn.execute(_NAMES_BLOB, (claim.invoice_id, claim.user_id, claim.path))
     return bool(named)
-
-
-def _delete_blob(store: InvoiceStore, path: str) -> None:
-    """Deletes the blob if it exists; a Storage failure is logged (operation and status only)
-    and left to the orphan sweep."""
-    try:
-        store.delete(path)
-    except StorageError as error:
-        fields = {"operation": "delete", "status": error.status_code, "code": error.code}
-        logger.warning("invoice blob delete failed", extra={"fields": fields})

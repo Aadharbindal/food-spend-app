@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 from pydantic import SecretStr, ValidationError
 
-from app.api import settings as settings_module
-from app.api.settings import KEY_BYTES, Settings, get_settings, key_bytes
+from app.config import KEY_BYTES, Settings, get_settings, key_bytes
+from app.config import settings as settings_module
 
 KEY = base64.b64encode(bytes(range(32))).decode()
 OTHER_KEY = base64.b64encode(bytes(range(32, 64))).decode()

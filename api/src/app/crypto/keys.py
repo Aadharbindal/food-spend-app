@@ -17,11 +17,19 @@ import uuid
 from dataclasses import dataclass, field
 from typing import LiteralString, cast
 
-from app.api.settings import KEY_BYTES, Settings, key_bytes
-from app.crypto.envelope import DecryptError, open_sealed, seal
+from app.config import KEY_BYTES, Settings, key_bytes
+from app.crypto.envelope import DecryptError, InvoiceBlob, invoice_aad, open_sealed, seal
 from app.db.pool import Conn
 
-__all__ = ["UserKey", "get_or_create_user_key", "unwrap_dek", "wrap_dek"]
+__all__ = [
+    "UserKey",
+    "UserKeyMissing",
+    "get_or_create_user_key",
+    "get_user_key",
+    "open_invoice_blob",
+    "unwrap_dek",
+    "wrap_dek",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +39,25 @@ class UserKey:
     dek_id: uuid.UUID
     # Kept out of repr so a UserKey in a traceback, log or test failure never prints the key.
     dek: bytes = field(repr=False)
+
+
+class UserKeyMissing(Exception):
+    """The user has sealed data (a PDF or a snapshot) but no key: nothing can open it."""
+
+    def __init__(self) -> None:
+        super().__init__("sealed data is stored but the user has no key")
+
+
+def open_invoice_blob(
+    key: UserKey,
+    kind: InvoiceBlob,
+    invoice_id: uuid.UUID,
+    user_id: uuid.UUID,
+    sealed: bytes,
+) -> bytes:
+    """The plaintext of the invoice's sealed PDF or snapshot (``kind``) under the user's DEK.
+    Raises ``DecryptError`` for another key, invoice, user or kind, and for a damaged blob."""
+    return open_sealed(key.dek, sealed, invoice_aad(kind, invoice_id, user_id, key.dek_id))
 
 
 def _wrap_aad(user_id: uuid.UUID, kid: str) -> bytes:
@@ -74,9 +101,16 @@ on conflict (user_id) do nothing
 type _KeyRow = tuple[uuid.UUID, bytes, str]
 
 
-def _select_rows(conn: Conn, user_id: uuid.UUID) -> list[_KeyRow]:
-    """The user's key row, as a list of none or one (user_id is the primary key)."""
-    return cast(list[_KeyRow], conn.execute(_SELECT, (user_id,)).fetchall())
+def get_user_key(conn: Conn, settings: Settings, user_id: uuid.UUID) -> UserKey | None:
+    """The user's DEK, or None if they have none yet; never makes one (a reader such as
+    ``GET /v1/invoices/{id}/pdf`` has nothing to open without it). Raises ``DecryptError`` if
+    the stored key does not unwrap, and ``LookupError`` if its master kid is not in the
+    keyring."""
+    row = cast(_KeyRow | None, conn.execute(_SELECT, (user_id,)).fetchone())
+    if row is None:
+        return None
+    dek_id, wrapped, kid = row
+    return UserKey(dek_id=dek_id, dek=unwrap_dek(_master_key(settings, kid), kid, wrapped, user_id))
 
 
 def get_or_create_user_key(conn: Conn, settings: Settings, user_id: uuid.UUID) -> UserKey:
@@ -86,18 +120,18 @@ def get_or_create_user_key(conn: Conn, settings: Settings, user_id: uuid.UUID) -
     caller's transaction (it never commits; the new row commits or rolls back with the caller).
     In a transaction it needs READ COMMITTED, Postgres' default: when two first calls race,
     the second insert waits for the first one's row, then does nothing if that row commits, and
-    the select after it (a new statement, so a new snapshot) reads the committed key. Under
+    the read after it (a new statement, so a new snapshot) returns the committed key. Under
     REPEATABLE READ or SERIALIZABLE that insert fails with a serialization error instead.
     """
-    rows = _select_rows(conn, user_id)
-    if not rows:
-        kid = settings.active_master_kid
-        dek = os.urandom(KEY_BYTES)
-        conn.execute(
-            _INSERT, (user_id, wrap_dek(_master_key(settings, kid), kid, dek, user_id), kid)
-        )
-        # Ours or a concurrent winner's. Only a user deleted in between (their row cascades
-        # away) leaves none, and the unpacking below then raises ValueError.
-        rows = _select_rows(conn, user_id)
-    [(dek_id, wrapped, kid)] = rows
-    return UserKey(dek_id=dek_id, dek=unwrap_dek(_master_key(settings, kid), kid, wrapped, user_id))
+    key = get_user_key(conn, settings, user_id)
+    if key is not None:
+        return key
+    kid = settings.active_master_kid
+    dek = os.urandom(KEY_BYTES)
+    conn.execute(_INSERT, (user_id, wrap_dek(_master_key(settings, kid), kid, dek, user_id), kid))
+    # Ours or a concurrent winner's. Only a user deleted in between (their row cascades away)
+    # leaves none.
+    key = get_user_key(conn, settings, user_id)
+    if key is None:
+        raise LookupError("no key row after the insert: the user was deleted meanwhile")
+    return key

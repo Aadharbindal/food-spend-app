@@ -1,6 +1,7 @@
 -- Functions and triggers in `public` (M2 design 7.1 M2a, foundation spec 7.4):
 -- * every function is SECURITY INVOKER with an empty search_path, and no client role (nor
---   PUBLIC) may execute any of them; fsa_api may execute take_rate_limit only;
+--   PUBLIC) may execute any of them; fsa_api may execute take_rate_limit and the feedback-pin
+--   functions (feedback_pin_cap, active_pin_started_at, pdf_held_until; 007) only;
 -- * take_rate_limit counts calls per (user, bucket) window atomically;
 -- * consent_audit is append-only, except for setting withdrawn_at / account_deleted_at once;
 -- * a snapshot is only stored for an invoice of the same user whose snapshot_status is
@@ -65,8 +66,13 @@ select is(
     where p.pronamespace = 'public'::regnamespace
       and has_function_privilege('fsa_api', p.oid, 'EXECUTE')
   ),
-  array['take_rate_limit(uuid,text,integer,interval)'],
-  'fsa_api may execute take_rate_limit and no other public function'
+  array[
+    'active_pin_started_at(uuid,uuid,timestamp with time zone)',
+    'feedback_pin_cap()',
+    'pdf_held_until(uuid,uuid,timestamp with time zone)',
+    'take_rate_limit(uuid,text,integer,interval)'
+  ],
+  'fsa_api may execute take_rate_limit and the feedback-pin functions, and no other'
 );
 
 select is(

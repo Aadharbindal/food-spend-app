@@ -32,9 +32,12 @@ import psycopg
 import pytest
 from fastapi import FastAPI
 from psycopg_pool import ConnectionPool
+from pydantic import SecretStr
 
-from app.api.auth import Caller, caller_from_claims
+from app.api.auth import caller_from_claims
+from app.config import Settings
 from app.db.pool import Conn
+from app.identity import AuthAdminClient, Caller, subject_hash
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # The API's local login role (created by supabase/seed.sql) is read from the env template, so its
@@ -146,6 +149,29 @@ def give_consent(stack: Stack, user: TestUser) -> None:
     )
 
 
+def insert_audit_row(stack: Stack, settings: Settings, email: str, age: str = "0 days") -> None:
+    """A `consent_audit` row of `email` under the active HMAC key, created `age` ago (a Postgres
+    interval), as `POST /v1/consent` writes one."""
+    _, subject = subject_hash(settings, email)
+    admin_rows(
+        stack,
+        "insert into public.consent_audit (subject_hash, hmac_key_id, notice_version,"
+        " age_confirmed, granted_at, created_at)"
+        " values (%s, %s, 'a notice', true, now() - %s::interval, now() - %s::interval)"
+        " returning id",
+        (subject, settings.active_hmac_kid, age, age),
+    )
+
+
+def tombstone(stack: Stack, user: TestUser) -> None:
+    """What `DELETE /v1/me` (M2c) does first: the profile is tombstoned."""
+    admin_rows(
+        stack,
+        "update public.profiles set tombstoned_at = now() where id = %s returning id",
+        (user.id,),
+    )
+
+
 def connect_as_api(stack: Stack) -> Conn:
     """A connection of its own as the API's login role, in autocommit mode like pooled ones."""
     return psycopg.connect(stack.api_database_url, autocommit=True)
@@ -210,13 +236,20 @@ def delete_merchants(stack: Stack, merchant_ids: list[uuid.UUID]) -> None:
         admin.execute("delete from public.merchants where id = any(%s)", (merchant_ids,))
 
 
+def merchants_named_only_by(stack: Stack, user_ids: list[uuid.UUID]) -> list[uuid.UUID]:
+    """The merchants that only these users' orders and name reports name. Read it before the
+    users' accounts are deleted: the cascade takes the orders and reports that name them, and
+    the merchants (shared rows) stay."""
+    with psycopg.connect(stack.postgres_url) as admin:
+        rows = admin.execute(_MERCHANTS_NAMED_ONLY_BY, {"users": user_ids}).fetchall()
+    return [row[0] for row in rows]
+
+
 def delete_merchants_named_only_by(stack: Stack, user_ids: list[uuid.UUID]) -> None:
     """Deletes the merchants that only these users' orders and name reports name, so no
     merchant (and no published name) the users' uploads created stays in the local database.
     A merchant someone else also names is left alone."""
-    with psycopg.connect(stack.postgres_url) as admin:
-        rows = admin.execute(_MERCHANTS_NAMED_ONLY_BY, {"users": user_ids}).fetchall()
-    delete_merchants(stack, [row[0] for row in rows])
+    delete_merchants(stack, merchants_named_only_by(stack, user_ids))
 
 
 class UserAdmin(Protocol):
@@ -349,6 +382,9 @@ class AuthAdmin:
             headers={"apikey": stack.publishable_key},
             timeout=HTTP_TIMEOUT_SECONDS,
         )
+        # Deletes go through the API's own client: one implementation of "404 is already gone".
+        self._http = httpx.Client(timeout=HTTP_TIMEOUT_SECONDS)
+        self._users = AuthAdminClient(stack.api_url, SecretStr(stack.service_role_key), self._http)
 
     def create_user(self, *, aud: str | None = None, role: str | None = None) -> TestUser:
         """A confirmed user with a fresh password, signed in. `aud` and `role` override the
@@ -378,11 +414,21 @@ class AuthAdmin:
             raise
         return TestUser(id=user_id, email=email, token=signed_in.json()["access_token"])
 
+    def change_email(self, user_id: uuid.UUID) -> str:
+        """Gives the user a fresh, confirmed email in Auth and answers it. Tokens issued before
+        keep the old one in their `email` claim until they expire."""
+        email = f"fsa-test-{uuid.uuid4().hex}@example.com"
+        response = self._admin.put(
+            f"/admin/users/{user_id}", json={"email": email, "email_confirm": True}
+        )
+        response.raise_for_status()
+        return email
+
     def delete_user(self, user_id: uuid.UUID) -> None:
-        response = self._admin.delete(f"/admin/users/{user_id}")
-        if response.status_code != httpx.codes.NOT_FOUND:
-            response.raise_for_status()
+        """Deletes the user; one already gone (a test deleted its account) is fine."""
+        self._users.delete_user(user_id)
 
     def close(self) -> None:
         self._admin.close()
         self._public.close()
+        self._http.close()
