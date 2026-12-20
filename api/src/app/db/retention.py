@@ -23,7 +23,9 @@ event.
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timedelta
+from enum import StrEnum
 from typing import Final, LiteralString
 
 from app.db.pool import Conn
@@ -31,6 +33,8 @@ from app.db.profiles import lock_live_profile
 
 __all__ = [
     "FAILED_INVOICE_AGE",
+    "PdfKept",
+    "PurgedPdf",
     "count_failed_invoices_to_purge",
     "pdfs_to_purge",
     "purge_consent_audit",
@@ -89,6 +93,22 @@ _PURGE_SECURITY_EVENTS: LiteralString = "select public.purge_security_events(%(n
 _PURGE_CONSENT_AUDIT: LiteralString = "select public.purge_consent_audit(%(now)s)"
 
 
+@dataclass(frozen=True)
+class PurgedPdf:
+    """``purge_pdf`` marked the row: the blob path it named, for the caller to delete."""
+
+    path: str
+
+
+class PdfKept(StrEnum):
+    """Why ``purge_pdf`` changed nothing (the values are the job's count names)."""
+
+    # A feedback pin made after the listing holds the PDF again.
+    HELD_AGAIN = "held_again"
+    # Purged by another run, or the invoice deleted, after the listing.
+    ALREADY_GONE = "already_gone"
+
+
 def pdfs_to_purge(
     conn: Conn, now: datetime, limit: int, *, after: uuid.UUID | None = None
 ) -> list[tuple[uuid.UUID, uuid.UUID]]:
@@ -99,25 +119,28 @@ def pdfs_to_purge(
     return [(invoice_id, user_id) for invoice_id, user_id in conn.execute(_PDFS_TO_PURGE, params)]
 
 
-def purge_pdf(conn: Conn, user_id: uuid.UUID, invoice_id: uuid.UUID, now: datetime) -> str | None:
+def purge_pdf(
+    conn: Conn, user_id: uuid.UUID, invoice_id: uuid.UUID, now: datetime
+) -> PurgedPdf | PdfKept:
     """Marks the invoice's PDF deleted as of ``now`` (``pdf_deleted_at``, ``storage_path`` null)
-    and returns the blob path it named, for the caller to delete once this commits. Runs in the
+    and returns the blob path it named (``PurgedPdf``), for the caller to delete once this
+    commits. Runs in the
     caller's READ COMMITTED transaction (``read_committed_transaction``).
 
     It takes the profile lock first, the lock a feedback pin and an account deletion take, so a
     pin committed while it waited is seen by the check after it. ``Tombstoned`` if the account
-    is being deleted (the caller rolls back; the deletion owns the PDF). None, changing
+    is being deleted (the caller rolls back; the deletion owns the PDF). ``PdfKept``, changing
     nothing, when the PDF is held again or already gone (purged, or the invoice deleted)."""
     lock_live_profile(conn, user_id)
     params = {"invoice_id": invoice_id, "user_id": user_id, "now": now}
     row = conn.execute(_LOCK_KEPT_PDF, params).fetchone()
     if row is None:
-        return None
+        return PdfKept.ALREADY_GONE
     [(held_until,)] = conn.execute(_HELD_UNTIL, params).fetchall()
     if held_until is not None:
-        return None
+        return PdfKept.HELD_AGAIN
     conn.execute(_MARK_PDF_DELETED, params)
-    return row[0]
+    return PurgedPdf(row[0])
 
 
 def purge_failed_invoices(conn: Conn, now: datetime, limit: int) -> int:

@@ -285,13 +285,17 @@ def open_invoice_store(settings: Settings) -> Generator[InvoiceStore]:
         yield InvoiceStore(str(settings.supabase_url), settings.supabase_service_role_key, http)
 
 
-def delete_blobs_best_effort(store: InvoiceStore, paths: Iterable[str]) -> None:
+def delete_blobs_best_effort(store: InvoiceStore, paths: Iterable[str]) -> int:
     """Deletes the blob at each path, for a caller whose rows no longer name them (committed
-    already). A Storage failure is logged (operation, status and code only; never the path) and
-    the rest are still tried: a blob left behind is the orphan sweep's."""
+    already), and answers how many it left behind. A Storage failure is logged (operation,
+    status and code only; never the path) and the rest are still tried: a blob left behind is
+    the orphan sweep's."""
+    left = 0
     for path in paths:
         try:
             store.delete(path)
         except StorageError as error:
+            left += 1
             fields = {"operation": "delete", "status": error.status_code, "code": error.code}
             logger.warning("invoice blob delete failed", extra={"fields": fields})
+    return left

@@ -42,6 +42,7 @@ from collections import Counter
 from collections.abc import Callable, Generator, Iterable
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import StrEnum
 from typing import Final
 
@@ -65,6 +66,7 @@ __all__ = [
     "JobSummary",
     "Outcome",
     "Work",
+    "database_clock",
     "for_each_item",
     "lock_name",
     "open_job_context",
@@ -81,6 +83,7 @@ FAILED: Final = "failed"
 DEFAULT_BATCH_SIZE: Final = 500
 _LOCK_PREFIX: Final = "fsa-jobs:"
 _TRY_LOCK = "select pg_try_advisory_lock(hashtext(%s))"
+_DATABASE_NOW = "select now()"
 
 
 class Outcome(StrEnum):
@@ -181,16 +184,30 @@ def lock_name(command: str) -> str:
 
 @contextmanager
 def open_job_context(
-    settings: Settings, clock: Clock, job: Job, *, dry_run: bool, batch_size: int
+    settings: Settings, clock: Clock | None, job: Job, *, dry_run: bool, batch_size: int
 ) -> Generator[JobContext]:
     """A ``JobContext`` for ``job``: the pool on ``settings.database_url`` and the services the
-    job declares, all closed with the block."""
+    job declares, all closed with the block.
+
+    ``clock`` None (production) is the database's clock (spec 6: "now" is the database's): its
+    ``now()``, read once as the context opens, is the run's one "now". Tests pass a
+    ``FakeClock`` instead."""
     with ExitStack() as services, open_pool(settings) as pool:
+        if clock is None:
+            clock = database_clock(pool)
         store = services.enter_context(open_invoice_store(settings)) if job.uses_store else None
         auth_admin = (
             services.enter_context(open_auth_admin(settings)) if job.uses_auth_admin else None
         )
         yield JobContext(settings, pool, clock, dry_run, batch_size, store, auth_admin)
+
+
+def database_clock(pool: Pool) -> Clock:
+    """A clock that always answers the database's ``now()`` as read once, here."""
+    with pool.connection() as conn:
+        [(now,)] = conn.execute(_DATABASE_NOW).fetchall()
+    run_now: datetime = now
+    return lambda: run_now
 
 
 def run_job(context: JobContext, job: Job) -> JobSummary:

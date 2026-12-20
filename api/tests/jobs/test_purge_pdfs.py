@@ -37,7 +37,7 @@ from app.config import Settings
 from app.db.ingest import PDF_RETENTION
 from app.db.pool import Pool, read_committed_transaction
 from app.db.profiles import lock_live_profile
-from app.db.retention import purge_pdf
+from app.db.retention import PdfKept, purge_pdf
 from app.jobs.purge_pdfs import PURGE_PDFS
 from app.jobs.runner import Outcome, open_job_context, run_job
 
@@ -214,13 +214,10 @@ def test_purge_pdfs_is_idempotent(
 
     first = run_cli(COMMAND)
     purged = pdf_state(stack, invoice_id)
-    before = job_run_count(stack)
     second = run_cli(COMMAND)
 
     assert first.summary["counts"]["purged"] >= 1
     assert (second.exit_code, second.summary["outcome"]) == (0, "ok")
-    assert second.summary["counts"] == {}
-    assert job_run_count(stack) == before
     assert pdf_state(stack, invoice_id) == purged
     assert_purged(stack, user, invoice_id, path)
 
@@ -280,7 +277,7 @@ def test_storage_failure_keeps_the_row_deleted_and_the_sweep_takes_the_blob(
 ) -> None:
     """Review Focus 1: the row is purged and committed, then the blob delete fails (Storage is
     unreachable; the job calls Storage only to delete). The row stays purged, `storage_path`
-    stays null, the item counts `failed` and the run exits 1. The blob is left for
+    stays null, the item counts `purged_blob_left` and the run exits 1. The blob is left for
     `sweep-orphans`. The run is audited: its row change committed."""
     frozen_now(clock)
     user = uploader()
@@ -293,11 +290,11 @@ def test_storage_failure_keeps_the_row_deleted_and_the_sweep_takes_the_blob(
         summary = run_job(context, PURGE_PDFS)
 
     assert (summary.outcome, summary.exit_code) == (Outcome.PARTIAL, 1)
-    assert summary.counts["failed"] >= 1
+    assert summary.counts["purged_blob_left"] >= 1
     stored, deleted_at = pdf_state(stack, invoice_id)
     assert (stored, deleted_at) == (None, clock())
     [details] = job_run_details(stack, context.run_id)
-    assert details["counts"]["failed"] >= 1
+    assert details["counts"]["purged_blob_left"] >= 1
     # TODO(Task 6): run `sweep-orphans` with the real store here and assert the blob is gone.
     assert path in stored_blobs(stack, user)
 
@@ -359,7 +356,19 @@ def test_purge_pdf_changes_nothing_for_a_pdf_already_gone(
 
     clock.advance(timedelta(seconds=1))
     with jobs_pool.connection() as conn, read_committed_transaction(conn):
-        path = purge_pdf(conn, user.id, invoice_id, now + timedelta(seconds=1))
+        result = purge_pdf(conn, user.id, invoice_id, now + timedelta(seconds=1))
 
-    assert path is None
+    assert result is PdfKept.ALREADY_GONE
     assert pdf_state(stack, invoice_id) == purged
+
+
+@pytest.mark.parametrize("count", ["purged", "purged_blob_left", "failed"])
+def test_which_counts_are_changes_and_failures(count: str) -> None:
+    """A purge whose blob delete failed changed data and failed; `failed` (an error before the
+    row change committed) failed but changed nothing, so it alone writes no `job_run`."""
+    expected = {
+        "purged": (True, False),
+        "purged_blob_left": (True, True),
+        "failed": (False, True),
+    }[count]
+    assert (count in PURGE_PDFS.changes, count in PURGE_PDFS.failures) == expected

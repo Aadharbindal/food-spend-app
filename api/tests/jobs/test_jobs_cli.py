@@ -8,18 +8,21 @@ import json
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 from pydantic import SecretStr
-from tests.db_harness import Stack
+from tests.db_harness import Stack, admin_rows
 from tests.fake_clock import FakeClock
 from tests.jobs.support import holding_lock, invoke_cli
 from typer.testing import CliRunner
 
 from app.config import Settings
-from app.jobs import cli
-from app.jobs.runner import Job, JobContext, open_job_context
+from app.config.clock import Clock
+from app.db.pool import Pool
+from app.jobs import cli, runner
+from app.jobs.runner import Job, JobContext, JobSummary, open_job_context
 
 
 @pytest.fixture
@@ -87,6 +90,40 @@ def test_refused_settings_exit_2_naming_only_the_class(
     output = log_output.getvalue() + result.stdout + result.stderr
     assert "Secret-Password" not in output
     assert "supabase_url" not in output  # not even which settings were missing
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures("no_settings_in_the_environment")
+def test_a_cli_run_without_an_injected_clock_uses_the_database_now(
+    tmp_path: Path, stack: Stack, jobs_settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec 6: a run's "now" is the database's `now()`, read once as the run's context opens
+    (the production path: no clock injected), and the same for the whole run."""
+    env_file = tmp_path / ".env.jobs"
+    env_file.write_text("\n".join(env_file_lines(jobs_settings)) + "\n", encoding="utf-8")
+    database_clocks: list[Clock] = []
+    run_clocks: list[datetime] = []
+    real_database_clock = runner.database_clock
+
+    def recording_database_clock(pool: Pool) -> Clock:
+        database_clocks.append(real_database_clock(pool))
+        return database_clocks[-1]
+
+    def recording_run_job(context: JobContext, job: Job) -> JobSummary:
+        run_clocks.extend([context.clock(), context.clock()])
+        return runner.run_job(context, job)
+
+    monkeypatch.setattr(runner, "database_clock", recording_database_clock)
+    monkeypatch.setattr(cli, "run_job", recording_run_job)
+    [(before,)] = admin_rows(stack, "select now()", ())
+    result = invoke_cli("reset-stuck", "--env-file", str(env_file), "--dry-run")
+    [(after,)] = admin_rows(stack, "select now()", ())
+
+    assert result.exit_code == 0
+    [database_clock] = database_clocks
+    first, second = run_clocks
+    assert first == second == database_clock()
+    assert before <= first <= after
 
 
 def test_the_batch_size_must_be_at_least_1() -> None:

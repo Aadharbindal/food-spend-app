@@ -26,7 +26,6 @@ import typer
 from pydantic import ValidationError
 
 from app.config import Settings
-from app.config.clock import utc_now
 from app.config.logging import configure_logging
 from app.jobs.purge_pdfs import PURGE_PDFS
 from app.jobs.purges import PURGE_CONSENT_AUDIT, PURGE_FAILED, PURGE_SECURITY_EVENTS
@@ -98,11 +97,11 @@ BatchSizeOption = Annotated[
 @contextmanager
 def context_from_env_file(job: Job, options: CliOptions) -> Generator[JobContext]:
     """The production context: settings from ``options.env_file`` (and the environment, which
-    wins over the file), the real UTC clock. Settings that do not load raise
-    ``ValidationError``."""
+    wins over the file), and the database's clock (``open_job_context``). Settings that do not
+    load raise ``ValidationError``."""
     settings = Settings(_env_file=options.env_file)  # pyright: ignore[reportCallIssue] - pydantic-settings init option
     with open_job_context(
-        settings, utc_now, job, dry_run=options.dry_run, batch_size=options.batch_size
+        settings, None, job, dry_run=options.dry_run, batch_size=options.batch_size
     ) as context:
         yield context
 
