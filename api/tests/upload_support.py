@@ -1,14 +1,15 @@
 """Helpers shared by the upload tests (`tests/api`) and the real-sample upload test
 (`tests/real`): the upload call, what it stored, what a user's token can read back, the fault
 hooks (`fault_at`, `stall_upload_at`), and raw bucket access for objects of any name
-(`put_blob`, `delete_blob`, `blob_exists`). The `uploader` fixture that uses them is in
-`tests/conftest.py`."""
+(`put_blob`, `backdate_blob`, `delete_blob`, `blob_exists`, `blob_created_at`). The `uploader`
+fixture that uses them is in `tests/conftest.py`."""
 
 from __future__ import annotations
 
 import threading
 import uuid
 from collections.abc import Callable
+from datetime import datetime
 from functools import cache
 from typing import Any
 
@@ -176,3 +177,23 @@ def blob_exists(stack: Stack, name: str) -> bool:
         (BUCKET, name),
     )
     return bool(rows)
+
+
+def backdate_blob(stack: Stack, name: str, created_at: datetime) -> None:
+    """Storage created the object at `created_at` (as if it had been put then)."""
+    admin_rows(
+        stack,
+        "update storage.objects set created_at = %s where bucket_id = %s and name = %s"
+        " returning id",
+        (created_at, BUCKET, name),
+    )
+
+
+def blob_created_at(stack: Stack, name: str) -> datetime:
+    """When Storage created the object at `name`."""
+    [(created_at,)] = admin_rows(
+        stack,
+        "select created_at from storage.objects where bucket_id = %s and name = %s",
+        (BUCKET, name),
+    )
+    return created_at

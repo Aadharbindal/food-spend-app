@@ -30,7 +30,7 @@ from tests.db_harness import (
 )
 from tests.fake_clock import FakeClock, frozen_now
 from tests.jobs.support import OpenJobContext, RunCli, closed_port, job_run_count, job_run_details
-from tests.upload_support import Uploader, stored_blobs, uploaded
+from tests.upload_support import Uploader, blob_created_at, stored_blobs, uploaded
 
 from app.config import Settings
 from app.db.ingest import PDF_RETENTION
@@ -290,9 +290,10 @@ def test_storage_failure_keeps_the_row_deleted_and_the_sweep_takes_the_blob(
     assert details["counts"]["purged_blob_left"] >= 1
     assert path in stored_blobs(stack, user)
 
-    # The blob's attempt is the upload's claim (the frozen now): the sweep takes it once it is
-    # older than an upload still in flight could be.
-    clock.advance(timedelta(seconds=jobs_settings.stale_processing_seconds + 1))
+    # The sweep takes the blob once it is older than an upload still in flight could be,
+    # counted from its put (Storage's created_at, later than the upload's claim).
+    stale = timedelta(seconds=jobs_settings.stale_processing_seconds)
+    clock.freeze(blob_created_at(stack, path) + stale + timedelta(seconds=1))
     with open_job_context(
         jobs_settings, clock, SWEEP_ORPHANS, dry_run=False, batch_size=500
     ) as sweep:

@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from tests.db_harness import Stack, TestUser, admin_rows
-from tests.upload_support import put_blob, stored_blobs
+from tests.upload_support import backdate_blob, put_blob, stored_blobs
 
 from app.storage import storage_path
 
@@ -207,7 +207,9 @@ def upload_rows(stack: Stack, user: TestUser) -> object:
 
 def seed_orphan_blob(stack: Stack, user: TestUser, now: datetime) -> list[str]:
     """A blob no row names, from an upload attempt a day ago: `sweep-orphans` deletes it."""
-    put_blob(stack, storage_path(user.id, uuid.uuid4(), now - timedelta(days=1)))
+    path = storage_path(user.id, uuid.uuid4(), now - timedelta(days=1))
+    put_blob(stack, path)
+    backdate_blob(stack, path, now - timedelta(days=1))
     return []
 
 

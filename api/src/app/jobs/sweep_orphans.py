@@ -11,15 +11,18 @@ Storage is called again) finds which names an ``invoices.storage_path`` holds. A
 deleted only when both hold:
 
 - **no row names it**; and
-- **it is older than ``stale_processing_seconds``** at the run's clock. Its age comes from its
-  attempt time (the last path segment, ``attempt_time``), or from Storage's ``created_at`` when
-  that segment is no real time. Between its put and its ingest commit an in-flight upload's blob
-  is named by no row: this age, the same window after which a claim is stale, is the only thing
-  that spares it. Never use a shorter one.
+- **it is older than ``stale_processing_seconds``** at the run's clock. Its age is measured
+  from the later of its attempt time (the last path segment, ``attempt_time``) and Storage's
+  ``created_at``, whichever exist. The attempt time comes from the API host's clock and the
+  run's from the database's; taking the later one means a lagging host clock can only make a
+  blob look younger, never older. Between its put and its ingest commit an in-flight upload's
+  blob is named by no row: this age, the same window after which a claim is stale, is the only
+  thing that spares it. Never use a shorter one.
 
 A name that is not the ``storage_path`` shape is never deleted, however old: nothing this app
-writes has it, so it is reported, not guessed at. The batch's orphans go to Storage in one
-batch delete (``InvoiceStore.delete_paths``).
+writes has it, so it is reported, not guessed at. The batch's orphans go to Storage in batch
+deletes (``InvoiceStore.delete_paths``) of at most ``PREFIX_PAGE_SIZE`` names each, one call
+per chunk, so each call's result is counted on its own whatever ``--batch-size`` is.
 
 Counts, one per listed object:
 
@@ -28,7 +31,7 @@ Counts, one per listed object:
 - ``kept_young``: no row names it, but it is not older than ``stale_processing_seconds`` (or its
   age is unknown);
 - ``skipped_unknown_shape``: its name is not the ``storage_path`` shape;
-- ``failed``: the batch delete it was part of failed; the blob stays for the next run;
+- ``failed``: the Storage delete call it was part of failed; the blob stays for the next run;
 - ``would_delete``: on a dry run, each object a real run would try to delete.
 """
 
@@ -44,6 +47,7 @@ from typing import Final, LiteralString
 from app.config.logging import error_fields
 from app.jobs.runner import FAILED, Job, JobContext
 from app.storage import InvoiceStore, ListedObject, attempt_time, is_storage_path
+from app.storage import store as storage_store
 
 __all__ = [
     "DELETED",
@@ -106,20 +110,24 @@ def _verdict(listed: ListedObject, named: set[str], stale_before: datetime) -> s
         return SKIPPED_UNKNOWN_SHAPE
     if listed.name in named:
         return KEPT_NAMED
-    born = attempt_time(listed.name) or listed.created_at
+    # The later of the two times that exist: either alone can only make the blob look younger.
+    times = [t for t in (attempt_time(listed.name), listed.created_at) if t is not None]
+    born = max(times, default=None)
     if born is None or born >= stale_before:
         return KEPT_YOUNG
     return _ORPHAN
 
 
 def _delete(store: InvoiceStore, orphans: Sequence[str], counts: Counter[str]) -> None:
-    """Deletes one batch's orphans in one Storage call. If it fails, each counts ``failed``
-    and the error is logged by class (never a path); the sweep goes on with the next batch."""
-    try:
-        counts[DELETED] += store.delete_paths(orphans)
-    except Exception as error:  # counted and logged by class; the next run tries again
-        counts[FAILED] += len(orphans)
-        logger.warning("orphan blob delete failed", extra={"fields": error_fields(error)})
+    """Deletes one batch's orphans, at most ``PREFIX_PAGE_SIZE`` per Storage call, so each call
+    is counted on its own: if a call fails, only its names count ``failed`` (the error logged by
+    class, never a path), and the sweep goes on with the next call."""
+    for chunk in batched(orphans, storage_store.PREFIX_PAGE_SIZE, strict=False):
+        try:
+            counts[DELETED] += store.delete_paths(chunk)
+        except Exception as error:  # counted and logged by class; the next run tries again
+            counts[FAILED] += len(chunk)
+            logger.warning("orphan blob delete failed", extra={"fields": error_fields(error)})
 
 
 SWEEP_ORPHANS: Final = Job(

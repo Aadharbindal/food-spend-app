@@ -10,6 +10,7 @@ The sweep acts on the whole bucket, so every test asserts on its own objects onl
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
@@ -22,6 +23,8 @@ from tests.fake_clock import FakeClock, frozen_now
 from tests.jobs.support import OpenJobContext, RunCli, job_run_details
 from tests.upload_support import (
     Uploader,
+    backdate_blob,
+    blob_created_at,
     blob_exists,
     delete_blob,
     fault_at,
@@ -38,6 +41,7 @@ from app.jobs import sweep_orphans
 from app.jobs.runner import Outcome, run_job
 from app.jobs.sweep_orphans import SWEEP_ORPHANS
 from app.storage import ListedObject, StorageError, attempt_time, storage_path
+from app.storage import store as storage_store
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures("parsed_upload")]
 
@@ -49,7 +53,15 @@ def stale(settings: Settings) -> timedelta:
 
 
 def orphan(stack: Stack, user: TestUser, claimed_at: datetime) -> str:
-    """A blob no row names, at an upload attempt's path claimed at `claimed_at`."""
+    """A blob no row names, at an upload attempt's path claimed at `claimed_at`, which Storage
+    created at that time too (an attempt whose put followed its claim at once)."""
+    path = fresh_orphan(stack, user, claimed_at)
+    backdate_blob(stack, path, claimed_at)
+    return path
+
+
+def fresh_orphan(stack: Stack, user: TestUser, claimed_at: datetime) -> str:
+    """A blob no row names, at an attempt's path claimed at `claimed_at`, created just now."""
     path = storage_path(user.id, uuid.uuid4(), claimed_at)
     put_blob(stack, path)
     return path
@@ -167,7 +179,8 @@ def test_sweep_takes_a_blob_left_by_a_failed_best_effort_delete(
     monkeypatch.setattr(store_of(api_app), "delete", failing_delete)
     assert_error(upload(api_client, user), 500, "internal_error")
     [left] = stored_blobs(stack, user)
-    clock.advance(stale(jobs_settings) + timedelta(seconds=1))
+    # Its age runs from its put (Storage's created_at), the later of its two times.
+    clock.freeze(blob_created_at(stack, left) + stale(jobs_settings) + timedelta(seconds=1))
 
     result = run_cli(COMMAND)
 
@@ -225,6 +238,22 @@ def test_sweep_never_deletes_a_name_of_unknown_shape(
         delete_blob(stack, stray)
 
 
+def test_sweep_keeps_a_fresh_blob_whose_attempt_time_is_far_in_the_past(
+    stack: Stack, uploader: Uploader, clock: FakeClock, run_cli: RunCli
+) -> None:
+    """The age runs from the later of the attempt time and Storage's `created_at`: a host
+    clock far behind at upload time must not make a blob just put look old."""
+    now = frozen_now(clock)
+    user = uploader()
+    fresh = fresh_orphan(stack, user, now - timedelta(days=365))
+
+    result = run_cli(COMMAND)
+
+    assert (result.exit_code, result.summary["outcome"]) == (0, "ok")
+    assert result.summary["counts"]["kept_young"] >= 1
+    assert blob_exists(stack, fresh)
+
+
 def test_sweep_ages_a_path_with_no_real_attempt_time_by_its_creation_time(
     stack: Stack,
     jobs_settings: Settings,
@@ -234,7 +263,7 @@ def test_sweep_ages_a_path_with_no_real_attempt_time_by_its_creation_time(
 ) -> None:
     """The path shape with an attempt that is no real time (month 13) falls back to the
     object's `created_at`: kept while young, deleted once old enough."""
-    now = frozen_now(clock)
+    frozen_now(clock)
     user = uploader()
     odd = f"{user.id}/{uuid.uuid4()}/20261399T250000000000Z"
     put_blob(stack, odd)
@@ -243,7 +272,7 @@ def test_sweep_ages_a_path_with_no_real_attempt_time_by_its_creation_time(
     assert young.summary["counts"]["kept_young"] >= 1
     assert blob_exists(stack, odd)
 
-    clock.freeze(now + stale(jobs_settings) + timedelta(seconds=10))
+    clock.freeze(blob_created_at(stack, odd) + stale(jobs_settings) + timedelta(seconds=1))
     old = run_cli(COMMAND)
 
     assert (old.exit_code, old.summary["outcome"]) == (0, "ok")
@@ -336,3 +365,41 @@ def test_an_object_of_unknown_age_is_kept() -> None:
     listed = ListedObject(f"{uuid.uuid4()}/{uuid.uuid4()}/20261399T250000000000Z", None)
     far_future = datetime.max.replace(tzinfo=UTC)
     assert sweep_orphans._verdict(listed, set(), far_future) == "kept_young"  # pyright: ignore[reportPrivateUsage]
+
+
+def test_each_storage_delete_call_is_counted_on_its_own(
+    stack: Stack,
+    uploader: Uploader,
+    clock: FakeClock,
+    job_context: OpenJobContext,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A batch larger than one Storage delete call (here a page of 1 name) is sent in calls of
+    at most `PREFIX_PAGE_SIZE` names: one refused call counts only its own name `failed`, and
+    the others still count `deleted`."""
+    monkeypatch.setattr(storage_store, "PREFIX_PAGE_SIZE", 1)
+    user = uploader()
+    now = frozen_now(clock)
+    refused, *others = [orphan(stack, user, now - timedelta(days=1)) for _ in range(3)]
+    calls: list[list[str]] = []
+
+    with job_context(SWEEP_ORPHANS, batch_size=500) as context:
+        store = context.require_store()
+        working_delete_paths = store.delete_paths
+
+        def delete_refusing_one(paths: Sequence[str]) -> int:
+            calls.append(list(paths))
+            if refused in paths:
+                raise StorageError("delete", 503, "SlowDown")
+            return working_delete_paths(paths)
+
+        monkeypatch.setattr(store, "delete_paths", delete_refusing_one)
+        summary = run_job(context, SWEEP_ORPHANS)
+
+    assert (summary.outcome, summary.exit_code) == (Outcome.PARTIAL, 1)
+    assert all(len(call) == 1 for call in calls)
+    assert summary.counts["failed"] >= 1
+    assert summary.counts["deleted"] >= len(others)
+    assert stored_blobs(stack, user) == [refused]
+    [details] = job_run_details(stack, context.run_id)
+    assert details["counts"]["deleted"] == summary.counts["deleted"]
