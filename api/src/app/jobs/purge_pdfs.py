@@ -32,12 +32,14 @@ Counts, one per candidate:
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections import Counter
 from collections.abc import Iterator
 from datetime import datetime
 from typing import Final
 
+from app.config.logging import error_fields
 from app.db import retention
 from app.db.pool import read_committed_transaction
 from app.db.profiles import Tombstoned
@@ -46,6 +48,8 @@ from app.jobs.runner import FAILED, Job, JobContext, for_each_item
 from app.storage import InvoiceStore, delete_blobs_best_effort
 
 __all__ = ["PURGED_BLOB_LEFT", "PURGE_PDFS", "SKIPPED_TOMBSTONED", "purge_pdfs"]
+
+logger = logging.getLogger(__name__)
 
 PURGED_BLOB_LEFT: Final = "purged_blob_left"
 SKIPPED_TOMBSTONED: Final = "skipped_tombstoned"
@@ -92,7 +96,11 @@ def _purge_one(context: JobContext, store: InvoiceStore, now: datetime, item: Ca
         return SKIPPED_TOMBSTONED
     if isinstance(result, retention.PdfKept):
         return result.value
-    left = delete_blobs_best_effort(store, [result.path])
+    try:
+        left = delete_blobs_best_effort(store, [result.path])
+    except Exception as error:  # logged by class: the row change is committed whatever it was
+        logger.warning("invoice blob delete failed", extra={"fields": error_fields(error)})
+        return PURGED_BLOB_LEFT
     return PURGED_BLOB_LEFT if left else PURGED
 
 

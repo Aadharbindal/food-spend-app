@@ -5,6 +5,7 @@ another session, and reading the `job_run` events a run wrote."""
 from __future__ import annotations
 
 import json
+import socket
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
@@ -64,3 +65,10 @@ def job_run_count(stack: Stack) -> int:
         stack, "select count(*) from public.security_events where event = %s", (JOB_RUN_EVENT,)
     )
     return count
+
+
+def closed_port() -> int:
+    """A local TCP port nothing listens on (bound, then released)."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]

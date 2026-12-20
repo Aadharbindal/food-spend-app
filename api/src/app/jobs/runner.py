@@ -59,6 +59,7 @@ from app.storage import InvoiceStore, open_invoice_store
 
 __all__ = [
     "DEFAULT_BATCH_SIZE",
+    "DatabaseClock",
     "FAILED",
     "JOB_RUN_EVENT",
     "Job",
@@ -66,7 +67,6 @@ __all__ = [
     "JobSummary",
     "Outcome",
     "Work",
-    "database_clock",
     "for_each_item",
     "lock_name",
     "open_job_context",
@@ -189,12 +189,12 @@ def open_job_context(
     """A ``JobContext`` for ``job``: the pool on ``settings.database_url`` and the services the
     job declares, all closed with the block.
 
-    ``clock`` None (production) is the database's clock (spec 6: "now" is the database's): its
-    ``now()``, read once as the context opens, is the run's one "now". Tests pass a
-    ``FakeClock`` instead."""
+    ``clock`` None (production) is the database's clock (spec 6: "now" is the database's), a
+    ``DatabaseClock``: ``run_job`` reads its ``now()`` once, right after taking the lock, and
+    that is the run's one "now". Tests pass a ``FakeClock`` instead."""
     with ExitStack() as services, open_pool(settings) as pool:
         if clock is None:
-            clock = database_clock(pool)
+            clock = DatabaseClock(pool)
         store = services.enter_context(open_invoice_store(settings)) if job.uses_store else None
         auth_admin = (
             services.enter_context(open_auth_admin(settings)) if job.uses_auth_admin else None
@@ -202,12 +202,23 @@ def open_job_context(
         yield JobContext(settings, pool, clock, dry_run, batch_size, store, auth_admin)
 
 
-def database_clock(pool: Pool) -> Clock:
-    """A clock that always answers the database's ``now()`` as read once, here."""
-    with pool.connection() as conn:
-        [(now,)] = conn.execute(_DATABASE_NOW).fetchall()
-    run_now: datetime = now
-    return lambda: run_now
+class DatabaseClock:
+    """The database's ``now()``, read on the first call and answered again on every later one:
+    a run's one "now". Nothing is read until that first call, which ``run_job`` makes inside
+    its error handling, so a database it cannot reach ends the run as ``error`` (exit 1, one
+    summary line), not as a traceback."""
+
+    def __init__(self, pool: Pool) -> None:
+        self._pool = pool
+        self._now: datetime | None = None
+
+    def __call__(self) -> datetime:
+        now = self._now
+        if now is None:
+            with self._pool.connection() as conn:
+                [(now,)] = conn.execute(_DATABASE_NOW).fetchall()
+            self._now = now
+        return now
 
 
 def run_job(context: JobContext, job: Job) -> JobSummary:
@@ -258,6 +269,7 @@ def _run_locked(context: JobContext, job: Job, counts: Counter[str]) -> Outcome:
         with _advisory_lock(context.settings, job.command) as held:
             if not held:
                 return Outcome.ALREADY_RUNNING
+            context.clock()  # fixes the run's "now" (a DatabaseClock reads it here)
             try:
                 job.work(context, counts)
             except Exception:

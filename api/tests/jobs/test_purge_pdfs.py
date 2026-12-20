@@ -10,7 +10,6 @@ on the whole database (F20).
 
 from __future__ import annotations
 
-import socket
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -30,7 +29,7 @@ from tests.db_harness import (
     wait_until_blocked_on_a_lock,
 )
 from tests.fake_clock import FakeClock, frozen_now
-from tests.jobs.support import OpenJobContext, RunCli, job_run_count, job_run_details
+from tests.jobs.support import OpenJobContext, RunCli, closed_port, job_run_count, job_run_details
 from tests.upload_support import Uploader, stored_blobs, uploaded
 
 from app.config import Settings
@@ -261,13 +260,6 @@ def test_purge_pdfs_pages_through_more_candidates_than_a_batch(
         assert_purged(stack, user, invoice_id, path)
 
 
-def closed_port() -> int:
-    """A local TCP port nothing listens on (bound, then released)."""
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
-
-
 def test_storage_failure_keeps_the_row_deleted_and_the_sweep_takes_the_blob(
     stack: Stack,
     api_client: TestClient,
@@ -372,3 +364,31 @@ def test_which_counts_are_changes_and_failures(count: str) -> None:
         "failed": (False, True),
     }[count]
     assert (count in PURGE_PDFS.changes, count in PURGE_PDFS.failures) == expected
+
+
+def test_any_error_deleting_the_blob_after_the_commit_is_purged_blob_left(
+    stack: Stack,
+    api_client: TestClient,
+    uploader: Uploader,
+    clock: FakeClock,
+    job_context: OpenJobContext,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Not only a `StorageError`: whatever the delete raises, the row change is committed, so
+    the item counts as purged with its blob left (a change and a failure), never `failed`."""
+    frozen_now(clock)
+    user = uploader()
+    invoice_id, path = expired_upload(stack, api_client, user)
+
+    def broken_delete(_path: str) -> None:
+        raise RuntimeError("injected fault")
+
+    with job_context(PURGE_PDFS) as context:
+        monkeypatch.setattr(context.require_store(), "delete", broken_delete)
+        summary = run_job(context, PURGE_PDFS)
+
+    assert (summary.outcome, summary.exit_code) == (Outcome.PARTIAL, 1)
+    assert summary.counts["purged_blob_left"] >= 1
+    assert "failed" not in summary.counts
+    assert pdf_state(stack, invoice_id)[0] is None
+    assert path in stored_blobs(stack, user)  # left for sweep-orphans
