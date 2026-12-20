@@ -28,7 +28,7 @@ from pydantic import ValidationError
 from app.config import Settings
 from app.config.clock import utc_now
 from app.config.logging import configure_logging
-from app.jobs.purges import PURGE_FAILED, PURGE_SECURITY_EVENTS
+from app.jobs.purges import PURGE_CONSENT_AUDIT, PURGE_FAILED, PURGE_SECURITY_EVENTS
 from app.jobs.reset_stuck import RESET_STUCK
 from app.jobs.runner import (
     DEFAULT_BATCH_SIZE,
@@ -88,7 +88,8 @@ BatchSizeOption = Annotated[
         "--batch-size",
         min=1,
         help="Candidates selected per batch, for the jobs that select in batches. A job that "
-        "runs one statement (reset-stuck, purge-security-events) ignores it.",
+        "runs one statement (reset-stuck, purge-security-events, purge-consent-audit) "
+        "ignores it.",
     ),
 ]
 
@@ -156,6 +157,18 @@ def purge_security_events_command(
 
     One function call, so --batch-size does not apply."""
     _run(PURGE_SECURITY_EVENTS, CliOptions(env_file, dry_run, batch_size))
+
+
+@app.command("purge-consent-audit")
+def purge_consent_audit_command(
+    env_file: EnvFileOption = DEFAULT_ENV_FILE,
+    dry_run: DryRunOption = False,
+    batch_size: BatchSizeOption = DEFAULT_BATCH_SIZE,
+) -> None:
+    """Delete consent audit rows 3 years past their last event (needs the jobs' login).
+
+    One function call, so --batch-size does not apply."""
+    _run(PURGE_CONSENT_AUDIT, CliOptions(env_file, dry_run, batch_size))
 
 
 def main() -> None:

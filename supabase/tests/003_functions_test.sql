@@ -1,6 +1,6 @@
 -- Functions and triggers in `public` (M2 design 7.1 M2a, foundation spec 7.4):
 -- * every function has an empty search_path and is SECURITY INVOKER, except the audit purge
---   functions, which are SECURITY DEFINER and executable by fsa_jobs only (010); no client
+--   functions, which are SECURITY DEFINER and executable by fsa_jobs only (010, 011); no client
 --   role (nor PUBLIC) may execute any of them; fsa_api may execute take_rate_limit and the
 --   feedback-pin functions (feedback_pin_cap, active_pin_started_at, pdf_held_until; 007) only;
 -- * take_rate_limit counts calls per (user, bucket) window atomically;
@@ -43,8 +43,14 @@ select is(
     where p.pronamespace = 'public'::regnamespace
       and (
         p.proconfig is distinct from array['search_path=""']
-        -- The audit purge functions must delete what their callers may not (010).
-        or (p.prosecdef and p.oid <> 'public.purge_security_events(timestamptz)'::regprocedure)
+        -- The audit purge functions must delete what their callers may not (010, 011).
+        or (
+          p.prosecdef
+          and p.oid not in (
+            'public.purge_security_events(timestamptz)'::regprocedure,
+            'public.purge_consent_audit(timestamptz)'::regprocedure
+          )
+        )
       )
   ),
   null::text[],

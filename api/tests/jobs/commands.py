@@ -66,8 +66,8 @@ def seed_old_failed_upload(stack: Stack, user: TestUser, now: datetime) -> list[
 
 
 def subject_hash_of(user: TestUser) -> str:
-    """A subject hash for `user`'s seeded security events (not the API's HMAC: only a key to
-    find them by)."""
+    """A subject hash for `user`'s seeded security events and consent_audit rows (not the
+    API's HMAC: only a key to find them by)."""
     return hashlib.sha256(str(user.id).encode()).hexdigest()
 
 
@@ -100,6 +100,52 @@ def security_events_of(stack: Stack, user: TestUser) -> object:
     )
 
 
+def consent_audit_row(
+    stack: Stack,
+    now: datetime,
+    granted_age: str,
+    withdrawn_age: str | None = None,
+    deleted_age: str | None = None,
+    subject_hash: str | None = None,
+) -> uuid.UUID:
+    """A `consent_audit` row granted `granted_age` before `now` (a Postgres interval, as in
+    `security_event`), and withdrawn or account-deleted that long before `now` when given. The
+    subject hash is random unless given. A null age gives a null time."""
+    [(row_id,)] = admin_rows(
+        stack,
+        "insert into public.consent_audit (subject_hash, hmac_key_id, notice_version,"
+        " age_confirmed, granted_at, withdrawn_at, account_deleted_at)"
+        " select %s, 'test-hmac-kid', 'test', true, at - %s::interval, at - %s::interval,"
+        " at - %s::interval"
+        " from (select %s::timestamptz as at) as frozen"
+        " returning id",
+        (
+            subject_hash or hashlib.sha256(uuid.uuid4().bytes).hexdigest(),
+            granted_age,
+            withdrawn_age,
+            deleted_age,
+            now,
+        ),
+    )
+    return row_id
+
+
+def seed_old_consent_audit_row(stack: Stack, user: TestUser, now: datetime) -> list[str]:
+    """A consent_audit row last touched (withdrawn) 3 years and a day ago:
+    `purge-consent-audit` deletes it."""
+    consent_audit_row(stack, now, "5 years", "3 years 1 day", subject_hash=subject_hash_of(user))
+    return []
+
+
+def consent_audit_of(stack: Stack, user: TestUser) -> object:
+    """The ids of the consent_audit rows seeded for `user`."""
+    return admin_rows(
+        stack,
+        "select id from public.consent_audit where subject_hash = %s order by id",
+        (subject_hash_of(user),),
+    )
+
+
 def upload_rows(stack: Stack, user: TestUser) -> object:
     """The user's upload rows: id, status and error code."""
     return admin_rows(
@@ -114,4 +160,5 @@ CLI_COMMANDS: list[CommandCase] = [
     CommandCase("reset-stuck", seed_stuck_upload, upload_rows),
     CommandCase("purge-failed", seed_old_failed_upload, upload_rows),
     CommandCase("purge-security-events", seed_old_security_event, security_events_of),
+    CommandCase("purge-consent-audit", seed_old_consent_audit_row, consent_audit_of),
 ]
