@@ -38,6 +38,7 @@ from app.jobs.runner import (
     report_config_error,
     run_job,
 )
+from app.jobs.sweep_orphans import SWEEP_ORPHANS
 
 __all__ = [
     "DEFAULT_ENV_FILE",
@@ -160,6 +161,12 @@ _COMMANDS: Final[tuple[tuple[Job, str], ...]] = (
         PURGE_PDFS,
         "Delete each invoice PDF once it is no longer held (its 30-day retention and any "
         "feedback pin have ended), in batches.",
+    ),
+    (
+        SWEEP_ORPHANS,
+        "Delete invoice blobs no invoice row names once they are older than "
+        "STALE_PROCESSING_SECONDS (an upload in flight is younger), in batches. A name of "
+        "another shape is reported, never deleted.",
     ),
 )
 for _job, _help_text in _COMMANDS:

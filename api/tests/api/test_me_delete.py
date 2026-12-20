@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import io
 import re
-import threading
 import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -49,9 +48,8 @@ from tests.db_harness import (
 )
 from tests.fake_clock import FakeClock
 from tests.order_support import count_for_user
-from tests.upload_support import Uploader, stored_blobs, upload
+from tests.upload_support import Uploader, stall_upload_at, stored_blobs, upload
 
-from app.api import upload as upload_flow
 from app.api.routers import me
 from app.api.upload import UPLOAD_FAULT_POINTS
 from app.config import Settings
@@ -467,21 +465,6 @@ def test_a_failure_after_each_step_is_finished_by_a_retry(
 # --- against an upload in flight -----------------------------------------------------------
 
 
-def _stall_upload_at(
-    monkeypatch: pytest.MonkeyPatch, point: str
-) -> tuple[threading.Event, threading.Event]:
-    """The upload stops at `point` until released: `(reached, release)`."""
-    reached, release = threading.Event(), threading.Event()
-
-    def stall(name: str) -> None:
-        if name == point:
-            reached.set()
-            assert release.wait(LOCK_WAIT_SECONDS)
-
-    monkeypatch.setattr(upload_flow, "inject_fault", stall)
-    return reached, release
-
-
 # What the stalled upload answers once the deletion ran meanwhile, by where it stalled:
 # - stored_result: a repeat of a finished upload, stalled before it reads the stored result;
 #   the row is gone with the user, so it answers as for a row another attempt holds;
@@ -513,7 +496,7 @@ def test_deletion_against_an_in_flight_upload(
     user = uploader()
     if point == "stored_result":  # only a repeat of a finished upload reaches it
         assert upload(api_client, user).status_code == 201
-    reached, release = _stall_upload_at(monkeypatch, point)
+    reached, release = stall_upload_at(monkeypatch, point)
     holds_the_profile_lock = point in INGEST_FAULT_POINTS
 
     try:

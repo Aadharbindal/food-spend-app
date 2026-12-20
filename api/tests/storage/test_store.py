@@ -21,6 +21,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from tests.db_harness import Stack
+from tests.upload_support import delete_blob, put_blob
 
 from app.crypto.envelope import InvoiceBlob, invoice_aad, seal
 from app.parsers import limits
@@ -412,10 +413,11 @@ def test_delete_user_prefix_transport_failure_names_nothing_secret() -> None:
     [
         {"objects": []},  # no hasNext: never read as "no more pages"
         {"objects": [{"id": "x"}], "hasNext": False},
+        {"objects": [{"name": "x", "created_at": "2026-12-20T09:21:55"}], "hasNext": False},
         {"hasNext": False},
         [],
     ],
-    ids=["no hasNext", "object without name", "no objects", "not an object"],
+    ids=["no hasNext", "object without name", "naive created_at", "no objects", "not an object"],
 )
 def test_a_list_page_of_another_shape_is_a_storage_error(body: object) -> None:
     """A Storage answer of another shape fails the listing rather than ending it early: a prefix
@@ -434,3 +436,93 @@ def _names_under(stack: Stack, user_id: uuid.UUID) -> list[str]:
             (BUCKET, f"{user_id}/%"),
         ).fetchall()
     return [name for (name,) in rows]
+
+
+# --- attempt times and the whole-bucket listing (sweep-orphans) -----------------------------
+
+
+def test_attempt_time_is_the_inverse_of_storage_path() -> None:
+    for claimed_at in (CLAIMED_AT, CLAIMED_AT.astimezone(IST), CLAIMED_AT.replace(microsecond=0)):
+        path = storage_path(uuid.uuid4(), uuid.uuid4(), claimed_at)
+        assert store_module.is_storage_path(path)
+        assert store_module.attempt_time(path) == claimed_at
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "",
+        "notes.txt",
+        f"{uuid.uuid4()}/{uuid.uuid4()}",
+        f"{uuid.uuid4()}/{uuid.uuid4()}/20261214T093015123456",
+        f"{uuid.uuid4()}/{uuid.uuid4()}/20261214T093015123456Z/extra",
+        f"x{uuid.uuid4()}/{uuid.uuid4()}/20261214T093015123456Z",
+    ],
+)
+def test_attempt_time_is_none_for_any_other_shape(name: str) -> None:
+    assert not store_module.is_storage_path(name)
+    assert store_module.attempt_time(name) is None
+
+
+def test_attempt_time_is_none_for_a_path_shape_that_is_no_real_time() -> None:
+    """The shape allows month 13; such a name is still the path shape, but has no time."""
+    name = f"{uuid.uuid4()}/{uuid.uuid4()}/20261399T250000000000Z"
+    assert store_module.is_storage_path(name)
+    assert store_module.attempt_time(name) is None
+
+
+@pytest.mark.db
+def test_list_all_lists_every_object_of_any_shape_with_its_creation_time(
+    store: InvoiceStore, new_path: NewPath, stack: Stack
+) -> None:
+    path = new_path()
+    store.put(path, _sealed(10))
+    stray = f"stray-{uuid.uuid4()}/notes"
+    put_blob(stack, stray)
+    try:
+        listed = {item.name: item for item in store.list_all()}
+    finally:
+        delete_blob(stack, stray)
+
+    for name in (path, stray):
+        created_at = listed[name].created_at
+        assert created_at is not None
+        assert abs(datetime.now(UTC) - created_at) < timedelta(minutes=5)
+
+
+@pytest.mark.db
+def test_list_all_pages_through_the_bucket(
+    store: InvoiceStore, stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(store_module, "PREFIX_PAGE_SIZE", 2)
+    user_id = uuid.uuid4()
+    _put_attempts(store, user_id, invoices=3, attempts=1)
+    try:
+        names = {item.name for item in store.list_all()}
+        assert set(_names_under(stack, user_id)) <= names
+    finally:
+        store.delete_user_prefix(user_id)
+
+
+@pytest.mark.db
+def test_delete_paths_deletes_in_batches_and_is_idempotent(
+    store: InvoiceStore, stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(store_module, "PREFIX_PAGE_SIZE", 2)
+    user_id = uuid.uuid4()
+    _put_attempts(store, user_id, invoices=3, attempts=1)
+    paths = _names_under(stack, user_id)
+
+    assert store.delete_paths(paths) == 3
+
+    assert _names_under(stack, user_id) == []
+    assert store.delete_paths(paths) == 0  # already gone: not an error, not counted
+    assert store.delete_paths([]) == 0
+
+
+def test_delete_paths_refuses_a_name_of_another_shape_before_deleting() -> None:
+    """Nothing is sent: the client points nowhere, so any request would fail differently."""
+    with httpx.Client(timeout=2) as http:
+        invoice_store = InvoiceStore(UNREACHABLE_URL, SecretStr(FAKE_KEY), http)
+        with pytest.raises(ValueError, match="storage_path"):
+            invoice_store.delete_paths([storage_path(uuid.uuid4(), uuid.uuid4(), CLAIMED_AT), "x"])

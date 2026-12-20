@@ -14,7 +14,9 @@ Behaviour of the Storage API this module relies on, checked against the local st
 - ``file_size_limit`` refuses any object larger than the limit (``EntityTooLarge``).
 - ``POST /object/list-v2/{bucket}`` with ``{"prefix", "limit", "with_delimiter": false,
   "cursor"}`` lists every object under the prefix at every depth (no folder entries) as
-  ``{"objects": [{"name", ...}], "hasNext", "nextCursor"}``; the cursor is opaque.
+  ``{"objects": [{"name", "created_at", ...}], "hasNext", "nextCursor"}``; the cursor is
+  opaque, and ``created_at`` is an ISO 8601 UTC time such as ``2026-12-20T09:21:55.726Z``. The
+  empty prefix lists the whole bucket.
 - ``DELETE /object/{bucket}`` with ``{"prefixes": [names]}`` deletes those objects and answers
   the list of the ones it deleted (a name already gone is left out, not an error; an empty list
   of names is refused).
@@ -31,11 +33,12 @@ import re
 import uuid
 from collections.abc import Generator, Iterable, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import batched
 
 import httpx
-from pydantic import BaseModel, SecretStr, TypeAdapter, ValidationError
+from pydantic import AwareDatetime, BaseModel, SecretStr, TypeAdapter, ValidationError
 
 from app.config import SERVICE_HTTP_TIMEOUT, Settings, body_string, service_role_headers
 from app.crypto.envelope import SEAL_OVERHEAD_BYTES
@@ -48,8 +51,11 @@ __all__ = [
     "NO_SUCH_KEY",
     "PREFIX_PAGE_SIZE",
     "InvoiceStore",
+    "ListedObject",
     "StorageError",
+    "attempt_time",
     "delete_blobs_best_effort",
+    "is_storage_path",
     "open_invoice_store",
     "storage_path",
 ]
@@ -92,9 +98,37 @@ def storage_path(user_id: uuid.UUID, invoice_id: uuid.UUID, claimed_at: datetime
     return f"{user_id}/{invoice_id}/{attempt}"
 
 
-# The fields of a list-v2 page the prefix delete reads (the wire names; other fields ignored).
+def is_storage_path(name: str) -> bool:
+    """Whether ``name`` has the shape ``storage_path`` builds (``{uuid}/{uuid}/{attempt}``)."""
+    return _STORAGE_PATH.fullmatch(name) is not None
+
+
+def attempt_time(name: str) -> datetime | None:
+    """The claim token in a ``storage_path`` name, as a UTC time: the inverse of its attempt
+    segment. None for a name of any other shape, and for one whose attempt segment is no real
+    time (the shape allows month 13, say)."""
+    if not is_storage_path(name):
+        return None
+    attempt = name.rsplit("/", 1)[1]
+    try:
+        return datetime.strptime(attempt, _ATTEMPT_FORMAT).replace(tzinfo=UTC)
+    except ValueError:
+        return None
+
+
+@dataclass(frozen=True)
+class ListedObject:
+    """One object of a listing: its name, and when Storage created it (None if not given)."""
+
+    name: str
+    created_at: datetime | None
+
+
+# The fields of a list-v2 page the listings read (the wire names; other fields ignored).
 class _Listed(BaseModel):
     name: str
+    # Aware, or the page is refused: a time with no zone cannot be compared with the clock's.
+    created_at: AwareDatetime | None = None
 
 
 class _ListPage(BaseModel):
@@ -178,13 +212,25 @@ class InvoiceStore:
         The whole prefix is listed first (page by page), then deleted in batches, so deleting
         never shifts a page still to be read. A listed name outside the prefix is refused
         (``ValueError``) before anything is deleted."""
-        names = _names_under_prefix(self._list_prefix(f"{user_id}/"), user_id)
-        batches = batched(names, PREFIX_PAGE_SIZE, strict=False)  # the last one may be shorter
-        return sum(self._delete_batch(batch) for batch in batches)
+        names = [listed.name for listed in self._list_prefix(f"{user_id}/")]
+        return self._delete_in_batches(_names_under_prefix(names, user_id))
 
-    def _list_prefix(self, prefix: str) -> list[str]:
-        """The name of every object under ``prefix``, following the list's cursor."""
-        names: list[str] = []
+    def list_all(self) -> list[ListedObject]:
+        """Every object in the bucket, at every depth, whatever the shape of its name."""
+        return self._list_prefix("")
+
+    def delete_paths(self, paths: Sequence[str]) -> int:
+        """Deletes the objects at these ``storage_path`` names, ``PREFIX_PAGE_SIZE`` per call,
+        and answers how many Storage deleted (a name already gone is neither counted nor an
+        error). A name of any other shape is refused (``ValueError``) before anything is
+        deleted; a Storage failure raises ``StorageError``."""
+        if not all(is_storage_path(path) for path in paths):
+            raise ValueError("an object path must be built by storage_path()")
+        return self._delete_in_batches(paths)
+
+    def _list_prefix(self, prefix: str) -> list[ListedObject]:
+        """Every object under ``prefix``, following the list's cursor."""
+        objects: list[ListedObject] = []
         body: dict[str, object] = {
             "prefix": prefix,
             "limit": PREFIX_PAGE_SIZE,
@@ -193,12 +239,18 @@ class InvoiceStore:
         while True:
             response = self._request("list", "POST", self._list_url, json=body)
             page = _parsed(_LIST_PAGE, response, "list")
-            names.extend(listed.name for listed in page.objects)
+            objects.extend(ListedObject(listed.name, listed.created_at) for listed in page.objects)
             if not page.hasNext:
-                return names
+                return objects
             if not page.nextCursor:  # more to list, but no way to ask for it
                 raise StorageError("list", response.status_code, _BAD_BODY)
             body["cursor"] = page.nextCursor
+
+    def _delete_in_batches(self, names: Sequence[str]) -> int:
+        """Deletes these objects, ``PREFIX_PAGE_SIZE`` per call (no call for no names), and
+        answers how many Storage deleted."""
+        batches = batched(names, PREFIX_PAGE_SIZE, strict=False)  # the last one may be shorter
+        return sum(self._delete_batch(batch) for batch in batches)
 
     def _delete_batch(self, names: Sequence[str]) -> int:
         """Deletes these objects in one call; answers how many Storage deleted."""
@@ -215,7 +267,7 @@ class InvoiceStore:
         headers: dict[str, str] | None = None,
         missing_ok: bool = False,
     ) -> httpx.Response:
-        if not _STORAGE_PATH.fullmatch(path):
+        if not is_storage_path(path):
             raise ValueError("an object path must be built by storage_path()")
         return self._request(
             operation,

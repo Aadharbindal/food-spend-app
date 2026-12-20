@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from tests.db_harness import Stack, TestUser, admin_rows
+from tests.upload_support import put_blob, stored_blobs
 
 from app.storage import storage_path
 
@@ -204,10 +205,22 @@ def upload_rows(stack: Stack, user: TestUser) -> object:
     )
 
 
+def seed_orphan_blob(stack: Stack, user: TestUser, now: datetime) -> list[str]:
+    """A blob no row names, from an upload attempt a day ago: `sweep-orphans` deletes it."""
+    put_blob(stack, storage_path(user.id, uuid.uuid4(), now - timedelta(days=1)))
+    return []
+
+
+def user_blobs(stack: Stack, user: TestUser) -> object:
+    """The names of the objects under the user's prefix."""
+    return sorted(stored_blobs(stack, user))
+
+
 CLI_COMMANDS: list[CommandCase] = [
     CommandCase("reset-stuck", seed_stuck_upload, upload_rows),
     CommandCase("purge-failed", no_arguments(old_failed_upload), upload_rows),
     CommandCase("purge-security-events", no_arguments(old_security_event), security_events_of),
     CommandCase("purge-consent-audit", no_arguments(old_consent_audit_row), consent_audit_of),
     CommandCase("purge-pdfs", no_arguments(expired_pdf), pdf_rows),
+    CommandCase("sweep-orphans", seed_orphan_blob, user_blobs),
 ]

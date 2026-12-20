@@ -39,6 +39,7 @@ from app.db.profiles import lock_live_profile
 from app.db.retention import PdfKept, purge_pdf
 from app.jobs.purge_pdfs import PURGE_PDFS
 from app.jobs.runner import Outcome, open_job_context, run_job
+from app.jobs.sweep_orphans import SWEEP_ORPHANS
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures("parsed_upload")]
 
@@ -270,7 +271,7 @@ def test_storage_failure_keeps_the_row_deleted_and_the_sweep_takes_the_blob(
     """Review Focus 1: the row is purged and committed, then the blob delete fails (Storage is
     unreachable; the job calls Storage only to delete). The row stays purged, `storage_path`
     stays null, the item counts `purged_blob_left` and the run exits 1. The blob is left for
-    `sweep-orphans`. The run is audited: its row change committed."""
+    `sweep-orphans`, which then deletes it. The run is audited: its row change committed."""
     frozen_now(clock)
     user = uploader()
     invoice_id, path = expired_upload(stack, api_client, user)
@@ -287,8 +288,19 @@ def test_storage_failure_keeps_the_row_deleted_and_the_sweep_takes_the_blob(
     assert (stored, deleted_at) == (None, clock())
     [details] = job_run_details(stack, context.run_id)
     assert details["counts"]["purged_blob_left"] >= 1
-    # TODO(Task 6): run `sweep-orphans` with the real store here and assert the blob is gone.
     assert path in stored_blobs(stack, user)
+
+    # The blob's attempt is the upload's claim (the frozen now): the sweep takes it once it is
+    # older than an upload still in flight could be.
+    clock.advance(timedelta(seconds=jobs_settings.stale_processing_seconds + 1))
+    with open_job_context(
+        jobs_settings, clock, SWEEP_ORPHANS, dry_run=False, batch_size=500
+    ) as sweep:
+        swept = run_job(sweep, SWEEP_ORPHANS)
+
+    assert (swept.outcome, swept.exit_code) == (Outcome.OK, 0)
+    assert path not in stored_blobs(stack, user)
+    assert pdf_state(stack, invoice_id) == (None, deleted_at)
 
 
 def test_purge_pdfs_skips_a_tombstoned_profile(
