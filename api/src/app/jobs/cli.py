@@ -125,50 +125,40 @@ def _jobs() -> None:
     # A callback keeps the subcommands named even while there is only one.
 
 
-@app.command("reset-stuck")
-def reset_stuck_command(
-    env_file: EnvFileOption = DEFAULT_ENV_FILE,
-    dry_run: DryRunOption = False,
-    batch_size: BatchSizeOption = DEFAULT_BATCH_SIZE,
-) -> None:
-    """Fail upload rows left processing past the stale window (STALE_PROCESSING_SECONDS).
+def _register(job: Job, help_text: str) -> None:
+    """Adds ``job`` as the subcommand ``job.command``, taking the common options."""
 
-    One UPDATE, so --batch-size does not apply."""
-    _run(RESET_STUCK, CliOptions(env_file, dry_run, batch_size))
+    def command(
+        env_file: EnvFileOption = DEFAULT_ENV_FILE,
+        dry_run: DryRunOption = False,
+        batch_size: BatchSizeOption = DEFAULT_BATCH_SIZE,
+    ) -> None:
+        _run(job, CliOptions(env_file, dry_run, batch_size))
 
-
-@app.command("purge-failed")
-def purge_failed_command(
-    env_file: EnvFileOption = DEFAULT_ENV_FILE,
-    dry_run: DryRunOption = False,
-    batch_size: BatchSizeOption = DEFAULT_BATCH_SIZE,
-) -> None:
-    """Delete failed upload rows uploaded more than 90 days ago, in batches."""
-    _run(PURGE_FAILED, CliOptions(env_file, dry_run, batch_size))
+    app.command(job.command, help=help_text)(command)
 
 
-@app.command("purge-security-events")
-def purge_security_events_command(
-    env_file: EnvFileOption = DEFAULT_ENV_FILE,
-    dry_run: DryRunOption = False,
-    batch_size: BatchSizeOption = DEFAULT_BATCH_SIZE,
-) -> None:
-    """Delete security events more than a year old (needs the jobs' login, in fsa_jobs).
-
-    One function call, so --batch-size does not apply."""
-    _run(PURGE_SECURITY_EVENTS, CliOptions(env_file, dry_run, batch_size))
-
-
-@app.command("purge-consent-audit")
-def purge_consent_audit_command(
-    env_file: EnvFileOption = DEFAULT_ENV_FILE,
-    dry_run: DryRunOption = False,
-    batch_size: BatchSizeOption = DEFAULT_BATCH_SIZE,
-) -> None:
-    """Delete consent audit rows 3 years past their last event (needs the jobs' login).
-
-    One function call, so --batch-size does not apply."""
-    _run(PURGE_CONSENT_AUDIT, CliOptions(env_file, dry_run, batch_size))
+# Every subcommand: its job and its --help text. A new job is one entry here.
+_COMMANDS: Final[tuple[tuple[Job, str], ...]] = (
+    (
+        RESET_STUCK,
+        "Fail upload rows left processing past the stale window (STALE_PROCESSING_SECONDS)."
+        "\n\nOne UPDATE, so --batch-size does not apply.",
+    ),
+    (PURGE_FAILED, "Delete failed upload rows uploaded more than 90 days ago, in batches."),
+    (
+        PURGE_SECURITY_EVENTS,
+        "Delete security events more than a year old (needs the jobs' login, in fsa_jobs)."
+        "\n\nOne function call, so --batch-size does not apply.",
+    ),
+    (
+        PURGE_CONSENT_AUDIT,
+        "Delete consent audit rows 3 years past their last event (needs the jobs' login)."
+        "\n\nOne function call, so --batch-size does not apply.",
+    ),
+)
+for _job, _help_text in _COMMANDS:
+    _register(_job, _help_text)
 
 
 def main() -> None:

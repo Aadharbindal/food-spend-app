@@ -23,6 +23,8 @@ from tests.db_harness import Stack, TestUser, admin_rows
 
 # `seed(stack, user, now)` -> the command's extra arguments.
 type Seed = Callable[[Stack, TestUser, datetime], list[str]]
+# `make(stack, user, now)` -> the id of one row of `user` that the command acts on.
+type MakeRow = Callable[[Stack, TestUser, datetime], uuid.UUID]
 # `state(stack, user)` -> what the command could change for the user, for comparison.
 type State = Callable[[Stack, TestUser], object]
 
@@ -59,10 +61,9 @@ def failed_upload(stack: Stack, user: TestUser, uploaded_at: datetime) -> uuid.U
     return invoice_id
 
 
-def seed_old_failed_upload(stack: Stack, user: TestUser, now: datetime) -> list[str]:
+def old_failed_upload(stack: Stack, user: TestUser, now: datetime) -> uuid.UUID:
     """A failed upload row 91 days old: `purge-failed` deletes it."""
-    failed_upload(stack, user, now - timedelta(days=91))
-    return []
+    return failed_upload(stack, user, now - timedelta(days=91))
 
 
 def subject_hash_of(user: TestUser) -> str:
@@ -85,10 +86,9 @@ def security_event(
     return event_id
 
 
-def seed_old_security_event(stack: Stack, user: TestUser, now: datetime) -> list[str]:
+def old_security_event(stack: Stack, user: TestUser, now: datetime) -> uuid.UUID:
     """A security event a year and a day old: `purge-security-events` deletes it."""
-    security_event(stack, now, "1 year 1 day", subject_hash_of(user))
-    return []
+    return security_event(stack, now, "1 year 1 day", subject_hash_of(user))
 
 
 def security_events_of(stack: Stack, user: TestUser) -> object:
@@ -130,11 +130,12 @@ def consent_audit_row(
     return row_id
 
 
-def seed_old_consent_audit_row(stack: Stack, user: TestUser, now: datetime) -> list[str]:
+def old_consent_audit_row(stack: Stack, user: TestUser, now: datetime) -> uuid.UUID:
     """A consent_audit row last touched (withdrawn) 3 years and a day ago:
     `purge-consent-audit` deletes it."""
-    consent_audit_row(stack, now, "5 years", "3 years 1 day", subject_hash=subject_hash_of(user))
-    return []
+    return consent_audit_row(
+        stack, now, "5 years", "3 years 1 day", subject_hash=subject_hash_of(user)
+    )
 
 
 def consent_audit_of(stack: Stack, user: TestUser) -> object:
@@ -144,6 +145,16 @@ def consent_audit_of(stack: Stack, user: TestUser) -> object:
         "select id from public.consent_audit where subject_hash = %s order by id",
         (subject_hash_of(user),),
     )
+
+
+def no_arguments(make_row: MakeRow) -> Seed:
+    """A seed that makes one row with `make_row` and passes the command no extra arguments."""
+
+    def seed(stack: Stack, user: TestUser, now: datetime) -> list[str]:
+        make_row(stack, user, now)
+        return []
+
+    return seed
 
 
 def upload_rows(stack: Stack, user: TestUser) -> object:
@@ -158,7 +169,7 @@ def upload_rows(stack: Stack, user: TestUser) -> object:
 
 CLI_COMMANDS: list[CommandCase] = [
     CommandCase("reset-stuck", seed_stuck_upload, upload_rows),
-    CommandCase("purge-failed", seed_old_failed_upload, upload_rows),
-    CommandCase("purge-security-events", seed_old_security_event, security_events_of),
-    CommandCase("purge-consent-audit", seed_old_consent_audit_row, consent_audit_of),
+    CommandCase("purge-failed", no_arguments(old_failed_upload), upload_rows),
+    CommandCase("purge-security-events", no_arguments(old_security_event), security_events_of),
+    CommandCase("purge-consent-audit", no_arguments(old_consent_audit_row), consent_audit_of),
 ]

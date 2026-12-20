@@ -23,7 +23,15 @@ import pytest
 from pydantic import SecretStr
 from tests.db_harness import Stack, TestUser, admin_rows
 from tests.fake_clock import FakeClock, frozen_now
-from tests.jobs.commands import consent_audit_row, failed_upload, security_event
+from tests.jobs.commands import (
+    MakeRow,
+    consent_audit_row,
+    failed_upload,
+    old_consent_audit_row,
+    old_failed_upload,
+    old_security_event,
+    security_event,
+)
 from tests.jobs.support import RunCli, job_run_count, job_run_details
 from tests.upload_support import Uploader
 
@@ -38,21 +46,52 @@ PURGE_FAILED = "purge-failed"
 PURGE_EVENTS = "purge-security-events"
 PURGE_CONSENT = "purge-consent-audit"
 
-# `security_event(stack, now, age)` -> the new event's id; removed after the test.
+# `make_event(now, age)` -> the new event's id; removed after the test.
 type MakeEvent = Callable[[datetime, str], uuid.UUID]
+# `seed_old_row(command)` -> the table and id of a row of a new user that `command` purges.
+type SeedOldRow = Callable[[str], tuple[str, uuid.UUID]]
+
+# Each purge command's table, and the row it purges (the seeds of `tests/jobs/commands.py`).
+OLD_ROWS: dict[str, tuple[str, MakeRow]] = {
+    PURGE_FAILED: ("invoices", old_failed_upload),
+    PURGE_EVENTS: ("security_events", old_security_event),
+    PURGE_CONSENT: ("consent_audit", old_consent_audit_row),
+}
 
 
 @pytest.fixture
-def make_event(stack: Stack) -> Iterator[MakeEvent]:
-    """Seeds security events (no subject) and deletes the ones a test left behind."""
+def events_to_delete(stack: Stack) -> Iterator[list[uuid.UUID]]:
+    """Ids of the security events a test seeds; those it left behind are deleted after it."""
     made: list[uuid.UUID] = []
+    yield made
+    admin_rows(stack, "delete from public.security_events where id = any(%s) returning id", (made,))
+
+
+@pytest.fixture
+def make_event(stack: Stack, events_to_delete: list[uuid.UUID]) -> MakeEvent:
+    """Seeds security events (no subject)."""
 
     def make(now: datetime, age: str) -> uuid.UUID:
-        made.append(security_event(stack, now, age))
-        return made[-1]
+        events_to_delete.append(security_event(stack, now, age))
+        return events_to_delete[-1]
 
-    yield make
-    admin_rows(stack, "delete from public.security_events where id = any(%s) returning id", (made,))
+    return make
+
+
+@pytest.fixture
+def seed_old_row(
+    stack: Stack, uploader: Uploader, clock: FakeClock, events_to_delete: list[uuid.UUID]
+) -> SeedOldRow:
+    """Seeds, for a new user, the row a purge command deletes (the clock is frozen)."""
+
+    def seed(command: str) -> tuple[str, uuid.UUID]:
+        table, make_row = OLD_ROWS[command]
+        row_id = make_row(stack, uploader(), frozen_now(clock))
+        if table == "security_events":
+            events_to_delete.append(row_id)
+        return table, row_id
+
+    return seed
 
 
 def upload_row(stack: Stack, user: TestUser, status: str, uploaded_at: datetime) -> uuid.UUID:
@@ -221,27 +260,11 @@ def test_purge_consent_audit_is_idempotent(stack: Stack, clock: FakeClock, run_c
     assert remaining(stack, "consent_audit", [old]) == set()
 
 
-def seed_old_row(
-    command: str, stack: Stack, uploader: Uploader, make_event: MakeEvent, now: datetime
-) -> tuple[str, uuid.UUID]:
-    """A row `command` purges: its table and id."""
-    if command == PURGE_FAILED:
-        return "invoices", failed_upload(stack, uploader(), now - timedelta(days=91))
-    if command == PURGE_EVENTS:
-        return "security_events", make_event(now, "1 year 1 day")
-    return "consent_audit", consent_audit_row(stack, now, "3 years 1 day")
-
-
 @pytest.mark.parametrize("command", [PURGE_FAILED, PURGE_EVENTS, PURGE_CONSENT])
 def test_purges_dry_run_change_nothing(
-    stack: Stack,
-    uploader: Uploader,
-    clock: FakeClock,
-    run_cli: RunCli,
-    make_event: MakeEvent,
-    command: str,
+    stack: Stack, run_cli: RunCli, seed_old_row: SeedOldRow, command: str
 ) -> None:
-    table, old = seed_old_row(command, stack, uploader, make_event, frozen_now(clock))
+    table, old = seed_old_row(command)
     before = job_run_count(stack)
 
     result = run_cli(command, "--dry-run")
@@ -255,16 +278,11 @@ def test_purges_dry_run_change_nothing(
 
 @pytest.mark.parametrize("command", [PURGE_EVENTS, PURGE_CONSENT])
 def test_purge_function_dry_run_counts_what_a_run_purges(
-    stack: Stack,
-    uploader: Uploader,
-    clock: FakeClock,
-    run_cli: RunCli,
-    make_event: MakeEvent,
-    command: str,
+    stack: Stack, run_cli: RunCli, seed_old_row: SeedOldRow, command: str
 ) -> None:
     """A dry run calls the purge function and rolls it back, so its count is the function's
     own: the same rows, counted by the same predicate as the run that follows."""
-    table, old = seed_old_row(command, stack, uploader, make_event, frozen_now(clock))
+    table, old = seed_old_row(command)
 
     dry = run_cli(command, "--dry-run")
     assert remaining(stack, table, [old]) == {old}
@@ -283,10 +301,9 @@ def test_purge_function_dry_run_counts_what_a_run_purges(
 @pytest.mark.parametrize("dry_run", [False, True], ids=["run", "dry-run"])
 def test_purge_with_the_api_login_exits_2_and_deletes_nothing(
     stack: Stack,
-    uploader: Uploader,
     jobs_settings: Settings,
     clock: FakeClock,
-    make_event: MakeEvent,
+    seed_old_row: SeedOldRow,
     log_output: io.StringIO,
     job: Job,
     dry_run: bool,
@@ -298,7 +315,7 @@ def test_purge_with_the_api_login_exits_2_and_deletes_nothing(
 
     `purge-failed` is deliberately allowed under the API's role (F2): fsa_api may already
     delete invoice rows, so a missing grant cannot stop it."""
-    table, old = seed_old_row(job.command, stack, uploader, make_event, frozen_now(clock))
+    table, old = seed_old_row(job.command)
     api_settings = jobs_settings.model_copy(
         update={"database_url": SecretStr(stack.api_database_url)}
     )
