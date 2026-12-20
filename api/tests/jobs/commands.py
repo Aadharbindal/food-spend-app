@@ -218,6 +218,26 @@ def user_blobs(stack: Stack, user: TestUser) -> object:
     return sorted(stored_blobs(stack, user))
 
 
+def seed_unfinished_deletion(stack: Stack, user: TestUser, now: datetime) -> list[str]:
+    """The user's deletion was tombstoned an hour and a second ago and never finished:
+    `finish-deletions` finishes it."""
+    admin_rows(
+        stack,
+        "update public.profiles set tombstoned_at = %s where id = %s returning id",
+        (now - timedelta(hours=1, seconds=1), user.id),
+    )
+    return []
+
+
+def account_rows(stack: Stack, user: TestUser) -> object:
+    """Whether the user's Auth user is there, and their profile's tombstone time."""
+    users = admin_rows(stack, "select id from auth.users where id = %s", (user.id,))
+    profiles = admin_rows(
+        stack, "select tombstoned_at from public.profiles where id = %s", (user.id,)
+    )
+    return users, profiles
+
+
 CLI_COMMANDS: list[CommandCase] = [
     CommandCase("reset-stuck", seed_stuck_upload, upload_rows),
     CommandCase("purge-failed", no_arguments(old_failed_upload), upload_rows),
@@ -225,4 +245,5 @@ CLI_COMMANDS: list[CommandCase] = [
     CommandCase("purge-consent-audit", no_arguments(old_consent_audit_row), consent_audit_of),
     CommandCase("purge-pdfs", no_arguments(expired_pdf), pdf_rows),
     CommandCase("sweep-orphans", seed_orphan_blob, user_blobs),
+    CommandCase("finish-deletions", seed_unfinished_deletion, account_rows),
 ]

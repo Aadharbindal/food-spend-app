@@ -41,7 +41,6 @@ from app.jobs import sweep_orphans
 from app.jobs.runner import Outcome, run_job
 from app.jobs.sweep_orphans import SWEEP_ORPHANS
 from app.storage import ListedObject, StorageError, attempt_time, storage_path
-from app.storage import store as storage_store
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures("parsed_upload")]
 
@@ -375,9 +374,8 @@ def test_each_storage_delete_call_is_counted_on_its_own(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A batch larger than one Storage delete call (here a page of 1 name) is sent in calls of
-    at most `PREFIX_PAGE_SIZE` names: one refused call counts only its own name `failed`, and
-    the others still count `deleted`."""
-    monkeypatch.setattr(storage_store, "PREFIX_PAGE_SIZE", 1)
+    at most the store's `page_size` names: one refused call counts only its own name `failed`,
+    and the others still count `deleted`."""
     user = uploader()
     now = frozen_now(clock)
     refused, *others = [orphan(stack, user, now - timedelta(days=1)) for _ in range(3)]
@@ -385,6 +383,7 @@ def test_each_storage_delete_call_is_counted_on_its_own(
 
     with job_context(SWEEP_ORPHANS, batch_size=500) as context:
         store = context.require_store()
+        monkeypatch.setattr(store, "page_size", 1)
         working_delete_paths = store.delete_paths
 
         def delete_refusing_one(paths: Sequence[str]) -> int:

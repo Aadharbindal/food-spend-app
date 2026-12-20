@@ -27,6 +27,7 @@ from pydantic import ValidationError
 
 from app.config import Settings
 from app.config.logging import configure_logging
+from app.jobs.deletions import FINISH_DELETIONS
 from app.jobs.purge_pdfs import PURGE_PDFS
 from app.jobs.purges import PURGE_CONSENT_AUDIT, PURGE_FAILED, PURGE_SECURITY_EVENTS
 from app.jobs.reset_stuck import RESET_STUCK
@@ -167,6 +168,11 @@ _COMMANDS: Final[tuple[tuple[Job, str], ...]] = (
         "Delete invoice blobs no invoice row names once they are older than "
         "STALE_PROCESSING_SECONDS (an upload in flight is younger), in batches. A name of "
         "another shape is reported, never deleted.",
+    ),
+    (
+        FINISH_DELETIONS,
+        "Finish account deletions tombstoned over an hour ago and still unfinished, in "
+        "batches, and record each in the deletion ledger.",
     ),
 )
 for _job, _help_text in _COMMANDS:

@@ -1,19 +1,22 @@
-"""Blob storage for invoice PDFs: the private ``invoices`` Supabase Storage bucket.
+"""Blob storage: private Supabase Storage buckets, through the Storage HTTP API.
 
-- ``store``: ``InvoiceStore`` (put, get, delete of sealed PDFs over the Storage HTTP API),
+- ``bucket``: ``BucketClient``, the request, put, list and batch-delete plumbing every bucket's
+  client shares, ``StorageError`` and ``ListedObject``.
+- ``store``: ``InvoiceStore`` (put, get, delete of sealed PDFs in ``invoices``),
   ``storage_path`` and its inverse ``attempt_time``, ``is_storage_path``, the whole-bucket
-  listing (``list_all``, ``ListedObject``), ``delete_blobs_best_effort`` (cleanup after a
-  commit) and the bucket's size limits.
+  listing (``list_all``), ``delete_blobs_best_effort`` (cleanup after a commit) and the bucket's
+  size limits.
+- ``ledger``: ``DeletionLedger`` (``deletion-ledger``), one entry per deleted account, kept
+  outside the database so a restore cannot forget a deletion.
 """
 
+from app.storage.bucket import NO_SUCH_KEY, ListedObject, StorageError
+from app.storage.ledger import LEDGER_BUCKET, DeletionLedger, LedgerEntry, open_deletion_ledger
 from app.storage.store import (
     BUCKET,
     MAX_OBJECT_BYTES,
     MAX_PDF_BYTES,
-    NO_SUCH_KEY,
     InvoiceStore,
-    ListedObject,
-    StorageError,
     attempt_time,
     delete_blobs_best_effort,
     is_storage_path,
@@ -23,15 +26,19 @@ from app.storage.store import (
 
 __all__ = [
     "BUCKET",
+    "LEDGER_BUCKET",
     "MAX_OBJECT_BYTES",
     "MAX_PDF_BYTES",
     "NO_SUCH_KEY",
+    "DeletionLedger",
     "InvoiceStore",
+    "LedgerEntry",
     "ListedObject",
     "StorageError",
     "attempt_time",
     "delete_blobs_best_effort",
     "is_storage_path",
+    "open_deletion_ledger",
     "open_invoice_store",
     "storage_path",
 ]

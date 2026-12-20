@@ -35,6 +35,7 @@ from app.storage import (
     delete_blobs_best_effort,
     storage_path,
 )
+from app.storage import bucket as bucket_module
 from app.storage import store as store_module
 
 # A made-up key, random per run, so a leak into a message or repr is unmistakable.
@@ -366,7 +367,7 @@ def test_delete_user_prefix_pages_through_the_listing(
     store: InvoiceStore, stack: Stack, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """More objects than one page holds: every page is listed and deleted in batches."""
-    monkeypatch.setattr(store_module, "PREFIX_PAGE_SIZE", 2)
+    monkeypatch.setattr(store, "page_size", 2)
     user_id = uuid.uuid4()
     _put_attempts(store, user_id, invoices=5, attempts=1)
 
@@ -424,7 +425,7 @@ def test_a_list_page_of_another_shape_is_a_storage_error(body: object) -> None:
     delete must never report success with objects left."""
     response = httpx.Response(200, json=body)
     with pytest.raises(StorageError) as caught:
-        store_module._parsed(store_module._LIST_PAGE, response, "list")  # pyright: ignore[reportPrivateUsage]
+        bucket_module.parsed_body(bucket_module._LIST_PAGE, response, "list")  # pyright: ignore[reportPrivateUsage]
     assert (caught.value.status_code, caught.value.code) == (200, "BadBody")
 
 
@@ -494,7 +495,7 @@ def test_list_all_lists_every_object_of_any_shape_with_its_creation_time(
 def test_list_all_pages_through_the_bucket(
     store: InvoiceStore, stack: Stack, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(store_module, "PREFIX_PAGE_SIZE", 2)
+    monkeypatch.setattr(store, "page_size", 2)
     user_id = uuid.uuid4()
     _put_attempts(store, user_id, invoices=3, attempts=1)
     try:
@@ -508,7 +509,7 @@ def test_list_all_pages_through_the_bucket(
 def test_delete_paths_deletes_in_batches_and_is_idempotent(
     store: InvoiceStore, stack: Stack, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(store_module, "PREFIX_PAGE_SIZE", 2)
+    monkeypatch.setattr(store, "page_size", 2)
     user_id = uuid.uuid4()
     _put_attempts(store, user_id, invoices=3, attempts=1)
     paths = _names_under(stack, user_id)

@@ -251,18 +251,28 @@ def test_a_run_that_changed_nothing_writes_no_job_run_event(
 def test_services_a_job_did_not_ask_for_are_not_opened(job_context: OpenJobContext) -> None:
     job = trivial_job(count(CHANGED))
     with job_context(job) as context:
-        assert (context.store, context.auth_admin) == (None, None)
-        with pytest.raises(RuntimeError):
+        assert (context.store, context.auth_admin, context.ledger) == (None, None, None)
+        with pytest.raises(RuntimeError, match="uses_store"):
             context.require_store()
-        with pytest.raises(RuntimeError):
+        with pytest.raises(RuntimeError, match="uses_auth_admin"):
             context.require_auth_admin()
+        with pytest.raises(RuntimeError, match="uses_ledger"):
+            context.require_ledger()
 
 
 def test_services_a_job_asks_for_are_opened(job_context: OpenJobContext) -> None:
-    job = Job(COMMAND, count(CHANGED), changes=frozenset(), uses_store=True, uses_auth_admin=True)
+    job = Job(
+        COMMAND,
+        count(CHANGED),
+        changes=frozenset(),
+        uses_store=True,
+        uses_auth_admin=True,
+        uses_ledger=True,
+    )
     with job_context(job) as context:
         assert context.require_store() is context.store
         assert context.require_auth_admin() is context.auth_admin
+        assert context.require_ledger() is context.ledger
 
 
 @pytest.mark.parametrize(

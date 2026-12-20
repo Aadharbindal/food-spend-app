@@ -10,6 +10,10 @@ across the Storage or Auth calls), each followed by the fault hook:
    security event, so a retry never writes a second one (the event moved here from spec step 2;
    7.3 is a builder call). A missing profile whose insert fails its foreign key (23503) means
    another request already finished step 5: the deletion is complete and nothing else runs.
+   Once the tombstone has committed (by this call or an earlier one), the step writes the
+   account's deletion-ledger entry with the stored tombstone time (M2c-2 spec 6.13): the record
+   a database restore cannot rewind. An upsert, so a retry writes it again; if the put fails,
+   the step raises and nothing after it runs.
 2. ``audit``: mark this account's ``consent_audit`` rows ``account_deleted_at`` (only rows not
    marked yet, so a retry updates none). Needs the email, so it runs before step 5.
 3. ``shred``: delete the ``user_keys`` row. Committed before Storage and Auth are touched, so a
@@ -32,37 +36,44 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Final, LiteralString
 
 from psycopg import errors, sql
 
 from app.config import Settings
 from app.db.consent_audit import OWN_CONSENT_AUDIT, own_consent_audit_params
-from app.db.pool import Pool, read_committed_transaction
+from app.db.pool import Conn, Pool, read_committed_transaction
 from app.db.profiles import lock_profile
 from app.db.security_events import record_security_event
 from app.identity import AuthAdminClient, subject_hash
-from app.storage import InvoiceStore
+from app.storage import DeletionLedger, InvoiceStore
 
 __all__ = [
     "ACCOUNT_DELETED_EVENT",
     "DELETION_STEPS",
+    "UNFINISHED_AFTER",
     "DeletionServices",
     "delete_account",
+    "unfinished_deletions",
 ]
 
 ACCOUNT_DELETED_EVENT = "account_deleted"
 # The steps in the order they run; ``delete_account`` calls its fault hook after each.
 DELETION_STEPS: Final = ("tombstone", "audit", "shred", "storage", "auth_user")
+# A deletion tombstoned longer ago than this is unfinished: no request is still running it, so
+# ``fsa-jobs finish-deletions`` finishes it (M2c-1 spec 7.3, M2c-2 spec 6.7).
+UNFINISHED_AFTER: Final = timedelta(hours=1)
 
 
 @dataclass(frozen=True)
 class DeletionServices:
-    """What a deletion works with: the API's pool, Storage, the Auth admin API and settings."""
+    """What a deletion works with: the pool, the invoice store, the deletion ledger, the Auth
+    admin API and settings."""
 
     pool: Pool
     store: InvoiceStore
+    ledger: DeletionLedger
     auth_admin: AuthAdminClient
     settings: Settings
 
@@ -79,6 +90,16 @@ _MARK_CONSENT_AUDIT = sql.SQL(
     "update public.consent_audit t set account_deleted_at = %(now)s where {own}"
 ).format(own=OWN_CONSENT_AUDIT)
 _SHRED: LiteralString = "delete from public.user_keys where user_id = %s"
+# Tombstoned more than UNFINISHED_AFTER before %(now)s, after %(after)s by id (keyset pages).
+_UNFINISHED: LiteralString = """
+select id from public.profiles
+where tombstoned_at < %(now)s - %(unfinished_after)s
+  and (%(after)s::uuid is null or id > %(after)s::uuid)
+order by id
+limit %(limit)s
+"""
+# The tombstone time the profile holds: the first deletion's, whichever call set it.
+_TOMBSTONED_AT: LiteralString = "select tombstoned_at from public.profiles where id = %s"
 
 
 def _no_fault(_step: str) -> None:
@@ -97,8 +118,10 @@ def delete_account(
     """Runs the five steps for the account ``user_id`` (whose email in Auth is ``email``, None
     when Auth has none), or what is left of them. ``fault(step)`` runs after each step (tests
     make it raise)."""
-    if not _tombstone(services, user_id, email, now, request_id):
+    tombstoned_at = _tombstone(services, user_id, email, now, request_id)
+    if tombstoned_at is None:
         return  # the Auth user is gone already: everything else went with it
+    services.ledger.record(user_id, tombstoned_at)
     fault("tombstone")
     if email is not None:
         with services.pool.connection() as conn:
@@ -120,17 +143,42 @@ def _tombstone(
     email: str | None,
     now: datetime,
     request_id: str,
-) -> bool:
-    """Step 1. False when the Auth user no longer exists (a missing profile cannot be inserted:
-    another deletion finished step 5), so there is nothing left to delete."""
+) -> datetime | None:
+    """Step 1's transaction. Answers the tombstone time the profile holds once it commits (set
+    now, or by an earlier call: a retry keeps the first time); None when the Auth user no
+    longer exists (a missing profile cannot be inserted: another deletion finished step 5), so
+    there is nothing left to delete."""
     try:
         with services.pool.connection() as conn, read_committed_transaction(conn):
             # Waits for an in-flight claim or ingest of the user, as their writes wait for us.
-            if lock_profile(conn, user_id) == "tombstoned":
-                return True
-            if conn.execute(_TOMBSTONE, {"user_id": user_id, "now": now}).fetchall():
-                subject = None if email is None else subject_hash(services.settings, email)[1]
-                record_security_event(conn, ACCOUNT_DELETED_EVENT, request_id, subject)
+            if lock_profile(conn, user_id) != "tombstoned":
+                _set_tombstone(conn, services.settings, user_id, email, now, request_id)
+            [(tombstoned_at,)] = conn.execute(_TOMBSTONED_AT, (user_id,)).fetchall()
     except errors.ForeignKeyViolation:
-        return False
-    return True
+        return None
+    return tombstoned_at
+
+
+def _set_tombstone(
+    conn: Conn,
+    settings: Settings,
+    user_id: uuid.UUID,
+    email: str | None,
+    now: datetime,
+    request_id: str,
+) -> None:
+    """Sets the tombstone (inserting a tombstoned profile for a user who has none) and, if this
+    statement set it, writes the ``account_deleted`` event in the same transaction."""
+    if conn.execute(_TOMBSTONE, {"user_id": user_id, "now": now}).fetchall():
+        subject = None if email is None else subject_hash(settings, email)[1]
+        record_security_event(conn, ACCOUNT_DELETED_EVENT, request_id, subject)
+
+
+def unfinished_deletions(
+    conn: Conn, now: datetime, limit: int, *, after: uuid.UUID | None = None
+) -> list[uuid.UUID]:
+    """Up to ``limit`` users whose deletion was tombstoned more than ``UNFINISHED_AFTER`` before
+    ``now`` and is not finished (the profile, and so the Auth user, is still there), by id and
+    after ``after``: one page of ``finish-deletions``' candidates."""
+    params = {"now": now, "unfinished_after": UNFINISHED_AFTER, "after": after, "limit": limit}
+    return [user_id for (user_id,) in conn.execute(_UNFINISHED, params).fetchall()]

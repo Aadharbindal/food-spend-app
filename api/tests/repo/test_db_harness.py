@@ -48,12 +48,14 @@ def test_missing_status_key_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class _FlakyAdmin:
-    """An Auth admin whose delete fails for one user; it records every delete it was asked for."""
+    """An Auth admin whose delete fails for one user; it records every delete (of a user, and of
+    a ledger entry) it was asked for."""
 
     def __init__(self, failing: int) -> None:
         self._failing = failing
         self.made: list[uuid.UUID] = []
         self.deleted: list[uuid.UUID] = []
+        self.unledgered: list[uuid.UUID] = []
 
     def create_user(self, *, aud: str | None = None, role: str | None = None) -> TestUser:
         user_id = uuid.uuid4()
@@ -65,6 +67,9 @@ class _FlakyAdmin:
         if user_id == self.made[self._failing]:
             raise RuntimeError("Auth admin unavailable")
 
+    def remove_ledger_entry(self, user_id: uuid.UUID) -> None:
+        self.unledgered.append(user_id)
+
 
 def test_users_made_by_deletes_every_user_even_if_one_delete_fails() -> None:
     admin = _FlakyAdmin(failing=1)
@@ -72,6 +77,7 @@ def test_users_made_by_deletes_every_user_even_if_one_delete_fails() -> None:
         for _ in range(3):
             make()
     assert sorted(admin.deleted) == sorted(admin.made)
+    assert sorted(admin.unledgered) == sorted(admin.made)
 
 
 def _merchant(stack: Stack) -> uuid.UUID:

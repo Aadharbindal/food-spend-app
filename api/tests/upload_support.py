@@ -145,23 +145,31 @@ def _service_role_headers(stack: Stack) -> dict[str, str]:
     return {"apikey": stack.service_role_key, "Authorization": f"Bearer {stack.service_role_key}"}
 
 
-def put_blob(stack: Stack, name: str, data: bytes = b"FSA1 test blob") -> None:
-    """Puts `data` at `name` in the bucket as the service role, straight through the Storage
-    API: any name, even one `storage_path` would never build (which `InvoiceStore` refuses)."""
+def put_blob(
+    stack: Stack,
+    name: str,
+    data: bytes = b"FSA1 test blob",
+    *,
+    bucket: str = BUCKET,
+    content_type: str = "application/pdf",
+) -> None:
+    """Puts `data` at `name` in `bucket` (the invoices bucket by default) as the service role,
+    straight through the Storage API: any name, even one `storage_path` would never build
+    (which `InvoiceStore` refuses), and any body (which the clients would never write)."""
     response = httpx.post(
-        f"{stack.api_url}/storage/v1/object/{BUCKET}/{name}",
+        f"{stack.api_url}/storage/v1/object/{bucket}/{name}",
         content=data,
-        headers={**_service_role_headers(stack), "content-type": "application/pdf"},
+        headers={**_service_role_headers(stack), "content-type": content_type},
         timeout=HTTP_TIMEOUT_SECONDS,
     )
     response.raise_for_status()
 
 
-def delete_blob(stack: Stack, name: str) -> None:
-    """Deletes the object at `name` (any name; one already gone is not an error)."""
+def delete_blob(stack: Stack, name: str, *, bucket: str = BUCKET) -> None:
+    """Deletes the object at `name` in `bucket` (any name; one already gone is not an error)."""
     response = httpx.request(
         "DELETE",
-        f"{stack.api_url}/storage/v1/object/{BUCKET}",
+        f"{stack.api_url}/storage/v1/object/{bucket}",
         json={"prefixes": [name]},
         headers=_service_role_headers(stack),
         timeout=HTTP_TIMEOUT_SECONDS,

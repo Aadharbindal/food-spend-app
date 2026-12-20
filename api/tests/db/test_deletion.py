@@ -30,15 +30,17 @@ from app.db.deletion import (
 )
 from app.db.pool import Pool
 from app.identity import open_auth_admin, subject_hash
-from app.storage import open_invoice_store
+from app.storage import DeletionLedger, open_invoice_store
 
 pytestmark = pytest.mark.db
 
 
 @pytest.fixture
-def services(db_pool: Pool, stack_settings: Settings) -> Iterator[DeletionServices]:
+def services(
+    db_pool: Pool, stack_settings: Settings, ledger: DeletionLedger
+) -> Iterator[DeletionServices]:
     with open_invoice_store(stack_settings) as store, open_auth_admin(stack_settings) as admin:
-        yield DeletionServices(db_pool, store, admin, stack_settings)
+        yield DeletionServices(db_pool, store, ledger, admin, stack_settings)
 
 
 def _delete(

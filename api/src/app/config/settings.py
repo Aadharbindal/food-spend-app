@@ -90,6 +90,10 @@ class Settings(BaseSettings):
     # Uploads that may wait for a parse slot; one more is refused (429) before it claims a row.
     max_waiting_parses: int = Field(default=6, ge=0)
     stale_processing_seconds: int = Field(default=120, ge=1)
+    # How far back a database backup or point-in-time restore can rewind (the provider's value
+    # is documented at M4). Deletion-ledger entries are kept this many days plus 30, so every
+    # account a restore could bring back is deleted again (`fsa-jobs replay-deletions`).
+    backup_window_days: int = Field(default=7, ge=0)
     # Serve /docs, /redoc and /openapi.json. Local development only: anywhere else they would
     # map the whole API for anyone. `fsa-api-openapi` renders the schema either way.
     expose_api_docs: bool = False

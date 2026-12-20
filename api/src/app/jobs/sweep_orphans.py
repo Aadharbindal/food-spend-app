@@ -21,8 +21,8 @@ deleted only when both hold:
 
 A name that is not the ``storage_path`` shape is never deleted, however old: nothing this app
 writes has it, so it is reported, not guessed at. The batch's orphans go to Storage in batch
-deletes (``InvoiceStore.delete_paths``) of at most ``PREFIX_PAGE_SIZE`` names each, one call
-per chunk, so each call's result is counted on its own whatever ``--batch-size`` is.
+deletes (``InvoiceStore.delete_paths``) of at most the store's ``page_size`` names each, one
+call per chunk, so each call's result is counted on its own whatever ``--batch-size`` is.
 
 Counts, one per listed object:
 
@@ -47,7 +47,6 @@ from typing import Final, LiteralString
 from app.config.logging import error_fields
 from app.jobs.runner import FAILED, Job, JobContext
 from app.storage import InvoiceStore, ListedObject, attempt_time, is_storage_path
-from app.storage import store as storage_store
 
 __all__ = [
     "DELETED",
@@ -119,10 +118,10 @@ def _verdict(listed: ListedObject, named: set[str], stale_before: datetime) -> s
 
 
 def _delete(store: InvoiceStore, orphans: Sequence[str], counts: Counter[str]) -> None:
-    """Deletes one batch's orphans, at most ``PREFIX_PAGE_SIZE`` per Storage call, so each call
+    """Deletes one batch's orphans, at most ``store.page_size`` per Storage call, so each call
     is counted on its own: if a call fails, only its names count ``failed`` (the error logged by
     class, never a path), and the sweep goes on with the next call."""
-    for chunk in batched(orphans, storage_store.PREFIX_PAGE_SIZE, strict=False):
+    for chunk in batched(orphans, store.page_size, strict=False):
         try:
             counts[DELETED] += store.delete_paths(chunk)
         except Exception as error:  # counted and logged by class; the next run tries again

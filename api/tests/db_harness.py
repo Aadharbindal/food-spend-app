@@ -38,6 +38,7 @@ from app.api.auth import caller_from_claims
 from app.config import Settings
 from app.db.pool import Conn
 from app.identity import AuthAdminClient, Caller, subject_hash
+from app.storage import DeletionLedger
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # The API's and the jobs' local login roles (created by supabase/seed.sql) are read from their
@@ -256,22 +257,27 @@ def delete_merchants_named_only_by(stack: Stack, user_ids: list[uuid.UUID]) -> N
 
 
 class UserAdmin(Protocol):
-    """What `users_made_by` needs of the Auth admin API (`AuthAdmin`)."""
+    """What `users_made_by` needs of the Auth admin API and the deletion ledger (`AuthAdmin`)."""
 
     def create_user(self, *, aud: str | None = None, role: str | None = None) -> TestUser: ...
 
     def delete_user(self, user_id: uuid.UUID) -> None: ...
 
+    def remove_ledger_entry(self, user_id: uuid.UUID) -> None: ...
+
 
 @contextmanager
 def users_made_by(admin: UserAdmin) -> Iterator[MakeUser]:
-    """`make_user(aud=None, role=None) -> TestUser` for the block; every user is deleted on
-    exit. Each delete is tried even if an earlier one fails, and the failure is raised after
-    all have been tried, so one failed delete never leaks the other users."""
+    """`make_user(aud=None, role=None) -> TestUser` for the block; every user, and the
+    deletion-ledger entry a test's account deletion wrote for them, is deleted on exit (so
+    entries do not pile up in the ledger across the gate). Each delete is tried even if an
+    earlier one fails, and the failure is raised after all have been tried, so one failed delete
+    never leaks the other users."""
     with ExitStack() as cleanup:
 
         def make(*, aud: str | None = None, role: str | None = None) -> TestUser:
             user = admin.create_user(aud=aud, role=role)
+            cleanup.callback(admin.remove_ledger_entry, user.id)
             cleanup.callback(admin.delete_user, user.id)
             return user
 
@@ -390,6 +396,7 @@ class AuthAdmin:
         # Deletes go through the API's own client: one implementation of "404 is already gone".
         self._http = httpx.Client(timeout=HTTP_TIMEOUT_SECONDS)
         self._users = AuthAdminClient(stack.api_url, SecretStr(stack.service_role_key), self._http)
+        self._ledger = DeletionLedger(stack.api_url, SecretStr(stack.service_role_key), self._http)
 
     def create_user(self, *, aud: str | None = None, role: str | None = None) -> TestUser:
         """A confirmed user with a fresh password, signed in. `aud` and `role` override the
@@ -432,6 +439,10 @@ class AuthAdmin:
     def delete_user(self, user_id: uuid.UUID) -> None:
         """Deletes the user; one already gone (a test deleted its account) is fine."""
         self._users.delete_user(user_id)
+
+    def remove_ledger_entry(self, user_id: uuid.UUID) -> None:
+        """Removes the user's deletion-ledger entry, if a test's account deletion wrote one."""
+        self._ledger.remove([user_id])
 
     def close(self) -> None:
         self._admin.close()

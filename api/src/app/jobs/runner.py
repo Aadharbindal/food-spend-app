@@ -55,7 +55,7 @@ from app.config.logging import error_fields, request_id_var, stack_summary
 from app.db.pool import CONNECT_TIMEOUT_SECONDS, Pool, open_pool
 from app.db.security_events import record_security_event
 from app.identity import AuthAdminClient, open_auth_admin
-from app.storage import InvoiceStore, open_invoice_store
+from app.storage import DeletionLedger, InvoiceStore, open_deletion_ledger, open_invoice_store
 
 __all__ = [
     "DEFAULT_BATCH_SIZE",
@@ -107,8 +107,9 @@ _EXIT_CODES: Final = {
 @dataclass
 class JobContext:
     """What a job's work runs with. ``clock`` is the one "now" of the run (``FakeClock`` in
-    tests). ``store`` and ``auth_admin`` are opened only for a job that declares it uses them
-    (``Job.uses_store``, ``Job.uses_auth_admin``); otherwise they are None."""
+    tests). ``store``, ``ledger`` and ``auth_admin`` are opened only for a job that declares it
+    uses them (``Job.uses_store``, ``Job.uses_ledger``, ``Job.uses_auth_admin``); otherwise they
+    are None."""
 
     settings: Settings
     pool: Pool
@@ -117,20 +118,28 @@ class JobContext:
     batch_size: int
     store: InvoiceStore | None = None
     auth_admin: AuthAdminClient | None = None
+    ledger: DeletionLedger | None = None
     run_id: str = field(default_factory=lambda: str(uuid.uuid4()))
 
     def require_store(self) -> InvoiceStore:
         """The invoice store; a ``RuntimeError`` if the job did not declare ``uses_store``."""
-        if self.store is None:
-            raise RuntimeError("this job did not declare uses_store")
-        return self.store
+        return _declared(self.store, "uses_store")
 
     def require_auth_admin(self) -> AuthAdminClient:
         """The Auth admin client; a ``RuntimeError`` if the job did not declare
         ``uses_auth_admin``."""
-        if self.auth_admin is None:
-            raise RuntimeError("this job did not declare uses_auth_admin")
-        return self.auth_admin
+        return _declared(self.auth_admin, "uses_auth_admin")
+
+    def require_ledger(self) -> DeletionLedger:
+        """The deletion ledger; a ``RuntimeError`` if the job did not declare ``uses_ledger``."""
+        return _declared(self.ledger, "uses_ledger")
+
+
+def _declared[T](service: T | None, declaration: str) -> T:
+    """``service``, which the context opened because the job declared ``declaration``."""
+    if service is None:
+        raise RuntimeError(f"this job did not declare {declaration}")
+    return service
 
 
 type Work = Callable[[JobContext, Counter[str]], None]
@@ -149,6 +158,7 @@ class Job:
     failures: frozenset[str] = frozenset({FAILED})
     uses_store: bool = False
     uses_auth_admin: bool = False
+    uses_ledger: bool = False
 
 
 @dataclass(frozen=True)
@@ -199,7 +209,8 @@ def open_job_context(
         auth_admin = (
             services.enter_context(open_auth_admin(settings)) if job.uses_auth_admin else None
         )
-        yield JobContext(settings, pool, clock, dry_run, batch_size, store, auth_admin)
+        ledger = services.enter_context(open_deletion_ledger(settings)) if job.uses_ledger else None
+        yield JobContext(settings, pool, clock, dry_run, batch_size, store, auth_admin, ledger)
 
 
 class DatabaseClock:

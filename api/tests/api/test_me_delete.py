@@ -30,6 +30,7 @@ from tests.api.account_support import (
     auth_email,
     delete_me,
     deleted_events,
+    ledger_time,
     populated_user,
 )
 from tests.api.support import assert_error, consent
@@ -46,7 +47,7 @@ from tests.db_harness import (
     tombstone,
     wait_until_blocked_on_a_lock,
 )
-from tests.fake_clock import FakeClock
+from tests.fake_clock import FakeClock, frozen_now
 from tests.order_support import count_for_user
 from tests.upload_support import Uploader, stall_upload_at, stored_blobs, upload
 
@@ -56,6 +57,7 @@ from app.config import Settings
 from app.db.deletion import ACCOUNT_DELETED_EVENT, DELETION_STEPS
 from app.db.ingest import FAULT_POINTS as INGEST_FAULT_POINTS
 from app.identity import AuthAdminError, subject_hash
+from app.storage import DeletionLedger, StorageError
 
 pytestmark = pytest.mark.db
 
@@ -144,6 +146,65 @@ def test_the_steps_run_in_order(
     assert delete_me(api_client, user).status_code == 204
 
     assert tuple(reached) == DELETION_STEPS
+
+
+# --- the deletion ledger -------------------------------------------------------------------
+
+
+def test_delete_me_writes_a_ledger_entry(
+    stack: Stack,
+    stack_settings: Settings,
+    api_client: TestClient,
+    make_user: MakeUser,
+    ledger: DeletionLedger,
+    clock: FakeClock,
+) -> None:
+    """The record of the deletion that a database restore cannot rewind: named for the user id,
+    holding the tombstone time."""
+    user = make_user()
+    now = frozen_now(clock)
+
+    assert delete_me(api_client, user).status_code == 204
+
+    assert_gone(stack, stack_settings, user)
+    assert ledger_time(ledger, user.id) == now
+
+
+def test_a_ledger_put_failure_answers_500_and_the_retry_writes_it(
+    stack: Stack,
+    stack_settings: Settings,
+    api_app: FastAPI,
+    api_client: TestClient,
+    uploader: Uploader,
+    ledger: DeletionLedger,
+    clock: FakeClock,
+    log_output: io.StringIO,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The put is part of the tombstone step: when it fails, nothing after the tombstone runs
+    and the call answers 500. The retry finds the tombstone set and writes the entry with the
+    stored tombstone time, never its own."""
+    user = uploader()
+    tombstoned_at = frozen_now(clock)
+
+    def ledger_down(_user_id: uuid.UUID, _deleted_at: object) -> None:
+        raise StorageError("put", 503, "SlowDown")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(api_app.state.deletion_ledger, "record", ledger_down)
+        assert_error(delete_me(api_client, user), 500, "internal_error")
+
+    assert tombstoned(stack, user)
+    assert ledger_time(ledger, user.id) is None
+    assert auth_email(stack_settings, user) == user.email  # no later step ran
+    assert "StorageError" in log_output.getvalue()
+
+    clock.advance(timedelta(minutes=1))
+    assert delete_me(api_client, user).status_code == 204
+
+    assert_gone(stack, stack_settings, user)
+    assert ledger_time(ledger, user.id) == tombstoned_at
+    assert deleted_events(stack, stack_settings, user) == 1
 
 
 # --- recent sign-in and resuming -----------------------------------------------------------
