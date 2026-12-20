@@ -41,6 +41,7 @@ from app.config import body_string, service_role_headers
 
 __all__ = [
     "BAD_BODY",
+    "KEY_ALREADY_EXISTS",
     "NO_SUCH_KEY",
     "PREFIX_PAGE_SIZE",
     "BucketClient",
@@ -52,6 +53,8 @@ __all__ = [
 
 # Storage's "no object at this path" error code (GET and DELETE).
 NO_SUCH_KEY: Final = "NoSuchKey"
+# Storage's "an object is at this path already" error code (a put without upsert).
+KEY_ALREADY_EXISTS: Final = "KeyAlreadyExists"
 # The code a StorageError carries for an answer of an unexpected shape (not one of Storage's).
 BAD_BODY: Final = "BadBody"
 # Objects per list page and per bulk delete (Supabase documents 1000 as the most one bulk delete

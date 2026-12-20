@@ -11,7 +11,13 @@
 """
 
 from app.storage.bucket import NO_SUCH_KEY, ListedObject, StorageError
-from app.storage.ledger import LEDGER_BUCKET, DeletionLedger, LedgerEntry, open_deletion_ledger
+from app.storage.ledger import (
+    LEDGER_BUCKET,
+    DeletionLedger,
+    LedgerEntry,
+    entry_user_id,
+    open_deletion_ledger,
+)
 from app.storage.store import (
     BUCKET,
     MAX_OBJECT_BYTES,
@@ -37,6 +43,7 @@ __all__ = [
     "StorageError",
     "attempt_time",
     "delete_blobs_best_effort",
+    "entry_user_id",
     "is_storage_path",
     "open_deletion_ledger",
     "open_invoice_store",

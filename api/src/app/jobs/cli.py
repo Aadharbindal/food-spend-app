@@ -27,7 +27,7 @@ from pydantic import ValidationError
 
 from app.config import Settings
 from app.config.logging import configure_logging
-from app.jobs.deletions import FINISH_DELETIONS
+from app.jobs.deletions import FINISH_DELETIONS, PURGE_DELETION_LEDGER, REPLAY_DELETIONS
 from app.jobs.purge_pdfs import PURGE_PDFS
 from app.jobs.purges import PURGE_CONSENT_AUDIT, PURGE_FAILED, PURGE_SECURITY_EVENTS
 from app.jobs.reset_stuck import RESET_STUCK
@@ -90,8 +90,7 @@ BatchSizeOption = Annotated[
         "--batch-size",
         min=1,
         help="Candidates selected per batch, for the jobs that select in batches. A job that "
-        "runs one statement (reset-stuck, purge-security-events, purge-consent-audit) "
-        "ignores it.",
+        "does not (one statement, or one ledger listing) ignores it; its --help says so.",
     ),
 ]
 
@@ -173,6 +172,17 @@ _COMMANDS: Final[tuple[tuple[Job, str], ...]] = (
         FINISH_DELETIONS,
         "Finish account deletions tombstoned over an hour ago and still unfinished, in "
         "batches, and record each in the deletion ledger.",
+    ),
+    (
+        REPLAY_DELETIONS,
+        "After a database restore: delete again every account the deletion ledger names that "
+        "the restore brought back. Mandatory after any restore."
+        "\n\nOne ledger listing, so --batch-size does not apply.",
+    ),
+    (
+        PURGE_DELETION_LEDGER,
+        "Remove deletion-ledger entries older than BACKUP_WINDOW_DAYS plus 30 days."
+        "\n\nOne ledger listing, so --batch-size does not apply.",
     ),
 )
 for _job, _help_text in _COMMANDS:

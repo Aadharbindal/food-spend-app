@@ -19,7 +19,13 @@ from pydantic import SecretStr
 from tests.db_harness import Stack, admin_rows
 from tests.upload_support import delete_blob, put_blob
 
-from app.storage import LEDGER_BUCKET, DeletionLedger, LedgerEntry, StorageError
+from app.storage import (
+    LEDGER_BUCKET,
+    DeletionLedger,
+    LedgerEntry,
+    StorageError,
+    entry_user_id,
+)
 
 FAKE_KEY = f"sb_secret_{secrets.token_urlsafe(24)}"
 UNREACHABLE_URL = "http://127.0.0.1:1"  # nothing listens on port 1
@@ -39,9 +45,10 @@ def user_ids(ledger: DeletionLedger) -> Iterator[list[uuid.UUID]]:
 
 
 def entries_of(ledger: DeletionLedger, ids: list[uuid.UUID]) -> dict[uuid.UUID, datetime]:
-    """The listed entries of these ids only, as user id -> deletion time."""
-    wanted = set(ids)
-    return {e.user_id: e.deleted_at for e in ledger.list_entries() if e.user_id in wanted}
+    """The entries of these ids only, read one by one (never the whole shared bucket, where
+    another test's object could be of any shape), as user id -> deletion time."""
+    entries = (ledger.entry(str(user_id)) for user_id in ids)
+    return {entry.user_id: entry.deleted_at for entry in entries if entry is not None}
 
 
 def stored_body(stack: Stack, user_id: uuid.UUID) -> tuple[int, str]:
@@ -62,13 +69,15 @@ def stored_body(stack: Stack, user_id: uuid.UUID) -> tuple[int, str]:
 def test_ledger_record_is_idempotent(
     ledger: DeletionLedger, stack: Stack, user_ids: list[uuid.UUID]
 ) -> None:
-    """Recording the same deletion again (a retried `DELETE /v1/me`, or `finish-deletions`) is
-    an upsert: no error, still one entry, the same time."""
+    """Recording a deletion again (a retried `DELETE /v1/me`, `finish-deletions`, or a replay's
+    new tombstone) is a put-if-absent: no error, still one entry, and the first time stays, so a
+    replay never extends the entry's retention."""
     user_id = uuid.uuid4()
     user_ids.append(user_id)
 
     ledger.record(user_id, DELETED_AT)
     ledger.record(user_id, DELETED_AT.astimezone(IST))  # the same instant, in another zone
+    ledger.record(user_id, DELETED_AT + timedelta(days=1))  # a later deletion of the same id
 
     assert entries_of(ledger, user_ids) == {user_id: DELETED_AT}
     size, mimetype = stored_body(stack, user_id)
@@ -102,7 +111,8 @@ def test_ledger_body_holds_the_deletion_time_only(
 @pytest.mark.db
 def test_ledger_lists_every_page(stack: Stack, user_ids: list[uuid.UUID]) -> None:
     """More entries than one page holds (a page of 2 here): every page is listed, and the
-    remove goes in batches of the page size."""
+    remove goes in batches of the page size. Other tests' entries may be listed too, so only
+    these ids are looked for."""
     ids = [uuid.uuid4() for _ in range(5)]
     user_ids.extend(ids)
     with httpx.Client(timeout=30) as http:
@@ -112,12 +122,14 @@ def test_ledger_lists_every_page(stack: Stack, user_ids: list[uuid.UUID]) -> Non
         for offset, user_id in enumerate(ids):
             small_pages.record(user_id, DELETED_AT + timedelta(seconds=offset))
 
+        assert {str(user_id) for user_id in ids} <= set(small_pages.names())
         assert entries_of(small_pages, ids) == {
             user_id: DELETED_AT + timedelta(seconds=offset) for offset, user_id in enumerate(ids)
         }
         assert small_pages.remove(ids) == 5
 
         assert entries_of(small_pages, ids) == {}
+        assert not {str(user_id) for user_id in ids} & set(small_pages.names())
 
 
 @pytest.mark.db
@@ -135,32 +147,72 @@ def test_ledger_remove_is_idempotent(ledger: DeletionLedger, user_ids: list[uuid
 
 
 @pytest.mark.db
-@pytest.mark.parametrize(
-    ("name", "body"),
-    [
-        ("not-a-user-id", b'{"deleted_at": "2026-12-20T09:30:15+00:00"}'),
-        (None, b'{"deleted_at": "yesterday"}'),
-        (None, b'{"deleted_at": "2026-12-20T09:30:15"}'),  # no zone
-        (None, b"{}"),
-        (None, b'{"deleted_at": "2026-12-20T09:30:15+00:00", "email": "x"}'),
-        (None, b"not json"),
-    ],
-    ids=["name not a uuid", "time not a time", "naive time", "no time", "extra field", "not json"],
-)
-def test_an_entry_of_another_shape_fails_the_listing(
-    ledger: DeletionLedger, stack: Stack, name: str | None, body: bytes
+def test_an_entry_never_recorded_or_removed_after_the_listing_reads_as_none(
+    ledger: DeletionLedger, user_ids: list[uuid.UUID]
 ) -> None:
-    """Nothing this app writes has that shape: the listing fails (`BadBody`) rather than skip an
-    entry, so a replay never silently misses a deleted account."""
-    object_name = name or str(uuid.uuid4())
+    """Task 7 review Minor 1: an entry removed between the listing and its read (a purge running
+    meanwhile) reads as None, so a reader skips it rather than fail."""
+    user_id = uuid.uuid4()
+    user_ids.append(user_id)
+    ledger.record(user_id, DELETED_AT)
+    assert str(user_id) in ledger.names()
+
+    ledger.remove([user_id])
+
+    assert ledger.entry(str(user_id)) is None
+    assert ledger.entry(str(uuid.uuid4())) is None
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'{"deleted_at": "yesterday"}',
+        b'{"deleted_at": "2026-12-20T09:30:15"}',  # no zone
+        b"{}",
+        b'{"deleted_at": "2026-12-20T09:30:15+00:00", "email": "x"}',
+        b"not json",
+    ],
+    ids=["time not a time", "naive time", "no time", "extra field", "not json"],
+)
+def test_an_entry_with_a_body_of_another_shape_fails_its_read(
+    ledger: DeletionLedger, stack: Stack, body: bytes
+) -> None:
+    """Nothing this app writes has that shape: reading the entry fails (`BadBody`) rather than
+    guess a time (the jobs count it `failed` and go on). The listing still names it."""
+    object_name = str(uuid.uuid4())
     put_blob(stack, object_name, body, bucket=LEDGER_BUCKET, content_type="application/json")
     try:
+        assert object_name in ledger.names()
         with pytest.raises(StorageError) as caught:
-            ledger.list_entries()
+            ledger.entry(object_name)
     finally:
         delete_blob(stack, object_name, bucket=LEDGER_BUCKET)
     assert caught.value.code == "BadBody"
     assert object_name not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["not-a-user-id", str(uuid.uuid4()).upper(), uuid.uuid4().hex, f"{uuid.uuid4()}/x"],
+    ids=["not a uuid", "uppercase", "no hyphens", "nested"],
+)
+def test_an_entry_named_otherwise_is_refused_before_any_request(name: str) -> None:
+    """Only `str(uuid)` names are entries (the ledger writes no other): anything else is
+    refused (`ValueError`, naming nothing) before a request is sent, as a read and as a user
+    id."""
+    with httpx.Client(timeout=2) as http:
+        ledger = DeletionLedger(UNREACHABLE_URL, SecretStr(FAKE_KEY), http)
+        with pytest.raises(ValueError, match="named for a user id") as caught:
+            ledger.entry(name)
+    assert name not in str(caught.value)
+    with pytest.raises(ValueError, match="named for a user id"):
+        entry_user_id(name)
+
+
+def test_entry_user_id_reads_a_user_id_name() -> None:
+    user_id = uuid.uuid4()
+    assert entry_user_id(str(user_id)) == user_id
 
 
 @pytest.mark.db

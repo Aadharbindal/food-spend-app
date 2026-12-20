@@ -12,8 +12,9 @@ across the Storage or Auth calls), each followed by the fault hook:
    another request already finished step 5: the deletion is complete and nothing else runs.
    Once the tombstone has committed (by this call or an earlier one), the step writes the
    account's deletion-ledger entry with the stored tombstone time (M2c-2 spec 6.13): the record
-   a database restore cannot rewind. An upsert, so a retry writes it again; if the put fails,
-   the step raises and nothing after it runs.
+   a database restore cannot rewind. A put-if-absent, so a retry (or a replay after a restore)
+   writes it again without an error and the first deletion time stays; if the put fails, the
+   step raises and nothing after it runs.
 2. ``audit``: mark this account's ``consent_audit`` rows ``account_deleted_at`` (only rows not
    marked yet, so a retry updates none). Needs the email, so it runs before step 5.
 3. ``shred``: delete the ``user_keys`` row. Committed before Storage and Auth are touched, so a
@@ -114,13 +115,14 @@ def delete_account(
     now: datetime,
     request_id: str,
     fault: Callable[[str], None] = _no_fault,
-) -> None:
+) -> bool:
     """Runs the five steps for the account ``user_id`` (whose email in Auth is ``email``, None
     when Auth has none), or what is left of them. ``fault(step)`` runs after each step (tests
-    make it raise)."""
+    make it raise). Answers False when the Auth user was gone already (nothing was left to
+    delete), True once the steps ran."""
     tombstoned_at = _tombstone(services, user_id, email, now, request_id)
     if tombstoned_at is None:
-        return  # the Auth user is gone already: everything else went with it
+        return False  # the Auth user is gone already: everything else went with it
     services.ledger.record(user_id, tombstoned_at)
     fault("tombstone")
     if email is not None:
@@ -135,6 +137,7 @@ def delete_account(
     fault("storage")
     services.auth_admin.delete_user(user_id)
     fault("auth_user")
+    return True
 
 
 def _tombstone(

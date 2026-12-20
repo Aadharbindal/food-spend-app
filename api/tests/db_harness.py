@@ -398,12 +398,18 @@ class AuthAdmin:
         self._users = AuthAdminClient(stack.api_url, SecretStr(stack.service_role_key), self._http)
         self._ledger = DeletionLedger(stack.api_url, SecretStr(stack.service_role_key), self._http)
 
-    def create_user(self, *, aud: str | None = None, role: str | None = None) -> TestUser:
+    def create_user(
+        self, *, aud: str | None = None, role: str | None = None, user_id: uuid.UUID | None = None
+    ) -> TestUser:
         """A confirmed user with a fresh password, signed in. `aud` and `role` override the
-        values Auth puts in the token (both default to "authenticated")."""
+        values Auth puts in the token (both default to "authenticated"). `user_id` gives the
+        user that id (Auth's admin API honours `id`; checked against the local stack), as a
+        backup restore brings a deleted user back; by default Auth picks one."""
         email = f"fsa-test-{uuid.uuid4().hex}@example.com"
         password = secrets.token_urlsafe(24)
         body: dict[str, Any] = {"email": email, "password": password, "email_confirm": True}
+        if user_id is not None:
+            body["id"] = str(user_id)
         if aud is not None:
             body["aud"] = aud
         if role is not None:

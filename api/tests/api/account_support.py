@@ -158,9 +158,10 @@ def audit_marks_of(stack: Stack, settings: Settings, email: str) -> list[bool]:
 
 
 def ledger_time(ledger: DeletionLedger, user_id: uuid.UUID) -> datetime | None:
-    """The deletion time the ledger holds for `user_id`; None when it has no entry for them."""
-    times = [entry.deleted_at for entry in ledger.list_entries() if entry.user_id == user_id]
-    return times[0] if times else None
+    """The deletion time the ledger holds for `user_id`; None when it has no entry for them.
+    Reads that one entry only, never the whole shared bucket."""
+    entry = ledger.entry(str(user_id))
+    return None if entry is None else entry.deleted_at
 
 
 def assert_gone(stack: Stack, settings: Settings, user: TestUser) -> None:

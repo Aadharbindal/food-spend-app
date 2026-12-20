@@ -9,7 +9,12 @@ private, takes JSON only, at most 256 bytes an object, and gives clients no acce
 
 ``DELETE /v1/me`` and ``fsa-jobs finish-deletions`` write an entry once the account's tombstone
 has committed (``app.db.deletion``); ``replay-deletions`` reads the ledger after a restore and
-``purge-deletion-ledger`` removes entries past the backup window.
+``purge-deletion-ledger`` removes entries past the backup window (``app.jobs.deletions``).
+
+An entry is written put-if-absent: the first deletion time stays, so writing it again (a retry,
+or a replay's new tombstone) never extends its retention. Readers list the names (``names``),
+then read each entry on its own (``entry``): an entry removed in between reads as None, and an
+object of another shape fails only its own read, so a job counts it ``failed`` and goes on.
 
 Like ``InvoiceStore`` it is a ``BucketClient``: errors carry only the operation, the status and
 Storage's code, never a user id, the key or a body.
@@ -24,7 +29,6 @@ from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
-from http import HTTPStatus
 from typing import Final
 
 import httpx
@@ -32,7 +36,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, SecretStr, TypeAdapte
 
 from app.config import SERVICE_HTTP_TIMEOUT, Settings
 from app.storage.bucket import (
-    BAD_BODY,
+    KEY_ALREADY_EXISTS,
     PREFIX_PAGE_SIZE,
     UUID_NAME,
     BucketClient,
@@ -44,11 +48,21 @@ __all__ = [
     "LEDGER_BUCKET",
     "DeletionLedger",
     "LedgerEntry",
+    "entry_user_id",
     "open_deletion_ledger",
 ]
 
 LEDGER_BUCKET: Final = "deletion-ledger"
 _ENTRY_NAME = re.compile(UUID_NAME)
+_ENTRY_NAME_ERROR: Final = "a ledger entry must be named for a user id"
+
+
+def entry_user_id(name: str) -> uuid.UUID:
+    """The user id an entry is named for. Only ``str(uuid)`` names are entries (the ledger
+    writes no other); any other name raises ``ValueError``, which does not repeat it."""
+    if not _ENTRY_NAME.fullmatch(name):
+        raise ValueError(_ENTRY_NAME_ERROR)
+    return uuid.UUID(name)
 
 
 @dataclass(frozen=True)
@@ -91,37 +105,42 @@ class DeletionLedger(BucketClient):
             http,
             bucket=LEDGER_BUCKET,
             name_pattern=_ENTRY_NAME,
-            name_error="a ledger entry must be named for a user id",
+            name_error=_ENTRY_NAME_ERROR,
             page_size=page_size,
         )
 
     def record(self, user_id: uuid.UUID, deleted_at: datetime) -> None:
-        """Writes the entry of ``user_id`` (an upsert put): idempotent, so a retried deletion
-        writes it again without an error. A Storage failure raises ``StorageError``."""
+        """Writes the entry of ``user_id`` unless it has one (a put without upsert, whose
+        "already exists" answer counts as done): idempotent, and the first deletion time stays.
+        Any other Storage failure raises ``StorageError``."""
         if deleted_at.tzinfo is None:
             raise ValueError("a deletion time must be timezone-aware")
         body = json.dumps({"deleted_at": deleted_at.isoformat()}).encode()
-        self._put(str(user_id), body, "application/json", upsert=True)
+        try:
+            self._put(str(user_id), body, "application/json", upsert=False)
+        except StorageError as error:
+            if error.code != KEY_ALREADY_EXISTS:
+                raise
 
-    def list_entries(self) -> list[LedgerEntry]:
-        """Every entry of the ledger, page by page.
+    def names(self) -> list[str]:
+        """The name of every object in the ledger, page by page, unchecked: a reader checks
+        each one as it reads it (``entry``, ``entry_user_id``), so one object of another shape
+        fails only its own item."""
+        return [listed.name for listed in self._list_prefix("")]
 
-        Storage's listing carries no object bodies, so each entry's ``deleted_at`` costs one
-        GET of its own: accepted, because the ledger only holds the accounts deleted within the
-        backup window plus 30 days, and only the jobs list it.
+    def entry(self, name: str) -> LedgerEntry | None:
+        """The entry named ``name`` (a listed name), or None when there is none (never written,
+        or removed since it was listed).
 
-        An entry not named for a user id, or whose body is not ``{"deleted_at": <aware ISO
-        time>}``, fails the whole listing with ``StorageError`` code ``BadBody``: nothing this
-        app writes has that shape, and skipping it could let a replay miss a deleted account."""
-        entries: list[LedgerEntry] = []
-        for listed in self._list_prefix(""):
-            if not _ENTRY_NAME.fullmatch(listed.name):
-                # The listing answered (200), but with a name this app never writes.
-                raise StorageError("list", HTTPStatus.OK, BAD_BODY)
-            response = self._send("get", "GET", listed.name)
-            body = parsed_body(_ENTRY_BODY, response, "get")
-            entries.append(LedgerEntry(uuid.UUID(listed.name), body.deleted_at))
-        return entries
+        A name that is not a user id raises ``ValueError`` before any request; a body that is
+        not ``{"deleted_at": <aware ISO time>}`` raises ``StorageError`` code ``BadBody``:
+        nothing this app writes has either shape, and no time is guessed for it."""
+        user_id = entry_user_id(name)
+        response = self._send("get", "GET", name, missing_ok=True)
+        if not response.is_success:  # NoSuchKey: no entry by that name
+            return None
+        body = parsed_body(_ENTRY_BODY, response, "get")
+        return LedgerEntry(user_id, body.deleted_at)
 
     def remove(self, user_ids: Sequence[uuid.UUID]) -> int:
         """Removes the entries of these users, ``page_size`` per call, and answers how many

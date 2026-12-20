@@ -14,6 +14,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Generator
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from http import HTTPStatus
 
 import httpx
@@ -21,7 +22,7 @@ from pydantic import SecretStr
 
 from app.config import SERVICE_HTTP_TIMEOUT, Settings, body_string, service_role_headers
 
-__all__ = ["AuthAdminClient", "AuthAdminError", "open_auth_admin"]
+__all__ = ["AuthAdminClient", "AuthAdminError", "AuthUser", "open_auth_admin"]
 
 _GET_USER = "get user"
 _DELETE_USER = "delete user"
@@ -41,6 +42,14 @@ class AuthAdminError(Exception):
         super().__init__(message)
 
 
+@dataclass(frozen=True)
+class AuthUser:
+    """A user Auth has, as far as this app reads one: their email (None for a user without
+    one). The email is kept out of the repr, so a logged object never shows it."""
+
+    email: str | None = field(repr=False)
+
+
 class AuthAdminClient:
     """Reads and deletes users through the Auth admin API.
 
@@ -56,15 +65,21 @@ class AuthAdminClient:
     def __repr__(self) -> str:  # never the key or the URL
         return "AuthAdminClient()"
 
-    def user_email(self, user_id: uuid.UUID) -> str | None:
-        """The user's email in Auth, or None when Auth has no such user (404) or the user has no
-        email. Any other failure raises ``AuthAdminError``."""
+    def find_user(self, user_id: uuid.UUID) -> AuthUser | None:
+        """The user, or None when Auth has no such user (404). Any other failure raises
+        ``AuthAdminError``."""
         response = self._send(_GET_USER, "GET", user_id)
         if response is None:
             return None
+        return AuthUser(body_string(response, "email") or None)
+
+    def user_email(self, user_id: uuid.UUID) -> str | None:
+        """The user's email in Auth, or None when Auth has no such user (404) or the user has no
+        email. Any other failure raises ``AuthAdminError``."""
         # A user record without an email (none of ours: sign-in is by email) counts as no
         # user with one; the export then refuses, as for a missing user.
-        return body_string(response, "email") or None
+        user = self.find_user(user_id)
+        return None if user is None else user.email
 
     def delete_user(self, user_id: uuid.UUID) -> None:
         """Deletes the user. Idempotent: a user Auth no longer has (404) counts as deleted, so a

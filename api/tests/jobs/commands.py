@@ -19,10 +19,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+import httpx
+from pydantic import SecretStr
 from tests.db_harness import Stack, TestUser, admin_rows
 from tests.upload_support import backdate_blob, put_blob, stored_blobs
 
-from app.storage import storage_path
+from app.storage import LEDGER_BUCKET, DeletionLedger, storage_path
 
 # `seed(stack, user, now)` -> the command's extra arguments.
 type Seed = Callable[[Stack, TestUser, datetime], list[str]]
@@ -238,6 +240,29 @@ def account_rows(stack: Stack, user: TestUser) -> object:
     return users, profiles
 
 
+def recorded_deletion(age: timedelta) -> Seed:
+    """A seed that writes the user's deletion-ledger entry, deleted `age` before `now`, through
+    the app's own `DeletionLedger` (`make_user`'s teardown removes it)."""
+
+    def seed(stack: Stack, user: TestUser, now: datetime) -> list[str]:
+        with httpx.Client(timeout=30) as http:
+            ledger = DeletionLedger(stack.api_url, SecretStr(stack.service_role_key), http)
+            ledger.record(user.id, now - age)
+        return []
+
+    return seed
+
+
+def account_and_ledger_rows(stack: Stack, user: TestUser) -> object:
+    """The user's account (`account_rows`) and whether the ledger holds their entry."""
+    entries = admin_rows(
+        stack,
+        "select name from storage.objects where bucket_id = %s and name = %s",
+        (LEDGER_BUCKET, str(user.id)),
+    )
+    return account_rows(stack, user), entries
+
+
 CLI_COMMANDS: list[CommandCase] = [
     CommandCase("reset-stuck", seed_stuck_upload, upload_rows),
     CommandCase("purge-failed", no_arguments(old_failed_upload), upload_rows),
@@ -246,4 +271,11 @@ CLI_COMMANDS: list[CommandCase] = [
     CommandCase("purge-pdfs", no_arguments(expired_pdf), pdf_rows),
     CommandCase("sweep-orphans", seed_orphan_blob, user_blobs),
     CommandCase("finish-deletions", seed_unfinished_deletion, account_rows),
+    # The user's account is still there although the ledger records its deletion: as after a
+    # restore, `replay-deletions` deletes it.
+    CommandCase("replay-deletions", recorded_deletion(timedelta(0)), account_and_ledger_rows),
+    # Deleted a year ago, far past the test settings' backup window plus 30 days.
+    CommandCase(
+        "purge-deletion-ledger", recorded_deletion(timedelta(days=365)), account_and_ledger_rows
+    ),
 ]
