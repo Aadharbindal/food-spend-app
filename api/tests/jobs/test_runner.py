@@ -14,9 +14,9 @@ from collections.abc import Callable
 
 import pytest
 from tests.db_harness import Stack
-from tests.jobs.conftest import OpenJobContext
-from tests.jobs.support import holding_lock, job_run_count, job_run_details
+from tests.jobs.support import OpenJobContext, holding_lock, job_run_count, job_run_details
 
+from app.jobs import runner
 from app.jobs.runner import (
     FAILED,
     JOB_RUN_EVENT,
@@ -148,6 +148,40 @@ def test_an_insufficient_privilege_error_exits_2_naming_only_the_class(
     assert line["error_type"] == "InsufficientPrivilege"
     assert line["request_id"] == context.run_id
     assert "permission denied" not in log_output.getvalue()
+    assert job_run_details(stack, context.run_id) == []
+
+
+def test_a_failing_audit_write_never_replaces_the_works_error(
+    stack: Stack,
+    job_context: OpenJobContext,
+    log_output: io.StringIO,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The work changed data, then hit a missing grant; writing its `job_run` event fails too.
+    The run is still the work's configuration error (exit 2), and both errors are logged by
+    class: the event write's as such, the work's as the run's."""
+
+    def failing_write(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError(PRIVATE_MESSAGE)
+
+    monkeypatch.setattr(runner, "record_security_event", failing_write)
+
+    def work(context: JobContext, counts: Counter[str]) -> None:
+        counts[CHANGED] += 1
+        with context.pool.connection() as conn:
+            conn.execute("select count(*) from auth.users")  # the jobs' role may not
+
+    job = trivial_job(work)
+    with job_context(job) as context:
+        summary = run_job(context, job)
+
+    assert (summary.outcome, summary.exit_code) == (Outcome.CONFIG_ERROR, 2)
+    lines = [json.loads(line) for line in log_output.getvalue().splitlines()]
+    assert [(line["message"], line["error_type"]) for line in lines] == [
+        ("job run event not recorded", "RuntimeError"),
+        ("job configuration error", "InsufficientPrivilege"),
+    ]
+    assert "someone" not in log_output.getvalue()
     assert job_run_details(stack, context.run_id) == []
 
 

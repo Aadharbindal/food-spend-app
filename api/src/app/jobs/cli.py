@@ -82,7 +82,13 @@ DryRunOption = Annotated[
     bool, typer.Option("--dry-run", help="Report what would change; change nothing.")
 ]
 BatchSizeOption = Annotated[
-    int, typer.Option("--batch-size", min=1, help="Candidates selected per batch.")
+    int,
+    typer.Option(
+        "--batch-size",
+        min=1,
+        help="Candidates selected per batch, for the jobs that select in batches. A job that "
+        "runs one statement (reset-stuck) ignores it.",
+    ),
 ]
 
 
@@ -123,7 +129,9 @@ def reset_stuck_command(
     dry_run: DryRunOption = False,
     batch_size: BatchSizeOption = DEFAULT_BATCH_SIZE,
 ) -> None:
-    """Fail upload rows left processing past the stale window (STALE_PROCESSING_SECONDS)."""
+    """Fail upload rows left processing past the stale window (STALE_PROCESSING_SECONDS).
+
+    One UPDATE, so --batch-size does not apply."""
     _run(RESET_STUCK, CliOptions(env_file, dry_run, batch_size))
 
 

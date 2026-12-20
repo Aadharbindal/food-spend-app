@@ -1,16 +1,43 @@
-"""Helpers shared by the job tests: holding a job's lock from another session, and reading the
-`job_run` events a run wrote."""
+"""Helpers shared by the job tests: running the CLI in-process (`invoke_cli`, `CliRun`, and the
+types of the `run_cli` and `job_context` fixtures in `conftest.py`), holding a job's lock from
+another session, and reading the `job_run` events a run wrote."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
+import json
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
+from dataclasses import dataclass
 from typing import Any
 
 import psycopg
 from tests.db_harness import Stack, admin_rows
+from typer.testing import CliRunner
 
-from app.jobs.runner import JOB_RUN_EVENT, lock_name
+from app.jobs import cli
+from app.jobs.runner import JOB_RUN_EVENT, JobContext, lock_name
+
+
+@dataclass(frozen=True)
+class CliRun:
+    """One in-process run of the CLI: its exit code, its summary line parsed, and its streams."""
+
+    exit_code: int
+    summary: dict[str, Any]
+    stdout: str
+    stderr: str
+
+
+type RunCli = Callable[..., CliRun]
+type OpenJobContext = Callable[..., AbstractContextManager[JobContext]]
+
+
+def invoke_cli(*args: str) -> CliRun:
+    """Runs the CLI in-process with `args`; its stdout must be exactly one JSON line."""
+    result = CliRunner().invoke(cli.app, list(args))
+    lines = result.stdout.splitlines()
+    assert len(lines) == 1, f"expected one summary line, got {len(lines)}"
+    return CliRun(result.exit_code, json.loads(lines[0]), result.stdout, result.stderr)
 
 
 @contextmanager

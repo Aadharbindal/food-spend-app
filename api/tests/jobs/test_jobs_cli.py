@@ -6,15 +6,28 @@ from __future__ import annotations
 import io
 import json
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 from pydantic import SecretStr
-from tests.jobs.conftest import invoke_cli
+from tests.db_harness import Stack
+from tests.fake_clock import FakeClock
+from tests.jobs.support import holding_lock, invoke_cli
 from typer.testing import CliRunner
 
 from app.config import Settings
 from app.jobs import cli
+from app.jobs.runner import Job, JobContext, open_job_context
+
+
+@pytest.fixture
+def no_settings_in_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Environment variables win over the env file: clear every setting's, so a developer
+    shell that exports some cannot change what these tests load."""
+    for name in Settings.model_fields:
+        monkeypatch.delenv(name.upper(), raising=False)
 
 
 def env_file_lines(settings: Settings) -> list[str]:
@@ -38,6 +51,7 @@ def env_file_lines(settings: Settings) -> list[str]:
 
 
 @pytest.mark.db
+@pytest.mark.usefixtures("no_settings_in_the_environment")
 def test_the_env_file_supplies_the_settings(tmp_path: Path, jobs_settings: Settings) -> None:
     """The real context path: settings from the env file, the real clock. A dry run, so the
     shared database is left as it was."""
@@ -51,6 +65,7 @@ def test_the_env_file_supplies_the_settings(tmp_path: Path, jobs_settings: Setti
     assert "would_reset" in result.summary["counts"]
 
 
+@pytest.mark.usefixtures("no_settings_in_the_environment")
 def test_refused_settings_exit_2_naming_only_the_class(
     tmp_path: Path, log_output: io.StringIO
 ) -> None:
@@ -80,9 +95,31 @@ def test_the_batch_size_must_be_at_least_1() -> None:
     assert result.stdout == ""  # refused before any run: no summary
 
 
-def test_the_common_options_have_their_defaults() -> None:
-    assert Path(".env.jobs") == cli.DEFAULT_ENV_FILE
-    assert cli.CliOptions(cli.DEFAULT_ENV_FILE, dry_run=False, batch_size=500).batch_size == 500
+@pytest.mark.db
+def test_the_common_options_have_their_defaults(
+    stack: Stack,
+    jobs_settings: Settings,
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The options a bare `reset-stuck` hands to the context factory. Its lock is held, so the
+    run itself does nothing."""
+    received: list[cli.CliOptions] = []
+
+    @contextmanager
+    def recording(job: Job, options: cli.CliOptions) -> Iterator[JobContext]:
+        received.append(options)
+        with open_job_context(
+            jobs_settings, clock, job, dry_run=options.dry_run, batch_size=options.batch_size
+        ) as context:
+            yield context
+
+    monkeypatch.setattr(cli, "context_factory", recording)
+    with holding_lock(stack, "reset-stuck"):
+        result = invoke_cli("reset-stuck")
+
+    assert result.summary["outcome"] == "already_running"
+    assert received == [cli.CliOptions(Path(".env.jobs"), dry_run=False, batch_size=500)]
 
 
 def test_main_configures_logging_and_runs_the_app(monkeypatch: pytest.MonkeyPatch) -> None:

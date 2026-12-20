@@ -17,7 +17,8 @@ counts are changes and which are failures. ``run_job`` then:
   by message: a message can quote user data;
 - writes one ``job_run`` security event, ``details = {"command", "counts"}``, when a declared
   change count is above 0 and the run was not a dry run (even when the run then failed: what
-  it changed is audited);
+  it changed is audited; if that write fails too, its error is logged and the work's error
+  still decides the outcome);
 - prints exactly one JSON summary line on stdout, ``{"command", "outcome", "counts",
   "seconds"}``.
 
@@ -242,8 +243,12 @@ def _run_locked(context: JobContext, job: Job, counts: Counter[str]) -> Outcome:
                 return Outcome.ALREADY_RUNNING
             try:
                 job.work(context, counts)
-            finally:
-                _record_run(context, job, counts)
+            except Exception:
+                # What the run changed before it failed is still audited, but a failing audit
+                # write must not replace the work's own error, which decides the outcome.
+                _record_run_keeping_the_error(context, job, counts)
+                raise
+            _record_run(context, job, counts)
     except InsufficientPrivilege as error:
         logger.error("job configuration error", extra={"fields": error_fields(error)})
         return Outcome.CONFIG_ERROR
@@ -274,6 +279,15 @@ def _record_run(context: JobContext, job: Job, counts: Counter[str]) -> None:
         return
     details = {"command": job.command, "counts": dict(sorted(counts.items()))}
     record_security_event(context.pool, JOB_RUN_EVENT, context.run_id, details=details)
+
+
+def _record_run_keeping_the_error(context: JobContext, job: Job, counts: Counter[str]) -> None:
+    """``_record_run`` after the work failed: an error writing the event is logged by class and
+    dropped, so the work's error is the one the run reports."""
+    try:
+        _record_run(context, job, counts)
+    except Exception as error:  # logged by class; the work's error is raised on
+        logger.error("job run event not recorded", extra={"fields": error_fields(error)})
 
 
 def _seconds_since(started: float) -> float:

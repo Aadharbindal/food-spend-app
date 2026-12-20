@@ -10,8 +10,7 @@ import pytest
 from tests.db_harness import Stack
 from tests.fake_clock import FakeClock, frozen_now
 from tests.jobs.commands import CLI_COMMANDS, CommandCase
-from tests.jobs.conftest import RunCli
-from tests.jobs.support import holding_lock, job_run_count
+from tests.jobs.support import RunCli, holding_lock, job_run_count
 from tests.log_capture import captured_logs
 from tests.upload_support import Uploader
 
@@ -29,7 +28,9 @@ def test_every_registered_command_is_listed() -> None:
 def test_every_command_exits_0_while_its_lock_is_held(
     stack: Stack, uploader: Uploader, clock: FakeClock, run_cli: RunCli, case: CommandCase
 ) -> None:
-    args = case.seed(stack, uploader(), frozen_now(clock))
+    user = uploader()
+    args = case.seed(stack, user, frozen_now(clock))
+    state = case.state(stack, user)
     before = job_run_count(stack)
 
     with holding_lock(stack, case.command):
@@ -43,6 +44,7 @@ def test_every_command_exits_0_while_its_lock_is_held(
         "seconds": result.summary["seconds"],
     }
     assert job_run_count(stack) == before
+    assert case.state(stack, user) == state
 
 
 @pytest.mark.db

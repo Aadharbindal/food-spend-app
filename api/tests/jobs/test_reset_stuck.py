@@ -18,8 +18,7 @@ from fastapi.testclient import TestClient
 from tests.api.support import assert_error
 from tests.db_harness import LOCK_WAIT_SECONDS, Stack, TestUser, admin_rows
 from tests.fake_clock import FakeClock, frozen_now
-from tests.jobs.conftest import RunCli
-from tests.jobs.support import job_run_count
+from tests.jobs.support import RunCli, job_run_count
 from tests.upload_support import Uploader, stored_blobs, upload
 
 from app.api import upload as flow
