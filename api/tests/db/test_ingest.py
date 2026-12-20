@@ -50,6 +50,7 @@ from tests.order_support import (
     run_ingest,
 )
 
+from app.config import Settings
 from app.crypto.envelope import InvoiceBlob, invoice_aad, open_sealed
 from app.crypto.keys import UserKey
 from app.db.corrections import LineChange, OrderChanges, correct_order
@@ -70,10 +71,10 @@ from app.storage import storage_path
 
 
 @pytest.fixture
-def user(stack: Stack, make_user: MakeUser) -> TestUser:
+def user(stack: Stack, stack_settings: Settings, make_user: MakeUser) -> TestUser:
     """A user with a consented profile, as the upload route requires."""
     created = make_user()
-    give_consent(stack, created)
+    give_consent(stack, stack_settings, created)
     return created
 
 

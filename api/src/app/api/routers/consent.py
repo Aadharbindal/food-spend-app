@@ -16,7 +16,7 @@ from app.api.auth import current_caller
 from app.api.consent import record_consent
 from app.api.dependencies import enforce_rate_limit, get_conn
 from app.api.errors import ApiErrorCode, error_for, error_responses
-from app.api.state import settings_of
+from app.api.state import clock_of, settings_of
 from app.config import SHA256_HEX
 from app.db.pool import Conn
 from app.identity import Caller
@@ -70,5 +70,5 @@ def give_consent(
         settings.consent_notice_sha256,
     ):
         raise error_for(ApiErrorCode.VALIDATION_ERROR)
-    record = record_consent(conn, caller, settings)
+    record = record_consent(conn, caller, settings, now=clock_of(request)())
     return ConsentOut(consent_version=record.consent_version, consented_at=record.consented_at)

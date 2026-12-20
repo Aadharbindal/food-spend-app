@@ -16,7 +16,8 @@ across the Storage or Auth calls), each followed by the fault hook:
    writes it again without an error and the first deletion time stays; if the put fails, the
    step raises and nothing after it runs.
 2. ``audit``: mark this account's ``consent_audit`` rows ``account_deleted_at`` (only rows not
-   marked yet, so a retry updates none). Needs the email, so it runs before step 5.
+   marked yet, so a retry updates none). They are named by the account's hash history and the
+   email (``own_subject_hashes``); both go with step 5, so this runs before it.
 3. ``shred``: delete the ``user_keys`` row. Committed before Storage and Auth are touched, so a
    later failure never leaves ciphertext next to its key. An upload that claimed before the
    tombstone may still create a key after this; step 5's cascade removes it (spec 7.11).
@@ -26,7 +27,8 @@ across the Storage or Auth calls), each followed by the fault hook:
 
 The email is the one Auth holds now (the caller reads it), never a token's: Auth lets a user
 change their email, and an older token's address may by now be another account's. With no email
-(Auth no longer has the user) the event has no subject and step 2 marks nothing.
+(Auth no longer has the user) the event has no subject and step 2 marks only the rows the
+account's hash history names (M2c-2 spec 5.5); with no history either, it marks nothing.
 
 A failure raises out of ``delete_account`` with the earlier steps committed; repeating the call
 finishes the rest. Nothing here logs: errors carry only their operation and status.
@@ -43,7 +45,7 @@ from typing import Final, LiteralString
 from psycopg import errors, sql
 
 from app.config import Settings
-from app.db.consent_audit import OWN_CONSENT_AUDIT, own_consent_audit_params
+from app.db.consent_audit import OWN_CONSENT_AUDIT, own_consent_audit_params, own_subject_hashes
 from app.db.pool import Conn, Pool, read_committed_transaction
 from app.db.profiles import lock_profile
 from app.db.security_events import record_security_event
@@ -125,9 +127,10 @@ def delete_account(
         return False  # the Auth user is gone already: everything else went with it
     services.ledger.record(user_id, tombstoned_at)
     fault("tombstone")
-    if email is not None:
-        with services.pool.connection() as conn:
-            params = {**own_consent_audit_params(services.settings, user_id, email), "now": now}
+    with services.pool.connection() as conn:
+        hashes = own_subject_hashes(conn, services.settings, user_id, email)
+        if hashes:
+            params = {**own_consent_audit_params(user_id, hashes), "now": now}
             conn.execute(_MARK_CONSENT_AUDIT, params)
     fault("audit")
     with services.pool.connection() as conn:

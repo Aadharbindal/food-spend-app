@@ -356,8 +356,9 @@ def test_the_email_auth_holds_now_is_hashed_not_the_tokens(
     auth_admin: AuthAdmin,
 ) -> None:
     """The account changed its email after the token was issued (Supabase Auth allows it). The
-    deletion marks and records under the address Auth holds now, never under the token's: the
-    token's address may by now be another account's, whose consent rows must stay unmarked."""
+    event names the address Auth holds now, never the token's. Both addresses' consent rows are
+    marked: the old one's hash is in the account's history (M2c-2 spec 5.5), and the current
+    one's is Auth's."""
     user = uploader()
     consent(api_client, stack_settings, user)  # a row under the token's (old) address
     current = auth_admin.change_email(user.id)
@@ -366,7 +367,7 @@ def test_the_email_auth_holds_now_is_hashed_not_the_tokens(
     response = delete_me(api_client, user)
 
     assert response.status_code == 204
-    assert audit_marks(stack, stack_settings, user) == [False]
+    assert audit_marks(stack, stack_settings, user) == [True]
     assert audit_marks_of(stack, stack_settings, current) == [True]
     assert deleted_events(stack, stack_settings, user) == 0
     _, subject = subject_hash(stack_settings, current)

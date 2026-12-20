@@ -5,7 +5,8 @@
 --   merchants        : shared reference table, SELECT for `authenticated`
 --   no-client tables : no client privilege at all
 -- `fsa_api` (the API's group role) gets SELECT, INSERT, UPDATE, DELETE on every app table,
--- except `security_events`, which is append-only for it: SELECT and INSERT (M2c-2 spec 5.2).
+-- except `security_events`, which is append-only for it: SELECT and INSERT (M2c-2 spec 5.2),
+-- and `account_subject_hashes`, which it only reads and adds to (M2c-2 spec 5.5).
 -- `anon`, `service_role` and PUBLIC get nothing.
 begin;
 
@@ -13,7 +14,7 @@ begin;
 set local client_min_messages = warning;
 create extension if not exists pgtap with schema extensions;
 
-select plan(84);
+select plan(88);
 
 -- The table list is pinned first, so the per-table checks below cover every table.
 create temporary table expected_tables (
@@ -38,10 +39,11 @@ insert into expected_tables (name, client_read) values
   ('user_keys', false),
   ('security_events', false),
   ('rate_limits', false),
-  ('invoice_snapshots', false);
+  ('invoice_snapshots', false),
+  ('account_subject_hashes', false);
 update expected_tables
 set fsa_api_privileges = array['SELECT', 'INSERT']
-where name = 'security_events';
+where name in ('security_events', 'account_subject_hashes');
 
 select tables_are(
   'public',
@@ -49,7 +51,7 @@ select tables_are(
   'public holds exactly the M2 tables'
 );
 
--- 16 tests each: anon, service_role, authenticated, fsa_api.
+-- 17 tests each: anon, service_role, authenticated, fsa_api.
 select table_privs_are('public', name, 'anon', array[]::text[], format('anon: nothing on %s', name))
 from expected_tables order by name;
 

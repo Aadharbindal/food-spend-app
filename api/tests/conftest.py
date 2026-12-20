@@ -187,7 +187,7 @@ def uploader(stack: Stack, stack_settings: Settings, make_user: MakeUser) -> Ite
 
     def make() -> TestUser:
         user = make_user()
-        give_consent(stack, user)
+        give_consent(stack, stack_settings, user)
         users.append(user)
         return user
 

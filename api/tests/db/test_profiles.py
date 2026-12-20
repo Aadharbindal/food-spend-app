@@ -11,6 +11,7 @@ import pytest
 from psycopg import errors
 from tests.db_harness import MakeUser, Stack, admin_rows, give_consent
 
+from app.config import Settings
 from app.db.pool import Pool, read_committed_transaction
 from app.db.profiles import Tombstoned, lock_live_profile, lock_profile
 
@@ -31,12 +32,12 @@ def _try_lock(stack: Stack, user_id: uuid.UUID, mode: str) -> bool:
 
 
 def test_a_live_profile_is_locked_until_the_transaction_ends(
-    db_pool: Pool, stack: Stack, make_user: MakeUser
+    db_pool: Pool, stack: Stack, stack_settings: Settings, make_user: MakeUser
 ) -> None:
     """FOR NO KEY UPDATE: a second claim or ingest (or FOR SHARE) waits, but a foreign-key
     check (FOR KEY SHARE, e.g. a new invoice row of the user) does not."""
     user = make_user()
-    give_consent(stack, user)
+    give_consent(stack, stack_settings, user)
     with db_pool.connection() as conn:
         with read_committed_transaction(conn):
             lock_live_profile(conn, user.id)

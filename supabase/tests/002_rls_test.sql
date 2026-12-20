@@ -13,7 +13,7 @@ create extension if not exists pgtap with schema extensions;
 -- dblink opens a real second session (as the seed's login role); rolled back with the rest.
 create extension if not exists dblink with schema extensions;
 
-select plan(154);
+select plan(161);
 
 -- Allows this (rolled-back) transaction to act as fsa_api. The migrations do not make the
 -- migration role a member, because nothing outside tests needs that.
@@ -21,9 +21,14 @@ grant fsa_api to postgres with set true, inherit false;
 -- pgTAP lives in the extensions schema, which fsa_api (unlike the client roles) cannot use.
 grant usage on schema extensions to fsa_api;
 
--- table -> the column naming its owner (null for tables without an owner), and whether a
--- signed-in client may read it.
-create temporary table rls_tables (name text primary key, owner_col text, client_read boolean)
+-- table -> the column naming its owner (null for tables without an owner), whether a
+-- signed-in client may read it, and a column the update probe below may name.
+create temporary table rls_tables (
+  name text primary key,
+  owner_col text,
+  client_read boolean,
+  update_col text not null default 'created_at'
+)
 on commit drop;
 insert into rls_tables (name, owner_col, client_read) values
   ('profiles', 'id', true),
@@ -41,7 +46,9 @@ insert into rls_tables (name, owner_col, client_read) values
   ('rate_limits', 'user_id', false),
   ('invoice_snapshots', 'user_id', false),
   ('consent_audit', null, false),
-  ('security_events', null, false);
+  ('security_events', null, false),
+  ('account_subject_hashes', 'user_id', false);
+update rls_tables set update_col = 'first_seen_at' where name = 'account_subject_hashes';
 -- The test steps below run as client roles and still need to read this list.
 grant select on rls_tables to authenticated, anon;
 
@@ -150,7 +157,10 @@ select repeat(p, 64), 'test-hmac-kid', 'v1', true, now() from users_under_test;
 insert into public.security_events (subject_hash, event, request_id)
 select repeat(p, 64), 'export', 'req-' || p from users_under_test;
 
--- fsa_api's policies let it read every row it wrote (16 tests).
+insert into public.account_subject_hashes (user_id, subject_hash, hmac_key_id, first_seen_at)
+select uid, repeat(p, 64), 'test-hmac-kid', now() from users_under_test;
+
+-- fsa_api's policies let it read every row it wrote (17 tests).
 select results_eq(
   case
     when owner_col is null then format('select count(*) from public.%I', name)
@@ -182,13 +192,13 @@ select results_eq(
   'user A reads the shared merchants table'
 );
 
--- 5 no-client tables: even reading is refused.
+-- 6 no-client tables: even reading is refused.
 select throws_ok(
   format('select * from public.%I', name), '42501', null, format('user A cannot read %s', name)
 )
 from rls_tables where not client_read order by name;
 
--- 48 writes: every INSERT, UPDATE and DELETE on every table is refused, even on A's own rows.
+-- 51 writes: every INSERT, UPDATE and DELETE on every table is refused, even on A's own rows.
 select throws_ok(
   format('insert into public.%I default values', name),
   '42501',
@@ -198,7 +208,7 @@ select throws_ok(
 from rls_tables order by name;
 
 select throws_ok(
-  format('update public.%I set created_at = created_at', name),
+  format('update public.%I set %I = %I', name, update_col, update_col),
   '42501',
   null,
   format('user A cannot update %s', name)
@@ -306,7 +316,7 @@ $$;
 select * from pg_temp.fsa_api_local_login_tests();
 
 -- ---------------------------------------------------------------------------------------
--- anon: no access to anything in public (16 tests).
+-- anon: no access to anything in public (17 tests).
 set local role anon;
 select throws_ok(
   format('select * from public.%I', name), '42501', null, format('anon cannot read %s', name)
@@ -315,7 +325,7 @@ from rls_tables order by name;
 reset role;
 
 -- ---------------------------------------------------------------------------------------
--- Account deletion: deleting A from auth.users removes every row A owns (13 tests) and
+-- Account deletion: deleting A from auth.users removes every row A owns (14 tests) and
 -- keeps the shared merchant.
 delete from auth.users where id = '11111111-1111-4111-8111-111111111111';
 

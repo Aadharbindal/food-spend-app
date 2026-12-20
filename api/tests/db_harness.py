@@ -21,7 +21,8 @@ import time
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 from typing import Any, Protocol
@@ -37,6 +38,7 @@ from pydantic import SecretStr
 from app.api.auth import caller_from_claims
 from app.config import Settings
 from app.db.pool import Conn
+from app.db.subject_hashes import record_subject_hash
 from app.identity import AuthAdminClient, Caller, subject_hash
 from app.storage import DeletionLedger
 
@@ -142,15 +144,22 @@ def admin_rows(stack: Stack, query: str, params: tuple[Any, ...]) -> list[tuple[
         return admin.execute(query, params).fetchall()  # pyright: ignore[reportArgumentType]
 
 
-def give_consent(stack: Stack, user: TestUser) -> None:
-    """Gives `user` a profile that accepted the stack settings' notice ("test"), as
-    `POST /v1/consent` would, without the API round trip or its rate limit."""
-    admin_rows(
-        stack,
-        "insert into public.profiles (id, consent_version, consented_at) values (%s, 'test', now())"
-        " returning id",
-        (user.id,),
-    )
+def give_consent(
+    stack: Stack, settings: Settings, user: TestUser, *, with_history: bool = True
+) -> None:
+    """Gives `user` a profile that accepted the stack settings' notice ("test") and records the
+    hash of their email in the account's history, as `POST /v1/consent` would, without the API
+    round trip or its rate limit. `with_history=False` leaves the history empty, as for a
+    profile created before the history existed (M2c-2 spec 5.5)."""
+    with psycopg.connect(stack.postgres_url) as admin:
+        admin.execute(
+            "insert into public.profiles (id, consent_version, consented_at)"
+            " values (%s, 'test', now())",
+            (user.id,),
+        )
+        if with_history:
+            kid, subject = subject_hash(settings, user.email)
+            record_subject_hash(admin, user.id, subject, kid, datetime.now(UTC))
 
 
 def insert_audit_row(stack: Stack, settings: Settings, email: str, age: str = "0 days") -> None:
@@ -375,6 +384,18 @@ def require_stack() -> Stack:
     pytest.skip(STACK_UNREACHABLE)
 
 
+@dataclass(frozen=True)
+class _SignIn:
+    """How `AuthAdmin.sign_in` signs a test user in. Never printed: it holds the password."""
+
+    email: str
+    password: str
+    aud: str | None
+
+    def __repr__(self) -> str:
+        return "_SignIn()"
+
+
 class AuthAdmin:
     """Creates, signs in and deletes test users through the local Auth HTTP API."""
 
@@ -397,6 +418,8 @@ class AuthAdmin:
         self._http = httpx.Client(timeout=HTTP_TIMEOUT_SECONDS)
         self._users = AuthAdminClient(stack.api_url, SecretStr(stack.service_role_key), self._http)
         self._ledger = DeletionLedger(stack.api_url, SecretStr(stack.service_role_key), self._http)
+        # Each test user's sign-in, kept here only (never in `TestUser`), for `sign_in`.
+        self._sign_ins: dict[uuid.UUID, _SignIn] = {}
 
     def create_user(
         self, *, aud: str | None = None, role: str | None = None, user_id: uuid.UUID | None = None
@@ -417,20 +440,27 @@ class AuthAdmin:
         created = self._admin.post("/admin/users", json=body)
         created.raise_for_status()
         user_id = uuid.UUID(created.json()["id"])
-        # Auth looks the user up by audience, so a non-default one must be named on sign-in.
-        headers = {"X-JWT-AUD": aud} if aud is not None else {}
+        self._sign_ins[user_id] = _SignIn(email=email, password=password, aud=aud)
         try:
-            signed_in = self._public.post(
-                "/token",
-                params={"grant_type": "password"},
-                json={"email": email, "password": password},
-                headers=headers,
-            )
-            signed_in.raise_for_status()
+            return self.sign_in(user_id)
         except httpx.HTTPError:
             self.delete_user(user_id)
             raise
-        return TestUser(id=user_id, email=email, token=signed_in.json()["access_token"])
+
+    def sign_in(self, user_id: uuid.UUID) -> TestUser:
+        """Signs the user (made by `create_user`) in again with their password, under the email
+        Auth holds now: a fresh token, as after an email change."""
+        sign_in = self._sign_ins[user_id]
+        # Auth looks the user up by audience, so a non-default one must be named on sign-in.
+        headers = {"X-JWT-AUD": sign_in.aud} if sign_in.aud is not None else {}
+        signed_in = self._public.post(
+            "/token",
+            params={"grant_type": "password"},
+            json={"email": sign_in.email, "password": sign_in.password},
+            headers=headers,
+        )
+        signed_in.raise_for_status()
+        return TestUser(id=user_id, email=sign_in.email, token=signed_in.json()["access_token"])
 
     def change_email(self, user_id: uuid.UUID) -> str:
         """Gives the user a fresh, confirmed email in Auth and answers it. Tokens issued before
@@ -440,6 +470,8 @@ class AuthAdmin:
             f"/admin/users/{user_id}", json={"email": email, "email_confirm": True}
         )
         response.raise_for_status()
+        if user_id in self._sign_ins:
+            self._sign_ins[user_id] = replace(self._sign_ins[user_id], email=email)
         return email
 
     def delete_user(self, user_id: uuid.UUID) -> None:

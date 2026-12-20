@@ -105,14 +105,18 @@ def test_a_tombstone_inserted_meanwhile_is_not_set_twice(
     assert _deleted_events(stack, request_id) == 0
 
 
-def test_without_an_email_nothing_is_marked_and_the_event_has_no_subject(
-    stack: Stack, services: DeletionServices, make_user: MakeUser
+@pytest.mark.parametrize(
+    "with_history", [False, True], ids=["no hash history", "with a hash history"]
+)
+def test_without_an_email_the_history_alone_names_the_rows_and_the_event_has_no_subject(
+    stack: Stack, services: DeletionServices, make_user: MakeUser, with_history: bool
 ) -> None:
-    """Auth had no email for the user: no address names their consent rows, so step 2 marks
-    none (never under some other address), and the event carries no subject. The other steps
-    still run."""
+    """Auth had no email for the user. With no hash history either, nothing names their consent
+    rows, so step 2 marks none (never under some other address). With a history, its hashes
+    alone name them, and step 2 marks them (M2c-2 spec 5.5). Either way the event carries no
+    subject and the other steps still run."""
     user = make_user()
-    give_consent(stack, user)
+    give_consent(stack, services.settings, user, with_history=with_history)
     insert_audit_row(stack, services.settings, user.email)
     _, subject = subject_hash(services.settings, user.email)
     request_id = str(uuid.uuid4())
@@ -121,10 +125,10 @@ def test_without_an_email_nothing_is_marked_and_the_event_has_no_subject(
 
     marks = admin_rows(
         stack,
-        "select account_deleted_at is null from public.consent_audit where subject_hash = %s",
+        "select account_deleted_at is not null from public.consent_audit where subject_hash = %s",
         (subject,),
     )
-    assert marks == [(True,)]
+    assert marks == [(with_history,)]
     events = admin_rows(
         stack,
         "select subject_hash from public.security_events where event = %s and request_id = %s",
