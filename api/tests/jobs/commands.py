@@ -48,6 +48,58 @@ def seed_stuck_upload(stack: Stack, user: TestUser, now: datetime) -> list[str]:
     return []
 
 
+def failed_upload(stack: Stack, user: TestUser, uploaded_at: datetime) -> uuid.UUID:
+    """A `failed` upload row of `user`, uploaded at `uploaded_at`."""
+    [(invoice_id,)] = admin_rows(
+        stack,
+        "insert into public.invoices (user_id, sha256, status, error_code, uploaded_at)"
+        " values (%s, %s, 'failed', 'pdf_unprocessable', %s) returning id",
+        (user.id, hashlib.sha256(uuid.uuid4().bytes).hexdigest(), uploaded_at),
+    )
+    return invoice_id
+
+
+def seed_old_failed_upload(stack: Stack, user: TestUser, now: datetime) -> list[str]:
+    """A failed upload row 91 days old: `purge-failed` deletes it."""
+    failed_upload(stack, user, now - timedelta(days=91))
+    return []
+
+
+def subject_hash_of(user: TestUser) -> str:
+    """A subject hash for `user`'s seeded security events (not the API's HMAC: only a key to
+    find them by)."""
+    return hashlib.sha256(str(user.id).encode()).hexdigest()
+
+
+def security_event(
+    stack: Stack, now: datetime, age: str, subject_hash: str | None = None
+) -> uuid.UUID:
+    """A `test_event` security event `age` (a Postgres interval, for example `'1 year 1
+    second'`) before `now`, measured in SQL as the purge measures it (a calendar year)."""
+    [(event_id,)] = admin_rows(
+        stack,
+        "insert into public.security_events (event, subject_hash, at)"
+        " values ('test_event', %s, %s::timestamptz - %s::interval) returning id",
+        (subject_hash, now, age),
+    )
+    return event_id
+
+
+def seed_old_security_event(stack: Stack, user: TestUser, now: datetime) -> list[str]:
+    """A security event a year and a day old: `purge-security-events` deletes it."""
+    security_event(stack, now, "1 year 1 day", subject_hash_of(user))
+    return []
+
+
+def security_events_of(stack: Stack, user: TestUser) -> object:
+    """The ids of the security events seeded for `user`."""
+    return admin_rows(
+        stack,
+        "select id from public.security_events where subject_hash = %s order by id",
+        (subject_hash_of(user),),
+    )
+
+
 def upload_rows(stack: Stack, user: TestUser) -> object:
     """The user's upload rows: id, status and error code."""
     return admin_rows(
@@ -60,4 +112,6 @@ def upload_rows(stack: Stack, user: TestUser) -> object:
 
 CLI_COMMANDS: list[CommandCase] = [
     CommandCase("reset-stuck", seed_stuck_upload, upload_rows),
+    CommandCase("purge-failed", seed_old_failed_upload, upload_rows),
+    CommandCase("purge-security-events", seed_old_security_event, security_events_of),
 ]

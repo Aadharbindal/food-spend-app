@@ -28,6 +28,7 @@ from pydantic import ValidationError
 from app.config import Settings
 from app.config.clock import utc_now
 from app.config.logging import configure_logging
+from app.jobs.purges import PURGE_FAILED, PURGE_SECURITY_EVENTS
 from app.jobs.reset_stuck import RESET_STUCK
 from app.jobs.runner import (
     DEFAULT_BATCH_SIZE,
@@ -87,7 +88,7 @@ BatchSizeOption = Annotated[
         "--batch-size",
         min=1,
         help="Candidates selected per batch, for the jobs that select in batches. A job that "
-        "runs one statement (reset-stuck) ignores it.",
+        "runs one statement (reset-stuck, purge-security-events) ignores it.",
     ),
 ]
 
@@ -133,6 +134,28 @@ def reset_stuck_command(
 
     One UPDATE, so --batch-size does not apply."""
     _run(RESET_STUCK, CliOptions(env_file, dry_run, batch_size))
+
+
+@app.command("purge-failed")
+def purge_failed_command(
+    env_file: EnvFileOption = DEFAULT_ENV_FILE,
+    dry_run: DryRunOption = False,
+    batch_size: BatchSizeOption = DEFAULT_BATCH_SIZE,
+) -> None:
+    """Delete failed upload rows uploaded more than 90 days ago, in batches."""
+    _run(PURGE_FAILED, CliOptions(env_file, dry_run, batch_size))
+
+
+@app.command("purge-security-events")
+def purge_security_events_command(
+    env_file: EnvFileOption = DEFAULT_ENV_FILE,
+    dry_run: DryRunOption = False,
+    batch_size: BatchSizeOption = DEFAULT_BATCH_SIZE,
+) -> None:
+    """Delete security events more than a year old (needs the jobs' login, in fsa_jobs).
+
+    One function call, so --batch-size does not apply."""
+    _run(PURGE_SECURITY_EVENTS, CliOptions(env_file, dry_run, batch_size))
 
 
 def main() -> None:

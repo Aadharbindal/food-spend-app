@@ -1,7 +1,8 @@
 -- Functions and triggers in `public` (M2 design 7.1 M2a, foundation spec 7.4):
--- * every function is SECURITY INVOKER with an empty search_path, and no client role (nor
---   PUBLIC) may execute any of them; fsa_api may execute take_rate_limit and the feedback-pin
---   functions (feedback_pin_cap, active_pin_started_at, pdf_held_until; 007) only;
+-- * every function has an empty search_path and is SECURITY INVOKER, except the audit purge
+--   functions, which are SECURITY DEFINER and executable by fsa_jobs only (010); no client
+--   role (nor PUBLIC) may execute any of them; fsa_api may execute take_rate_limit and the
+--   feedback-pin functions (feedback_pin_cap, active_pin_started_at, pdf_held_until; 007) only;
 -- * take_rate_limit counts calls per (user, bucket) window atomically;
 -- * consent_audit is append-only, except for setting withdrawn_at / account_deleted_at once;
 -- * a snapshot is only stored for an invoice of the same user whose snapshot_status is
@@ -40,10 +41,14 @@ select is(
     select array_agg(p.proname::text order by p.proname)
     from pg_proc p
     where p.pronamespace = 'public'::regnamespace
-      and (p.prosecdef or p.proconfig is distinct from array['search_path=""'])
+      and (
+        p.proconfig is distinct from array['search_path=""']
+        -- The audit purge functions must delete what their callers may not (010).
+        or (p.prosecdef and p.oid <> 'public.purge_security_events(timestamptz)'::regprocedure)
+      )
   ),
   null::text[],
-  'every public function is SECURITY INVOKER with an empty search_path'
+  'every public function has an empty search_path and, but for the audit purges, is INVOKER'
 );
 
 select is(
