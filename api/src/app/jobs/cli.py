@@ -28,6 +28,7 @@ from pydantic import ValidationError
 from app.config import Settings
 from app.config.clock import utc_now
 from app.config.logging import configure_logging
+from app.jobs.purge_pdfs import PURGE_PDFS
 from app.jobs.purges import PURGE_CONSENT_AUDIT, PURGE_FAILED, PURGE_SECURITY_EVENTS
 from app.jobs.reset_stuck import RESET_STUCK
 from app.jobs.runner import (
@@ -155,6 +156,11 @@ _COMMANDS: Final[tuple[tuple[Job, str], ...]] = (
         PURGE_CONSENT_AUDIT,
         "Delete consent audit rows 3 years past their last event (needs the jobs' login)."
         "\n\nOne function call, so --batch-size does not apply.",
+    ),
+    (
+        PURGE_PDFS,
+        "Delete each invoice PDF once it is no longer held (its 30-day retention and any "
+        "feedback pin have ended), in batches.",
     ),
 )
 for _job, _help_text in _COMMANDS:

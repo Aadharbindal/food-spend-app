@@ -22,6 +22,7 @@ from pydantic import SecretStr
 from tests.api.support import (
     assert_error,
     backdate_pins,
+    backdate_upload,
     security_event_subjects,
     without_request_id,
 )
@@ -57,16 +58,6 @@ def blob_path(stack: Stack, invoice_id: uuid.UUID) -> str:
         stack, "select storage_path from public.invoices where id = %s", (invoice_id,)
     )
     return path
-
-
-def backdate_upload(stack: Stack, invoice_id: uuid.UUID, by: timedelta) -> None:
-    """The invoice was uploaded `by` earlier, so its PDF retention ends `by` earlier too."""
-    admin_rows(
-        stack,
-        "update public.invoices set uploaded_at = uploaded_at - %(by)s,"
-        " pdf_expires_at = pdf_expires_at - %(by)s where id = %(id)s returning id",
-        {"by": by, "id": invoice_id},
-    )
 
 
 # --- the golden path -----------------------------------------------------------------------

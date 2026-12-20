@@ -30,6 +30,16 @@ def without_request_id(response: httpx.Response) -> dict[str, Any]:
     return error
 
 
+def backdate_upload(stack: Stack, invoice_id: uuid.UUID, by: timedelta) -> None:
+    """The invoice was uploaded `by` earlier, so its PDF retention ends `by` earlier too."""
+    admin_rows(
+        stack,
+        "update public.invoices set uploaded_at = uploaded_at - %(by)s,"
+        " pdf_expires_at = pdf_expires_at - %(by)s where id = %(id)s returning id",
+        {"by": by, "id": invoice_id},
+    )
+
+
 def backdate_pins(stack: Stack, invoice_id: uuid.UUID, by: timedelta) -> None:
     """The invoice's pins were made `by` earlier (as if the clock had moved on since)."""
     admin_rows(

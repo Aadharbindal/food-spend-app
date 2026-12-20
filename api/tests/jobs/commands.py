@@ -21,6 +21,8 @@ from datetime import datetime, timedelta
 
 from tests.db_harness import Stack, TestUser, admin_rows
 
+from app.storage import storage_path
+
 # `seed(stack, user, now)` -> the command's extra arguments.
 type Seed = Callable[[Stack, TestUser, datetime], list[str]]
 # `make(stack, user, now)` -> the id of one row of `user` that the command acts on.
@@ -147,6 +149,41 @@ def consent_audit_of(stack: Stack, user: TestUser) -> object:
     )
 
 
+def expired_pdf(stack: Stack, user: TestUser, now: datetime) -> uuid.UUID:
+    """A parsed upload row whose PDF retention ended a day ago, with no pin: `purge-pdfs`
+    purges it. The row names a blob that was never stored (deleting a missing blob is not an
+    error), so no upload is needed."""
+    uploaded_at = now - timedelta(days=31)
+    [(invoice_id,)] = admin_rows(
+        stack,
+        "insert into public.invoices (user_id, sha256, status, snapshot_status, uploaded_at,"
+        " pdf_expires_at) values (%s, %s, 'parsed', 'skipped_unplaced_line', %s, %s)"
+        " returning id",
+        (
+            user.id,
+            hashlib.sha256(uuid.uuid4().bytes).hexdigest(),
+            uploaded_at,
+            uploaded_at + timedelta(days=30),
+        ),
+    )
+    admin_rows(
+        stack,
+        "update public.invoices set storage_path = %s where id = %s returning id",
+        (storage_path(user.id, invoice_id, uploaded_at), invoice_id),
+    )
+    return invoice_id
+
+
+def pdf_rows(stack: Stack, user: TestUser) -> object:
+    """The user's upload rows: id, PDF path and when the PDF was deleted."""
+    return admin_rows(
+        stack,
+        "select id, storage_path, pdf_deleted_at from public.invoices where user_id = %s"
+        " order by id",
+        (user.id,),
+    )
+
+
 def no_arguments(make_row: MakeRow) -> Seed:
     """A seed that makes one row with `make_row` and passes the command no extra arguments."""
 
@@ -172,4 +209,5 @@ CLI_COMMANDS: list[CommandCase] = [
     CommandCase("purge-failed", no_arguments(old_failed_upload), upload_rows),
     CommandCase("purge-security-events", no_arguments(old_security_event), security_events_of),
     CommandCase("purge-consent-audit", no_arguments(old_consent_audit_row), consent_audit_of),
+    CommandCase("purge-pdfs", no_arguments(expired_pdf), pdf_rows),
 ]
