@@ -57,7 +57,9 @@ class _FlakyAdmin:
         self.deleted: list[uuid.UUID] = []
         self.unledgered: list[uuid.UUID] = []
 
-    def create_user(self, *, aud: str | None = None, role: str | None = None) -> TestUser:
+    def create_user(
+        self, *, aud: str | None = None, role: str | None = None, email: str | None = None
+    ) -> TestUser:
         user_id = uuid.uuid4()
         self.made.append(user_id)
         return TestUser(id=user_id, email=f"{user_id}@example.com", token="")  # never sent

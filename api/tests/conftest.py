@@ -172,7 +172,8 @@ def auth_admin(stack: Stack) -> Iterator[AuthAdmin]:
 
 @pytest.fixture
 def make_user(auth_admin: AuthAdmin) -> Iterator[MakeUser]:
-    """`make_user(aud=None, role=None) -> TestUser`; every user is deleted after the test."""
+    """`make_user(aud=None, role=None, email=None) -> TestUser`; every user is deleted after
+    the test."""
     with users_made_by(auth_admin) as make:
         yield make
 

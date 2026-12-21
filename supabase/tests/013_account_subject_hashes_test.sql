@@ -1,8 +1,9 @@
 -- The account's subject-hash history (*_account_subject_hashes.sql, M2c-2 spec 5.5):
--- * `public.account_subject_hashes` holds every hash an account consented under, one row per
---   (user_id, subject_hash);
--- * no client role (anon, authenticated) has any grant on it and RLS is on; fsa_api may only
---   read and insert (the rows go with the profile, by the cascade);
+-- * `public.account_subject_hashes` holds each hash an account consented under with the window
+--   it held the address: one row per (user_id, subject_hash, first_seen_at), at most one open
+--   (last_seen_at null) per account and hash, and a window never ends before it starts;
+-- * no client role (anon, authenticated) has any grant on it and RLS is on; fsa_api may read,
+--   insert and set last_seen_at, nothing else (the rows go with the profile, by the cascade);
 -- * deleting the profile, or the Auth user above it, removes the account's rows.
 begin;
 
@@ -10,7 +11,7 @@ begin;
 set local client_min_messages = warning;
 create extension if not exists pgtap with schema extensions;
 
-select plan(17);
+select plan(21);
 
 -- Allows this (rolled-back) transaction to act as fsa_api, as in 002.
 grant fsa_api to postgres with set true, inherit false;
@@ -22,12 +23,12 @@ grant usage on schema extensions to fsa_api;
 select has_table('public', 'account_subject_hashes', 'account_subject_hashes exists');
 select columns_are(
   'public', 'account_subject_hashes',
-  array['user_id', 'subject_hash', 'hmac_key_id', 'first_seen_at'],
-  'account_subject_hashes has exactly its four columns'
+  array['user_id', 'subject_hash', 'hmac_key_id', 'first_seen_at', 'last_seen_at'],
+  'account_subject_hashes has exactly its five columns'
 );
 select col_is_pk(
-  'public', 'account_subject_hashes', array['user_id', 'subject_hash'],
-  'the primary key is (user_id, subject_hash)'
+  'public', 'account_subject_hashes', array['user_id', 'subject_hash', 'first_seen_at'],
+  'the primary key is (user_id, subject_hash, first_seen_at)'
 );
 select fk_ok(
   'public', 'account_subject_hashes', 'user_id', 'public', 'profiles', 'id',
@@ -50,11 +51,11 @@ select is(
       and attnum > 0 and not attisdropped and attnotnull
   ),
   array['first_seen_at', 'hmac_key_id', 'subject_hash', 'user_id'],
-  'every column is not null'
+  'every column but last_seen_at is not null'
 );
 
 -- ---------------------------------------------------------------------------------------
--- Grants and RLS (5 tests).
+-- Grants and RLS (7 tests).
 select table_privs_are(
   'public', 'account_subject_hashes', 'anon', array[]::text[], 'anon: nothing'
 );
@@ -63,7 +64,22 @@ select table_privs_are(
 );
 select table_privs_are(
   'public', 'account_subject_hashes', 'fsa_api', array['SELECT', 'INSERT'],
-  'fsa_api: SELECT and INSERT only'
+  'fsa_api: SELECT and INSERT only, at table level'
+);
+select ok(
+  has_column_privilege('fsa_api', 'public.account_subject_hashes', 'last_seen_at', 'UPDATE'),
+  'fsa_api may set last_seen_at (closing a window)'
+);
+select is(
+  (
+    select array_agg(attname::text order by attname)
+    from pg_attribute
+    where attrelid = 'public.account_subject_hashes'::regclass
+      and attnum > 0 and not attisdropped
+      and has_column_privilege('fsa_api', attrelid, attnum, 'UPDATE')
+  ),
+  array['last_seen_at'],
+  'last_seen_at is the only column fsa_api may update'
 );
 select ok(
   (select relrowsecurity from pg_class where oid = 'public.account_subject_hashes'::regclass),
@@ -81,7 +97,7 @@ select is(
 );
 
 -- ---------------------------------------------------------------------------------------
--- Writes as fsa_api, and the cascade (6 tests).
+-- Writes as fsa_api, and the cascade (8 tests).
 insert into auth.users (id, email)
 values
   ('11111111-1111-4111-8111-111111111111', 'hashes-a@example.test'),
@@ -109,10 +125,23 @@ select throws_ok(
   'a subject hash that is not 64 hex characters is refused'
 );
 select throws_ok(
+  $$insert into public.account_subject_hashes (user_id, subject_hash, hmac_key_id, first_seen_at)
+    values ('11111111-1111-4111-8111-111111111111', repeat('a', 64), 'k1', now() + interval '1 s')$$,
+  '23505',
+  null,
+  'a second open window for the same account and hash is refused'
+);
+select throws_ok(
+  $$update public.account_subject_hashes set last_seen_at = first_seen_at - interval '1 s'$$,
+  '23514',
+  null,
+  'a window cannot end before it starts'
+);
+select throws_ok(
   $$update public.account_subject_hashes set first_seen_at = now()$$,
   '42501',
   null,
-  'fsa_api cannot update a row'
+  'fsa_api cannot update any other column'
 );
 select throws_ok(
   $$delete from public.account_subject_hashes$$,

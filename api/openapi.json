@@ -894,7 +894,7 @@
   "paths": {
     "/v1/consent": {
       "post": {
-        "description": "Records consent to the notice the API currently serves. Sending any other version or\nhash is a 422 ``validation_error``: the app must show the current notice first.",
+        "description": "Records consent to the notice the API currently serves. Sending any other version or\nhash is a 422 ``validation_error``: the app must show the current notice first. A token\nwhose email is no longer the account's in Auth (the address changed since it was issued)\nis a 401 ``unauthorized``: refresh the session first.",
         "operationId": "give_consent_v1_consent_post",
         "parameters": [
           {

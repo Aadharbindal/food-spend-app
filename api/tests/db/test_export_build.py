@@ -196,7 +196,7 @@ def test_consent_audit_found_under_an_old_hmac_key(
     under_old = stack_settings.model_copy(
         update={"consent_hmac_keys": {"old": old_key}, "active_hmac_kid": "old"}
     )
-    record_consent(api_conn, user.caller(), under_old, now=datetime.now(UTC))
+    record_consent(api_conn, user.caller(), under_old)
     rotated = stack_settings.model_copy(
         update={
             "consent_hmac_keys": {"old": old_key, "new": random_hmac_key()},
@@ -239,7 +239,7 @@ def test_a_former_accounts_consent_audit_is_not_exported(
     kid, subject = subject_hash(stack_settings, user.email)
     deleted_at = datetime.now(UTC) - timedelta(days=2) if deleted_via_api else None
     [(former_id,)] = admin_rows(stack, _FORMER_ACCOUNT_AUDIT, (subject, kid, deleted_at))
-    record_consent(api_conn, user.caller(), stack_settings, now=datetime.now(UTC))
+    record_consent(api_conn, user.caller(), stack_settings)
 
     export = export_of(api_conn, user, stack_settings)
 
@@ -260,7 +260,7 @@ def test_other_users_rows_never_appear(
     b_invoice, _ = ingest_order(
         stack, api_conn, stack_settings, b, merchant_named(merchant_key, "Kitchen Bee")
     )
-    record_consent(api_conn, b.caller(), stack_settings, now=datetime.now(UTC))
+    record_consent(api_conn, b.caller(), stack_settings)
     [(b_order, b_merchant)] = admin_rows(
         stack,
         "select o.id, o.merchant_id from public.orders o"

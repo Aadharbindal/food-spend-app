@@ -13,12 +13,11 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 from app.api.auth import current_caller
-from app.api.consent import record_consent
-from app.api.dependencies import enforce_rate_limit, get_conn
+from app.api.consent import record_consent, require_auth_email
+from app.api.dependencies import enforce_rate_limit, release_conn
 from app.api.errors import ApiErrorCode, error_for, error_responses
-from app.api.state import clock_of, settings_of
+from app.api.state import pool_of, settings_of
 from app.config import SHA256_HEX
-from app.db.pool import Conn
 from app.identity import Caller
 
 __all__ = ["ConsentIn", "ConsentOut", "router"]
@@ -59,16 +58,21 @@ def give_consent(
     body: ConsentIn,
     request: Request,
     caller: Annotated[Caller, Depends(current_caller)],
-    # The request's one connection, shared with the rate limit.
-    conn: Annotated[Conn, Depends(get_conn)],
 ) -> ConsentOut:
     """Records consent to the notice the API currently serves. Sending any other version or
-    hash is a 422 ``validation_error``: the app must show the current notice first."""
+    hash is a 422 ``validation_error``: the app must show the current notice first. A token
+    whose email is no longer the account's in Auth (the address changed since it was issued)
+    is a 401 ``unauthorized``: refresh the session first."""
     settings = settings_of(request)
     if (body.notice_version, body.notice_sha256) != (
         settings.consent_notice_version,
         settings.consent_notice_sha256,
     ):
         raise error_for(ApiErrorCode.VALIDATION_ERROR)
-    record = record_consent(conn, caller, settings, now=clock_of(request)())
+    # The rate limit was the only user of the request's connection: it goes back before the
+    # call to Auth, and the consent takes a connection of its own afterwards.
+    release_conn(request)
+    require_auth_email(request, caller)
+    with pool_of(request).connection() as conn:
+        record = record_consent(conn, caller, settings)
     return ConsentOut(consent_version=record.consent_version, consented_at=record.consented_at)

@@ -22,7 +22,6 @@ import uuid
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 from typing import Any, Protocol
@@ -113,7 +112,7 @@ class InjectedFault(Exception):
     the global constraints allow)."""
 
 
-# The `make_user` fixture: `make_user(aud=None, role=None) -> TestUser`.
+# The `make_user` fixture: `make_user(aud=None, role=None, email=None) -> TestUser`.
 type MakeUser = Callable[..., TestUser]
 
 
@@ -159,7 +158,7 @@ def give_consent(
         )
         if with_history:
             kid, subject = subject_hash(settings, user.email)
-            record_subject_hash(admin, user.id, subject, kid, datetime.now(UTC))
+            record_subject_hash(admin, user.id, subject, kid)
 
 
 def insert_audit_row(stack: Stack, settings: Settings, email: str, age: str = "0 days") -> None:
@@ -268,7 +267,9 @@ def delete_merchants_named_only_by(stack: Stack, user_ids: list[uuid.UUID]) -> N
 class UserAdmin(Protocol):
     """What `users_made_by` needs of the Auth admin API and the deletion ledger (`AuthAdmin`)."""
 
-    def create_user(self, *, aud: str | None = None, role: str | None = None) -> TestUser: ...
+    def create_user(
+        self, *, aud: str | None = None, role: str | None = None, email: str | None = None
+    ) -> TestUser: ...
 
     def delete_user(self, user_id: uuid.UUID) -> None: ...
 
@@ -277,15 +278,17 @@ class UserAdmin(Protocol):
 
 @contextmanager
 def users_made_by(admin: UserAdmin) -> Iterator[MakeUser]:
-    """`make_user(aud=None, role=None) -> TestUser` for the block; every user, and the
+    """`make_user(aud=None, role=None, email=None) -> TestUser` for the block; every user, and the
     deletion-ledger entry a test's account deletion wrote for them, is deleted on exit (so
     entries do not pile up in the ledger across the gate). Each delete is tried even if an
     earlier one fails, and the failure is raised after all have been tried, so one failed delete
     never leaks the other users."""
     with ExitStack() as cleanup:
 
-        def make(*, aud: str | None = None, role: str | None = None) -> TestUser:
-            user = admin.create_user(aud=aud, role=role)
+        def make(
+            *, aud: str | None = None, role: str | None = None, email: str | None = None
+        ) -> TestUser:
+            user = admin.create_user(aud=aud, role=role, email=email)
             cleanup.callback(admin.remove_ledger_entry, user.id)
             cleanup.callback(admin.delete_user, user.id)
             return user
@@ -384,6 +387,11 @@ def require_stack() -> Stack:
     pytest.skip(STACK_UNREACHABLE)
 
 
+def new_test_email() -> str:
+    """A fresh address no other test user has."""
+    return f"fsa-test-{uuid.uuid4().hex}@example.com"
+
+
 @dataclass(frozen=True)
 class _SignIn:
     """How `AuthAdmin.sign_in` signs a test user in. Never printed: it holds the password."""
@@ -422,13 +430,19 @@ class AuthAdmin:
         self._sign_ins: dict[uuid.UUID, _SignIn] = {}
 
     def create_user(
-        self, *, aud: str | None = None, role: str | None = None, user_id: uuid.UUID | None = None
+        self,
+        *,
+        aud: str | None = None,
+        role: str | None = None,
+        user_id: uuid.UUID | None = None,
+        email: str | None = None,
     ) -> TestUser:
         """A confirmed user with a fresh password, signed in. `aud` and `role` override the
         values Auth puts in the token (both default to "authenticated"). `user_id` gives the
         user that id (Auth's admin API honours `id`; checked against the local stack), as a
-        backup restore brings a deleted user back; by default Auth picks one."""
-        email = f"fsa-test-{uuid.uuid4().hex}@example.com"
+        backup restore brings a deleted user back; by default Auth picks one. `email` gives the
+        user that address (one another test user held before); by default a fresh one."""
+        email = email or new_test_email()
         password = secrets.token_urlsafe(24)
         body: dict[str, Any] = {"email": email, "password": password, "email_confirm": True}
         if user_id is not None:
@@ -465,7 +479,7 @@ class AuthAdmin:
     def change_email(self, user_id: uuid.UUID) -> str:
         """Gives the user a fresh, confirmed email in Auth and answers it. Tokens issued before
         keep the old one in their `email` claim until they expire."""
-        email = f"fsa-test-{uuid.uuid4().hex}@example.com"
+        email = new_test_email()
         response = self._admin.put(
             f"/admin/users/{user_id}", json={"email": email, "email_confirm": True}
         )

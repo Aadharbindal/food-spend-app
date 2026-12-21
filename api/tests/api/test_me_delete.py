@@ -355,14 +355,15 @@ def test_the_email_auth_holds_now_is_hashed_not_the_tokens(
     uploader: Uploader,
     auth_admin: AuthAdmin,
 ) -> None:
-    """The account changed its email after the token was issued (Supabase Auth allows it). The
-    event names the address Auth holds now, never the token's. Both addresses' consent rows are
-    marked: the old one's hash is in the account's history (M2c-2 spec 5.5), and the current
-    one's is Auth's."""
+    """The account changed its email after the token was issued (Supabase Auth allows it) and
+    consented again under the new address. The event names the address Auth holds now, never
+    the token's. Both addresses' consent rows are marked: each was written inside the window
+    the account held its address (M2c-2 spec 5.5)."""
     user = uploader()
     consent(api_client, stack_settings, user)  # a row under the token's (old) address
     current = auth_admin.change_email(user.id)
-    insert_audit_row(stack, stack_settings, current)  # this account's row under the new one
+    # This account's row under the new address, from a session signed in under it.
+    consent(api_client, stack_settings, auth_admin.sign_in(user.id))
 
     response = delete_me(api_client, user)
 

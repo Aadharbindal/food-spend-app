@@ -14,8 +14,12 @@
   consent names the new address (spec 5.5).
 
 The email comes from the verified token. A token without an ``email`` claim never gets this far:
-``current_caller`` refuses it (401 ``unauthorized``), so there is always an email to hash. The
-email and its hash are never logged.
+``current_caller`` refuses it (401 ``unauthorized``), so there is always an email to hash. A
+token's email can be stale (Auth changed the address after the token was issued, and the old
+address may by now be another account's), so before an address joins the history
+(``record_consent``, and the gate's one-time acceptance of an empty history) ``require_auth_email``
+checks it against the address Auth holds now: a stale token gets 401 ``unauthorized`` and the
+client refreshes its session. The emails and their hashes are never logged.
 """
 
 from __future__ import annotations
@@ -28,18 +32,19 @@ from fastapi import Depends, Request
 
 from app.api.auth import current_caller
 from app.api.dependencies import get_conn
-from app.api.errors import ApiErrorCode, error_for
-from app.api.state import clock_of, settings_of
+from app.api.errors import ApiErrorCode, error_for, unauthorized
+from app.api.state import auth_admin_of, settings_of
 from app.config import Settings
 from app.db.pool import Conn, read_committed_transaction
 from app.db.profiles import Tombstoned, lock_live_profile, lock_profile
 from app.db.subject_hashes import account_hashes, has_subject_hash, record_subject_hash
-from app.identity import Caller, subject_hash, subject_hashes
+from app.identity import Caller, normalise_email, subject_hash, subject_hashes
 
 __all__ = [
     "CONSENT_PURPOSE",
     "ConsentRecord",
     "record_consent",
+    "require_auth_email",
     "require_consent",
 ]
 
@@ -83,12 +88,22 @@ values (%(subject_hash)s, %(hmac_key_id)s, %(notice_version)s, true, now())
 """
 
 
-def record_consent(
-    conn: Conn, caller: Caller, settings: Settings, *, now: datetime
-) -> ConsentRecord:
+def require_auth_email(request: Request, caller: Caller) -> None:
+    """401 ``unauthorized`` unless the address Auth holds for the caller now is the token's
+    (compared as hashed: ``normalise_email``). A stale token (Auth moved the account to another
+    address since it was issued) or an account Auth no longer has is refused, so a client
+    refreshes its session before its address is recorded. Neither email is logged."""
+    current = auth_admin_of(request).user_email(caller.user_id)
+    if current is None or normalise_email(current) != normalise_email(caller.email):
+        raise unauthorized()
+
+
+def record_consent(conn: Conn, caller: Caller, settings: Settings) -> ConsentRecord:
     """Records that ``caller`` (18+, confirmed by the caller) accepted the settings' current
     notice. Every call adds an event and an audit row; the profile is created or updated, and
-    the email's hash joins the account's history (first seen ``now``) unless it is there.
+    the email's hash is recorded in the account's history (``record_subject_hash``). The caller
+    has checked the token's email against Auth (``require_auth_email``). Every row takes the
+    transaction's ``now()``, so the audit row falls inside the window its hash opens.
 
     Runs in its own READ COMMITTED transaction on ``conn``, which must be idle. It takes the
     profile lock first, like every writer that can race the account deletion (M2c-1 spec 7.1):
@@ -114,7 +129,7 @@ def record_consent(
         [(consent_version, consented_at)] = profile
         conn.execute(_INSERT_EVENT, params)
         conn.execute(_INSERT_AUDIT, params)
-        record_subject_hash(conn, caller.user_id, hashed_subject, hmac_key_id, now)
+        record_subject_hash(conn, caller.user_id, hashed_subject, hmac_key_id)
     return ConsentRecord(consent_version=consent_version, consented_at=consented_at)
 
 
@@ -124,8 +139,10 @@ def require_consent(
     conn: Annotated[Conn, Depends(get_conn)],
 ) -> None:
     """Dependency: 403 ``consent_required`` unless the caller's profile holds the notice
-    version the settings name (no profile yet means no consent) and the token's address is one
-    the account consented under (``_address_consented``).
+    version the settings name (no profile yet means no consent) and the token's address is in
+    the account's hash history under some key of the ring. An empty history is accepted once
+    (``_record_first_address``) after ``require_auth_email``; that rare call to Auth is made
+    while the request's connection is held, since a dependency cannot hand it back.
 
     It reads on the request's own connection (``get_conn``, shared with the route and with
     ``enforce_rate_limit``), so a guarded route holds one pooled connection whatever order its
@@ -136,27 +153,34 @@ def require_consent(
     ).fetchone()
     if row is None or row[0] != settings.consent_notice_version:
         raise error_for(ApiErrorCode.CONSENT_REQUIRED)
-    if not _address_consented(conn, caller, settings, clock_of(request)()):
+    hashes = subject_hashes(settings, caller.email)
+    if has_subject_hash(conn, caller.user_id, hashes):
+        return
+    if account_hashes(conn, caller.user_id):  # a history without this address: consent again
+        raise error_for(ApiErrorCode.CONSENT_REQUIRED)
+    # An empty history: accepted once, under the address Auth holds now.
+    require_auth_email(request, caller)
+    if not _record_first_address(conn, caller, settings, hashes):
         raise error_for(ApiErrorCode.CONSENT_REQUIRED)
 
 
-def _address_consented(conn: Conn, caller: Caller, settings: Settings, now: datetime) -> bool:
-    """Whether the account consented under the token's address: a hash of it under some key of
-    the ring is in the account's history.
+def _record_first_address(
+    conn: Conn, caller: Caller, settings: Settings, hashes: frozenset[str]
+) -> bool:
+    """The gate's one-time acceptance of an empty history. An empty history can only be a
+    profile from before the history existed (there is no backfill: a migration cannot compute
+    the HMAC). In one transaction on ``conn`` (idle, as the request's connection is between
+    statements), under the profile lock, the token's address (checked against Auth already) is
+    recorded, and from then on the normal rule applies (spec 5.5). A tombstoned profile raises
+    ``Tombstoned`` (401).
 
-    An empty history can only be a profile from before the history existed (there is no
-    backfill: a migration cannot compute the HMAC). It is accepted once: in one transaction on
-    ``conn`` (idle, as the request's connection is between statements), under the profile lock,
-    the address's hash is recorded, and from then on the normal rule applies (spec 5.5). A
-    tombstoned profile raises ``Tombstoned`` (401). Under the lock a history that is no longer
-    empty (a consent or another request recorded a hash meanwhile) is checked again instead."""
-    hashes = subject_hashes(settings, caller.email)
-    if has_subject_hash(conn, caller.user_id, hashes):
-        return True
+    Answers whether the address is the account's. A history that is no longer empty once the
+    lock is taken (a consent or another request recorded a hash meanwhile) is checked again
+    instead of recorded over: ``hashes`` are the token address's under every key of the ring."""
     with read_committed_transaction(conn):
         lock_live_profile(conn, caller.user_id)
         if account_hashes(conn, caller.user_id):
             return has_subject_hash(conn, caller.user_id, hashes)
         hmac_key_id, hashed_subject = subject_hash(settings, caller.email)
-        record_subject_hash(conn, caller.user_id, hashed_subject, hmac_key_id, now)
+        record_subject_hash(conn, caller.user_id, hashed_subject, hmac_key_id)
     return True

@@ -16,8 +16,9 @@ across the Storage or Auth calls), each followed by the fault hook:
    writes it again without an error and the first deletion time stays; if the put fails, the
    step raises and nothing after it runs.
 2. ``audit``: mark this account's ``consent_audit`` rows ``account_deleted_at`` (only rows not
-   marked yet, so a retry updates none). They are named by the account's hash history and the
-   email (``own_subject_hashes``); both go with step 5, so this runs before it.
+   marked yet, so a retry updates none). They are named by the account's hash history, each
+   hash within the windows the account held it, or by the email while the history is empty
+   (``app.db.consent_audit``); both go with step 5, so this runs before it.
 3. ``shred``: delete the ``user_keys`` row. Committed before Storage and Auth are touched, so a
    later failure never leaves ciphertext next to its key. An upload that claimed before the
    tombstone may still create a key after this; step 5's cascade removes it (spec 7.11).
