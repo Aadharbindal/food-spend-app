@@ -26,6 +26,7 @@ from app.parsers.validation import UNCOUNTED_LINE_KINDS
 __all__ = [
     "OrderFacts",
     "SourceRank",
+    "current_source_rank",
     "delete_children",
     "enum_value",
     "order_facts",
@@ -44,6 +45,27 @@ type SourceRank = tuple[bool, bool]
 def source_rank(doc_kind: str, status: str) -> SourceRank:
     """How good a source an invoice of this doc kind and status is (higher is better)."""
     return (doc_kind == DocKind.COMBINED.value, status == "parsed")
+
+
+# The source is the invoice every child row of the order names (there is only one).
+_CURRENT_SOURCE: LiteralString = """
+select doc_kind::text, status::text from public.invoices
+where user_id = %(user_id)s and id = (
+  select source_invoice_id from public.order_items
+  where order_id = %(order_id)s and user_id = %(user_id)s
+  union all
+  select source_invoice_id from public.order_charges
+  where order_id = %(order_id)s and user_id = %(user_id)s
+  limit 1
+)
+"""
+
+
+def current_source_rank(conn: Conn, user_id: uuid.UUID, order_id: uuid.UUID) -> SourceRank | None:
+    """The rank of the order's current source invoice, or None when the order has no children
+    (so no source)."""
+    row = conn.execute(_CURRENT_SOURCE, {"user_id": user_id, "order_id": order_id}).fetchone()
+    return None if row is None else source_rank(row[0], row[1])
 
 
 # --- the order fields a source sets ------------------------------------------------------------

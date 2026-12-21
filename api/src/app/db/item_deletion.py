@@ -42,6 +42,7 @@ __all__ = [
     "delete_invoice",
     "delete_locked_order",
     "delete_order",
+    "lock_order",
     "plan_invoice_deletion",
 ]
 
@@ -66,6 +67,13 @@ returning id
 """
 
 
+def lock_order(conn: Conn, user_id: uuid.UUID, order_id: uuid.UUID) -> bool:
+    """Locks the user's order until the caller's transaction ends (``FOR NO KEY UPDATE``, as
+    ingest and the correction lock it). False when the user has no such order."""
+    params = {"order_id": order_id, "user_id": user_id}
+    return conn.execute(_LOCK_ORDER, params).fetchone() is not None
+
+
 def delete_order(
     conn: Conn, *, user_id: uuid.UUID, order_id: uuid.UUID, subject: str, request_id: str
 ) -> list[str]:
@@ -79,10 +87,9 @@ def delete_order(
     - ``Tombstoned``: the account is being deleted;
     - ``NotFound``: the user has no such order.
     """
-    params = {"order_id": order_id, "user_id": user_id}
     with read_committed_transaction(conn):
         lock_live_profile(conn, user_id)
-        if conn.execute(_LOCK_ORDER, params).fetchone() is None:
+        if not lock_order(conn, user_id, order_id):
             raise NotFound
         return delete_locked_order(
             conn, user_id=user_id, order_id=order_id, subject=subject, request_id=request_id
@@ -211,7 +218,7 @@ def delete_invoice(
     with read_committed_transaction(conn):
         lock_live_profile(conn, user_id)
         if state is not None:
-            conn.execute(_LOCK_ORDER, {"order_id": state.order_id, "user_id": user_id})
+            lock_order(conn, user_id, state.order_id)
         _recheck(conn, plan, user_id)
         order_deleted = state is not None and _order_goes(plan, state, rebuilt=source is not None)
         if state is not None and order_deleted:
