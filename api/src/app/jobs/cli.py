@@ -16,6 +16,7 @@ replace it to build the context from the test stack's settings and a ``FakeClock
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
@@ -30,6 +31,7 @@ from app.config.logging import configure_logging
 from app.jobs.deletions import FINISH_DELETIONS, PURGE_DELETION_LEDGER, REPLAY_DELETIONS
 from app.jobs.purge_pdfs import PURGE_PDFS
 from app.jobs.purges import PURGE_CONSENT_AUDIT, PURGE_FAILED, PURGE_SECURITY_EVENTS
+from app.jobs.reparse import reparse_job
 from app.jobs.reset_stuck import RESET_STUCK
 from app.jobs.runner import (
     DEFAULT_BATCH_SIZE,
@@ -92,6 +94,11 @@ BatchSizeOption = Annotated[
         help="Candidates selected per batch, for the jobs that select in batches. A job that "
         "does not (one statement, or one ledger listing) ignores it; its --help says so.",
     ),
+]
+
+OrderOption = Annotated[
+    uuid.UUID | None,
+    typer.Option("--order", help="Only this order (its id); otherwise every candidate order."),
 ]
 
 
@@ -187,6 +194,21 @@ _COMMANDS: Final[tuple[tuple[Job, str], ...]] = (
 )
 for _job, _help_text in _COMMANDS:
     _register(_job, _help_text)
+
+
+@app.command(
+    "reparse",
+    help="Re-parse the orders of invoices an older parser read with the current parser, in "
+    "batches. A corrected order is never touched, and an order whose new parse ranks worse "
+    "is left as it is.",
+)
+def _reparse(
+    env_file: EnvFileOption = DEFAULT_ENV_FILE,
+    dry_run: DryRunOption = False,
+    batch_size: BatchSizeOption = DEFAULT_BATCH_SIZE,
+    order: OrderOption = None,
+) -> None:
+    _run(reparse_job(order), CliOptions(env_file, dry_run, batch_size))
 
 
 def main() -> None:

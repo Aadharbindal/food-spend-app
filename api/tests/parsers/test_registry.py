@@ -4,7 +4,13 @@ from app.parsers.base import Detection, InvoiceParser, ParserResult
 from app.parsers.document import ExtractedDocument
 from app.parsers.models import DocKind, Platform
 from app.parsers.redaction import RedactionLabels
-from app.parsers.registry import DETECTION_THRESHOLD, ParserRegistry, default_registry
+from app.parsers.registry import (
+    DETECTION_THRESHOLD,
+    ParserRegistry,
+    current_parser_versions,
+    default_registry,
+)
+from app.parsers.zomato.invoice import PARSER_VERSION
 
 EMPTY_DOCUMENT = ExtractedDocument(pages=(), producer=None)
 
@@ -73,3 +79,7 @@ def test_empty_registry_selects_nothing() -> None:
 
 def test_default_registry_is_a_fresh_registry() -> None:
     assert default_registry() is not default_registry()
+
+
+def test_current_parser_versions_are_the_built_in_parsers_versions() -> None:
+    assert current_parser_versions() == frozenset({PARSER_VERSION})

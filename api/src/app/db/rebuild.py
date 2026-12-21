@@ -10,7 +10,7 @@ needs_review, ties keep the earliest), and the children are written again from i
 
 The caller then applies the rebuild in one transaction (``rebuild_order``) after re-checking,
 under the profile and order locks, that the order is as it was when the source was chosen
-(``read_order_state``). M2c-2's re-parse reuses the same helpers.
+(``read_order_state``). M2c-2's re-parse (``app.db.reparse``) reuses the same helpers.
 
 Snapshot and ``pdf_held_until`` reads run as ``fsa_api`` with an explicit ``user_id`` predicate
 (global constraints). Nothing here logs: order contents are the user's personal data.
@@ -125,18 +125,23 @@ select i.id, i.doc_kind::text, i.status::text, s.invoice_id is not null,
   i.status = 'parsed' or i.review_reasons = %(conflict_only)s::public.review_reason[]
 from public.invoices i
 left join public.invoice_snapshots s on s.invoice_id = i.id and s.user_id = i.user_id
-where i.order_id = %(order_id)s and i.user_id = %(user_id)s and i.id <> %(excluding)s
+where i.order_id = %(order_id)s and i.user_id = %(user_id)s
+  and (%(excluding)s::uuid is null or i.id <> %(excluding)s::uuid)
   and i.status in ('parsed', 'needs_review')
 order by i.created_at, i.id
 """
 
 
 def rebuild_candidates(
-    conn: Conn, user_id: uuid.UUID, state: OrderState, excluding: uuid.UUID, now: datetime
+    conn: Conn,
+    user_id: uuid.UUID,
+    state: OrderState,
+    excluding: uuid.UUID | None,
+    now: datetime,
 ) -> list[Candidate]:
-    """The order's parsed and needs-review invoices other than ``excluding`` that have a
-    snapshot or a PDF held at ``now``, best source first (``source_rank``, then the earliest
-    created, then by id)."""
+    """The order's parsed and needs-review invoices (other than ``excluding``, if given) that
+    have a snapshot or a PDF held at ``now``, best source first (``source_rank``, then the
+    earliest created, then by id)."""
     params = {
         "order_id": state.order_id,
         "user_id": user_id,

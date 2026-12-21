@@ -84,6 +84,8 @@ def test_candidates_rank_combined_then_parsed_then_earliest(
     # Excluding one leaves the others in the same order.
     without = rebuild_candidates(api_conn, user.id, state, combined, now())
     assert [c.invoice_id for c in without] == [combined_review, first_mo, second_mo]
+    # Excluding none lists them all (the re-parse's use).
+    assert rebuild_candidates(api_conn, user.id, state, None, now()) == candidates
 
 
 def test_candidates_skip_invoices_with_neither_snapshot_nor_held_pdf(

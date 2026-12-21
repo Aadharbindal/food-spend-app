@@ -21,7 +21,8 @@ from datetime import datetime, timedelta
 
 import httpx
 from pydantic import SecretStr
-from tests.db_harness import Stack, TestUser, admin_rows
+from tests.db_harness import Stack, TestUser, admin_rows, connect_as_api
+from tests.order_support import COMBINED, ingested_order, new_order_id, outcome_of
 from tests.upload_support import backdate_blob, put_blob, stored_blobs
 
 from app.storage import LEDGER_BUCKET, DeletionLedger, storage_path
@@ -263,6 +264,41 @@ def account_and_ledger_rows(stack: Stack, user: TestUser) -> object:
     return account_rows(stack, user), entries
 
 
+def seed_old_order(stack: Stack, user: TestUser, now: datetime) -> list[str]:
+    """An order whose one invoice an older parser read, with neither a snapshot nor a held PDF
+    left: `reparse --order` reports it (`no_source`) and writes nothing."""
+    del now
+    with connect_as_api(stack) as conn:
+        order_id, invoice_id = ingested_order(
+            stack, conn, user, outcome_of(COMBINED, None, new_order_id())
+        )
+    admin_rows(
+        stack,
+        "delete from public.invoice_snapshots where invoice_id = %s returning invoice_id",
+        (invoice_id,),
+    )
+    admin_rows(
+        stack,
+        "update public.invoices set parser_version = 'zomato-invoice-0.0.0', storage_path = null,"
+        " pdf_expires_at = null where id = %s returning id",
+        (invoice_id,),
+    )
+    return ["--order", str(order_id)]
+
+
+def order_parse_rows(stack: Stack, user: TestUser) -> object:
+    """The user's invoices' parse fields and their orders' rows."""
+    invoices = admin_rows(
+        stack,
+        "select to_jsonb(i) from public.invoices i where user_id = %s order by id",
+        (user.id,),
+    )
+    orders = admin_rows(
+        stack, "select to_jsonb(o) from public.orders o where user_id = %s order by id", (user.id,)
+    )
+    return invoices, orders
+
+
 CLI_COMMANDS: list[CommandCase] = [
     CommandCase("reset-stuck", seed_stuck_upload, upload_rows),
     CommandCase("purge-failed", no_arguments(old_failed_upload), upload_rows),
@@ -278,4 +314,5 @@ CLI_COMMANDS: list[CommandCase] = [
     CommandCase(
         "purge-deletion-ledger", recorded_deletion(timedelta(days=365)), account_and_ledger_rows
     ),
+    CommandCase("reparse", seed_old_order, order_parse_rows),
 ]
