@@ -1,22 +1,27 @@
 """Re-parsing an order's invoices with the current parser (M2c-2 spec 6.8): the candidates, and
 the apply step of ``fsa-jobs reparse`` (``app.jobs.reparse``).
 
-The unit of work is one order: ``rebuild_order`` re-derives its source and the peers checked
-against it together. The job parses each invoice outside any transaction (a snapshot replayed, or
-a held PDF parsed in the sandbox), then ``apply_reparse`` decides and writes in one READ
-COMMITTED transaction under the profile and order locks:
+The unit of work is one order: its source and the peers checked against it are decided
+together. The job parses each invoice outside any transaction (a snapshot replayed, or a held
+PDF parsed in the sandbox), then ``apply_reparse`` decides and writes in one READ COMMITTED
+transaction under the profile and order locks:
 
 1. the order must be as it was when the parses were gathered (``OrderChanged`` otherwise);
 2. a corrected order (``corrected_at`` set) is never touched (``SKIPPED_CORRECTED``);
-3. when the best new parse ranks below the order's current source, nothing changes
-   (``SKIPPED_WORSE``): a parser regression must not make an order worse;
-4. the new source and the comparable peers must fit the order (``fits_order``), and every other
-   invoice must still name the order's ID (``NO_FIT`` otherwise): a re-parse never moves an
-   invoice to another order;
+3. the source is chosen by ingest's rule (``_choose_source``): a new parse takes over only when
+   it ranks strictly better than the current source's stored rank (the first of equals, in the
+   order's earlier ranking). Otherwise the current source stays: rebuilt from its own new parse
+   if it was re-parsed, kept as it is (children and totals untouched) if it was not. A current
+   source whose new parse ranks below its stored rank, with nothing strictly better, leaves the
+   order as it is (``SKIPPED_WORSE``): a parser regression must not make an order worse;
+4. the source (when rebuilt) and the comparable peers must fit the order (``fits_order``), and
+   every other invoice must still name the order's ID (``NO_FIT`` otherwise): a re-parse never
+   moves an invoice to another order;
 5. each invoice's parse fields are written (``app.db.invoice_fields``); one parsed from its PDF
    also gets the new snapshot, after its old one is deleted (the snapshot trigger keeps
-   ``snapshot_status`` at ``stored`` while one exists); then the order is rebuilt from the new
-   source (``rebuild_order``).
+   ``snapshot_status`` at ``stored`` while one exists); then the order is rebuilt from its
+   source (``rebuild_order``), or, when the source was kept as it is, the peers are checked
+   against it (``recheck_against_source``).
 
 Candidate reads span every user, so they run as the jobs' login (``fsa_jobs``). Nothing here
 logs: order contents are the user's personal data.
@@ -35,15 +40,17 @@ from app.db.conflicts import review_status
 from app.db.ingest import store_snapshot
 from app.db.invoice_fields import PARSE_FIELD_ASSIGNMENTS, parse_field_params
 from app.db.item_deletion import OrderChanged, lock_order
-from app.db.order_children import (
-    SourceRank,
-    current_source_rank,
-    enum_value,
-    source_rank,
-)
+from app.db.order_children import CurrentSource, SourceRank, current_source, enum_value, source_rank
 from app.db.pool import Conn, require_read_committed_transaction
 from app.db.profiles import lock_live_profile
-from app.db.rebuild import NextSource, OrderState, fits_order, read_order_state, rebuild_order
+from app.db.rebuild import (
+    NextSource,
+    OrderState,
+    fits_order,
+    read_order_state,
+    rebuild_order,
+    recheck_against_source,
+)
 from app.parsers.models import ParsedInvoice
 from app.parsers.pipeline import ParseOutcome
 
@@ -218,28 +225,64 @@ def apply_reparse(
     if is_corrected(conn, user_id, order_id):
         return ReparseResult.SKIPPED_CORRECTED
     parses = list(parses)
-    # max keeps the first of equals: the order's earlier ranking breaks ties.
-    source = max(parses, key=lambda reparsed: reparsed.rank)
-    current = current_source_rank(conn, user_id, order_id)
-    if current is not None and source.rank < current:
+    source = _choose_source(parses, current_source(conn, user_id, order_id))
+    if isinstance(source, _Worse):
         return ReparseResult.SKIPPED_WORSE
-    peers = [p for p in parses if p is not source and p.comparable]
-    if not _all_fit(state, source, peers, parses):
+    rebuilt = source if isinstance(source, Reparsed) else None
+    peers = [p for p in parses if p is not rebuilt and p.comparable]
+    if not _all_fit(state, rebuilt, peers, parses):
         return ReparseResult.NO_FIT
     for reparsed in parses:
         _write_reparsed(conn, user_id, reparsed, key)
     peer_parses = tuple((peer.invoice_id, peer.invoice) for peer in peers)
-    next_source = NextSource(source.invoice_id, source.invoice, peer_parses)
-    rebuild_order(conn, user_id=user_id, state=state, source=next_source)
+    if isinstance(source, Reparsed):
+        next_source = NextSource(source.invoice_id, source.invoice, peer_parses)
+        rebuild_order(conn, user_id=user_id, state=state, source=next_source)
+    else:  # the current source stays as it is: only the peers are checked against it
+        recheck_against_source(
+            conn, user_id=user_id, state=state, peers=peer_parses, source_parsed=source.rank[1]
+        )
     return ReparseResult.REPARSED
 
 
+class _Worse:
+    """``_choose_source``'s answer when the order must be left as it is (``SKIPPED_WORSE``)."""
+
+
+_WORSE: Final = _Worse()
+
+
+def _choose_source(
+    parses: list[Reparsed], current: CurrentSource | None
+) -> Reparsed | CurrentSource | _Worse:
+    """The order's source after the re-parse, by ingest's rule:
+
+    - with no current source (an order without children), the best new parse;
+    - a new parse that ranks strictly better than the current source's stored rank (the first
+      of equals: ``parses`` are in the order's earlier ranking);
+    - otherwise the current source: its own new parse if it was re-parsed, unless that ranks
+      below its stored rank (``_WORSE``: a regression leaves the order as it is); ``current``
+      itself if it was not re-parsed (its children stay as they are).
+
+    ``parses`` must not be empty."""
+    # max keeps the first of equals: the order's earlier ranking breaks ties.
+    best = max(parses, key=lambda reparsed: reparsed.rank)
+    if current is None or best.rank > current.rank:
+        return best
+    own = next((p for p in parses if p.invoice_id == current.invoice_id), None)
+    if own is None:
+        return current
+    return _WORSE if own.rank < current.rank else own
+
+
 def _all_fit(
-    state: OrderState, source: Reparsed, peers: list[Reparsed], parses: list[Reparsed]
+    state: OrderState, source: Reparsed | None, peers: list[Reparsed], parses: list[Reparsed]
 ) -> bool:
-    """True if the new source and its peers can rebuild the order (``fits_order``), and every
-    other invoice still names the order's ID (one that needs review may lack other fields)."""
-    if not all(fits_order(p.invoice, state) for p in (source, *peers)):
+    """True if the new source (None when the current one is kept as it is) and the peers can
+    be checked against the order (``fits_order``), and every other invoice still names the
+    order's ID (one that needs review may lack other fields)."""
+    checked = peers if source is None else [source, *peers]
+    if not all(fits_order(p.invoice, state) for p in checked):
         return False
     return all(p.invoice.external_order_id == state.external_order_id for p in parses)
 

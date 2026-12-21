@@ -24,6 +24,7 @@ from tests.order_support import (
     child_sums,
     children_sources,
     count_for_user,
+    drop_snapshot,
     invoice_row,
     order_row,
     order_totals,
@@ -73,14 +74,6 @@ def seeded(
 def invoice_ids_of(stack: Stack, user: TestUser) -> set[uuid.UUID]:
     rows = admin_rows(stack, "select id from public.invoices where user_id = %s", (user.id,))
     return {row[0] for row in rows}
-
-
-def drop_snapshot(stack: Stack, invoice_id: uuid.UUID) -> None:
-    admin_rows(
-        stack,
-        "delete from public.invoice_snapshots where invoice_id = %s returning invoice_id",
-        (invoice_id,),
-    )
 
 
 def assert_rebuilt_from(stack: Stack, seeded_order: SeededOrder, source: uuid.UUID) -> None:

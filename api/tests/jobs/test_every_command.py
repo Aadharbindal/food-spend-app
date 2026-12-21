@@ -26,10 +26,15 @@ def test_every_registered_command_is_listed() -> None:
 @pytest.mark.db
 @pytest.mark.parametrize("case", CLI_COMMANDS, ids=str)
 def test_every_command_exits_0_while_its_lock_is_held(
-    stack: Stack, uploader: Uploader, clock: FakeClock, run_cli: RunCli, case: CommandCase
+    stack: Stack,
+    jobs_settings: Settings,
+    uploader: Uploader,
+    clock: FakeClock,
+    run_cli: RunCli,
+    case: CommandCase,
 ) -> None:
     user = uploader()
-    args = case.seed(stack, user, frozen_now(clock))
+    args = case.seed(stack, jobs_settings, user, frozen_now(clock))
     state = case.state(stack, user)
     before = job_run_count(stack)
 
@@ -58,7 +63,7 @@ def test_every_command_logs_no_personal_data(
     case: CommandCase,
 ) -> None:
     user = uploader()
-    args = case.seed(stack, user, frozen_now(clock))
+    args = case.seed(stack, jobs_settings, user, frozen_now(clock))
 
     with captured_logs() as stream:
         result = run_cli(case.command, *args)

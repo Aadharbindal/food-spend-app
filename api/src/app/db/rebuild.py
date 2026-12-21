@@ -51,6 +51,7 @@ __all__ = [
     "fits_order",
     "read_order_state",
     "rebuild_candidates",
+    "recheck_against_source",
     "rebuild_order",
     "replay_snapshot",
 ]
@@ -255,8 +256,38 @@ def _recheck_reviews(
     against the new source (M2b conflict rule, ``app.db.conflicts``)."""
     own = [r for r in source.invoice.review_reasons if r is not ReviewReason.CONFLICTING_INVOICE]
     _set_review(conn, user_id, source.source_id, source.invoice, own)
-    parsed = review_status(own) == "parsed"
-    parsed_source = read_source_fields(conn, order_id, user_id) if parsed else None
+    _recheck_peers(conn, user_id, order_id, peers, source_parsed=review_status(own) == "parsed")
+
+
+def recheck_against_source(
+    conn: Conn,
+    *,
+    user_id: uuid.UUID,
+    state: OrderState,
+    peers: tuple[tuple[uuid.UUID, ParsedInvoice], ...],
+    source_parsed: bool,
+) -> None:
+    """Checks each peer's new parse against the order's source as it stands (its children and
+    order fields are not changed), as ingest would check it: flagged ``conflicting_invoice``
+    or cleared to match. ``source_parsed`` says whether the source is ``parsed`` (a source
+    that needs review is checked against nothing). Every peer must fit the order
+    (``fits_order``); otherwise ``ValueError``. Runs in the caller's READ COMMITTED
+    transaction, which must hold the profile and order locks."""
+    require_read_committed_transaction(conn, "recheck_against_source")
+    fitting = [(peer_id, peer, _fitting_facts(peer, state)) for peer_id, peer in peers]
+    _recheck_peers(conn, user_id, state.order_id, fitting, source_parsed=source_parsed)
+
+
+def _recheck_peers(
+    conn: Conn,
+    user_id: uuid.UUID,
+    order_id: uuid.UUID,
+    peers: list[tuple[uuid.UUID, ParsedInvoice, OrderFacts]],
+    *,
+    source_parsed: bool,
+) -> None:
+    """The peers' review fields after the conflict check against the order's source fields."""
+    parsed_source = read_source_fields(conn, order_id, user_id) if source_parsed else None
     for peer_id, peer, facts in peers:
         merchant_id = find_invoice_merchant(conn, peer)
         own_reasons = list(peer.review_reasons)

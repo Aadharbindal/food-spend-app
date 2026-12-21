@@ -21,14 +21,23 @@ from datetime import datetime, timedelta
 
 import httpx
 from pydantic import SecretStr
-from tests.db_harness import Stack, TestUser, admin_rows, connect_as_api
-from tests.order_support import COMBINED, ingested_order, new_order_id, outcome_of
+from tests.db_harness import Stack, TestUser, admin_rows
+from tests.order_support import (
+    COMBINED,
+    drop_snapshot,
+    make_old,
+    reseal_snapshot,
+    seed_order,
+    snapshot_of_seed_order,
+)
 from tests.upload_support import backdate_blob, put_blob, stored_blobs
 
-from app.storage import LEDGER_BUCKET, DeletionLedger, storage_path
+from app.config import Settings
+from app.storage import LEDGER_BUCKET, DeletionLedger, open_invoice_store, storage_path
 
-# `seed(stack, user, now)` -> the command's extra arguments.
-type Seed = Callable[[Stack, TestUser, datetime], list[str]]
+# `seed(stack, settings, user, now)` -> the command's extra arguments. `settings` are the jobs'
+# (the test stack's keys), for a seed that seals data under the user's own key.
+type Seed = Callable[[Stack, Settings, TestUser, datetime], list[str]]
 # `make(stack, user, now)` -> the id of one row of `user` that the command acts on.
 type MakeRow = Callable[[Stack, TestUser, datetime], uuid.UUID]
 # `state(stack, user)` -> what the command could change for the user, for comparison.
@@ -45,7 +54,7 @@ class CommandCase:
         return self.command
 
 
-def seed_stuck_upload(stack: Stack, user: TestUser, now: datetime) -> list[str]:
+def seed_stuck_upload(stack: Stack, settings: Settings, user: TestUser, now: datetime) -> list[str]:
     """An upload row left `processing` a day ago: `reset-stuck` fails it."""
     admin_rows(
         stack,
@@ -191,7 +200,7 @@ def pdf_rows(stack: Stack, user: TestUser) -> object:
 def no_arguments(make_row: MakeRow) -> Seed:
     """A seed that makes one row with `make_row` and passes the command no extra arguments."""
 
-    def seed(stack: Stack, user: TestUser, now: datetime) -> list[str]:
+    def seed(stack: Stack, settings: Settings, user: TestUser, now: datetime) -> list[str]:
         make_row(stack, user, now)
         return []
 
@@ -208,7 +217,7 @@ def upload_rows(stack: Stack, user: TestUser) -> object:
     )
 
 
-def seed_orphan_blob(stack: Stack, user: TestUser, now: datetime) -> list[str]:
+def seed_orphan_blob(stack: Stack, settings: Settings, user: TestUser, now: datetime) -> list[str]:
     """A blob no row names, from an upload attempt a day ago: `sweep-orphans` deletes it."""
     path = storage_path(user.id, uuid.uuid4(), now - timedelta(days=1))
     put_blob(stack, path)
@@ -221,7 +230,9 @@ def user_blobs(stack: Stack, user: TestUser) -> object:
     return sorted(stored_blobs(stack, user))
 
 
-def seed_unfinished_deletion(stack: Stack, user: TestUser, now: datetime) -> list[str]:
+def seed_unfinished_deletion(
+    stack: Stack, settings: Settings, user: TestUser, now: datetime
+) -> list[str]:
     """The user's deletion was tombstoned an hour and a second ago and never finished:
     `finish-deletions` finishes it."""
     admin_rows(
@@ -245,7 +256,7 @@ def recorded_deletion(age: timedelta) -> Seed:
     """A seed that writes the user's deletion-ledger entry, deleted `age` before `now`, through
     the app's own `DeletionLedger` (`make_user`'s teardown removes it)."""
 
-    def seed(stack: Stack, user: TestUser, now: datetime) -> list[str]:
+    def seed(stack: Stack, settings: Settings, user: TestUser, now: datetime) -> list[str]:
         with httpx.Client(timeout=30) as http:
             ledger = DeletionLedger(stack.api_url, SecretStr(stack.service_role_key), http)
             ledger.record(user.id, now - age)
@@ -264,26 +275,17 @@ def account_and_ledger_rows(stack: Stack, user: TestUser) -> object:
     return account_rows(stack, user), entries
 
 
-def seed_old_order(stack: Stack, user: TestUser, now: datetime) -> list[str]:
-    """An order whose one invoice an older parser read, with neither a snapshot nor a held PDF
-    left: `reparse --order` reports it (`no_source`) and writes nothing."""
-    del now
-    with connect_as_api(stack) as conn:
-        order_id, invoice_id = ingested_order(
-            stack, conn, user, outcome_of(COMBINED, None, new_order_id())
-        )
-    admin_rows(
-        stack,
-        "delete from public.invoice_snapshots where invoice_id = %s returning invoice_id",
-        (invoice_id,),
-    )
-    admin_rows(
-        stack,
-        "update public.invoices set parser_version = 'zomato-invoice-0.0.0', storage_path = null,"
-        " pdf_expires_at = null where id = %s returning id",
-        (invoice_id,),
-    )
-    return ["--order", str(order_id)]
+def seed_old_order(stack: Stack, settings: Settings, user: TestUser, now: datetime) -> list[str]:
+    """An order (`seed_order`) whose two invoices an older parser read: the combined source
+    with its snapshot (replayed) and the merchant-only one with only its held PDF (read from
+    Storage and parsed in the sandbox). `reparse --order` re-parses and rebuilds it."""
+    with open_invoice_store(settings) as store:
+        order = seed_order(stack, settings, store, user)
+    combined, merchant_only = order.invoice_ids
+    reseal_snapshot(stack, user, combined, order.key, snapshot_of_seed_order(COMBINED))
+    drop_snapshot(stack, merchant_only)
+    make_old(stack, *order.invoice_ids)
+    return ["--order", str(order.order_id)]
 
 
 def order_parse_rows(stack: Stack, user: TestUser) -> object:

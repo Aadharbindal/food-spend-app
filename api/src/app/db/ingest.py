@@ -50,7 +50,7 @@ from app.db.invoice_fields import PARSE_FIELD_ASSIGNMENTS, parse_field_params
 from app.db.merchants import upsert_invoice_merchant
 from app.db.order_children import (
     SourceRank,
-    current_source_rank,
+    current_source,
     delete_children,
     enum_value,
     order_facts,
@@ -260,11 +260,11 @@ def _find_or_create_order(conn: Conn, user_id: uuid.UUID, params: dict[str, obje
     [(order_id, ordered_at, precision, merchant_id, item_total, discount_total, corrected)] = (
         conn.execute(_LOCK_ORDER, params)
     )
-    rank = current_source_rank(conn, user_id, order_id)
-    if rank is None:  # only an invoice with no items and no charges leaves an order like this
+    current = current_source(conn, user_id, order_id)
+    if current is None:  # only an invoice with no items and no charges leaves an order like this
         return _FoundOrder(order_id, None, corrected)
     fields = SourceFields(ordered_at, Precision(precision), merchant_id, item_total, discount_total)
-    return _FoundOrder(order_id, _Source(rank, fields), corrected)
+    return _FoundOrder(order_id, _Source(current.rank, fields), corrected)
 
 
 _RECORD_INVOICE: LiteralString = (

@@ -20,12 +20,17 @@ from tests.jobs.support import CliRun, RunCli, job_run_count
 from tests.order_support import (
     COMBINED,
     COMBINED_NEEDS_REVIEW,
+    COMBINED_OTHER_TOTALS,
     MERCHANT_ONLY,
+    OLD_PARSER_VERSION,
     SeededOrder,
+    charges_of,
     child_sums,
     children_sources,
+    drop_snapshot,
     invoice_state,
     items_of,
+    make_old,
     new_order_id,
     order_row,
     order_totals,
@@ -46,7 +51,6 @@ from app.storage import InvoiceStore
 pytestmark = pytest.mark.db
 
 COMMAND = "reparse"
-OLD_VERSION = "zomato-invoice-0.0.0"
 # What a re-parse may change on an invoice row.
 PARSE_COLUMNS = ("status", "parser_version", "snapshot_status", "review_reasons", "order_id")
 
@@ -66,15 +70,6 @@ def seeded(stack: Stack, stack_settings: Settings, store: InvoiceStore) -> Seede
         return order
 
     return make
-
-
-def make_old(stack: Stack, *invoice_ids: uuid.UUID) -> None:
-    for invoice_id in invoice_ids:
-        admin_rows(
-            stack,
-            "update public.invoices set parser_version = %s where id = %s returning id",
-            (OLD_VERSION, invoice_id),
-        )
 
 
 def parse_state(stack: Stack, invoice_id: uuid.UUID) -> dict[str, Any]:
@@ -98,14 +93,6 @@ def snapshots_of(stack: Stack, order: SeededOrder) -> list[tuple[Any, ...]]:
         "select invoice_id, ciphertext from public.invoice_snapshots"
         " where invoice_id = any(%s) order by invoice_id",
         (order.invoice_ids,),
-    )
-
-
-def drop_snapshot(stack: Stack, invoice_id: uuid.UUID) -> None:
-    admin_rows(
-        stack,
-        "delete from public.invoice_snapshots where invoice_id = %s returning invoice_id",
-        (invoice_id,),
     )
 
 
@@ -260,8 +247,8 @@ def test_reparse_counts_an_invoice_without_snapshot_or_pdf_as_no_source(
     first = run_for(run_cli, order)
 
     assert (first.exit_code, first.summary["counts"]) == (0, {"no_source": 1, "reparsed": 1})
-    assert parse_state(stack, merchant_only)["parser_version"] == OLD_VERSION
-    assert parse_state(stack, combined)["parser_version"] != OLD_VERSION
+    assert parse_state(stack, merchant_only)["parser_version"] == OLD_PARSER_VERSION
+    assert parse_state(stack, combined)["parser_version"] != OLD_PARSER_VERSION
     before = order_snapshot(stack, order)
 
     # It stays a candidate: each later run reports it and writes nothing.
@@ -329,9 +316,9 @@ def test_reparse_counts_an_old_invoice_without_order_as_no_order(
     assert result.exit_code == 0
     assert result.summary["counts"]["no_order"] >= 1
     assert result.summary["counts"]["reparsed"] >= 1
-    assert parse_state(stack, merchant_only)["parser_version"] == OLD_VERSION
+    assert parse_state(stack, merchant_only)["parser_version"] == OLD_PARSER_VERSION
     assert parse_state(stack, merchant_only)["order_id"] is None
-    assert parse_state(stack, combined)["parser_version"] != OLD_VERSION
+    assert parse_state(stack, combined)["parser_version"] != OLD_PARSER_VERSION
 
 
 def test_reparse_counts_a_snapshot_that_does_not_open_as_failed(
@@ -341,16 +328,19 @@ def test_reparse_counts_a_snapshot_that_does_not_open_as_failed(
     frozen_now(clock)
     user = uploader()
     order = seeded(user)
-    combined, _ = order.invoice_ids
+    combined, merchant_only = order.invoice_ids
     # Sealed under a key the user does not hold: it does not open.
     reseal_snapshot(stack, user, combined, random_user_key(), snapshot_of_seed_order(COMBINED))
+    # One invoice cannot be re-parsed at all: it is reported although the order fails.
+    drop_snapshot(stack, merchant_only)
+    expire_pdf(stack, merchant_only)
     make_old(stack, *order.invoice_ids)
     before = order_snapshot(stack, order)
 
     result = run_for(run_cli, order)
 
     assert (result.exit_code, result.summary["outcome"]) == (1, "partial")
-    assert result.summary["counts"] == {"failed": 1}
+    assert result.summary["counts"] == {"failed": 1, "no_source": 1}
     assert order_snapshot(stack, order) == before
 
 
@@ -387,6 +377,7 @@ def test_reparse_of_a_pdf_that_does_not_parse_is_failed(
         ("reclaim", {"failed": 1}, 1),
         ("tombstone", {"skipped_tombstoned": 1}, 0),
         ("delete", {"already_gone": 1}, 0),
+        ("correct", {"skipped_corrected": 1}, 0),
     ],
 )
 def test_reparse_rechecks_the_order_under_its_locks(
@@ -401,12 +392,15 @@ def test_reparse_rechecks_the_order_under_its_locks(
     exit_code: int,
 ) -> None:
     """Between the parses and the apply: an invoice of the order uploaded again (the order
-    changed: left for the next run), the account's deletion started, or the order deleted."""
+    changed: left for the next run), the account's deletion started, the order deleted, or the
+    user corrected it (which does not change the order's invoices: only the re-check of
+    `corrected_at` under the lock stops the re-parse)."""
     frozen_now(clock)
     user = uploader()
     order = seeded(user)
     combined, merchant_only = order.invoice_ids
     make_old(stack, *order.invoice_ids)
+    items_before = items_of(stack, order.order_id)
 
     def fault(point: str) -> None:
         assert point in reparse_module.REPARSE_FAULT_POINTS
@@ -419,6 +413,12 @@ def test_reparse_rechecks_the_order_under_its_locks(
             )
         elif change == "tombstone":
             tombstone(stack, user)
+        elif change == "correct":
+            admin_rows(
+                stack,
+                "update public.orders set corrected_at = now() where id = %s returning id",
+                (order.order_id,),
+            )
         else:
             admin_rows(
                 stack, "delete from public.orders where id = %s returning id", (order.order_id,)
@@ -430,4 +430,109 @@ def test_reparse_rechecks_the_order_under_its_locks(
 
     assert (result.exit_code, result.summary["counts"]) == (exit_code, counts)
     if change != "delete":
-        assert parse_state(stack, combined)["parser_version"] == OLD_VERSION
+        assert parse_state(stack, combined)["parser_version"] == OLD_PARSER_VERSION
+        assert items_of(stack, order.order_id) == items_before
+
+
+# --- the source choice: ingest's rule ------------------------------------------------------
+
+
+def test_an_equal_peer_never_takes_over_a_source_that_cannot_be_reparsed(
+    stack: Stack, uploader: Uploader, clock: FakeClock, run_cli: RunCli, seeded: Seeded
+) -> None:
+    """The source has neither a snapshot nor a held PDF; the peer ingest refused (flagged
+    `conflicting_invoice`) re-parses to a rank equal to the source's. It does not take over:
+    the children and totals stay, and the peer is checked against the source again."""
+    frozen_now(clock)
+    user = uploader()
+    order = seeded(user, (COMBINED, COMBINED_OTHER_TOTALS))
+    combined, peer = order.invoice_ids
+    assert parse_state(stack, peer)["review_reasons"] == ["conflicting_invoice"]
+    drop_snapshot(stack, combined)
+    expire_pdf(stack, combined)
+    make_old(stack, *order.invoice_ids)
+    order_before = order_row(stack, order.order_id)
+    children_before = (items_of(stack, order.order_id), charges_of(stack, order.order_id))
+
+    result = run_for(run_cli, order)
+
+    assert (result.exit_code, result.summary["counts"]) == (0, {"no_source": 1, "reparsed": 1})
+    assert order_row(stack, order.order_id) == order_before
+    assert (items_of(stack, order.order_id), charges_of(stack, order.order_id)) == children_before
+    assert children_sources(stack, order.order_id) == {str(combined)}
+    assert parse_state(stack, peer)["parser_version"] != OLD_PARSER_VERSION
+    assert parse_state(stack, peer)["review_reasons"] == ["conflicting_invoice"]
+    assert parse_state(stack, combined)["parser_version"] == OLD_PARSER_VERSION
+
+
+def test_a_strictly_better_new_parse_takes_over_the_source(
+    stack: Stack, uploader: Uploader, clock: FakeClock, run_cli: RunCli, seeded: Seeded
+) -> None:
+    """The source is a combined invoice that needs review; the merchant-only peer re-parses as
+    a parsed combined invoice (the new parser reads more), which ranks strictly better."""
+    frozen_now(clock)
+    user = uploader()
+    order = seeded(user, (COMBINED_NEEDS_REVIEW, MERCHANT_ONLY))
+    needs_review, merchant_only = order.invoice_ids
+    assert children_sources(stack, order.order_id) == {str(needs_review)}
+    reseal_snapshot(stack, user, merchant_only, order.key, snapshot_of_seed_order(COMBINED))
+    make_old(stack, *order.invoice_ids)
+
+    result = run_for(run_cli, order)
+
+    assert (result.exit_code, result.summary["counts"]) == (0, {"reparsed": 1})
+    assert children_sources(stack, order.order_id) == {str(merchant_only)}
+    assert order_totals(stack, order.order_id) == child_sums(stack, order.order_id)
+    assert parse_state(stack, merchant_only)["status"] == "parsed"
+    assert parse_state(stack, needs_review)["status"] == "needs_review"
+
+
+def test_equal_new_ranks_keep_the_orders_earlier_ranking(
+    stack: Stack, uploader: Uploader, clock: FakeClock, run_cli: RunCli, seeded: Seeded
+) -> None:
+    """Two merchant-only invoices both re-parse as parsed combined ones, strictly better than
+    the source: the first of them in the order's earlier ranking (here the earlier upload)
+    becomes the source."""
+    frozen_now(clock)
+    user = uploader()
+    order = seeded(user, (COMBINED_NEEDS_REVIEW, MERCHANT_ONLY, MERCHANT_ONLY))
+    _, first, second = order.invoice_ids
+    for invoice_id in (first, second):
+        reseal_snapshot(stack, user, invoice_id, order.key, snapshot_of_seed_order(COMBINED))
+    make_old(stack, *order.invoice_ids)
+
+    result = run_for(run_cli, order)
+
+    assert (result.exit_code, result.summary["counts"]) == (0, {"reparsed": 1})
+    assert children_sources(stack, order.order_id) == {str(first)}
+    # The other one is checked against it, and prints the same: no conflict.
+    assert parse_state(stack, second)["status"] == "parsed"
+
+
+def test_reparse_dry_run_reports_what_it_can_tell_without_parsing(
+    stack: Stack, uploader: Uploader, clock: FakeClock, run_cli: RunCli, seeded: Seeded
+) -> None:
+    now = frozen_now(clock)
+    user = uploader()
+    corrected = seeded(user)
+    make_old(stack, *corrected.invoice_ids)
+    admin_rows(
+        stack,
+        "update public.orders set corrected_at = %s where id = %s returning id",
+        (now, corrected.order_id),
+    )
+    # Another user: every seeded order of one user is the same order (one printed order ID).
+    sourceless = seeded(uploader(), (MERCHANT_ONLY,))
+    [invoice_id] = sourceless.invoice_ids
+    drop_snapshot(stack, invoice_id)
+    expire_pdf(stack, invoice_id)
+    make_old(stack, invoice_id)
+    before = (order_snapshot(stack, corrected), order_snapshot(stack, sourceless))
+
+    first = run_for(run_cli, corrected, "--dry-run")
+    second = run_for(run_cli, sourceless, "--dry-run")
+
+    assert (first.exit_code, first.summary["counts"]) == (0, {"skipped_corrected": 1})
+    assert second.exit_code == 0
+    assert second.summary["counts"] == {"no_source": 1, "skipped_no_source": 1}
+    assert (order_snapshot(stack, corrected), order_snapshot(stack, sourceless)) == before

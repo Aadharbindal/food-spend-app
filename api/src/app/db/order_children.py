@@ -24,9 +24,10 @@ from app.parsers.timeutil import Precision
 from app.parsers.validation import UNCOUNTED_LINE_KINDS
 
 __all__ = [
+    "CurrentSource",
     "OrderFacts",
     "SourceRank",
-    "current_source_rank",
+    "current_source",
     "delete_children",
     "enum_value",
     "order_facts",
@@ -49,7 +50,7 @@ def source_rank(doc_kind: str, status: str) -> SourceRank:
 
 # The source is the invoice every child row of the order names (there is only one).
 _CURRENT_SOURCE: LiteralString = """
-select doc_kind::text, status::text from public.invoices
+select id, doc_kind::text, status::text from public.invoices
 where user_id = %(user_id)s and id = (
   select source_invoice_id from public.order_items
   where order_id = %(order_id)s and user_id = %(user_id)s
@@ -61,11 +62,19 @@ where user_id = %(user_id)s and id = (
 """
 
 
-def current_source_rank(conn: Conn, user_id: uuid.UUID, order_id: uuid.UUID) -> SourceRank | None:
-    """The rank of the order's current source invoice, or None when the order has no children
-    (so no source)."""
+@dataclass(frozen=True)
+class CurrentSource:
+    """The order's current source invoice and its rank, from its stored doc kind and status."""
+
+    invoice_id: uuid.UUID
+    rank: SourceRank
+
+
+def current_source(conn: Conn, user_id: uuid.UUID, order_id: uuid.UUID) -> CurrentSource | None:
+    """The order's current source invoice, or None when the order has no children (so no
+    source)."""
     row = conn.execute(_CURRENT_SOURCE, {"user_id": user_id, "order_id": order_id}).fetchone()
-    return None if row is None else source_rank(row[0], row[1])
+    return None if row is None else CurrentSource(row[0], source_rank(row[1], row[2]))
 
 
 # --- the order fields a source sets ------------------------------------------------------------

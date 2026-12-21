@@ -8,8 +8,9 @@ Each order is handled on its own:
 
 1. Read without locks, on a pooled connection that goes back before any parse: the order's
    state, whether it is corrected (then it is skipped at once, ``skipped_corrected``), the
-   user's key, and the invoices that can be re-parsed (``rebuild_candidates``: a snapshot, or a
-   PDF held at the run's clock).
+   invoices that can be re-parsed (``rebuild_candidates``: a snapshot, or a PDF held at the
+   run's clock; when none of them is old, it is skipped at once, ``skipped_no_source``) and
+   the user's key.
 2. Parse each of them, outside any transaction: the snapshot replayed through the parser, else
    the held PDF read from Storage and parsed in the sandbox. A pooled connection is held only
    while a snapshot is read.
@@ -18,16 +19,18 @@ Each order is handled on its own:
 
 Counts:
 
-- per order: ``reparsed``; ``skipped_corrected``; ``skipped_worse`` (the best new parse ranks
-  below the current source); ``no_fit`` (a new parse names another order, or the new source
-  cannot be an order's source); ``skipped_no_source`` (none of its old invoices can be
-  re-parsed); ``skipped_tombstoned`` and ``already_gone`` (the account's deletion started, or
-  the order was deleted, after the listing); ``failed`` (a snapshot that does not replay, a PDF
-  that does not parse, sealed data that does not open, or the order changed under the run: the
-  order is left as it was, for the next run); ``would_reparse`` (a dry run: each candidate,
-  nothing parsed or re-checked);
+- per order: ``reparsed``; ``skipped_corrected``; ``skipped_worse`` (the current source's
+  new parse ranks below its stored rank and nothing ranks strictly better: the source is chosen
+  by ingest's rule, see ``app.db.reparse``); ``no_fit`` (a new parse names another order, or
+  the new source cannot be an order's source); ``skipped_no_source`` (none of its old invoices
+  can be re-parsed); ``skipped_tombstoned`` and ``already_gone`` (the account's deletion
+  started, or the order was deleted, after the listing); ``failed`` (a snapshot that does not
+  replay, a PDF that does not parse, sealed data that does not open, or the order changed under
+  the run: the order is left as it was, for the next run); ``would_reparse`` (a dry run: each
+  candidate that step 1 does not already settle; a dry run parses nothing and takes no lock);
 - per invoice: ``no_source``, each of the order's parsed or needs-review invoices with neither a
-  snapshot nor a held PDF (re-parsing needs one of them), counted once its order was handled;
+  snapshot nor a held PDF (re-parsing needs one of them), counted as found, also when the
+  order then fails;
   ``no_order``, each old invoice with no order (left alone: creating an order is ingest's job;
   not counted with ``--order``).
 
@@ -108,20 +111,20 @@ class PdfParseFailed(Exception):
 
 @dataclass(frozen=True)
 class _Gathered:
-    """What step 1 read: the order's state, the user's key (None only when there is nothing to
-    re-parse) and the invoices it can re-parse (best source first), with the ids of its old
-    invoices and of those it cannot re-parse."""
+    """What step 1 read: the order's state, the user's key and the invoices it can re-parse
+    (best source first, at least one of them old), with the ids of its old invoices."""
 
     state: OrderState
-    key: UserKey | None
+    key: UserKey
     candidates: list[Candidate]
     old_ids: frozenset[uuid.UUID]
-    sourceless_ids: frozenset[uuid.UUID]
 
 
 def reparse(context: JobContext, counts: Counter[str], order_id: uuid.UUID | None = None) -> None:
-    """Re-parses every candidate order (only ``order_id`` when given), page by page; on a dry
-    run counts the candidates (``would_reparse``). See the module docstring."""
+    """Re-parses every candidate order (only ``order_id`` when given), page by page. A dry run
+    reads each one as a real run would before parsing and counts what it can tell without
+    parsing (``skipped_corrected``, ``skipped_no_source`` with its ``no_source`` invoices,
+    ``already_gone``), and ``would_reparse`` for the rest. See the module docstring."""
     versions = current_parser_versions()
     now = context.clock()
     store = context.require_store()
@@ -130,12 +133,10 @@ def reparse(context: JobContext, counts: Counter[str], order_id: uuid.UUID | Non
             unordered = count_unordered_old_invoices(conn, versions)
         if unordered:
             counts[NO_ORDER] += unordered
+    handler = _classify_order if context.dry_run else _reparse_order
+    handle = functools.partial(handler, context, store, now, versions, counts)
     for page in _candidate_pages(context, versions, order_id):
-        if context.dry_run:
-            counts[WOULD_REPARSE] += len(page)
-        else:
-            handle = functools.partial(_reparse_order, context, store, now, versions, counts)
-            for_each_item(page, handle, counts)
+        for_each_item(page, handle, counts)
 
 
 def _candidate_pages(
@@ -154,6 +155,20 @@ def _candidate_pages(
         after = page[-1].order_id
 
 
+def _classify_order(
+    context: JobContext,
+    store: InvoiceStore,
+    now: datetime,
+    versions: frozenset[str],
+    counts: Counter[str],
+    order: OrderToReparse,
+) -> str:
+    """A dry run's count for one order: step 1 only (reads, no parse, no lock)."""
+    del store  # a dry run reads nothing from Storage
+    gathered = _gather(context, order, now, versions, counts)
+    return gathered if isinstance(gathered, str) else WOULD_REPARSE
+
+
 def _reparse_order(
     context: JobContext,
     store: InvoiceStore,
@@ -162,53 +177,57 @@ def _reparse_order(
     counts: Counter[str],
     order: OrderToReparse,
 ) -> str:
-    """Re-parses one order (steps 1 to 3) and returns its count name; adds its ``no_source``
-    invoices to ``counts`` once it is handled. An error propagates (``for_each_item`` counts it
-    ``failed``)."""
-    gathered = _gather(context, order, now, versions)
-    if isinstance(gathered, ReparseResult):
-        return gathered.value
+    """Re-parses one order (steps 1 to 3) and returns its count name. Its ``no_source``
+    invoices are added to ``counts`` as they are found, so they are reported even when the
+    order then fails. An error propagates (``for_each_item`` counts it ``failed``)."""
+    gathered = _gather(context, order, now, versions, counts)
+    if isinstance(gathered, str):
+        return gathered
     parses: list[Reparsed] = []
-    sourceless = set(gathered.sourceless_ids)
-    key = gathered.key
-    if key is not None:
-        for candidate in gathered.candidates:
-            reparsed = _parse(context, store, key, order.user_id, candidate)
-            if reparsed is None:
-                sourceless.add(candidate.invoice_id)
-            else:
-                parses.append(reparsed)
-    outcome = _apply(context, order, gathered, parses)
-    if sourceless:
-        counts[NO_SOURCE] += len(sourceless)
-    return outcome
+    for candidate in gathered.candidates:
+        reparsed = _parse(context, store, gathered.key, order.user_id, candidate)
+        if reparsed is None:
+            counts[NO_SOURCE] += 1
+        else:
+            parses.append(reparsed)
+    return _apply(context, order, gathered, parses)
 
 
 def _gather(
-    context: JobContext, order: OrderToReparse, now: datetime, versions: frozenset[str]
-) -> _Gathered | ReparseResult:
-    """Step 1, on one pooled connection: what the order's re-parse needs, or why there is
-    nothing to parse (it is gone, or corrected). ``UserKeyMissing`` when there is something to
-    re-parse but no key to open it (ingest sealed it under one)."""
+    context: JobContext,
+    order: OrderToReparse,
+    now: datetime,
+    versions: frozenset[str],
+    counts: Counter[str],
+) -> _Gathered | str:
+    """Step 1, on one pooled connection: what the order's re-parse needs, or the order's count
+    name when there is nothing to parse (it is gone, corrected, or none of its old invoices has
+    a snapshot or a held PDF). Adds the order's ``no_source`` invoices to ``counts``.
+    ``UserKeyMissing`` when there is something to re-parse but no key to open it (ingest
+    sealed it under one)."""
     user_id, order_id = order.user_id, order.order_id
     with context.pool.connection() as conn:
         state = read_order_state(conn, user_id, order_id)
         if state is None:
-            return ReparseResult.ALREADY_GONE
+            return ReparseResult.ALREADY_GONE.value
         if is_corrected(conn, user_id, order_id):
-            return ReparseResult.SKIPPED_CORRECTED
+            return ReparseResult.SKIPPED_CORRECTED.value
         candidates = rebuild_candidates(conn, user_id, state, None, now)
         old_ids = old_invoice_ids(conn, user_id, order_id, versions)
-        key = get_user_key(conn, context.settings, user_id) if candidates else None
-    if candidates and key is None:
+        candidate_ids = {candidate.invoice_id for candidate in candidates}
+        sourceless = [
+            invoice_id
+            for invoice_id, status, _ in state.invoices
+            if status in ("parsed", "needs_review") and invoice_id not in candidate_ids
+        ]
+        if sourceless:
+            counts[NO_SOURCE] += len(sourceless)
+        if not old_ids & candidate_ids:
+            return SKIPPED_NO_SOURCE
+        key = get_user_key(conn, context.settings, user_id)
+    if key is None:
         raise UserKeyMissing
-    candidate_ids = {candidate.invoice_id for candidate in candidates}
-    sourceless = frozenset(
-        invoice_id
-        for invoice_id, status, _ in state.invoices
-        if status in ("parsed", "needs_review") and invoice_id not in candidate_ids
-    )
-    return _Gathered(state, key, candidates, old_ids, sourceless)
+    return _Gathered(state, key, candidates, old_ids)
 
 
 def _parse(
@@ -241,15 +260,14 @@ def _apply(
     context: JobContext, order: OrderToReparse, gathered: _Gathered, parses: list[Reparsed]
 ) -> str:
     """Step 3: the parses applied in one transaction, unless none of the order's old invoices
-    was re-parsed (``skipped_no_source``: there is nothing to bring up to date)."""
-    key = gathered.key
-    if key is None or not any(reparsed.invoice_id in gathered.old_ids for reparsed in parses):
+    was re-parsed after all (its blob was gone: ``skipped_no_source``)."""
+    if not any(reparsed.invoice_id in gathered.old_ids for reparsed in parses):
         return SKIPPED_NO_SOURCE
     inject_fault("before_apply")
     try:
         with context.pool.connection() as conn, read_committed_transaction(conn):
             result = apply_reparse(
-                conn, user_id=order.user_id, state=gathered.state, parses=parses, key=key
+                conn, user_id=order.user_id, state=gathered.state, parses=parses, key=gathered.key
             )
     except Tombstoned:
         return SKIPPED_TOMBSTONED

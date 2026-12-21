@@ -203,6 +203,7 @@ for _job, _help_text in _COMMANDS:
     "is left as it is.",
 )
 def _reparse(
+    # The common options, as `_register` declares them; keep the two in step.
     env_file: EnvFileOption = DEFAULT_ENV_FILE,
     dry_run: DryRunOption = False,
     batch_size: BatchSizeOption = DEFAULT_BATCH_SIZE,

@@ -282,3 +282,26 @@ def snapshot_of_seed_order(name: str) -> bytes:
     printed = outcome.invoice.external_order_id
     assert len(printed) == len(seed_order_id())
     return outcome.snapshot.to_json().replace(printed, seed_order_id()).encode()
+
+
+# A parser version no parser carries any more: `make_old` marks an invoice as read by it.
+OLD_PARSER_VERSION = "zomato-invoice-0.0.0"
+
+
+def make_old(stack: Stack, *invoice_ids: uuid.UUID) -> None:
+    """The invoices were parsed by an older parser (`fsa-jobs reparse` candidates)."""
+    for invoice_id in invoice_ids:
+        admin_rows(
+            stack,
+            "update public.invoices set parser_version = %s where id = %s returning id",
+            (OLD_PARSER_VERSION, invoice_id),
+        )
+
+
+def drop_snapshot(stack: Stack, invoice_id: uuid.UUID) -> None:
+    """The invoice's stored snapshot is gone (its `snapshot_status` stays as it was)."""
+    admin_rows(
+        stack,
+        "delete from public.invoice_snapshots where invoice_id = %s returning invoice_id",
+        (invoice_id,),
+    )
