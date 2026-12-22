@@ -109,7 +109,7 @@ with neither cannot be re-read and stays as it is.
 | Supabase (database, file storage, sign-in) | All app data, your email, the encrypted PDFs and snapshots, the deletion record | Mumbai, India (ap-south-1), planned |
 | Google (Sign in with Google, if you use it) | The identity token at sign-in | Global |
 | Email provider for sign-in codes (chosen before launch) | Your email address and the one-time code | Per vendor |
-| API host (chosen before launch) | Request data in transit, not stored | The region nearest to India |
+| API host (chosen before launch) | Request data while it is handled (request bodies and uploaded PDFs are not kept), and the redacted API access log described in section 3, kept 1 year | The region nearest to India |
 
 `docs/legal/processors.md` lists each processor's data processing terms.
 
