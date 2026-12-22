@@ -39,7 +39,7 @@ import sys
 import time
 import uuid
 from collections import Counter
-from collections.abc import Callable, Generator, Iterable
+from collections.abc import Callable, Generator, Iterable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -52,7 +52,7 @@ from psycopg.errors import InsufficientPrivilege
 from app.config import Settings
 from app.config.clock import Clock
 from app.config.logging import error_fields, request_id_var, stack_summary
-from app.db.pool import CONNECT_TIMEOUT_SECONDS, Pool, open_pool
+from app.db.pool import CONNECT_TIMEOUT_SECONDS, Conn, Pool, open_pool
 from app.db.security_events import record_security_event
 from app.identity import AuthAdminClient, open_auth_admin
 from app.storage import DeletionLedger, InvoiceStore, open_deletion_ledger, open_invoice_store
@@ -68,6 +68,7 @@ __all__ = [
     "Outcome",
     "Work",
     "for_each_item",
+    "keyset_pages",
     "lock_name",
     "open_job_context",
     "report_config_error",
@@ -281,6 +282,27 @@ def for_each_item[T](items: Iterable[T], handle: Callable[[T], str], counts: Cou
             logger.warning("job item failed", extra={"fields": error_fields(error)})
         else:
             counts[outcome] += 1
+
+
+def keyset_pages[T](
+    context: JobContext,
+    fetch: Callable[[Conn, int, uuid.UUID | None], list[T]],
+    key: Callable[[T], uuid.UUID],
+) -> Iterator[list[T]]:
+    """A job's candidates in pages of ``batch_size``: ``fetch(conn, limit, after)`` returns up to
+    ``limit`` of them in ``key`` order, from after the key ``after`` (None: from the first).
+    Each page is read on a pooled connection that goes back to the pool before the page is
+    handled. Keyset pages: a candidate the job skips or fails stays a candidate, and must not
+    be read again in this run (as paging by offset or "until none are left" would)."""
+    after: uuid.UUID | None = None
+    while True:
+        with context.pool.connection() as conn:
+            page = fetch(conn, context.batch_size, after)
+        if page:
+            yield page
+        if len(page) < context.batch_size:
+            return
+        after = key(page[-1])
 
 
 def _run_locked(context: JobContext, job: Job, counts: Counter[str]) -> Outcome:

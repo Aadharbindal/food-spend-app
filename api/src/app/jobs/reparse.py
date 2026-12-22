@@ -45,7 +45,6 @@ from __future__ import annotations
 import functools
 import uuid
 from collections import Counter
-from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Final
@@ -71,7 +70,7 @@ from app.db.reparse import (
     orders_to_reparse,
 )
 from app.jobs.purge_pdfs import SKIPPED_TOMBSTONED
-from app.jobs.runner import Job, JobContext, for_each_item
+from app.jobs.runner import Job, JobContext, for_each_item, keyset_pages
 from app.parsers.registry import current_parser_versions
 from app.parsers.sandbox import parse_pdf_sandboxed
 from app.storage import InvoiceStore
@@ -135,24 +134,15 @@ def reparse(context: JobContext, counts: Counter[str], order_id: uuid.UUID | Non
             counts[NO_ORDER] += unordered
     handler = _classify_order if context.dry_run else _reparse_order
     handle = functools.partial(handler, context, store, now, versions, counts)
-    for page in _candidate_pages(context, versions, order_id):
+    pages = keyset_pages(
+        context,
+        lambda conn, limit, after: orders_to_reparse(
+            conn, versions, limit, after=after, only=order_id
+        ),
+        key=lambda order: order.order_id,
+    )
+    for page in pages:
         for_each_item(page, handle, counts)
-
-
-def _candidate_pages(
-    context: JobContext, versions: frozenset[str], only: uuid.UUID | None
-) -> Iterator[list[OrderToReparse]]:
-    """The candidate orders in pages of ``batch_size``, by order id. Each page is read on a
-    pooled connection that goes back to the pool before the page is handled."""
-    after: uuid.UUID | None = None
-    while True:
-        with context.pool.connection() as conn:
-            page = orders_to_reparse(conn, versions, context.batch_size, after=after, only=only)
-        if page:
-            yield page
-        if len(page) < context.batch_size:
-            return
-        after = page[-1].order_id
 
 
 def _classify_order(

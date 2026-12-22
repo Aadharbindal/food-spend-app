@@ -16,7 +16,14 @@ from tests.db_harness import MakeUser, Stack, connect_as_api, wait_until_blocked
 from app.config import Settings
 from app.crypto import keys
 from app.crypto.envelope import DecryptError, open_sealed, seal
-from app.crypto.keys import UserKey, get_or_create_user_key, get_user_key, unwrap_dek, wrap_dek
+from app.crypto.keys import (
+    UserKey,
+    get_or_create_user_key,
+    get_user_key,
+    rewrap_user_key,
+    unwrap_dek,
+    wrap_dek,
+)
 from app.db.pool import Conn
 
 MASTER = os.urandom(32)
@@ -231,3 +238,42 @@ def test_get_or_create_names_a_key_row_gone_after_the_insert(
 
     with pytest.raises(LookupError, match="no key row"):
         get_or_create_user_key(api_conn, keyring, make_user().id)
+
+
+# --- rewrap_user_key (database) --------------------------------------------------------------
+
+
+@pytest.mark.db
+def test_rewrap_moves_a_key_to_the_active_kid_keeping_its_dek_and_id(
+    stack: Stack, api_conn: Conn, keyring: Settings, make_user: MakeUser
+) -> None:
+    user = make_user()
+    created = get_or_create_user_key(api_conn, keyring, user.id)
+    [(_, wrapped, _)] = _rows(stack, user.id)
+    rotated = keyring.model_copy(update={"active_master_kid": "k2"})
+
+    with api_conn.transaction():
+        assert rewrap_user_key(api_conn, rotated, user.id) is True
+
+    [(dek_id, rewrapped, kid)] = _rows(stack, user.id)
+    assert (dek_id, kid) == (created.dek_id, "k2")
+    assert rewrapped != wrapped
+    # Only k2 is needed now, and it opens the same DEK.
+    k2_only = rotated.model_copy(
+        update={"invoice_master_keys": {"k2": keyring.invoice_master_keys["k2"]}}
+    )
+    assert get_user_key(api_conn, k2_only, user.id) == created
+    # Already on the active kid: nothing to do, nothing written.
+    with api_conn.transaction():
+        assert rewrap_user_key(api_conn, rotated, user.id) is False
+    assert _rows(stack, user.id) == [(dek_id, rewrapped, kid)]
+
+
+@pytest.mark.db
+def test_rewrap_of_a_user_without_a_key_does_nothing(
+    stack: Stack, api_conn: Conn, keyring: Settings, make_user: MakeUser
+) -> None:
+    user = make_user()
+    with api_conn.transaction():
+        assert rewrap_user_key(api_conn, keyring, user.id) is False
+    assert _rows(stack, user.id) == []

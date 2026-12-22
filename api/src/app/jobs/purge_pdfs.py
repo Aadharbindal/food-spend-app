@@ -35,7 +35,6 @@ from __future__ import annotations
 import logging
 import uuid
 from collections import Counter
-from collections.abc import Iterator
 from datetime import datetime
 from typing import Final
 
@@ -44,7 +43,7 @@ from app.db import retention
 from app.db.pool import read_committed_transaction
 from app.db.profiles import Tombstoned
 from app.jobs.purges import PURGED, WOULD_PURGE
-from app.jobs.runner import FAILED, Job, JobContext, for_each_item
+from app.jobs.runner import FAILED, Job, JobContext, for_each_item, keyset_pages
 from app.storage import InvoiceStore, delete_blobs_best_effort
 
 __all__ = ["PURGED_BLOB_LEFT", "PURGE_PDFS", "SKIPPED_TOMBSTONED", "purge_pdfs"]
@@ -63,25 +62,16 @@ def purge_pdfs(context: JobContext, counts: Counter[str]) -> None:
     the candidates (``would_purge``, tombstoned profiles included)."""
     now = context.clock()
     store = context.require_store()
-    for page in _candidate_pages(context, now):
+    pages = keyset_pages(
+        context,
+        lambda conn, limit, after: retention.pdfs_to_purge(conn, now, limit, after=after),
+        key=lambda candidate: candidate[0],
+    )
+    for page in pages:
         if context.dry_run:
             counts[WOULD_PURGE] += len(page)
         else:
             for_each_item(page, lambda item: _purge_one(context, store, now, item), counts)
-
-
-def _candidate_pages(context: JobContext, now: datetime) -> Iterator[list[Candidate]]:
-    """The candidates in pages of ``batch_size``, by invoice id. Each page is read on a pooled
-    connection that goes back to the pool before the page is handled."""
-    after: uuid.UUID | None = None
-    while True:
-        with context.pool.connection() as conn:
-            page = retention.pdfs_to_purge(conn, now, context.batch_size, after=after)
-        if page:
-            yield page
-        if len(page) < context.batch_size:
-            return
-        after = page[-1][0]
 
 
 def _purge_one(context: JobContext, store: InvoiceStore, now: datetime, item: Candidate) -> str:

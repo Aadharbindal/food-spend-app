@@ -41,6 +41,7 @@ from app.jobs.purge_pdfs import PURGE_PDFS
 from app.jobs.purges import PURGE_CONSENT_AUDIT, PURGE_FAILED, PURGE_SECURITY_EVENTS
 from app.jobs.reparse import reparse_job
 from app.jobs.reset_stuck import RESET_STUCK
+from app.jobs.rewrap_keys import REWRAP_KEYS
 from app.jobs.runner import (
     DEFAULT_BATCH_SIZE,
     Job,
@@ -198,6 +199,11 @@ _COMMANDS: Final[tuple[tuple[Job, str], ...]] = (
         PURGE_DELETION_LEDGER,
         "Remove deletion-ledger entries older than BACKUP_WINDOW_DAYS plus 30 days."
         "\n\nOne ledger listing, so --batch-size does not apply.",
+    ),
+    (
+        REWRAP_KEYS,
+        "Re-wrap every DEK under ACTIVE_MASTER_KID after a master-key rotation, in batches. Run "
+        "with the old key still in INVOICE_MASTER_KEYS; remove it once a run has no failures.",
     ),
 )
 for _job, _help_text in _COMMANDS:

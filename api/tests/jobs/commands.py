@@ -13,7 +13,9 @@ To add a command, append a `CommandCase` to `CLI_COMMANDS`:
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import os
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -36,7 +38,8 @@ from tests.order_support import (
 )
 from tests.upload_support import backdate_blob, put_blob, stored_blobs
 
-from app.config import Settings
+from app.config import KEY_BYTES, Settings
+from app.crypto.keys import get_or_create_user_key
 from app.parsers.models import Merchant
 from app.storage import LEDGER_BUCKET, DeletionLedger, open_invoice_store, storage_path
 
@@ -384,6 +387,42 @@ def profile_rows(stack: Stack, user: TestUser) -> object:
     )
 
 
+def random_master_key() -> SecretStr:
+    """A fresh master key, as `INVOICE_MASTER_KEYS` holds one (base64 of 32 random bytes)."""
+    return SecretStr(base64.b64encode(os.urandom(KEY_BYTES)).decode())
+
+
+def with_master_keys(settings: Settings, active: str, keys: dict[str, SecretStr]) -> Settings:
+    """`settings` with the master keyring `keys`, `active` the kid new DEKs are wrapped under."""
+    return settings.model_copy(update={"invoice_master_keys": keys, "active_master_kid": active})
+
+
+def key_on_kid(stack: Stack, settings: Settings, user: TestUser, kid: str) -> None:
+    """Gives `user` a DEK wrapped under the master key `kid` of `settings`' keyring."""
+    keyring = with_master_keys(settings, kid, settings.invoice_master_keys)
+    with connect_as_api(stack) as conn:
+        get_or_create_user_key(conn, keyring, user.id)
+
+
+def seed_retired_key(stack: Stack, settings: Settings, user: TestUser, now: datetime) -> list[str]:
+    """The user's DEK is wrapped under a kid other than the active one, whose key the jobs'
+    settings do not hold: `rewrap-keys` tries to move it and counts it failed."""
+    retired = {**settings.invoice_master_keys, "retired": random_master_key()}
+    key_on_kid(
+        stack, with_master_keys(settings, settings.active_master_kid, retired), user, "retired"
+    )
+    return []
+
+
+def key_rows(stack: Stack, user: TestUser) -> object:
+    """The user's key row: its DEK id, master kid and wrapped DEK."""
+    return admin_rows(
+        stack,
+        "select dek_id, master_key_id, wrapped_dek from public.user_keys where user_id = %s",
+        (user.id,),
+    )
+
+
 CLI_COMMANDS: list[CommandCase] = [
     CommandCase("reset-stuck", seed_stuck_upload, upload_rows),
     CommandCase("purge-failed", no_arguments(old_failed_upload), upload_rows),
@@ -403,4 +442,5 @@ CLI_COMMANDS: list[CommandCase] = [
     CommandCase("resolve-feedback", seed_open_feedback, feedback_rows),
     CommandCase("clear-merchant-name", seed_published_merchant, merchant_rows),
     CommandCase("inactivity-report", seed_idle_account, profile_rows),
+    CommandCase("rewrap-keys", seed_retired_key, key_rows),
 ]

@@ -63,13 +63,12 @@ from __future__ import annotations
 
 import uuid
 from collections import Counter
-from collections.abc import Iterator
 from datetime import datetime, timedelta
 from typing import Final
 
 from app.config import Settings
 from app.db.deletion import DeletionServices, delete_account, unfinished_deletions
-from app.jobs.runner import Job, JobContext, for_each_item
+from app.jobs.runner import Job, JobContext, for_each_item, keyset_pages
 from app.storage import DeletionLedger, entry_user_id
 
 __all__ = [
@@ -120,27 +119,17 @@ def finish_deletions(context: JobContext, counts: Counter[str]) -> None:
     page; on a dry run only counts them (``would_finish``)."""
     now = context.clock()
     services = _deletion_services(context)
-    for page in _candidate_pages(context, now):
+    pages = keyset_pages(
+        context,
+        lambda conn, limit, after: unfinished_deletions(conn, now, limit, after=after),
+        key=lambda user_id: user_id,
+    )
+    for page in pages:
         inject_fault("candidate")
         if context.dry_run:
             counts[WOULD_FINISH] += len(page)
         else:
             for_each_item(page, lambda user_id: _finish_one(services, now, user_id), counts)
-
-
-def _candidate_pages(context: JobContext, now: datetime) -> Iterator[list[uuid.UUID]]:
-    """The candidates in pages of ``batch_size``, by user id. Each page is read on a pooled
-    connection that goes back to the pool before the page is handled. Keyset pages: a
-    candidate that fails stays a candidate, and must not be read again in this run."""
-    after: uuid.UUID | None = None
-    while True:
-        with context.pool.connection() as conn:
-            page = unfinished_deletions(conn, now, context.batch_size, after=after)
-        if page:
-            yield page
-        if len(page) < context.batch_size:
-            return
-        after = page[-1]
 
 
 def _finish_one(services: DeletionServices, now: datetime, user_id: uuid.UUID) -> str:
