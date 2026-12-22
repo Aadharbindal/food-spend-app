@@ -18,6 +18,7 @@ from app.crypto import keys
 from app.crypto.envelope import DecryptError, open_sealed, seal
 from app.crypto.keys import (
     UserKey,
+    can_rewrap_user_key,
     get_or_create_user_key,
     get_user_key,
     rewrap_user_key,
@@ -251,6 +252,14 @@ def test_rewrap_moves_a_key_to_the_active_kid_keeping_its_dek_and_id(
     created = get_or_create_user_key(api_conn, keyring, user.id)
     [(_, wrapped, _)] = _rows(stack, user.id)
     rotated = keyring.model_copy(update={"active_master_kid": "k2"})
+    # The dry-run check agrees and writes nothing; without k1 it raises as the re-wrap would.
+    assert can_rewrap_user_key(api_conn, rotated, user.id) is True
+    assert _rows(stack, user.id)[0][2] == "k1"
+    k2_keys = {"k2": keyring.invoice_master_keys["k2"]}
+    with pytest.raises(LookupError, match="'k1'"):
+        can_rewrap_user_key(
+            api_conn, rotated.model_copy(update={"invoice_master_keys": k2_keys}), user.id
+        )
 
     with api_conn.transaction():
         assert rewrap_user_key(api_conn, rotated, user.id) is True
@@ -266,6 +275,7 @@ def test_rewrap_moves_a_key_to_the_active_kid_keeping_its_dek_and_id(
     # Already on the active kid: nothing to do, nothing written.
     with api_conn.transaction():
         assert rewrap_user_key(api_conn, rotated, user.id) is False
+    assert can_rewrap_user_key(api_conn, rotated, user.id) is False
     assert _rows(stack, user.id) == [(dek_id, rewrapped, kid)]
 
 

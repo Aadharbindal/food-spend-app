@@ -203,7 +203,9 @@ _COMMANDS: Final[tuple[tuple[Job, str], ...]] = (
     (
         REWRAP_KEYS,
         "Re-wrap every DEK under ACTIVE_MASTER_KID after a master-key rotation, in batches. Run "
-        "with the old key still in INVOICE_MASTER_KEYS; remove it once a run has no failures.",
+        "with the old key still in INVOICE_MASTER_KEYS. Remove it only once every API instance "
+        "runs with the new active kid and a later --dry-run reports would_rewrap 0 and failed 0: "
+        "keys made under the old kid during a run, or behind its cursor, are not visited.",
     ),
 )
 for _job, _help_text in _COMMANDS:

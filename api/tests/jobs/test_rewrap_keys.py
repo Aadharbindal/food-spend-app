@@ -163,3 +163,27 @@ def test_a_key_whose_kid_is_missing_from_settings_counts_failed_and_exits_1(
     assert summary.counts["rewrapped"] >= 1
     assert key_rows(stack, stranded) == before
     assert kid_of(stack, movable) == "new"
+
+
+def test_a_dry_run_counts_a_key_whose_kid_is_missing_as_failed_and_exits_1(
+    stack: Stack, jobs_settings: Settings, uploader: Uploader, clock: FakeClock
+) -> None:
+    """A dry run counts exactly as a real run: the key it cannot unwrap is `failed`, not
+    `would_rewrap`, and nothing is written."""
+    frozen_now(clock)
+    rotation = keyring(jobs_settings, "new", "gone", "old", "new")
+    stranded, movable = uploader(), uploader()
+    key_on_kid(stack, rotation, stranded, "gone")
+    key_on_kid(stack, rotation, movable, "old")
+    before = [key_rows(stack, user) for user in (stranded, movable)]
+    keys = {kid: key for kid, key in rotation.invoice_master_keys.items() if kid != "gone"}
+    events = job_run_count(stack)
+
+    summary = run_rewrap(with_master_keys(jobs_settings, "new", keys), clock, dry_run=True)
+
+    assert (summary.outcome, summary.exit_code) == (Outcome.PARTIAL, 1)
+    assert summary.counts["failed"] >= 1
+    assert summary.counts["would_rewrap"] >= 1
+    assert "rewrapped" not in summary.counts
+    assert [key_rows(stack, user) for user in (stranded, movable)] == before
+    assert job_run_count(stack) == events

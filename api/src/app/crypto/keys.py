@@ -27,6 +27,7 @@ from app.db.pool import Conn
 __all__ = [
     "UserKey",
     "UserKeyMissing",
+    "can_rewrap_user_key",
     "get_or_create_user_key",
     "get_user_key",
     "open_invoice_blob",
@@ -142,9 +143,10 @@ def get_or_create_user_key(conn: Conn, settings: Settings, user_id: uuid.UUID) -
     return key
 
 
-_LOCK_FOR_REWRAP: LiteralString = (
-    "select wrapped_dek, master_key_id from public.user_keys where user_id = %s for update"
+_READ_FOR_REWRAP: LiteralString = (
+    "select wrapped_dek, master_key_id from public.user_keys where user_id = %s"
 )
+_LOCK_FOR_REWRAP: LiteralString = _READ_FOR_REWRAP + " for update"
 # dek_id is never written: invoice AADs name it.
 _REWRAP: LiteralString = (
     "update public.user_keys set wrapped_dek = %s, master_key_id = %s where user_id = %s"
@@ -159,23 +161,44 @@ limit %(limit)s
 """
 
 
+def _rewrapped_dek(
+    conn: Conn, settings: Settings, user_id: uuid.UUID, *, lock: bool
+) -> bytes | None:
+    """The user's DEK wrapped under the active master kid, or None when the user has no key or
+    it is already on the active kid. Reads the row (locked ``FOR UPDATE`` when ``lock``),
+    unwraps it under its own kid and wraps it under the active one; writes nothing. Raises
+    ``LookupError`` if either kid is not in the keyring and ``DecryptError`` if the key under
+    the row's kid does not unwrap it."""
+    query = _LOCK_FOR_REWRAP if lock else _READ_FOR_REWRAP
+    row = cast(tuple[bytes, str] | None, conn.execute(query, (user_id,)).fetchone())
+    if row is None:
+        return None
+    wrapped, kid = row
+    active = settings.active_master_kid
+    if kid == active:
+        return None
+    dek = unwrap_dek(_master_key(settings, kid), kid, wrapped, user_id)
+    return wrap_dek(_master_key(settings, active), active, dek, user_id)
+
+
 def rewrap_user_key(conn: Conn, settings: Settings, user_id: uuid.UUID) -> bool:
     """Re-wraps the user's DEK under the active master kid, inside the caller's transaction:
     locks the row, unwraps it under its own kid, wraps it under the active one and stores both.
     The DEK and its ``dek_id`` do not change. False (nothing written) when the user has no key
-    or it is already on the active kid. Raises ``LookupError`` if the row's kid is not in the
-    keyring and ``DecryptError`` if the key under it does not unwrap the row."""
-    row = cast(tuple[bytes, str] | None, conn.execute(_LOCK_FOR_REWRAP, (user_id,)).fetchone())
-    if row is None:
+    or it is already on the active kid. Raises as ``can_rewrap_user_key`` does."""
+    rewrapped = _rewrapped_dek(conn, settings, user_id, lock=True)
+    if rewrapped is None:
         return False
-    wrapped, kid = row
-    active = settings.active_master_kid
-    if kid == active:
-        return False
-    dek = unwrap_dek(_master_key(settings, kid), kid, wrapped, user_id)
-    rewrapped = wrap_dek(_master_key(settings, active), active, dek, user_id)
-    conn.execute(_REWRAP, (rewrapped, active, user_id))
+    conn.execute(_REWRAP, (rewrapped, settings.active_master_kid, user_id))
     return True
+
+
+def can_rewrap_user_key(conn: Conn, settings: Settings, user_id: uuid.UUID) -> bool:
+    """What ``rewrap_user_key`` would return, found the same way (the row unwrapped under its own
+    kid and wrapped under the active one) but with no lock and no write: a dry run. Raises
+    ``LookupError`` if the row's kid (or the active one) is not in the keyring and
+    ``DecryptError`` if the key under the row's kid does not unwrap the row."""
+    return _rewrapped_dek(conn, settings, user_id, lock=False) is not None
 
 
 def user_keys_to_rewrap(
