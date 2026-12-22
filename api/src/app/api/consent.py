@@ -1,17 +1,25 @@
 """Consent to the privacy notice (foundation spec 7.6, M2 design 7.6).
 
 - ``record_consent`` writes, in one transaction as the API role, the profile (current notice
-  version), a ``consent_events`` row and a pseudonymous ``consent_audit`` row.
+  version), a ``consent_events`` row, a pseudonymous ``consent_audit`` row and the email's hash
+  in the account's hash history (``account_subject_hashes``, M2c-2 spec 5.5).
 - ``consent_audit`` identifies the person only by ``subject_hash``: HMAC-SHA256 under the active
   HMAC key of the normalised email. It has no user id, so it survives account deletion as proof
   of consent without naming anyone; the key id is stored so old rows stay checkable after a key
   rotation.
 - ``require_consent`` guards every data endpoint: 403 ``consent_required`` until the caller has
-  accepted the notice version the settings name.
+  accepted the notice version the settings name, under the address the token carries. Supabase
+  Auth lets a user change their email: a token with an address the account never consented
+  under (no key of the HMAC ring gives a hash in its history) must consent again, and that
+  consent names the new address (spec 5.5).
 
 The email comes from the verified token. A token without an ``email`` claim never gets this far:
-``current_caller`` refuses it (401 ``unauthorized``), so there is always an email to hash. The
-email and its hash are never logged.
+``current_caller`` refuses it (401 ``unauthorized``), so there is always an email to hash. A
+token's email can be stale (Auth changed the address after the token was issued, and the old
+address may by now be another account's), so before an address joins the history
+(``record_consent``) ``require_auth_email`` checks it against the address Auth holds now: a
+stale token gets 401 ``unauthorized`` and the client refreshes its session. The emails and
+their hashes are never logged.
 """
 
 from __future__ import annotations
@@ -24,17 +32,19 @@ from fastapi import Depends, Request
 
 from app.api.auth import current_caller
 from app.api.dependencies import get_conn
-from app.api.errors import ApiErrorCode, error_for
-from app.api.state import settings_of
+from app.api.errors import ApiErrorCode, error_for, unauthorized
+from app.api.state import auth_admin_of, settings_of
 from app.config import Settings
 from app.db.pool import Conn, read_committed_transaction
 from app.db.profiles import Tombstoned, lock_profile
-from app.identity import Caller, subject_hash
+from app.db.subject_hashes import has_subject_hash, record_subject_hash
+from app.identity import Caller, normalise_email, subject_hash, subject_hashes
 
 __all__ = [
     "CONSENT_PURPOSE",
     "ConsentRecord",
     "record_consent",
+    "require_auth_email",
     "require_consent",
 ]
 
@@ -78,9 +88,22 @@ values (%(subject_hash)s, %(hmac_key_id)s, %(notice_version)s, true, now())
 """
 
 
+def require_auth_email(request: Request, caller: Caller) -> None:
+    """401 ``unauthorized`` unless the address Auth holds for the caller now is the token's
+    (compared as hashed: ``normalise_email``). A stale token (Auth moved the account to another
+    address since it was issued) or an account Auth no longer has is refused, so a client
+    refreshes its session before its address is recorded. Neither email is logged."""
+    current = auth_admin_of(request).user_email(caller.user_id)
+    if current is None or normalise_email(current) != normalise_email(caller.email):
+        raise unauthorized()
+
+
 def record_consent(conn: Conn, caller: Caller, settings: Settings) -> ConsentRecord:
     """Records that ``caller`` (18+, confirmed by the caller) accepted the settings' current
-    notice. Every call adds an event and an audit row; the profile is created or updated.
+    notice. Every call adds an event and an audit row; the profile is created or updated, and
+    the email's hash is recorded in the account's history (``record_subject_hash``). The caller
+    has checked the token's email against Auth (``require_auth_email``). Every row takes the
+    transaction's ``now()``, so the audit row falls inside the window its hash opens.
 
     Runs in its own READ COMMITTED transaction on ``conn``, which must be idle. It takes the
     profile lock first, like every writer that can race the account deletion (M2c-1 spec 7.1):
@@ -106,6 +129,7 @@ def record_consent(conn: Conn, caller: Caller, settings: Settings) -> ConsentRec
         [(consent_version, consented_at)] = profile
         conn.execute(_INSERT_EVENT, params)
         conn.execute(_INSERT_AUDIT, params)
+        record_subject_hash(conn, caller.user_id, hashed_subject, hmac_key_id)
     return ConsentRecord(consent_version=consent_version, consented_at=consented_at)
 
 
@@ -115,13 +139,19 @@ def require_consent(
     conn: Annotated[Conn, Depends(get_conn)],
 ) -> None:
     """Dependency: 403 ``consent_required`` unless the caller's profile holds the notice
-    version the settings name (no profile yet means no consent).
+    version the settings name (no profile yet means no consent) and the token's address is in
+    the account's hash history under some key of the ring. Every consent records its address,
+    so an account with an empty history is refused like any other address it never consented
+    under; consenting records the hash.
 
     It reads on the request's own connection (``get_conn``, shared with the route and with
     ``enforce_rate_limit``), so a guarded route holds one pooled connection whatever order its
     dependencies are declared in."""
+    settings = settings_of(request)
     row = conn.execute(
         "select consent_version from public.profiles where id = %s", (caller.user_id,)
     ).fetchone()
-    if row is None or row[0] != settings_of(request).consent_notice_version:
+    if row is None or row[0] != settings.consent_notice_version:
         raise error_for(ApiErrorCode.CONSENT_REQUIRED)
+    if not has_subject_hash(conn, caller.user_id, subject_hashes(settings, caller.email)):
+        raise error_for(ApiErrorCode.CONSENT_REQUIRED)  # an address it never consented under

@@ -4,6 +4,9 @@
 - ``version``: ``parse_version`` for ``MAJOR.MINOR.PATCH`` app versions.
 - ``http``: ``SERVICE_HTTP_TIMEOUT``, ``service_role_headers`` and ``body_string`` for calls to
   Supabase services.
+- ``clock``: ``Clock`` and ``utc_now``, the time source the API and the jobs take.
+- ``logging``: the redacting JSON logger the API and the jobs share (``configure_logging``,
+  ``request_id_var``, ``error_fields``).
 """
 
 from app.config.http import SERVICE_HTTP_TIMEOUT, body_string, service_role_headers

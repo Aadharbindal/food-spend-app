@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import io
 import re
-import threading
 import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -31,6 +30,7 @@ from tests.api.account_support import (
     auth_email,
     delete_me,
     deleted_events,
+    ledger_time,
     populated_user,
 )
 from tests.api.support import assert_error, consent
@@ -47,17 +47,17 @@ from tests.db_harness import (
     tombstone,
     wait_until_blocked_on_a_lock,
 )
-from tests.fake_clock import FakeClock
+from tests.fake_clock import FakeClock, frozen_now
 from tests.order_support import count_for_user
-from tests.upload_support import Uploader, stored_blobs, upload
+from tests.upload_support import Uploader, stall_upload_at, stored_blobs, upload
 
-from app.api import upload as upload_flow
 from app.api.routers import me
 from app.api.upload import UPLOAD_FAULT_POINTS
 from app.config import Settings
 from app.db.deletion import ACCOUNT_DELETED_EVENT, DELETION_STEPS
 from app.db.ingest import FAULT_POINTS as INGEST_FAULT_POINTS
 from app.identity import AuthAdminError, subject_hash
+from app.storage import DeletionLedger, StorageError
 
 pytestmark = pytest.mark.db
 
@@ -146,6 +146,65 @@ def test_the_steps_run_in_order(
     assert delete_me(api_client, user).status_code == 204
 
     assert tuple(reached) == DELETION_STEPS
+
+
+# --- the deletion ledger -------------------------------------------------------------------
+
+
+def test_delete_me_writes_a_ledger_entry(
+    stack: Stack,
+    stack_settings: Settings,
+    api_client: TestClient,
+    make_user: MakeUser,
+    ledger: DeletionLedger,
+    clock: FakeClock,
+) -> None:
+    """The record of the deletion that a database restore cannot rewind: named for the user id,
+    holding the tombstone time."""
+    user = make_user()
+    now = frozen_now(clock)
+
+    assert delete_me(api_client, user).status_code == 204
+
+    assert_gone(stack, stack_settings, user)
+    assert ledger_time(ledger, user.id) == now
+
+
+def test_a_ledger_put_failure_answers_500_and_the_retry_writes_it(
+    stack: Stack,
+    stack_settings: Settings,
+    api_app: FastAPI,
+    api_client: TestClient,
+    uploader: Uploader,
+    ledger: DeletionLedger,
+    clock: FakeClock,
+    log_output: io.StringIO,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The put is part of the tombstone step: when it fails, nothing after the tombstone runs
+    and the call answers 500. The retry finds the tombstone set and writes the entry with the
+    stored tombstone time, never its own."""
+    user = uploader()
+    tombstoned_at = frozen_now(clock)
+
+    def ledger_down(_user_id: uuid.UUID, _deleted_at: object) -> None:
+        raise StorageError("put", 503, "SlowDown")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(api_app.state.deletion_ledger, "record", ledger_down)
+        assert_error(delete_me(api_client, user), 500, "internal_error")
+
+    assert tombstoned(stack, user)
+    assert ledger_time(ledger, user.id) is None
+    assert auth_email(stack_settings, user) == user.email  # no later step ran
+    assert "StorageError" in log_output.getvalue()
+
+    clock.advance(timedelta(minutes=1))
+    assert delete_me(api_client, user).status_code == 204
+
+    assert_gone(stack, stack_settings, user)
+    assert ledger_time(ledger, user.id) == tombstoned_at
+    assert deleted_events(stack, stack_settings, user) == 1
 
 
 # --- recent sign-in and resuming -----------------------------------------------------------
@@ -296,18 +355,20 @@ def test_the_email_auth_holds_now_is_hashed_not_the_tokens(
     uploader: Uploader,
     auth_admin: AuthAdmin,
 ) -> None:
-    """The account changed its email after the token was issued (Supabase Auth allows it). The
-    deletion marks and records under the address Auth holds now, never under the token's: the
-    token's address may by now be another account's, whose consent rows must stay unmarked."""
+    """The account changed its email after the token was issued (Supabase Auth allows it) and
+    consented again under the new address. The event names the address Auth holds now, never
+    the token's. Both addresses' consent rows are marked: each was written inside the window
+    the account held its address (M2c-2 spec 5.5)."""
     user = uploader()
     consent(api_client, stack_settings, user)  # a row under the token's (old) address
     current = auth_admin.change_email(user.id)
-    insert_audit_row(stack, stack_settings, current)  # this account's row under the new one
+    # This account's row under the new address, from a session signed in under it.
+    consent(api_client, stack_settings, auth_admin.sign_in(user.id))
 
     response = delete_me(api_client, user)
 
     assert response.status_code == 204
-    assert audit_marks(stack, stack_settings, user) == [False]
+    assert audit_marks(stack, stack_settings, user) == [True]
     assert audit_marks_of(stack, stack_settings, current) == [True]
     assert deleted_events(stack, stack_settings, user) == 0
     _, subject = subject_hash(stack_settings, current)
@@ -467,21 +528,6 @@ def test_a_failure_after_each_step_is_finished_by_a_retry(
 # --- against an upload in flight -----------------------------------------------------------
 
 
-def _stall_upload_at(
-    monkeypatch: pytest.MonkeyPatch, point: str
-) -> tuple[threading.Event, threading.Event]:
-    """The upload stops at `point` until released: `(reached, release)`."""
-    reached, release = threading.Event(), threading.Event()
-
-    def stall(name: str) -> None:
-        if name == point:
-            reached.set()
-            assert release.wait(LOCK_WAIT_SECONDS)
-
-    monkeypatch.setattr(upload_flow, "inject_fault", stall)
-    return reached, release
-
-
 # What the stalled upload answers once the deletion ran meanwhile, by where it stalled:
 # - stored_result: a repeat of a finished upload, stalled before it reads the stored result;
 #   the row is gone with the user, so it answers as for a row another attempt holds;
@@ -513,7 +559,7 @@ def test_deletion_against_an_in_flight_upload(
     user = uploader()
     if point == "stored_result":  # only a repeat of a finished upload reaches it
         assert upload(api_client, user).status_code == 201
-    reached, release = _stall_upload_at(monkeypatch, point)
+    reached, release = stall_upload_at(monkeypatch, point)
     holds_the_profile_lock = point in INGEST_FAULT_POINTS
 
     try:

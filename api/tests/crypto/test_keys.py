@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import os
 import threading
 import uuid
@@ -10,13 +9,26 @@ from concurrent.futures import ThreadPoolExecutor
 
 import psycopg
 import pytest
-from pydantic import SecretStr
-from tests.db_harness import MakeUser, Stack, connect_as_api, wait_until_blocked_on_a_lock
+from tests.db_harness import (
+    MakeUser,
+    Stack,
+    connect_as_api,
+    random_key,
+    wait_until_blocked_on_a_lock,
+)
 
 from app.config import Settings
 from app.crypto import keys
 from app.crypto.envelope import DecryptError, open_sealed, seal
-from app.crypto.keys import UserKey, get_or_create_user_key, get_user_key, unwrap_dek, wrap_dek
+from app.crypto.keys import (
+    UserKey,
+    can_rewrap_user_key,
+    get_or_create_user_key,
+    get_user_key,
+    rewrap_user_key,
+    unwrap_dek,
+    wrap_dek,
+)
 from app.db.pool import Conn
 
 MASTER = os.urandom(32)
@@ -79,16 +91,12 @@ def test_user_key_repr_hides_the_dek() -> None:
 # --- get_or_create_user_key (database) -----------------------------------------------------
 
 
-def _key_text() -> SecretStr:
-    return SecretStr(base64.b64encode(os.urandom(32)).decode())
-
-
 @pytest.fixture
 def keyring(stack_settings: Settings) -> Settings:
     """Stack settings with a two-key master keyring, `k1` active."""
     return stack_settings.model_copy(
         update={
-            "invoice_master_keys": {"k1": _key_text(), "k2": _key_text()},
+            "invoice_master_keys": {"k1": random_key(), "k2": random_key()},
             "active_master_kid": "k1",
         }
     )
@@ -231,3 +239,51 @@ def test_get_or_create_names_a_key_row_gone_after_the_insert(
 
     with pytest.raises(LookupError, match="no key row"):
         get_or_create_user_key(api_conn, keyring, make_user().id)
+
+
+# --- rewrap_user_key (database) --------------------------------------------------------------
+
+
+@pytest.mark.db
+def test_rewrap_moves_a_key_to_the_active_kid_keeping_its_dek_and_id(
+    stack: Stack, api_conn: Conn, keyring: Settings, make_user: MakeUser
+) -> None:
+    user = make_user()
+    created = get_or_create_user_key(api_conn, keyring, user.id)
+    [(_, wrapped, _)] = _rows(stack, user.id)
+    rotated = keyring.model_copy(update={"active_master_kid": "k2"})
+    # The dry-run check agrees and writes nothing; without k1 it raises as the re-wrap would.
+    assert can_rewrap_user_key(api_conn, rotated, user.id) is True
+    assert _rows(stack, user.id)[0][2] == "k1"
+    k2_keys = {"k2": keyring.invoice_master_keys["k2"]}
+    with pytest.raises(LookupError, match="'k1'"):
+        can_rewrap_user_key(
+            api_conn, rotated.model_copy(update={"invoice_master_keys": k2_keys}), user.id
+        )
+
+    with api_conn.transaction():
+        assert rewrap_user_key(api_conn, rotated, user.id) is True
+
+    [(dek_id, rewrapped, kid)] = _rows(stack, user.id)
+    assert (dek_id, kid) == (created.dek_id, "k2")
+    assert rewrapped != wrapped
+    # Only k2 is needed now, and it opens the same DEK.
+    k2_only = rotated.model_copy(
+        update={"invoice_master_keys": {"k2": keyring.invoice_master_keys["k2"]}}
+    )
+    assert get_user_key(api_conn, k2_only, user.id) == created
+    # Already on the active kid: nothing to do, nothing written.
+    with api_conn.transaction():
+        assert rewrap_user_key(api_conn, rotated, user.id) is False
+    assert can_rewrap_user_key(api_conn, rotated, user.id) is False
+    assert _rows(stack, user.id) == [(dek_id, rewrapped, kid)]
+
+
+@pytest.mark.db
+def test_rewrap_of_a_user_without_a_key_does_nothing(
+    stack: Stack, api_conn: Conn, keyring: Settings, make_user: MakeUser
+) -> None:
+    user = make_user()
+    with api_conn.transaction():
+        assert rewrap_user_key(api_conn, keyring, user.id) is False
+    assert _rows(stack, user.id) == []

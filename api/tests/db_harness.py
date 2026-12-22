@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import random
@@ -21,7 +22,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
 from typing import Any, Protocol
@@ -35,14 +36,17 @@ from psycopg_pool import ConnectionPool
 from pydantic import SecretStr
 
 from app.api.auth import caller_from_claims
-from app.config import Settings
+from app.config import KEY_BYTES, Settings
 from app.db.pool import Conn
+from app.db.subject_hashes import record_subject_hash
 from app.identity import AuthAdminClient, Caller, subject_hash
+from app.storage import DeletionLedger
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-# The API's local login role (created by supabase/seed.sql) is read from the env template, so its
-# local-only password stays in the files the seed's comment lists.
+# The API's and the jobs' local login roles (created by supabase/seed.sql) are read from their
+# env templates, so the local-only passwords stay in the files the seed's comment lists.
 ENV_EXAMPLE = REPO_ROOT / "api" / ".env.example"
+JOBS_ENV_EXAMPLE = REPO_ROOT / "api" / ".env.jobs.example"
 
 # The app version the stack settings (`tests/conftest.py`) require; send it as X-App-Version.
 STACK_APP_VERSION = "1.0.0"
@@ -67,6 +71,8 @@ class Stack:
     postgres_url: str
     # The API's own login role, a member of fsa_api.
     api_database_url: str
+    # The jobs' login role (fsa_jobs_local), a member of fsa_jobs.
+    jobs_database_url: str
     publishable_key: str
     service_role_key: str
     # The legacy HS256 secret: only used to prove that HS256 tokens are refused.
@@ -107,7 +113,7 @@ class InjectedFault(Exception):
     the global constraints allow)."""
 
 
-# The `make_user` fixture: `make_user(aud=None, role=None) -> TestUser`.
+# The `make_user` fixture: `make_user(aud=None, role=None, email=None) -> TestUser`.
 type MakeUser = Callable[..., TestUser]
 
 
@@ -138,15 +144,22 @@ def admin_rows(stack: Stack, query: str, params: tuple[Any, ...]) -> list[tuple[
         return admin.execute(query, params).fetchall()  # pyright: ignore[reportArgumentType]
 
 
-def give_consent(stack: Stack, user: TestUser) -> None:
-    """Gives `user` a profile that accepted the stack settings' notice ("test"), as
-    `POST /v1/consent` would, without the API round trip or its rate limit."""
-    admin_rows(
-        stack,
-        "insert into public.profiles (id, consent_version, consented_at) values (%s, 'test', now())"
-        " returning id",
-        (user.id,),
-    )
+def give_consent(
+    stack: Stack, settings: Settings, user: TestUser, *, with_history: bool = True
+) -> None:
+    """Gives `user` a profile that accepted the stack settings' notice ("test") and records the
+    hash of their email in the account's history, as `POST /v1/consent` would, without the API
+    round trip or its rate limit. `with_history=False` leaves the history empty: a profile the
+    gate refuses until it consents through the API (M2c-2 spec 5.5)."""
+    with psycopg.connect(stack.postgres_url) as admin:
+        admin.execute(
+            "insert into public.profiles (id, consent_version, consented_at)"
+            " values (%s, 'test', now())",
+            (user.id,),
+        )
+        if with_history:
+            kid, subject = subject_hash(settings, user.email)
+            record_subject_hash(admin, user.id, subject, kid)
 
 
 def insert_audit_row(stack: Stack, settings: Settings, email: str, age: str = "0 days") -> None:
@@ -253,22 +266,31 @@ def delete_merchants_named_only_by(stack: Stack, user_ids: list[uuid.UUID]) -> N
 
 
 class UserAdmin(Protocol):
-    """What `users_made_by` needs of the Auth admin API (`AuthAdmin`)."""
+    """What `users_made_by` needs of the Auth admin API and the deletion ledger (`AuthAdmin`)."""
 
-    def create_user(self, *, aud: str | None = None, role: str | None = None) -> TestUser: ...
+    def create_user(
+        self, *, aud: str | None = None, role: str | None = None, email: str | None = None
+    ) -> TestUser: ...
 
     def delete_user(self, user_id: uuid.UUID) -> None: ...
+
+    def remove_ledger_entry(self, user_id: uuid.UUID) -> None: ...
 
 
 @contextmanager
 def users_made_by(admin: UserAdmin) -> Iterator[MakeUser]:
-    """`make_user(aud=None, role=None) -> TestUser` for the block; every user is deleted on
-    exit. Each delete is tried even if an earlier one fails, and the failure is raised after
-    all have been tried, so one failed delete never leaks the other users."""
+    """`make_user(aud=None, role=None, email=None) -> TestUser` for the block; every user, and the
+    deletion-ledger entry a test's account deletion wrote for them, is deleted on exit (so
+    entries do not pile up in the ledger across the gate). Each delete is tried even if an
+    earlier one fails, and the failure is raised after all have been tried, so one failed delete
+    never leaks the other users."""
     with ExitStack() as cleanup:
 
-        def make(*, aud: str | None = None, role: str | None = None) -> TestUser:
-            user = admin.create_user(aud=aud, role=role)
+        def make(
+            *, aud: str | None = None, role: str | None = None, email: str | None = None
+        ) -> TestUser:
+            user = admin.create_user(aud=aud, role=role, email=email)
+            cleanup.callback(admin.remove_ledger_entry, user.id)
             cleanup.callback(admin.delete_user, user.id)
             return user
 
@@ -287,17 +309,24 @@ def random_fssai() -> str:
     return "".join(random.choices(string.digits, k=14))  # noqa: S311 - test data
 
 
+def random_key() -> SecretStr:
+    """A fresh key as `INVOICE_MASTER_KEYS` and `CONSENT_HMAC_KEYS` hold one: base64 of
+    `KEY_BYTES` random bytes. Lives only in memory."""
+    return SecretStr(base64.b64encode(os.urandom(KEY_BYTES)).decode())
+
+
 # The `merchant_key` fixture: `merchant_key()` -> (gstin, fssai) for a merchant keyed on a fresh
 # GSTIN; `merchant_key(gstin=False)` -> (None, fssai) for an unregistered one. Every merchant
 # with these identifiers is deleted after the test.
 type MerchantKey = Callable[..., tuple[str | None, str]]
 
 
-def _api_database_url() -> str:
-    for line in ENV_EXAMPLE.read_text(encoding="utf-8").splitlines():
+def _database_url(env_example: Path) -> str:
+    """The ``DATABASE_URL`` line of an env template."""
+    for line in env_example.read_text(encoding="utf-8").splitlines():
         if line.startswith("DATABASE_URL="):
             return line.removeprefix("DATABASE_URL=").strip()
-    raise RuntimeError(f"DATABASE_URL is missing from {ENV_EXAMPLE}")
+    raise RuntimeError(f"DATABASE_URL is missing from {env_example}")
 
 
 def _supabase_status() -> dict[str, Any] | None:
@@ -338,7 +367,8 @@ def load_stack() -> Stack | None:
     stack = Stack(
         api_url=str(status["API_URL"]).rstrip("/"),
         postgres_url=str(status["DB_URL"]),
-        api_database_url=_api_database_url(),
+        api_database_url=_database_url(ENV_EXAMPLE),
+        jobs_database_url=_database_url(JOBS_ENV_EXAMPLE),
         publishable_key=str(status["PUBLISHABLE_KEY"]),
         service_role_key=str(status["SECRET_KEY"]),
         legacy_jwt_secret=str(status["JWT_SECRET"]),
@@ -364,6 +394,23 @@ def require_stack() -> Stack:
     pytest.skip(STACK_UNREACHABLE)
 
 
+def new_test_email() -> str:
+    """A fresh address no other test user has."""
+    return f"fsa-test-{uuid.uuid4().hex}@example.com"
+
+
+@dataclass(frozen=True)
+class _SignIn:
+    """How `AuthAdmin.sign_in` signs a test user in. Never printed: it holds the password."""
+
+    email: str
+    password: str
+    aud: str | None
+
+    def __repr__(self) -> str:
+        return "_SignIn()"
+
+
 class AuthAdmin:
     """Creates, signs in and deletes test users through the local Auth HTTP API."""
 
@@ -385,13 +432,28 @@ class AuthAdmin:
         # Deletes go through the API's own client: one implementation of "404 is already gone".
         self._http = httpx.Client(timeout=HTTP_TIMEOUT_SECONDS)
         self._users = AuthAdminClient(stack.api_url, SecretStr(stack.service_role_key), self._http)
+        self._ledger = DeletionLedger(stack.api_url, SecretStr(stack.service_role_key), self._http)
+        # Each test user's sign-in, kept here only (never in `TestUser`), for `sign_in`.
+        self._sign_ins: dict[uuid.UUID, _SignIn] = {}
 
-    def create_user(self, *, aud: str | None = None, role: str | None = None) -> TestUser:
+    def create_user(
+        self,
+        *,
+        aud: str | None = None,
+        role: str | None = None,
+        user_id: uuid.UUID | None = None,
+        email: str | None = None,
+    ) -> TestUser:
         """A confirmed user with a fresh password, signed in. `aud` and `role` override the
-        values Auth puts in the token (both default to "authenticated")."""
-        email = f"fsa-test-{uuid.uuid4().hex}@example.com"
+        values Auth puts in the token (both default to "authenticated"). `user_id` gives the
+        user that id (Auth's admin API honours `id`; checked against the local stack), as a
+        backup restore brings a deleted user back; by default Auth picks one. `email` gives the
+        user that address (one another test user held before); by default a fresh one."""
+        email = email or new_test_email()
         password = secrets.token_urlsafe(24)
         body: dict[str, Any] = {"email": email, "password": password, "email_confirm": True}
+        if user_id is not None:
+            body["id"] = str(user_id)
         if aud is not None:
             body["aud"] = aud
         if role is not None:
@@ -399,34 +461,47 @@ class AuthAdmin:
         created = self._admin.post("/admin/users", json=body)
         created.raise_for_status()
         user_id = uuid.UUID(created.json()["id"])
-        # Auth looks the user up by audience, so a non-default one must be named on sign-in.
-        headers = {"X-JWT-AUD": aud} if aud is not None else {}
+        self._sign_ins[user_id] = _SignIn(email=email, password=password, aud=aud)
         try:
-            signed_in = self._public.post(
-                "/token",
-                params={"grant_type": "password"},
-                json={"email": email, "password": password},
-                headers=headers,
-            )
-            signed_in.raise_for_status()
+            return self.sign_in(user_id)
         except httpx.HTTPError:
             self.delete_user(user_id)
             raise
-        return TestUser(id=user_id, email=email, token=signed_in.json()["access_token"])
+
+    def sign_in(self, user_id: uuid.UUID) -> TestUser:
+        """Signs the user (made by `create_user`) in again with their password, under the email
+        Auth holds now: a fresh token, as after an email change."""
+        sign_in = self._sign_ins[user_id]
+        # Auth looks the user up by audience, so a non-default one must be named on sign-in.
+        headers = {"X-JWT-AUD": sign_in.aud} if sign_in.aud is not None else {}
+        signed_in = self._public.post(
+            "/token",
+            params={"grant_type": "password"},
+            json={"email": sign_in.email, "password": sign_in.password},
+            headers=headers,
+        )
+        signed_in.raise_for_status()
+        return TestUser(id=user_id, email=sign_in.email, token=signed_in.json()["access_token"])
 
     def change_email(self, user_id: uuid.UUID) -> str:
         """Gives the user a fresh, confirmed email in Auth and answers it. Tokens issued before
         keep the old one in their `email` claim until they expire."""
-        email = f"fsa-test-{uuid.uuid4().hex}@example.com"
+        email = new_test_email()
         response = self._admin.put(
             f"/admin/users/{user_id}", json={"email": email, "email_confirm": True}
         )
         response.raise_for_status()
+        if user_id in self._sign_ins:
+            self._sign_ins[user_id] = replace(self._sign_ins[user_id], email=email)
         return email
 
     def delete_user(self, user_id: uuid.UUID) -> None:
         """Deletes the user; one already gone (a test deleted its account) is fine."""
         self._users.delete_user(user_id)
+
+    def remove_ledger_entry(self, user_id: uuid.UUID) -> None:
+        """Removes the user's deletion-ledger entry, if a test's account deletion wrote one."""
+        self._ledger.remove([user_id])
 
     def close(self) -> None:
         self._admin.close()

@@ -45,16 +45,12 @@ from typing import Final, LiteralString
 
 from app.crypto.envelope import InvoiceBlob, invoice_aad, seal
 from app.crypto.keys import UserKey
-from app.db.conflicts import (
-    InvoiceStatus,
-    SourceFields,
-    conflict_checked,
-    review_confidence,
-    review_status,
-)
+from app.db.conflicts import InvoiceStatus, SourceFields, conflict_checked, review_status
+from app.db.invoice_fields import PARSE_FIELD_ASSIGNMENTS, parse_field_params
 from app.db.merchants import upsert_invoice_merchant
 from app.db.order_children import (
     SourceRank,
+    current_source,
     delete_children,
     enum_value,
     order_facts,
@@ -65,13 +61,21 @@ from app.db.order_children import (
     write_children,
 )
 from app.db.pool import Conn
-from app.db.profiles import Tombstoned, lock_live_profile
+from app.db.profiles import Tombstoned, lock_live_profile, touch_profile
 from app.parsers.document import SNAPSHOT_SCHEMA_VERSION, ExtractedDocument
 from app.parsers.models import ParsedInvoice, ReviewReason
 from app.parsers.pipeline import ParseOutcome
 from app.parsers.timeutil import Precision
 
-__all__ = ["FAULT_POINTS", "PDF_RETENTION", "ClaimLost", "IngestResult", "Tombstoned", "ingest"]
+__all__ = [
+    "FAULT_POINTS",
+    "PDF_RETENTION",
+    "ClaimLost",
+    "IngestResult",
+    "Tombstoned",
+    "ingest",
+    "store_snapshot",
+]
 
 FAULT_POINTS: Final = ("merchant", "order", "children", "totals", "snapshot")
 # How long the encrypted PDF is kept after upload (global constraints).
@@ -81,7 +85,9 @@ PDF_RETENTION: Final = timedelta(days=30)
 class ClaimLost(Exception):
     """The invoice row is no longer this attempt's: it is not ``processing`` with the
     ``uploaded_at`` this attempt claimed it at (another upload claimed it again, or it was
-    marked failed or finished meanwhile). Nothing may be written over it."""
+    marked failed or finished meanwhile), or the claim has gone stale by the database clock (so
+    ``reset-stuck`` and ``sweep-orphans`` may already treat the attempt as dead). Nothing may be
+    written over it."""
 
     def __init__(self) -> None:
         super().__init__("the invoice row is no longer held by this upload attempt")
@@ -143,6 +149,7 @@ def ingest(
     storage_path: str | None,
     now: datetime,
     claimed_at: datetime,
+    stale_after: timedelta,
     fault: Callable[[str], None] = lambda _: None,
 ) -> IngestResult:
     """Writes a parsed (or needs-review) outcome for the user's existing invoice row.
@@ -151,7 +158,11 @@ def ingest(
     caller rolls back and nothing of it remains. ``storage_path`` is where the encrypted PDF was
     put (None if none is kept); ``now`` sets ``pdf_expires_at`` and ``last_active_at``.
     ``claimed_at`` is the ``uploaded_at`` the upload claimed the row at: unless the row is still
-    ``processing`` with it, ``ClaimLost`` is raised and the caller's transaction must roll back.
+    ``processing`` with it, and the claim is younger than ``stale_after``
+    (``stale_processing_seconds``) by the database clock, ``ClaimLost`` is raised and the
+    caller's transaction must roll back. The age check makes the invariant ``sweep-orphans``
+    relies on hold in code: an unnamed blob older than the stale window can never be named by an
+    ingest that commits later.
     ``fault(name)`` is called after each step, also after a step that had nothing to do.
     """
     invoice = _invoice_of(outcome)
@@ -161,7 +172,8 @@ def ingest(
     fault("merchant")
 
     placement = _place(conn, user_id, invoice, merchant_id)
-    _record_invoice(conn, user_id, invoice_id, outcome, placement, storage_path, now, claimed_at)
+    claim = _Claim(claimed_at, stale_after)
+    _record_invoice(conn, user_id, invoice_id, outcome, placement, storage_path, now, claim)
     fault("order")
 
     adopt = placement.adopt
@@ -174,8 +186,12 @@ def ingest(
     fault("totals")
 
     if outcome.snapshot is not None:
-        _store_snapshot(conn, user_id, invoice_id, outcome.snapshot, key)
+        store_snapshot(conn, user_id, invoice_id, outcome.snapshot, key)
     fault("snapshot")
+
+    # Last, right before the caller commits: a claim that went stale while this transaction
+    # waited (on a lock, say) after the row was written is lost too.
+    _require_fresh_claim(conn, invoice_id, claim)
 
     return IngestResult(
         status=review_status(placement.review_reasons),
@@ -219,18 +235,6 @@ where user_id = %(user_id)s and platform = %(platform)s
   and external_order_id = %(external_order_id)s
 for no key update
 """
-# The source is the invoice every child row of the order names (there is only one).
-_SOURCE: LiteralString = """
-select doc_kind, status from public.invoices
-where user_id = %(user_id)s and id = (
-  select source_invoice_id from public.order_items
-  where order_id = %(order_id)s and user_id = %(user_id)s
-  union all
-  select source_invoice_id from public.order_charges
-  where order_id = %(order_id)s and user_id = %(user_id)s
-  limit 1
-)
-"""
 
 
 def _place(
@@ -242,7 +246,7 @@ def _place(
     if facts is None:
         return _Placement(None, _with_reason(reasons, ReviewReason.MISSING_FIELD))
     params = order_fields(user_id, invoice, facts, merchant_id)
-    order = _find_or_create_order(conn, params)
+    order = _find_or_create_order(conn, user_id, params)
     order_id, source = order.order_id, order.source
     if order.corrected:  # the user's corrections stand: attach only (spec 7.11)
         return _Placement(order_id, reasons)
@@ -257,7 +261,7 @@ def _place(
     return _Placement(order_id, reasons, adopt if rank > source.rank else None)
 
 
-def _find_or_create_order(conn: Conn, params: dict[str, object]) -> _FoundOrder:
+def _find_or_create_order(conn: Conn, user_id: uuid.UUID, params: dict[str, object]) -> _FoundOrder:
     """The order, locked until commit. Under READ COMMITTED a concurrent creator's insert makes
     ours wait and then do nothing, and the select (a new statement, so a new snapshot) reads
     its row."""
@@ -268,35 +272,45 @@ def _find_or_create_order(conn: Conn, params: dict[str, object]) -> _FoundOrder:
     [(order_id, ordered_at, precision, merchant_id, item_total, discount_total, corrected)] = (
         conn.execute(_LOCK_ORDER, params)
     )
-    sources = conn.execute(_SOURCE, {"user_id": params["user_id"], "order_id": order_id}).fetchall()
-    if not sources:  # only an invoice with no items and no charges leaves an order like this
+    current = current_source(conn, user_id, order_id)
+    if current is None:  # only an invoice with no items and no charges leaves an order like this
         return _FoundOrder(order_id, None, corrected)
-    [(doc_kind, status)] = sources
     fields = SourceFields(ordered_at, Precision(precision), merchant_id, item_total, discount_total)
-    source = _Source(source_rank(doc_kind, status), fields)
-    return _FoundOrder(order_id, source, corrected)
+    return _FoundOrder(order_id, _Source(current.rank, fields), corrected)
 
 
-_RECORD_INVOICE: LiteralString = """
-update public.invoices set
-  status = %(status)s,
+# Whether the claim is still fresh by the database's wall clock. ``clock_timestamp()``, not
+# ``now()``: ``now()`` is the transaction's start, so a transaction that waited on a lock after
+# it started would still pass. The row is already this transaction's (``_RECORD_INVOICE``
+# locked it), so only its age can have changed.
+_FRESH_CLAIM: LiteralString = """
+select uploaded_at > clock_timestamp() - %(stale_after)s from public.invoices where id = %(id)s
+"""
+
+
+@dataclass(frozen=True)
+class _Claim:
+    """This attempt's claim on the invoice row: its token and how long it stays valid."""
+
+    claimed_at: datetime
+    stale_after: timedelta
+
+
+_RECORD_INVOICE: LiteralString = (
+    "update public.invoices set"
+    + PARSE_FIELD_ASSIGNMENTS
+    + """,
   error_code = null,
-  platform = %(platform)s,
-  doc_kind = %(doc_kind)s,
-  external_order_id = %(external_order_id)s,
-  parser_version = %(parser_version)s,
-  layout_fingerprint = %(layout_fingerprint)s,
-  confidence = %(confidence)s,
-  review_reasons = %(review_reasons)s::public.review_reason[],
   snapshot_status = %(snapshot_status)s,
   order_id = %(order_id)s,
   storage_path = %(storage_path)s,
   pdf_expires_at = %(pdf_expires_at)s
 where id = %(invoice_id)s and user_id = %(user_id)s
   and status = 'processing' and uploaded_at = %(claimed_at)s
+  and uploaded_at > clock_timestamp() - %(stale_after)s
 returning id
 """
-_TOUCH_PROFILE: LiteralString = "update public.profiles set last_active_at = %s where id = %s"
+)
 
 
 def _record_invoice(
@@ -307,33 +321,33 @@ def _record_invoice(
     placement: _Placement,
     storage_path: str | None,
     now: datetime,
-    claimed_at: datetime,
+    claim: _Claim,
 ) -> None:
     """Writes the parse result to the invoice row and marks the user active. A merge that added
-    a review reason lowers the confidence accordingly. Only the row this attempt claimed is
-    written (``ClaimLost`` otherwise)."""
-    invoice = _invoice_of(outcome)
-    reasons = placement.review_reasons
-    params = {
-        "status": review_status(reasons),
-        "platform": invoice.platform.value,
-        "doc_kind": invoice.doc_kind.value,
-        "external_order_id": invoice.external_order_id or None,
-        "parser_version": invoice.parser_version,
-        "layout_fingerprint": invoice.layout_fingerprint,
-        "confidence": review_confidence(invoice, reasons),
-        "review_reasons": [reason.value for reason in reasons],
+    a review reason lowers the confidence accordingly. Only the row this attempt claimed, while
+    the claim is not stale, is written (``ClaimLost`` otherwise)."""
+    params = parse_field_params(_invoice_of(outcome), placement.review_reasons) | {
         "snapshot_status": enum_value(outcome.snapshot_status),
         "order_id": placement.order_id,
         "storage_path": storage_path,
         "pdf_expires_at": None if storage_path is None else now + PDF_RETENTION,
         "invoice_id": invoice_id,
         "user_id": user_id,
-        "claimed_at": claimed_at,
+        "claimed_at": claim.claimed_at,
+        "stale_after": claim.stale_after,
     }
     if not conn.execute(_RECORD_INVOICE, params).fetchall():
         raise ClaimLost
-    conn.execute(_TOUCH_PROFILE, (now, user_id))
+    touch_profile(conn, user_id, now)
+
+
+def _require_fresh_claim(conn: Conn, invoice_id: uuid.UUID, claim: _Claim) -> None:
+    """Raises ``ClaimLost`` once the claim is ``stale_after`` old by the database clock."""
+    [(fresh,)] = conn.execute(
+        _FRESH_CLAIM, {"id": invoice_id, "stale_after": claim.stale_after}
+    ).fetchall()
+    if not fresh:
+        raise ClaimLost
 
 
 # --- 4. children ---------------------------------------------------------------------------
@@ -363,7 +377,7 @@ values (%s, %s, %s, %s)
 """
 
 
-def _store_snapshot(
+def store_snapshot(
     conn: Conn,
     user_id: uuid.UUID,
     invoice_id: uuid.UUID,

@@ -1,11 +1,16 @@
 """Helpers shared by the upload tests (`tests/api`) and the real-sample upload test
-(`tests/real`): the upload call, what it stored, what a user's token can read back, and the
-fault hook. The `uploader` fixture that uses them is in `tests/conftest.py`."""
+(`tests/real`): the upload call, what it stored, what a user's token can read back, the fault
+hooks (`fault_at`, `stall_upload_at`), and raw bucket access for objects of any name
+(`put_blob`, `backdate_blob`, `delete_blob`, `blob_exists`, `blob_created_at`). The `uploader`
+fixture that uses them is in `tests/conftest.py`."""
 
 from __future__ import annotations
 
+import threading
 import uuid
 from collections.abc import Callable
+from datetime import datetime
+from functools import cache
 from typing import Any
 
 import httpx
@@ -14,6 +19,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from tests.db_harness import (
     HTTP_TIMEOUT_SECONDS,
+    LOCK_WAIT_SECONDS,
     InjectedFault,
     Stack,
     TestUser,
@@ -23,6 +29,8 @@ from tests.db_harness import (
 from tests.fixtures.synth.build_all import FIXTURE_DIR
 
 from app.api import upload as flow
+from app.parsers.pipeline import ParseOutcome
+from app.parsers.sandbox import parse_pdf_sandboxed
 from app.storage import BUCKET, InvoiceStore
 
 UPLOAD_PATH = "/v1/invoices"
@@ -32,6 +40,15 @@ PARSED_PDF = (FIXTURE_DIR / "zomato_single_item.pdf").read_bytes()
 FAKE_UPLOAD_FILE_NAME = "Ravi Kumar 9876543210.pdf"
 
 type Uploader = Callable[[], TestUser]
+# The `parse_stub` fixture: `parse_stub(fn)` makes the upload parse with `fn` instead of the
+# sandbox.
+type ParseStub = Callable[[Callable[[bytes], ParseOutcome]], None]
+
+
+@cache
+def parsed_outcome() -> ParseOutcome:
+    """The real sandbox's outcome for `PARSED_PDF`, parsed once per session."""
+    return parse_pdf_sandboxed(PARSED_PDF)
 
 
 def upload(
@@ -107,3 +124,84 @@ def fault_at(monkeypatch: pytest.MonkeyPatch, point: str) -> None:
             raise InjectedFault(f"secret dish name at {name}")
 
     monkeypatch.setattr(flow, "inject_fault", fault)
+
+
+def stall_upload_at(
+    monkeypatch: pytest.MonkeyPatch, point: str
+) -> tuple[threading.Event, threading.Event]:
+    """The upload's fault hook stops it at `point` until released: `(reached, release)`."""
+    reached, release = threading.Event(), threading.Event()
+
+    def stall(name: str) -> None:
+        if name == point:
+            reached.set()
+            assert release.wait(LOCK_WAIT_SECONDS)
+
+    monkeypatch.setattr(flow, "inject_fault", stall)
+    return reached, release
+
+
+def _service_role_headers(stack: Stack) -> dict[str, str]:
+    return {"apikey": stack.service_role_key, "Authorization": f"Bearer {stack.service_role_key}"}
+
+
+def put_blob(
+    stack: Stack,
+    name: str,
+    data: bytes = b"FSA1 test blob",
+    *,
+    bucket: str = BUCKET,
+    content_type: str = "application/pdf",
+) -> None:
+    """Puts `data` at `name` in `bucket` (the invoices bucket by default) as the service role,
+    straight through the Storage API: any name, even one `storage_path` would never build
+    (which `InvoiceStore` refuses), and any body (which the clients would never write)."""
+    response = httpx.post(
+        f"{stack.api_url}/storage/v1/object/{bucket}/{name}",
+        content=data,
+        headers={**_service_role_headers(stack), "content-type": content_type},
+        timeout=HTTP_TIMEOUT_SECONDS,
+    )
+    response.raise_for_status()
+
+
+def delete_blob(stack: Stack, name: str, *, bucket: str = BUCKET) -> None:
+    """Deletes the object at `name` in `bucket` (any name; one already gone is not an error)."""
+    response = httpx.request(
+        "DELETE",
+        f"{stack.api_url}/storage/v1/object/{bucket}",
+        json={"prefixes": [name]},
+        headers=_service_role_headers(stack),
+        timeout=HTTP_TIMEOUT_SECONDS,
+    )
+    response.raise_for_status()
+
+
+def blob_exists(stack: Stack, name: str) -> bool:
+    """Whether the bucket holds an object at `name`."""
+    rows = admin_rows(
+        stack,
+        "select 1 from storage.objects where bucket_id = %s and name = %s",
+        (BUCKET, name),
+    )
+    return bool(rows)
+
+
+def backdate_blob(stack: Stack, name: str, created_at: datetime) -> None:
+    """Storage created the object at `created_at` (as if it had been put then)."""
+    admin_rows(
+        stack,
+        "update storage.objects set created_at = %s where bucket_id = %s and name = %s"
+        " returning id",
+        (created_at, BUCKET, name),
+    )
+
+
+def blob_created_at(stack: Stack, name: str) -> datetime:
+    """When Storage created the object at `name`."""
+    [(created_at,)] = admin_rows(
+        stack,
+        "select created_at from storage.objects where bucket_id = %s and name = %s",
+        (BUCKET, name),
+    )
+    return created_at

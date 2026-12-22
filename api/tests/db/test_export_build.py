@@ -4,20 +4,17 @@ database as the API role. The route's headers, event and guards are in
 
 from __future__ import annotations
 
-import base64
 import json
-import os
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from pydantic import SecretStr
-from tests.db_harness import MerchantKey, Stack, TestUser, admin_rows
+from tests.db_harness import MerchantKey, Stack, TestUser, admin_rows, random_key
 from tests.order_support import COMBINED, invoice_row, new_order_id, outcome_of, run_ingest
 from tests.upload_support import Uploader
 
 from app.api.consent import record_consent
-from app.config import KEY_BYTES, Settings
+from app.config import Settings
 from app.crypto.keys import UserKeyMissing, get_or_create_user_key
 from app.db import export as export_module
 from app.db.export import (
@@ -56,10 +53,6 @@ def merchant_named(merchant_key: MerchantKey, name: str) -> Merchant:
     return Merchant(name_raw=name, gstin=gstin, fssai=fssai, city=None, state=None)
 
 
-def random_hmac_key() -> SecretStr:
-    return SecretStr(base64.b64encode(os.urandom(KEY_BYTES)).decode())
-
-
 # --- the registry --------------------------------------------------------------------------
 
 
@@ -73,16 +66,16 @@ def test_registry_covers_every_user_table(api_conn: Conn) -> None:
 
 
 def test_rows_tables_have_the_export_order_columns(api_conn: Conn) -> None:
-    """The export orders every table by `created_at, id`: a table without them would fail the
-    export at run time instead of here."""
-    rows_tables = sorted(name for name, rule in EXPORT_REGISTRY.items() if isinstance(rule, Rows))
+    """The export orders every table by its rule's `order_by` columns: a table without them
+    would fail the export at run time instead of here."""
+    rows_rules = {name: rule for name, rule in EXPORT_REGISTRY.items() if isinstance(rule, Rows)}
     found = api_conn.execute(
         "select table_name, array_agg(column_name::text) from information_schema.columns"
         " where table_schema = 'public' and table_name = any(%s) group by table_name",
-        (rows_tables,),
+        (sorted(rows_rules),),
     ).fetchall()
     columns = {table: set(names) for table, names in found}
-    missing = {t: {"created_at", "id"} - columns.get(t, set()) for t in rows_tables}
+    missing = {t: set(rule.order_by) - columns.get(t, set()) for t, rule in rows_rules.items()}
     assert not {t: m for t, m in missing.items() if m}
 
 
@@ -192,14 +185,14 @@ def test_consent_audit_found_under_an_old_hmac_key(
     api_conn: Conn, stack_settings: Settings, uploader: Uploader
 ) -> None:
     user = uploader()
-    old_key = random_hmac_key()
+    old_key = random_key()
     under_old = stack_settings.model_copy(
         update={"consent_hmac_keys": {"old": old_key}, "active_hmac_kid": "old"}
     )
     record_consent(api_conn, user.caller(), under_old)
     rotated = stack_settings.model_copy(
         update={
-            "consent_hmac_keys": {"old": old_key, "new": random_hmac_key()},
+            "consent_hmac_keys": {"old": old_key, "new": random_key()},
             "active_hmac_kid": "new",
         }
     )

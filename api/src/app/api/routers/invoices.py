@@ -26,9 +26,9 @@ from app.api.dependencies import enforce_rate_limit, get_conn, no_store, release
 from app.api.errors import ApiErrorCode, error_for, error_responses
 from app.api.held_pdf import open_held_pdf, sealed_data_must_open
 from app.api.invoice_deletion import delete_invoice_flow
-from app.api.logging import request_id_var
 from app.api.state import RequestContext, clock_of, invoice_store_of, pool_of, settings_of
 from app.api.upload import InvoiceOut, read_pdf_upload, upload_pdf
+from app.config.logging import request_id_var
 from app.crypto.keys import get_user_key
 from app.db.pdfs import held_pdf_path
 from app.db.pool import Conn

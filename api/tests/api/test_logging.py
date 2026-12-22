@@ -15,8 +15,8 @@ from fastapi.testclient import TestClient
 from starlette.types import Message, Receive, Scope, Send
 from tests.api.support import CURRENT_VERSION
 
-from app.api.logging import JsonFormatter, RedactingFilter, configure_logging, request_id_var
 from app.api.middleware import RequestContextMiddleware
+from app.config.logging import JsonFormatter, RedactingFilter, configure_logging, request_id_var
 
 # Fake values only. The JWT is deliberately short so that secret scanners do not flag it.
 SENSITIVE = [

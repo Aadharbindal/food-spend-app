@@ -7,8 +7,9 @@ non-negative). A value they refuse rolls the whole correction back (``InvalidCor
 
 Each changed field is updated in place and writes one ``order_corrections`` row with its old
 and new value as JSON. Then the order is marked corrected (``orders.corrected_at``), so ingest
-and reparse never replace its children (spec 7.11), and its totals are recomputed from the
-children with the aggregate ingest uses. Lines are neither added nor removed (v1).
+and reparse never replace its children (spec 7.11), its totals are recomputed from the
+children with the aggregate ingest uses, and the user is marked active (``touch_profile``).
+Lines are neither added nor removed (v1).
 
 ``merchant_name_reports`` and ``merchants`` are never written: a published merchant name comes
 from parsed invoices only (ruling R21), never from what a user typed.
@@ -32,7 +33,7 @@ from psycopg.types.json import Jsonb
 from app.db.errors import NotFound
 from app.db.order_children import recompute_order_totals
 from app.db.pool import Conn, read_committed_transaction
-from app.db.profiles import lock_live_profile
+from app.db.profiles import lock_live_profile, touch_profile
 
 __all__ = [
     "CHARGE_FIELDS",
@@ -159,6 +160,7 @@ def correct_order(
             if changed:
                 conn.execute(_MARK_CORRECTED, audit)
                 recompute_order_totals(conn, order_id, user_id)
+                touch_profile(conn, user_id, now)
     except (errors.CheckViolation, errors.NumericValueOutOfRange) as error:
         raise InvalidCorrection(error.sqlstate) from None
     return changed

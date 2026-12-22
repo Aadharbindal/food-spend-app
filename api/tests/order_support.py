@@ -34,8 +34,8 @@ from app.storage import InvoiceStore, storage_path
 
 SYNTH = Path(__file__).resolve().parent / "fixtures" / "synth"
 NOW = datetime(2026, 12, 13, 10, 30, tzinfo=UTC)
-# When the upload claimed the invoice row (its uploaded_at), the attempt's token.
-CLAIMED_AT = NOW - timedelta(seconds=5)
+# How long ingest honours a claim (by the database clock): the `stale_processing_seconds` default.
+STALE_AFTER = timedelta(seconds=Settings.model_fields["stale_processing_seconds"].default)
 # Fixtures by what they are (see tests/fixtures/synth/specs.py).
 COMBINED = "zomato_single_item"  # parsed; same merchant-table totals as MERCHANT_ONLY
 COMBINED_OTHER_TOTALS = "zomato_packaging_charge"  # parsed; other merchant-table totals
@@ -72,16 +72,31 @@ def random_user_key() -> UserKey:
     return UserKey(dek_id=uuid.uuid4(), dek=os.urandom(32))
 
 
+def fresh_claim_time() -> datetime:
+    """A claim time ingest still honours: a few seconds ago. Ingest refuses a claim older than
+    ``STALE_AFTER`` by the database clock, so a test's claim is never a fixed date."""
+    return datetime.now(UTC) - timedelta(seconds=5)
+
+
+def claim_time(conn: Conn, invoice_id: uuid.UUID) -> datetime:
+    """The invoice row's ``uploaded_at``: the token of the attempt that claimed it last."""
+    [(claimed_at,)] = conn.execute(
+        "select uploaded_at from public.invoices where id = %s", (invoice_id,)
+    ).fetchall()
+    return claimed_at
+
+
 def invoice_row(
     stack: Stack,
     user: TestUser,
     *,
     status: str = "processing",
-    claimed_at: datetime = CLAIMED_AT,
+    claimed_at: datetime | None = None,
 ) -> uuid.UUID:
     """A fresh invoice row as the upload route leaves it before ingest: ``processing``, claimed
-    at ``claimed_at``. Another status (with a retryable error when failed) is a row that this
-    attempt does not hold."""
+    at ``claimed_at`` (a few seconds ago by default). Another status (with a retryable error when
+    failed) is a row that this attempt does not hold."""
+    claimed_at = fresh_claim_time() if claimed_at is None else claimed_at
     error_code = ErrorCode.PDF_UNPROCESSABLE.value if status == "failed" else None
     [(invoice_id,)] = admin_rows(
         stack,
@@ -100,11 +115,14 @@ def run_ingest(
     key: UserKey,
     fault: Callable[[str], None] = lambda _: None,
     *,
-    claimed_at: datetime = CLAIMED_AT,
+    claimed_at: datetime | None = None,
     now: datetime = NOW,
 ) -> IngestResult:
-    """One ingest in a READ COMMITTED transaction of its own, committed unless it raises."""
+    """One ingest in a READ COMMITTED transaction of its own, committed unless it raises. The
+    attempt's token is ``claimed_at``, by default the time the row was claimed at (the attempt
+    that claimed it last)."""
     with conn.transaction():
+        claimed_at = claim_time(conn, invoice_id) if claimed_at is None else claimed_at
         return ingest(
             conn,
             user_id=user.id,
@@ -114,6 +132,7 @@ def run_ingest(
             storage_path=storage_path(user.id, invoice_id, claimed_at),
             now=now,
             claimed_at=claimed_at,
+            stale_after=STALE_AFTER,
             fault=fault,
         )
 
@@ -235,17 +254,18 @@ def seed_order(
     names: tuple[str, ...] = (COMBINED, MERCHANT_ONLY),
 ) -> SeededOrder:
     """One order of `user` from the fixtures `names`, ingested in that order (each as its own
-    upload a minute after the previous one, all recently), with each fixture's PDF sealed under
-    the user's key at its invoice's path. Every invoice takes the order ID and merchant the
-    `MERCHANT_ONLY` fixture prints (`seed_order_id`, `seed_merchant`), so they never conflict.
+    upload a second after the previous one, all within the stale window), with each fixture's
+    PDF sealed under the user's key at its invoice's path. Every invoice takes the order ID and
+    merchant the `MERCHANT_ONLY` fixture prints (`seed_order_id`, `seed_merchant`), so they
+    never conflict.
     The user's Storage blobs and merchants are cleaned up by the `uploader` fixture."""
-    start = datetime.now(UTC) - timedelta(minutes=len(names) + 1)
+    start = datetime.now(UTC) - timedelta(seconds=len(names) + 1)
     invoice_ids: list[uuid.UUID] = []
     order_ids: set[uuid.UUID] = set()
     with connect_as_api(stack) as conn:
         key = get_or_create_user_key(conn, settings, user.id)
         for position, name in enumerate(names):
-            claimed_at = start + timedelta(minutes=position)
+            claimed_at = start + timedelta(seconds=position)
             invoice_id = invoice_row(stack, user, claimed_at=claimed_at)
             outcome = outcome_of(name, seed_merchant(), seed_order_id())
             result = run_ingest(
@@ -282,3 +302,26 @@ def snapshot_of_seed_order(name: str) -> bytes:
     printed = outcome.invoice.external_order_id
     assert len(printed) == len(seed_order_id())
     return outcome.snapshot.to_json().replace(printed, seed_order_id()).encode()
+
+
+# A parser version no parser carries any more: `make_old` marks an invoice as read by it.
+OLD_PARSER_VERSION = "zomato-invoice-0.0.0"
+
+
+def make_old(stack: Stack, *invoice_ids: uuid.UUID) -> None:
+    """The invoices were parsed by an older parser (`fsa-jobs reparse` candidates)."""
+    for invoice_id in invoice_ids:
+        admin_rows(
+            stack,
+            "update public.invoices set parser_version = %s where id = %s returning id",
+            (OLD_PARSER_VERSION, invoice_id),
+        )
+
+
+def drop_snapshot(stack: Stack, invoice_id: uuid.UUID) -> None:
+    """The invoice's stored snapshot is gone (its `snapshot_status` stays as it was)."""
+    admin_rows(
+        stack,
+        "delete from public.invoice_snapshots where invoice_id = %s returning invoice_id",
+        (invoice_id,),
+    )

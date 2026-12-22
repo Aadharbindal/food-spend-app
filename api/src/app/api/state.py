@@ -1,6 +1,6 @@
 """What the running app holds for its requests (the lifespan in ``create_app`` stores it on
-``app.state``): the pool, the settings, the invoice store, the Auth admin client and the
-upload's limits.
+``app.state``): the pool, the settings, the invoice store, the deletion ledger, the Auth admin
+client and the upload's limits.
 
 Spec 7.9 names ``app.api.dependencies`` as the home of ``pool_of``. It lives here instead:
 ``dependencies`` imports ``app.api.auth``, and ``auth`` needs ``pool_of``, so that would be an
@@ -16,17 +16,18 @@ import anyio
 from fastapi import Request
 
 from app.api.admission import AdmissionGate
-from app.api.clock import Clock
-from app.api.logging import request_id_var
 from app.config import Settings
+from app.config.clock import Clock
+from app.config.logging import request_id_var
 from app.db.pool import Pool
 from app.identity import AuthAdminClient
-from app.storage import InvoiceStore
+from app.storage import DeletionLedger, InvoiceStore
 
 __all__ = [
     "RequestContext",
     "auth_admin_of",
     "clock_of",
+    "deletion_ledger_of",
     "invoice_store_of",
     "pool_of",
     "settings_of",
@@ -51,6 +52,11 @@ def clock_of(request: Request) -> Clock:
 def invoice_store_of(request: Request) -> InvoiceStore:
     """The running app's invoice store (the lifespan in ``create_app`` opens it)."""
     return cast(InvoiceStore, request.app.state.invoice_store)
+
+
+def deletion_ledger_of(request: Request) -> DeletionLedger:
+    """The running app's deletion ledger (the lifespan in ``create_app`` opens it)."""
+    return cast(DeletionLedger, request.app.state.deletion_ledger)
 
 
 def auth_admin_of(request: Request) -> AuthAdminClient:

@@ -1,7 +1,6 @@
 """Constants, assertions and row helpers shared by the API tests."""
 
 import uuid
-from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 
@@ -10,15 +9,10 @@ from fastapi.testclient import TestClient
 from tests.db_harness import Stack, TestUser, admin_rows, auth_headers
 
 from app.config import Settings
-from app.parsers.pipeline import ParseOutcome
 
 # The placeholder settings in conftest require app version 1.0.0.
 CURRENT_VERSION = {"X-App-Version": "1.0.0"}
 CONSENT_PATH = "/v1/consent"
-
-# The `parse_stub` fixture (tests/api/conftest.py): `parse_stub(fn)` makes the upload parse
-# with `fn` instead of the sandbox.
-type ParseStub = Callable[[Callable[[bytes], ParseOutcome]], None]
 
 
 def assert_error(response: httpx.Response, status: int, code: str) -> None:
@@ -34,6 +28,16 @@ def without_request_id(response: httpx.Response) -> dict[str, Any]:
     error = dict(response.json()["error"])
     del error["request_id"]
     return error
+
+
+def backdate_upload(stack: Stack, invoice_id: uuid.UUID, by: timedelta) -> None:
+    """The invoice was uploaded `by` earlier, so its PDF retention ends `by` earlier too."""
+    admin_rows(
+        stack,
+        "update public.invoices set uploaded_at = uploaded_at - %(by)s,"
+        " pdf_expires_at = pdf_expires_at - %(by)s where id = %(id)s returning id",
+        {"by": by, "id": invoice_id},
+    )
 
 
 def backdate_pins(stack: Stack, invoice_id: uuid.UUID, by: timedelta) -> None:

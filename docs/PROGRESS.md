@@ -159,3 +159,22 @@ Branch `feat/m2c1-data-rights`. Quality gate (`bash scripts/check`) passes: form
 - CI has not run yet (no push so far).
 
 **Next:** M2c-2 (jobs: `finish-deletions`, `purge-pdfs`, `reparse`, `sweep-orphans`, `reset-stuck`). Open items and hand-offs are in `docs/M2-backlog.md`.
+
+## 2026-12-22 - M2c-2 complete (jobs and privacy docs); M2 complete
+Branch `feat/m2c2-jobs`. Quality gate (`bash scripts/check`) passes: format, lint, pyright strict, OpenAPI freshness, database section (reset, 480 pgTAP tests in 14 files, no schema drift, migrations immutable), 1952 tests passed and 3 skipped (POSIX-only), scorecard gate, gitleaks (no leaks). Branch coverage per package: `app.parsers` 98.81% (floor 95%), `app.api` 97.22%, `app.db` 97.70%, `app.crypto` 100%, `app.storage` 94.12%, `app.config` 100%, `app.identity` 100%, `app.jobs` 92.59% (floor 90%); total statement + branch coverage 99%. The pytest section now takes about 31 to 35 minutes on this machine.
+
+**Delivered**
+- `fsa-jobs` (`app.jobs`, never importing `app.api`): one runner for every command (per-command advisory lock, one injected clock, a short READ COMMITTED transaction per item, `--dry-run`, `--batch-size`, one JSON summary line, exit 0/1/2, a `job_run` security event when data changed).
+- Jobs: `reset-stuck`, `sweep-orphans` (spares in-flight uploads by age), `purge-pdfs` (`public.pdf_held_until`, the 60-day pin cap), `purge-failed` (90 days), `purge-security-events` (1 year), `purge-consent-audit` (3 years after the last event), `finish-deletions`, `replay-deletions` and `purge-deletion-ledger`, `reparse` (never touches a corrected order, never takes a worse parse, stores a new snapshot from a held PDF), `rewrap-keys`; owner tools `resolve-feedback`, `clear-merchant-name`, `inactivity-report`.
+- Database: the `fsa_jobs` role (member of `fsa_api`; the only role that may run the audit purges), `security_events` append-only for the API with a `details` column (a JSON object of at most 2 KB), the `consent_audit` purge trigger, the private `deletion-ledger` bucket, `account_subject_hashes`, `parse_feedback.resolved_at`; six forward migrations with pgTAP `009`-`014`.
+- Email change (threat model 2.11 residual) closed: re-consent on a new address, per-hash windows, consent recorded only under the email Auth holds now (a stale token gets 401).
+- The deletion ledger: `DELETE /v1/me` and `finish-deletions` record each deletion in the private `deletion-ledger` Storage bucket; `replay-deletions` deletes again what a restore brings back. Storage keeps its metadata in the project's database, so a restore most likely rewinds the ledger too; M4 moves it out of the Supabase project.
+- Documents: the draft privacy notice `docs/legal/privacy-notice-v1.md` (`v1-draft`, its SHA-256 in `api/.env.example`, pinned by `api/tests/repo/test_privacy_notice.py`), `docs/legal/processors.md`, `docs/security/breach-runbook.md`, `docs/ops/jobs-runbook.md`; threat model sections 2.12 and 2.13; backlog closed out for M2.
+
+**Known limitations** (details and owners in the threat model and `docs/M2-backlog.md`)
+- The notice is a draft with placeholders (grievance address, legal name, backup window); it needs the owner's details and a review before staging.
+- Deploy checks before the first hosted deploy: list-v2 with `created_at`, the Storage duplicate-put answer for the ledger, and that a database restore does not rewind Storage.
+- Inactivity is reported, not enforced (warning email and deletion at M4). No scheduler is set up yet (M4).
+- CI has not run yet (no push so far).
+
+**M2 is complete.** **Next:** M3 (the Android app). Open items, deploy checks and owner placeholders are in `docs/M2-backlog.md`.

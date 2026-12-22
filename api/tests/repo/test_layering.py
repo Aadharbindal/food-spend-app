@@ -1,7 +1,8 @@
 """Pins the package layering: the lower layers never import the HTTP layer (spec 7.9).
 
 ``app.db``, ``app.crypto``, ``app.storage``, ``app.config`` and ``app.identity`` are used by
-the API, by the deletion code and by jobs that run without a request. None of them may import
+the API, by the deletion code and by jobs that run without a request; ``app.jobs`` is those
+jobs, run from the ``fsa-jobs`` CLI with no HTTP layer at all. None of them may import
 ``fastapi``, ``starlette`` or ``app.api``. Imports under ``if TYPE_CHECKING:`` count too: they
 still tie the layer to the HTTP code. The files are parsed, not imported, so the test needs no
 running service.
@@ -13,7 +14,7 @@ from pathlib import Path
 import pytest
 
 SRC_APP = Path(__file__).resolve().parents[2] / "src" / "app"
-LOWER_LAYERS = ("app.db", "app.crypto", "app.storage", "app.config", "app.identity")
+LOWER_LAYERS = ("app.db", "app.crypto", "app.storage", "app.config", "app.identity", "app.jobs")
 HTTP_LAYER_PREFIXES = ("fastapi.", "starlette", "app.api")
 
 

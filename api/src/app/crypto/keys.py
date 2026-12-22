@@ -7,6 +7,9 @@
   to another user's row, or relabelled with another kid, does not open.
 - The master keyring (``INVOICE_MASTER_KEYS``) may hold old kids: new DEKs are wrapped under
   ``ACTIVE_MASTER_KID`` and an existing one unwraps under the kid stored in its row.
+- Rotating the master key: ``rewrap_user_key`` (run for every row by ``fsa-jobs rewrap-keys``)
+  re-wraps a DEK under the active kid. The DEK and its ``dek_id`` stay the same, so every blob
+  sealed under it still opens; once no row names the old kid, its key can leave the keyring.
 - Deleting a user's row (cascaded from ``auth.users``) crypto-shreds their PDFs and snapshots.
 """
 
@@ -19,15 +22,19 @@ from typing import LiteralString, cast
 
 from app.config import KEY_BYTES, Settings, key_bytes
 from app.crypto.envelope import DecryptError, InvoiceBlob, invoice_aad, open_sealed, seal
+from app.db.paging import page_after
 from app.db.pool import Conn
 
 __all__ = [
     "UserKey",
     "UserKeyMissing",
+    "can_rewrap_user_key",
     "get_or_create_user_key",
     "get_user_key",
     "open_invoice_blob",
+    "rewrap_user_key",
     "unwrap_dek",
+    "user_keys_to_rewrap",
     "wrap_dek",
 ]
 
@@ -135,3 +142,70 @@ def get_or_create_user_key(conn: Conn, settings: Settings, user_id: uuid.UUID) -
     if key is None:
         raise LookupError("no key row after the insert: the user was deleted meanwhile")
     return key
+
+
+_READ_FOR_REWRAP: LiteralString = (
+    "select wrapped_dek, master_key_id from public.user_keys where user_id = %s"
+)
+_LOCK_FOR_REWRAP: LiteralString = _READ_FOR_REWRAP + " for update"
+# dek_id is never written: invoice AADs name it.
+_REWRAP: LiteralString = (
+    "update public.user_keys set wrapped_dek = %s, master_key_id = %s where user_id = %s"
+)
+# Keyset paging by user id: a key that fails to re-wrap stays a candidate, so paging by offset
+# or "until none are left" would read it again in the same run.
+_TO_REWRAP: LiteralString = """
+select user_id from public.user_keys
+where master_key_id <> %(active)s and user_id > %(after)s
+order by user_id
+limit %(limit)s
+"""
+
+
+def _rewrapped_dek(
+    conn: Conn, settings: Settings, user_id: uuid.UUID, *, lock: bool
+) -> bytes | None:
+    """The user's DEK wrapped under the active master kid, or None when the user has no key or
+    it is already on the active kid. Reads the row (locked ``FOR UPDATE`` when ``lock``),
+    unwraps it under its own kid and wraps it under the active one; writes nothing. Raises
+    ``LookupError`` if either kid is not in the keyring and ``DecryptError`` if the key under
+    the row's kid does not unwrap it."""
+    query = _LOCK_FOR_REWRAP if lock else _READ_FOR_REWRAP
+    row = cast(tuple[bytes, str] | None, conn.execute(query, (user_id,)).fetchone())
+    if row is None:
+        return None
+    wrapped, kid = row
+    active = settings.active_master_kid
+    if kid == active:
+        return None
+    dek = unwrap_dek(_master_key(settings, kid), kid, wrapped, user_id)
+    return wrap_dek(_master_key(settings, active), active, dek, user_id)
+
+
+def rewrap_user_key(conn: Conn, settings: Settings, user_id: uuid.UUID) -> bool:
+    """Re-wraps the user's DEK under the active master kid, inside the caller's transaction:
+    locks the row, unwraps it under its own kid, wraps it under the active one and stores both.
+    The DEK and its ``dek_id`` do not change. False (nothing written) when the user has no key
+    or it is already on the active kid. Raises as ``can_rewrap_user_key`` does."""
+    rewrapped = _rewrapped_dek(conn, settings, user_id, lock=True)
+    if rewrapped is None:
+        return False
+    conn.execute(_REWRAP, (rewrapped, settings.active_master_kid, user_id))
+    return True
+
+
+def can_rewrap_user_key(conn: Conn, settings: Settings, user_id: uuid.UUID) -> bool:
+    """What ``rewrap_user_key`` would return, found the same way (the row unwrapped under its own
+    kid and wrapped under the active one) but with no lock and no write: a dry run. Raises
+    ``LookupError`` if the row's kid (or the active one) is not in the keyring and
+    ``DecryptError`` if the key under the row's kid does not unwrap the row."""
+    return _rewrapped_dek(conn, settings, user_id, lock=False) is not None
+
+
+def user_keys_to_rewrap(
+    conn: Conn, active_kid: str, limit: int, after: uuid.UUID | None
+) -> list[uuid.UUID]:
+    """Up to ``limit`` users whose DEK is wrapped under a kid other than ``active_kid``, in user
+    id order, from after the user id ``after`` (None: from the first)."""
+    params = {"active": active_kid, "after": page_after(after), "limit": limit}
+    return [user_id for (user_id,) in conn.execute(_TO_REWRAP, params)]

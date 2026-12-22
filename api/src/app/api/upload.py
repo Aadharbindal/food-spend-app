@@ -69,7 +69,6 @@ from typing import TYPE_CHECKING, Final, Literal, LiteralString, NoReturn, cast
 
 import anyio
 import anyio.to_thread
-import psycopg
 from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
@@ -80,8 +79,10 @@ from app.api.admission import AdmissionGate
 from app.api.errors import ApiError, ApiErrorCode, error_for, rate_limited
 from app.api.state import RequestContext
 from app.config import Settings
+from app.config.logging import error_fields
 from app.crypto.envelope import InvoiceBlob, invoice_aad, seal
 from app.crypto.keys import get_or_create_user_key
+from app.db.claims import STALE_CLAIM
 from app.db.ingest import FAULT_POINTS, ClaimLost, IngestResult, ingest
 from app.db.pool import Conn, as_user, read_committed_transaction
 from app.db.profiles import Tombstoned, lock_live_profile
@@ -299,16 +300,21 @@ returning id
 # checks the condition itself, so of two concurrent retries only one claims the row. A failed
 # row is claimed again only after the instant of its last claim: a retry at that same instant
 # would take the same token (and blob path) as the attempt that failed.
-_CLAIM_AGAIN: LiteralString = """
+# A processing row is claimed again once stale (``STALE_CLAIM``, the rule reset-stuck shares).
+_CLAIM_AGAIN: LiteralString = (
+    """
 update public.invoices
 set status = 'processing', error_code = null, uploaded_at = %(now)s
 where user_id = %(user_id)s and sha256 = %(sha256)s
   and (
     (status = 'failed' and error_code = %(retryable)s and uploaded_at < %(now)s)
-    or (status = 'processing' and uploaded_at <= %(stale_before)s)
+    or ("""
+    + STALE_CLAIM
+    + """)
   )
 returning id
 """
+)
 _STORED: LiteralString = """
 select id, status::text, error_code::text, review_reasons::text[], order_id
 from public.invoices
@@ -520,16 +526,11 @@ def _store_and_ingest(
             storage_path=claim.path,
             now=claim.claimed_at,
             claimed_at=claim.claimed_at,
+            stale_after=timedelta(seconds=context.settings.stale_processing_seconds),
             fault=inject_fault,
         )
     inject_fault("after_commit")
     return result
-
-
-def _error_fields(error: BaseException) -> dict[str, object]:
-    """What may be logged about an error: its class and, from Postgres, its SQLSTATE."""
-    sqlstate = error.sqlstate if isinstance(error, psycopg.Error) else None
-    return {"error_type": type(error).__name__, "sqlstate": sqlstate}
 
 
 def _recover(context: RequestContext, claim: _Claim, error: BaseException) -> None:
@@ -543,13 +544,13 @@ def _recover(context: RequestContext, claim: _Claim, error: BaseException) -> No
     attempt's own, the delete can never touch a retry's blob, whatever happened meanwhile. If
     the database cannot be reached, whether the ingest committed is unknown, so the blob stays;
     the orphan sweep removes it if no row names it."""
-    logger.error("invoice upload failed", extra={"fields": _error_fields(error)})
+    logger.error("invoice upload failed", extra={"fields": error_fields(error)})
     try:
         with context.pool.connection() as conn:
             mark_failed(conn, claim, ErrorCode.PDF_UNPROCESSABLE)
             named = _names_blob(conn, claim)
     except Exception as mark_error:  # logged; the request has failed already
-        logger.error("invoice recovery failed", extra={"fields": _error_fields(mark_error)})
+        logger.error("invoice recovery failed", extra={"fields": error_fields(mark_error)})
         return
     if claim.blob.put_started and not named:
         delete_blobs_best_effort(context.store, [claim.path])

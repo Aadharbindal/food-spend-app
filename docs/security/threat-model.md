@@ -1,14 +1,17 @@
-# Threat model: upload pipeline (M2b) and data rights (M2c-1)
+# Threat model: upload pipeline (M2b), data rights (M2c-1) and jobs (M2c-2)
 
 Scope: the FastAPI service (`api/src/app/api`), its configuration (`app.config`), identity
 helpers (`app.identity`: the verified caller, the subject hash, the Auth admin client), its
 database writes (`app.db`), envelope encryption (`app.crypto`), invoice storage
 (`app.storage`), the parser sandbox (`app.parsers.sandbox`) and the local Supabase project
-(`supabase/`). It covers what exists at the end of M2c-1: `POST /v1/consent`,
+(`supabase/`). It covers what exists at the end of M2c-2: `POST /v1/consent`,
 `POST /v1/invoices` (M2b), and the data-rights routes `GET /v1/me/export`, `DELETE /v1/me`,
 `GET /v1/invoices/{id}/pdf`, `DELETE /v1/invoices/{id}`, `PATCH /v1/orders/{id}`,
-`DELETE /v1/orders/{id}` and `POST /v1/feedback` (M2c-1, section 2.11). The jobs (M2c-2), the
-app (M3) and the hosted environments (M4) get their own sections when they are built.
+`DELETE /v1/orders/{id}` and `POST /v1/feedback` (M2c-1, section 2.11), the email-change
+re-consent (M2c-2, section 2.12) and the maintenance jobs, `fsa-jobs` in `app.jobs`, with the
+`fsa_jobs` database role and the deletion ledger (M2c-2, section 2.13). The app (M3) and the
+hosted environments (M4) get their own sections when they are built. The breach procedure is
+`docs/security/breach-runbook.md`; the jobs' operating guide is `docs/ops/jobs-runbook.md`.
 
 Each control names the test that pins it. Test paths are under `api/tests/` unless they start
 with `supabase/tests/` (pgTAP). Residual risks are listed per threat and collected at the end.
@@ -21,9 +24,11 @@ with `supabase/tests/` (pgTAP). Residual risks are listed per threat and collect
 | Redacted snapshots | `invoice_snapshots` | Sealed with the user's DEK; customer blocks are redacted before sealing (snapshot format v1) |
 | Orders, items, charges | `orders`, `order_items`, `order_charges` | Plaintext under row-level security (owner reads only); no address, phone or customer name is ever parsed into them |
 | Shared merchant data | `merchants`, `merchant_name_reports` | Readable by every signed-in user (`merchants`); reports are never readable by clients |
-| Keys | `INVOICE_MASTER_KEYS`, `CONSENT_HMAC_KEYS` (API host env); wrapped DEKs in `user_keys` | Master keys only in the API's environment; DEKs only wrapped in the database |
-| Tokens | Supabase access tokens (bearer), the service-role key (API host env) | Never logged or returned; the service-role key is used for Storage calls and the Auth admin API (read the account email, delete the Auth user) only |
-| Consent evidence | `consent_audit`, `profiles` | Append-only audit; the subject is an HMAC of the email, never the email |
+| Keys | `INVOICE_MASTER_KEYS`, `CONSENT_HMAC_KEYS` (API host env and the jobs' env file); wrapped DEKs in `user_keys` | Master keys only in the API's and the jobs' environment; DEKs only wrapped in the database |
+| Tokens | Supabase access tokens (bearer), the service-role key (API host env and the jobs' env file) | Never logged or returned; the service-role key is used for Storage calls and the Auth admin API (read the account email, delete the Auth user) only |
+| Consent evidence | `consent_audit`, `profiles`, `account_subject_hashes` (each hash an account consented under, with its window) | Append-only audit (purged only by `fsa_jobs`, 3 years after the last event); the subject is an HMAC of the email, never the email; `account_subject_hashes` has no client grant |
+| Security events | `security_events` | Append-only for `fsa_api` (SELECT and INSERT only); purged only by `fsa_jobs` after 1 year; the subject is an HMAC of the email; `details` is a JSON object of at most 2 KB with counts and ids, plus the merchant's old name for `merchant_name_cleared` (a restaurant name, not a customer's), never customer personal data |
+| Deletion ledger | Storage bucket `deletion-ledger` (private, JSON only, at most 256 bytes an object, no client policy): one object `{user_id}` per deleted account, body `{"deleted_at"}` | No email or hash; kept for `BACKUP_WINDOW_DAYS` + 30 days. Meant to survive a database restore, but Supabase keeps Storage metadata (`storage.objects`) in the same database, so a restore most likely rewinds it too: M4 moves it to a store outside the Supabase project (section 2.13, Residual) |
 | The data export (in transit) | `GET /v1/me/export` response: every row the account holds, its decrypted snapshots, the merchants its orders name, its own consent rows and the account email | Not stored by the API; TLS in transit (M4), `Cache-Control: no-store`, sent as an attachment; never logged; no key material, `invoices.layout_fingerprint` or `invoices.storage_path` in it |
 | A decrypted invoice PDF (in transit) | `GET /v1/invoices/{id}/pdf` response (the API opens the sealed blob with the user's DEK) | Not stored by the API in plaintext; no signed URL is ever issued (the DEK never leaves the API); `Cache-Control: no-store`, `Content-Disposition: attachment; filename="invoice.pdf"`; never logged |
 
@@ -172,8 +177,12 @@ with `supabase/tests/` (pgTAP). Residual risks are listed per threat and collect
   `test_an_ingest_that_cannot_publish_takes_no_lock`),
   `supabase/tests/006_merchant_names_test.sql`, `001_grants_test.sql`.
 - **Residual**
-  - Squatting stays possible until M2c's owner-only, audited "clear published merchant name"
-    command exists (backlog "R21 name clear"); there is no unpublish path yet.
+  - Squatting stays possible, but since M2c-2 the owner can undo it: `fsa-jobs
+    clear-merchant-name <merchant_id>` clears the published name and its reports, audited as
+    `merchant_name_cleared` (section 2.13). It is a CLI on the jobs' login, never a client path.
+  - An ingest that reads the name as already published takes no lock
+    (`test_an_ingest_that_cannot_publish_takes_no_lock`), so one report can land just after a
+    clear. One report alone cannot publish: a second user must report the same name again.
   - Homoglyph names (letters from other scripts that look alike) pass a category check.
   - Fabricated GSTINs each create a merchant row, bounded only by the upload rate limit.
   - A published name survives deletion of the accounts that reported it.
@@ -233,9 +242,9 @@ with `supabase/tests/` (pgTAP). Residual risks are listed per threat and collect
     the path shape and refuses a path on a failed row).
 - **Residual**: blobs no row names (a recovery whose mark or Storage delete failed, an earlier
   attempt's blob when a retry fails or succeeds, or an upload that put its blob after an
-  account's prefix delete) wait for the M2c `sweep-orphans` job, which must spare in-flight
-  uploads by age (`docs/M2-backlog.md`, upload protocol hand-offs). They
-  stay sealed under the user's DEK meanwhile.
+  account's prefix delete) stay until the hourly `sweep-orphans` (section 2.13), which spares
+  in-flight uploads by age. They stay sealed under the user's DEK meanwhile. A row left
+  `processing` by a dead attempt is failed by the hourly `reset-stuck`.
 - **Tests**: `api/test_upload.py` (`test_fault_at_each_step_leaves_no_partial_order`,
   `test_a_fault_after_the_commit_keeps_the_committed_upload`,
   `test_concurrent_same_bytes_create_one_invoice`, `test_stale_processing_row_is_reparsed`,
@@ -306,7 +315,11 @@ with `supabase/tests/` (pgTAP). Residual risks are listed per threat and collect
   another kid, does not open. The master keyring may
   hold old kids: a DEK unwraps under the kid stored in its row, so re-wrapping under a new
   master kid (M2c `rewrap-keys`) changes only `wrapped_dek` and `master_key_id`, never an AAD.
-  Deleting a user's key row crypto-shreds their PDFs and snapshots.
+  Deleting a user's key row crypto-shreds their PDFs and snapshots in the live database and
+  bucket only: a database backup taken before the deletion holds both the sealed snapshots and
+  the wrapped DEK, and the master key is not rotated on deletion, so whoever holds that backup
+  and the master key can open them until the backup expires. The privacy notice (section 9)
+  says so; after a restore, `replay-deletions` deletes the account again (section 2.13).
 - **Tests**: `crypto/test_envelope.py` (`test_wrong_aad_fails`,
   `test_invoice_aad_names_kind_invoice_user_and_dek_id`,
   `test_a_snapshot_does_not_open_as_the_pdf_of_its_invoice`, `test_decrypt_error_reveals_nothing`),
@@ -333,7 +346,13 @@ with `supabase/tests/` (pgTAP). Residual risks are listed per threat and collect
     `identity/test_auth_admin.py::test_auth_admin_error_hides_key_and_url`);
   - `fsa_api` has no BYPASSRLS and cannot run DDL (`001_grants_test.sql`);
   - the parser sandbox gets none of these secrets
-    (`parsers/test_sandbox.py::test_child_env_drops_secrets_and_keeps_allow_list`).
+    (`parsers/test_sandbox.py::test_child_env_drops_secrets_and_keeps_allow_list`);
+  - the API's login is in `fsa_api` only: it cannot update or delete `security_events` or
+    execute the audit purge functions, so it cannot erase audit evidence (section 2.13).
+  - The jobs' host holds the same keys (the jobs open and re-wrap sealed data) plus a login in
+    `fsa_jobs`, which can purge events older than 1 year and `consent_audit` rows 3 years past
+    their last event, nothing younger (the ages are fixed inside the functions). A compromised
+    jobs host is as bad as a compromised API host, plus that purge.
   - Later: a KMS or secrets manager for the master key, a Storage role narrower than the service
     role, and host hardening (M4).
 
@@ -360,9 +379,14 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
     `invoices.storage_path` are omitted. `consent_audit` rows are exported without their
     `subject_hash` and `hmac_key_id`.
   - `consent_audit` is bounded to this account's life (`app.db.consent_audit.OWN_CONSENT_AUDIT`):
-    the subject hash under any key of the HMAC ring, plus `account_deleted_at is null`, plus
-    `created_at >=` the profile's `created_at`. An email used again by a later account never
-    shows the former account's rows.
+    `account_deleted_at is null`, `created_at >=` the profile's `created_at`, and (since M2c-2)
+    a hash in the account's history written inside that hash's window (section 2.12); an
+    account with an empty history owns no row (every consent records its hash, so only a
+    profile that never consented has none). An email used again by a later account never shows the former
+    account's rows.
+  - Since M2c-2 the export needs current consent under the email Auth holds now: after an
+    email change it answers 403 `consent_required` until the user consents again (section
+    2.12). The account deletion does not need it.
   - The account email is the one Auth holds now, and so is the `export_requested` event's
     subject hash; an account Auth no longer knows answers 401.
   - It is sent as an attachment (`Content-Disposition: attachment;
@@ -457,24 +481,18 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
   `supabase/tests/007_feedback_pins_test.sql` (the held predicate and the 60-day pin cap),
   `supabase/tests/008_order_corrected_at_test.sql`.
 - **Residual**
-  - **Email change.** Supabase Auth lets a signed-in client change its email
-    (`PUT /auth/v1/user`; double confirmation is on). The app offers no such screen, but the
-    premise of spec 7.11 ("the app offers no email change") does not hold at the Auth layer.
-    The consent hash and the export and deletion matching follow the email Auth holds now, so
-    `consent_audit` rows hashed under an old address are missed by both the export and the
-    deletion (they are not marked `account_deleted_at`). `account_deleted` and
-    `export_requested` hash the email Auth holds now. `order_deleted`, `invoice_deleted`,
-    `pdf_viewed` and `pdf_rejected` hash the token's email (audit correlation only), and so does
-    `POST /v1/consent` for its `consent_audit` row: after a change, one account's events split
-    across two subject hashes. Open decision for M2c-2 or launch: block email change in Auth, or
-    re-record consent on a change.
+  - **Email change: closed in M2c-2** (section 2.12). `order_deleted`, `invoice_deleted`,
+    `pdf_viewed` and `pdf_rejected` still hash the token's email (audit correlation only), so
+    after a change one account's events split across two subject hashes.
   - **A blob put after the prefix delete.** An upload that claimed before the tombstone and
     puts its blob after step 4 leaves a blob no row names. It is unreadable (the DEK is
-    shredded) and waits for M2c-2's `sweep-orphans`.
+    shredded) and the hourly `sweep-orphans` removes it
+    (`jobs/test_sweep_orphans.py::test_sweep_takes_a_blob_put_after_a_prefix_delete`).
   - **A DEK re-created after step 3.** Such an upload can also create a new `user_keys` row
     after the shred (`get_or_create_user_key` runs outside the profile lock). It lives until
-    step 5's cascade (or M2c-2's `finish-deletions`): "no DEK left" holds after step 5, not
-    after step 3.
+    step 5's cascade, or until `finish-deletions` runs the steps again
+    (`jobs/test_finish_deletions.py::test_finish_deletions_removes_a_dek_recreated_after_the_shred`):
+    "no DEK left" holds after step 5, not after step 3.
   - **A stalled upload during the deletion.** A repeat upload paused after its claim, before it
     reads its stored result, while `DELETE /v1/me` runs, answers a transient 409
     `upload_in_progress` (`api/test_me_delete.py::test_deletion_against_an_in_flight_upload`).
@@ -489,12 +507,174 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
   - **An unreadable peer.** During a rebuild, a peer invoice that cannot be read keeps its
     stored conflict flag (`app.api.invoice_deletion`); it is not re-checked against the new
     source.
-  - **Hosted Storage list-v2.** `delete_user_prefix` uses Storage's list-v2 endpoint. The hosted
-    Storage must support it (a deploy-time check). If it does not, step 4 fails loudly (500) and
-    the retry or `finish-deletions` finishes it once fixed.
-  - **An interrupted deletion with no retry.** Until M2c-2's `finish-deletions` backstop exists,
-    a deletion that failed after the tombstone finishes only when the user calls
-    `DELETE /v1/me` again. The tombstone already locks the user out.
+  - **Hosted Storage list-v2.** `delete_user_prefix` and `sweep-orphans` (`InvoiceStore.list_all`)
+    use Storage's list-v2 endpoint, and the sweep reads its `created_at`. The hosted Storage
+    must support both (a deploy-time check). If it does not, step 4 fails loudly (500) and the
+    retry or `finish-deletions` finishes it once fixed.
+  - **An interrupted deletion with no retry: closed in M2c-2.** The daily `finish-deletions`
+    finishes every deletion tombstoned more than 1 hour ago
+    (`jobs/test_finish_deletions.py::test_finish_deletions_finishes_after_a_fault_at_each_step`).
+    The tombstone locks the user out meanwhile.
+
+### 2.12 An email change (M2c-2)
+
+- **Threat**: Supabase Auth lets a signed-in client change its email (`PUT /auth/v1/user`,
+  double confirmation on), although the app offers no such screen. Consent, export and deletion
+  match `consent_audit` by the subject hash of an email, so before M2c-2 the rows written under
+  an old address were missed by the export and left unmarked by the deletion. A naive fix (match
+  every address the account ever had) would let an account see, or mark, rows that a later
+  holder of its old address wrote.
+- **Controls** (spec 5.5, `app.db.subject_hashes`)
+  - `public.account_subject_hashes` records each hash an account consented under with the
+    window it held the address (`first_seen_at`, `last_seen_at`; null while open). No client
+    role has a grant; `fsa_api` may read, insert and set `last_seen_at` only; it goes with the
+    profile by the cascade. The export includes it (the user's own data).
+  - Recording a hash for an account closes the account's other open windows and every other
+    account's open window on the same hash, at the database `now()` of the recording
+    transaction, the time the consent's own audit row takes.
+  - The consent gate (`require_consent`) also checks that the token email's hash, under any
+    configured HMAC key, is in the account's history. If it is not, every consent-gated route
+    (the export included) answers 403 `consent_required`, and the app shows the notice again.
+  - An account with an empty history is refused (403 `consent_required`) like any address it
+    never consented under; consenting records its hash. No address is ever recorded outside
+    `POST /v1/consent`.
+  - `POST /v1/consent` records only the email Auth holds now, read through the Auth admin client. A token whose email is not Auth's current one
+    (a stale token) gets 401 `unauthorized` and records nothing; the client refreshes its
+    session.
+  - The export and the deletion match `consent_audit` rows inside the account's windows only
+    (`app.db.consent_audit`): rows written under an old address are found and marked, rows a
+    later holder of that address wrote are not.
+  - Erasure is not gated on consent: `DELETE /v1/me` works without re-consent after an email
+    change, and it still marks the rows of every window. The export needs the re-consent.
+- **Tests**: `api/test_email_change.py` (`test_consent_records_the_subject_hash`,
+  `test_after_an_email_change_the_gate_asks_for_consent_again`,
+  `test_reconsent_after_an_email_change_restores_access`,
+  `test_export_finds_consent_rows_under_the_old_address`,
+  `test_delete_marks_consent_rows_under_the_old_address`,
+  `test_an_account_with_no_history_must_consent_and_consenting_records_its_hash`,
+  `test_a_later_holder_of_an_old_address_keeps_its_own_consent_rows`,
+  `test_a_stale_token_cannot_consent`), `db/test_subject_hashes.py`
+  (`test_recording_opens_one_window_and_again_changes_nothing`,
+  `test_a_new_address_closes_the_accounts_other_window_where_its_own_opens`,
+  `test_recording_an_address_closes_every_other_accounts_window_for_it`,
+  `test_an_address_held_again_opens_a_new_window`),
+  `api/test_me_delete.py::test_delete_without_current_consent_is_allowed`,
+  `supabase/tests/013_account_subject_hashes_test.sql`.
+- **Residual**
+  - **Time-of-check gap.** The Auth read of the current email and the consent transaction are
+    two steps; an email change between them records the address Auth held a moment earlier.
+    The next request's gate check then asks for consent again.
+  - **HMAC key rotation.** Recording a hash closes another account's window only for the hash
+    under the same key: another account's open window on the same address under an older key's
+    hash stays open until that account records again.
+  - **Retiring an HMAC key** (removing its kid from `CONSENT_HMAC_KEYS`) forces re-consent for
+    every account that has not consented since the rotation, and makes the `consent_audit` rows
+    hashed under it unfindable. The breach runbook (3.4) keeps old kids.
+  - Some events hash the token's email (section 2.11 residuals).
+
+### 2.13 The maintenance jobs, the jobs role and the deletion ledger (M2c-2)
+
+`fsa-jobs` (`app.jobs`) is a CLI the owner schedules on a host with the jobs' env file
+(`api/.env.jobs`); it is never reachable from a client. `app.jobs` never imports `app.api`,
+`fastapi` or `starlette` (`repo/test_layering.py`). Operating guide: `docs/ops/jobs-runbook.md`.
+
+- **Controls: the database role**
+  - `fsa_jobs` is a NOLOGIN group role, a member of `fsa_api`, so it inherits exactly the API's
+    table grants and policies. Each environment creates its own login in it (locally
+    `fsa_jobs_local`, `supabase/seed.sql`). The API's login stays in `fsa_api` only.
+  - The two audit purge functions, `public.purge_security_events` and
+    `public.purge_consent_audit`, are SECURITY DEFINER (owned by `postgres`, empty
+    `search_path`) and executable by `fsa_jobs` only. The ages (1 year; 3 years after
+    `greatest(granted_at, withdrawn_at, account_deleted_at)`) are fixed inside them and
+    measured from `least(p_now, now())`, so a caller can only keep more, never purge younger
+    rows.
+  - `security_events` is append-only for `fsa_api` (DELETE and UPDATE revoked). The
+    `consent_audit` trigger lets a DELETE through only as the function's owner and only for a
+    row 3 years past its last event; a direct DELETE by `fsa_api` or `fsa_jobs` is refused. The
+    gate is never a GUC, which `fsa_api` could set.
+  - `security_events.details` is nullable, and a CHECK allows only a JSON object of at most
+    2048 bytes. It holds the counts and ids of a job event: `job_run` (`{"command", "counts"}`),
+    `feedback_resolved` (`{"feedback_id"}`), `merchant_name_cleared` (`{"merchant_id",
+    "old_name"}`; a restaurant's name, not personal data). Never an email, a user's name, item
+    text or a feedback note.
+- **Controls: the run rules (`app.jobs.runner`)**
+  - One run per command at a time: `pg_try_advisory_lock(hashtext('fsa-jobs:<command>'))`; a
+    second run exits 0 `already_running`.
+  - Each item in its own short READ COMMITTED transaction; no pooled connection is held across
+    a Storage, Auth or sandbox call. A failed item is counted and the run goes on (exit 1).
+  - A missing grant (`InsufficientPrivilege`) ends the run as `config_error` (exit 2); errors
+    are logged by class and SQLSTATE, never by message. One JSON summary line on stdout.
+  - A run that changed data writes one `job_run` event, also when it then failed.
+  - `--dry-run` on every command; every job has a boundary test on a frozen clock, an
+    idempotency test and a dry-run test.
+- **Controls per job, with the test that pins each**
+
+  | Job | Control | Tests |
+  |---|---|---|
+  | `reset-stuck` | One `UPDATE` with the claim predicate the upload's re-claim uses (`STALE_CLAIM` in `app.db.claims`), never a select then an update; a late attempt gets `ClaimLost` | `jobs/test_reset_stuck.py` (`test_reset_stuck_resets_only_rows_past_the_stale_threshold`, `test_a_late_attempt_after_reset_gets_claim_lost`) |
+  | `sweep-orphans` | Deletes a blob only when no `invoices.storage_path` names it and it is older than `stale_processing_seconds`, aged from the later of its attempt time and Storage's `created_at`; a name of another shape is never deleted | `jobs/test_sweep_orphans.py` (`test_sweep_spares_a_blob_of_an_upload_stalled_after_put`, `test_sweep_keeps_a_named_blob_whatever_its_age`, `test_sweep_never_deletes_a_name_of_unknown_shape`, `test_sweep_keeps_a_fresh_blob_whose_attempt_time_is_far_in_the_past`, `test_an_object_of_unknown_age_is_kept`) |
+  | `purge-pdfs` | `public.pdf_held_until` is the only held rule; re-checked under `lock_live_profile`; the row is marked before the blob is deleted; a tombstoned account is skipped | `jobs/test_purge_pdfs.py` (`test_purge_pdfs_boundary`, `test_an_open_pin_keeps_the_pdf_until_the_60_day_cap`, `test_a_pin_made_while_the_job_waits_on_the_lock_keeps_the_pdf`, `test_storage_failure_keeps_the_row_deleted_and_the_sweep_takes_the_blob`, `test_purge_pdfs_skips_a_tombstoned_profile`) |
+  | `purge-failed` | Deletes only `failed` rows older than 90 days (their feedback by the cascade) | `jobs/test_purges.py` (`test_purge_failed_boundary`, `test_purge_failed_never_touches_parsed_or_processing_rows`) |
+  | `purge-security-events`, `purge-consent-audit` | Only through the `fsa_jobs`-only functions; under the API's login the run exits 2 and deletes nothing | `jobs/test_purges.py` (`test_purge_security_events_boundary`, `test_purge_consent_audit_boundary`, `test_purge_with_the_api_login_exits_2_and_deletes_nothing`), `supabase/tests/010_retention_purges_test.sql`, `011_consent_audit_purge_test.sql` |
+  | `finish-deletions` | Re-runs the idempotent deletion steps for profiles tombstoned more than 1 hour ago, with the email Auth holds now; writes the ledger entry; a gone Auth user counts as done | `jobs/test_finish_deletions.py` (`test_finish_deletions_finishes_after_a_fault_at_each_step`, `test_finish_deletions_leaves_a_deletion_younger_than_an_hour`, `test_finish_deletions_removes_a_dek_recreated_after_the_shred`) |
+  | `replay-deletions` | Deletes again every account the ledger names whose Auth user is back; never extends an entry's retention | `jobs/test_replay_deletions.py` (`test_replay_deletes_an_account_a_restore_brought_back`, `test_replay_counts_a_still_deleted_account_as_already_gone`) |
+  | `purge-deletion-ledger` | Removes entries older than `backup_window_days` + 30 days; an entry it cannot age is kept and counted failed | `jobs/test_replay_deletions.py` (`test_purge_deletion_ledger_boundary`, `test_the_ledger_retention_is_the_backup_window_plus_30_days`, `test_purge_counts_an_unreadable_entry_failed_and_goes_on`) |
+  | `reparse` | Never touches a corrected order; never takes a worse-ranked parse; the source changes only for a strictly better rank; re-checks the order under its locks | `jobs/test_reparse.py` (`test_reparse_never_touches_a_corrected_order`, `test_reparse_skips_an_order_the_new_parse_ranks_worse`, `test_reparse_never_moves_an_invoice_to_another_order`, `test_reparse_rechecks_the_order_under_its_locks`, `test_an_equal_peer_never_takes_over_a_source_that_cannot_be_reparsed`) |
+  | `rewrap-keys` | Re-wraps under the active kid, row locked, one transaction per row; the DEK and `dek_id` never change, so blobs still open; a dry run counts exactly what a run would | `jobs/test_rewrap_keys.py` (`test_rewrap_moves_every_key_to_the_active_kid_and_blobs_still_open`, `test_a_key_whose_kid_is_missing_from_settings_counts_failed_and_exits_1`, `test_a_dry_run_counts_a_key_whose_kid_is_missing_as_failed_and_exits_1`) |
+  | `resolve-feedback` | Owner tool; audited `feedback_resolved` in the same transaction; writes no `job_run` | `jobs/test_owner_tools.py` (`test_resolve_feedback_releases_the_pin_for_purge_pdfs`, `test_the_owner_tools_never_write_a_job_run`), `supabase/tests/014_feedback_resolved_at_test.sql` |
+  | `clear-merchant-name` | Owner tool; takes `FOR NO KEY UPDATE` on the merchant row (the publish lock), clears the name and its reports; audited `merchant_name_cleared` | `jobs/test_owner_tools.py` (`test_clear_merchant_name_lets_two_new_reports_publish_again`, `test_clear_merchant_name_waits_on_a_concurrent_publish`) |
+  | `inactivity-report` | Read only; ids only with `--ids`, inside the one summary line | `jobs/test_owner_tools.py::test_inactivity_report_counts_only_accounts_idle_three_years` |
+  | Every command | Exits 0 while its lock is held; logs no personal data | `jobs/test_every_command.py` (`test_every_command_exits_0_while_its_lock_is_held`, `test_every_command_logs_no_personal_data`) |
+
+- **Controls: the deletion ledger** (spec 6.13, `app.storage.ledger`)
+  - A database restore rewinds every table, so the record of a deletion must live where a
+    restore cannot reach it. Today it is the private Storage bucket `deletion-ledger`: one
+    object `{user_id}` per deleted account, body `{"deleted_at": ...}` only (no email, no
+    hash). JSON only, at most 256 bytes an object, no client policy. Supabase keeps Storage
+    metadata in `storage.objects`, a table of the same database, so a restore most likely
+    rewinds the ledger too (see Residual): until M4 moves it out of the project, the ledger
+    does not yet meet its purpose on a hosted restore.
+  - `DELETE /v1/me` and `finish-deletions` write it right after the tombstone commits. A failed
+    put fails the step (500), and the retry or `finish-deletions` writes it.
+  - Put-if-absent: the first deletion time stays, so a retry or a replay's new tombstone never
+    extends its retention.
+  - After a restore, `replay-deletions` is mandatory (breach runbook, section 5).
+  - **Operator rule:** never delete an Auth user, a profile or a Storage prefix by hand; use
+    `DELETE /v1/me` or `finish-deletions`. A hand-made delete writes no ledger entry, so a
+    failed or skipped ledger put is never retried and a restore brings the account back
+    unseen.
+- **Controls: master-key rotation** (`rewrap-keys`)
+  - The old master key may be removed only when every API instance runs with the new active
+    kid **and** a later `rewrap-keys --dry-run` shows `would_rewrap` 0 and `failed` 0. A key
+    created under the old kid during a run, or behind its cursor, is not visited by that run.
+- **Tests (the role, the ledger and the details)**: `supabase/tests/009_jobs_role_test.sql`
+  (the role, its membership, the `security_events` revoke, the `details` CHECK),
+  `001_grants_test.sql`, `012_deletion_ledger_test.sql` (the bucket is private, no client
+  policy), `db/test_security_events.py::test_record_security_event_stores_details`,
+  `storage/test_ledger.py` (`test_ledger_body_holds_the_deletion_time_only`,
+  `test_ledger_record_is_idempotent`, `test_an_entry_named_otherwise_is_refused_before_any_request`),
+  `api/test_me_delete.py` (`test_delete_me_writes_a_ledger_entry`,
+  `test_a_ledger_put_failure_answers_500_and_the_retry_writes_it`), `jobs/test_runner.py`
+  (`test_a_second_run_while_the_lock_is_held_exits_0_already_running`,
+  `test_an_insufficient_privilege_error_exits_2_naming_only_the_class`,
+  `test_a_run_that_changed_data_writes_one_job_run_event`, `test_a_dry_run_writes_no_job_run_event`,
+  `test_a_failing_audit_write_never_replaces_the_works_error`).
+- **Residual**
+  - **Storage and restores.** Supabase Storage resolves every list and read through
+    `storage.objects`, a table of the project's own database, so a database backup or PITR
+    restore is expected to rewind the ledger: the entries written after the backup point,
+    exactly the ones `replay-deletions` needs, would vanish. M4 moves the ledger to a store
+    outside the Supabase project (a separate provider's bucket or a separate project, reached
+    by its own credentials); `DeletionLedger` (`record`, `names`, `entry`, `remove`) is the
+    seam, so only its backend changes. Verify the expected answer once on the chosen plan
+    (breach runbook, section 5).
+  - **Hosted duplicate put.** The ledger's put-if-absent reads Storage's duplicate answer.
+    Locally Storage answers `KeyAlreadyExists`; the hosted Storage may answer 409 `Duplicate`.
+    Check before the first hosted deploy (backlog).
+  - **A compromised jobs host** holds the keys, the service-role key and a login that can purge
+    events older than 1 year and `consent_audit` rows past 3 years (section 2.10).
+  - **Inactivity.** `inactivity-report` only counts; the 48-hour warning email and the deletion
+    after 3 years of inactivity come at M4, so the notice's inactivity row is not enforced yet.
 
 ## 3. Residual risks (summary)
 
@@ -504,15 +684,20 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
 | P1 wrapped-name rule is a heuristic | More real samples (backlog m9); parser work in SP2/SP5 |
 | No OS network sandbox for the parser worker | Before launch (M4): container or seccomp/namespaces, no egress |
 | Each bad token costs one `auth_failed` insert; no auth-failure rate limit | M4: edge rate limiting; cap or sample the event |
-| R21 name squatting by two colluding accounts | M2c: owner-only, audited clear command |
+| R21 name squatting by two colluding accounts | Owner clears it with `fsa-jobs clear-merchant-name` (M2c-2, audited); one report can land just after a clear but cannot publish alone |
 | Homoglyph and fabricated-GSTIN merchant names | Render as plain text (M3); revisit if abuse appears |
 | A stolen access token works until it expires (and can delete the account within 5 minutes of its sign-in) | Supabase token lifetime; `DELETE /v1/me` needs a recent `amr` sign-in |
 | Plaintext order history in database backups | M4: encrypted, access-controlled hosted backups |
 | No per-IP or per-network upload limit | M4: edge rate limiting |
-| Blobs no row names (failed cleanups, earlier attempts, best-effort deletes after `DELETE /v1/orders` and `DELETE /v1/invoices`) stay until swept | M2c-2: `sweep-orphans`, sparing in-flight uploads |
-| Blob put after an account's prefix delete (unreadable; DEK shredded) | M2c-2: `sweep-orphans` |
-| A DEK re-created after the deletion's shred lives until step 5 | Step 5's cascade; M2c-2: `finish-deletions` |
-| An interrupted account deletion waits for the user's retry | M2c-2: `finish-deletions` (tombstoned more than 1 hour ago) |
-| Auth lets a client change its email; old-address `consent_audit` rows are missed by export and delete | M2c-2 or launch: block email change in Auth, or re-record consent on a change |
-| Hosted Storage must support list-v2 for the prefix delete | Deploy-time check (M4) |
+| Blobs no row names (failed cleanups, earlier attempts, best-effort deletes after `DELETE /v1/orders` and `DELETE /v1/invoices`, `purge-pdfs` Storage failures) stay until swept | Hourly `sweep-orphans` (M2c-2), sparing in-flight uploads |
+| Blob put after an account's prefix delete (unreadable; DEK shredded) | Hourly `sweep-orphans` (M2c-2) |
+| A DEK re-created after the deletion's shred lives until step 5 | Step 5's cascade, or the daily `finish-deletions` (M2c-2) |
+| An interrupted account deletion waits up to a day | The daily `finish-deletions` (M2c-2; tombstoned more than 1 hour ago) |
+| Email change: time-of-check gap between the Auth read and the consent transaction; an HMAC rotation closes another account's window only for the same key's hash | Accepted (M2c-2, section 2.12) |
+| Retiring an HMAC key forces re-consent for accounts not consented since the rotation | Keep old kids (breach runbook 3.4) |
+| The deletion ledger lives in the project's Storage, which a database restore most likely rewinds; hosted duplicate-put answer unverified | M4: move the ledger outside the Supabase project (`DeletionLedger` is the seam); deploy checks (breach runbook 5; backlog) |
+| A compromised jobs host can purge audit rows past their retention age | M4: secrets manager, host hardening |
+| Inactivity deletion (3 years, 48-hour warning) is reported, not enforced | M4 (SMTP) |
+| Hosted Storage must support list-v2 (with `created_at`) for the prefix delete and the sweep | Deploy-time check (M4) |
+| Ingest compares `uploaded_at` (set by the API host's clock) with the database's `clock_timestamp()`: clock skew beyond about the stale window (`STALE_PROCESSING_SECONDS`) makes every upload fail closed (500) | Deploy-time check (M4): the API host is NTP-synced with the database (backlog) |
 | Shared merchants named only by a deleted user's orders stay | Accepted: shared reference data, not personal data |

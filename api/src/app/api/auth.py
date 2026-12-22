@@ -30,10 +30,10 @@ import jwt
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from app.api.clock import Clock
 from app.api.errors import ApiError, ApiErrorCode, error_for, unauthorized
-from app.api.logging import request_id_var
 from app.api.state import clock_of, pool_of
+from app.config.clock import Clock
+from app.config.logging import request_id_var
 from app.db.pool import Conn
 from app.db.security_events import record_security_event
 from app.identity import Caller

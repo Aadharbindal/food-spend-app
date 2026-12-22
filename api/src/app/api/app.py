@@ -15,16 +15,16 @@ import anyio
 from fastapi import FastAPI
 
 from app.api.auth import JwksVerifier, jwks_url_for
-from app.api.clock import Clock, utc_now
 from app.api.errors import install_error_handlers
-from app.api.logging import configure_logging
 from app.api.middleware import RequestContextMiddleware
 from app.api.routers import build_v1_router
 from app.api.upload import new_upload_gate
 from app.config import Settings, get_settings
+from app.config.clock import Clock, utc_now
+from app.config.logging import configure_logging
 from app.db.pool import open_pool
 from app.identity import open_auth_admin
-from app.storage import open_invoice_store
+from app.storage import open_deletion_ledger, open_invoice_store
 
 __all__ = ["create_app"]
 
@@ -42,10 +42,12 @@ def create_app(settings: Settings | None = None, *, clock: Clock = utc_now) -> F
         with (
             open_pool(settings) as pool,
             open_invoice_store(settings) as invoice_store,
+            open_deletion_ledger(settings) as deletion_ledger,
             open_auth_admin(settings) as auth_admin,
         ):
             app.state.pool = pool
             app.state.invoice_store = invoice_store
+            app.state.deletion_ledger = deletion_ledger
             app.state.auth_admin = auth_admin
             # At most this many sandboxed parses run at once; further uploads wait for a slot
             # without holding a thread. Made here, on the event loop that serves the requests.

@@ -3,9 +3,14 @@
 Every log line is one JSON object. ``RedactingFilter`` masks emails, Indian mobile numbers,
 JWTs, Supabase secret keys and bearer tokens in the message and in the ``fields`` extra, and
 drops exception text (an exception message can quote user data). ``JsonFormatter`` adds the
-request ID from ``request_id_var``, which the request middleware sets.
+request ID from ``request_id_var``, which the API's request middleware sets for a request and
+the job runner (``app.jobs``) sets for a run.
 
 Log extra values as ``logger.info("...", extra={"fields": {...}})``; they become top-level keys.
+For an error, log ``error_fields(error)`` (and ``stack_summary(error)`` where the location
+helps): never the exception's text.
+
+It lives in ``app.config`` so the API and the jobs share one logger setup.
 """
 
 from __future__ import annotations
@@ -14,8 +19,10 @@ import json
 import logging
 import re
 import sys
+import traceback
 from contextvars import ContextVar
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TextIO, cast
 
 __all__ = [
@@ -23,9 +30,11 @@ __all__ = [
     "RedactingFilter",
     "build_log_handler",
     "configure_logging",
+    "error_fields",
     "redact",
     "redact_value",
     "request_id_var",
+    "stack_summary",
 ]
 
 NO_REQUEST = "-"
@@ -64,6 +73,24 @@ def redact_value(value: object) -> object:
             for key, item in cast(dict[object, object], value).items()
         }
     return value
+
+
+def error_fields(error: BaseException) -> dict[str, object]:
+    """What may be logged about an error: its class and, from Postgres, its SQLSTATE (None for
+    any other error). Never its message, which can quote user data or a failing row."""
+    sqlstate: object = getattr(error, "sqlstate", None)
+    return {"error_type": type(error).__name__, "sqlstate": sqlstate}
+
+
+def stack_summary(error: BaseException) -> list[str]:
+    """Where the error happened (file name, line, function), without the exception's message.
+
+    File names only: full paths would add the deployment's directory layout to every log line.
+    """
+    return [
+        f"{Path(frame.filename).name}:{frame.lineno} {frame.name}"
+        for frame in traceback.extract_tb(error.__traceback__)
+    ]
 
 
 class RedactingFilter(logging.Filter):

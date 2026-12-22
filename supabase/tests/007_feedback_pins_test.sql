@@ -117,12 +117,14 @@ from (values
   ('a0000000-0000-4000-8000-000000000007', true, interval '10 days', null)
 ) as v(id, has_pdf, expires_in, deleted_in);
 
-insert into public.parse_feedback (user_id, invoice_id, status, pinned_at)
+-- A resolved report has its resolution time (014_feedback_resolved_at_test.sql).
+insert into public.parse_feedback (user_id, invoice_id, status, pinned_at, resolved_at)
 select
   '11111111-1111-4111-8111-111111111111',
   v.invoice_id,
   v.status::public.feedback_status,
-  timestamptz '2026-12-14 12:00+00' - v.age
+  timestamptz '2026-12-14 12:00+00' - v.age,
+  case when v.status = 'resolved' then timestamptz '2026-12-14 12:00+00' end
 from (values
   ('a0000000-0000-4000-8000-000000000002'::uuid, 'open', interval '10 days'),
   ('a0000000-0000-4000-8000-000000000002', 'open', interval '5 days'),

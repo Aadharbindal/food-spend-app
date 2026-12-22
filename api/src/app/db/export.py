@@ -9,8 +9,8 @@ Reads:
 - the registered tables and the merchants the user's orders name, as the user (``as_user``),
   in one transaction, so RLS hides every other user's rows as well as the predicates do;
 - as ``fsa_api`` (global constraints), each with an explicit ``user_id`` or subject-hash
-  predicate: the catalog, ``consent_audit``, the user's key and snapshots, and
-  ``public.pdf_held_until``.
+  predicate: the catalog, the registered tables no client may read (``Rows(as_api=True)``),
+  ``consent_audit``, the user's key and snapshots, and ``public.pdf_held_until``.
 
 Nothing here logs: the export is the user's personal data.
 """
@@ -32,6 +32,7 @@ from app.crypto.envelope import InvoiceBlob
 from app.crypto.keys import UserKeyMissing, get_user_key, open_invoice_blob
 from app.db.consent_audit import OWN_CONSENT_AUDIT, own_consent_audit_params
 from app.db.pool import Conn, as_user
+from app.db.subject_hashes import account_hashes
 from app.identity import Caller
 
 __all__ = [
@@ -52,9 +53,15 @@ _PROFILES = "profiles"
 @dataclass(frozen=True)
 class Rows:
     """Export the table's rows of the user, each as a JSON object of its columns, without the
-    columns in ``omit`` (a hash or key material the user cannot use)."""
+    columns in ``omit`` (a hash or key material the user cannot use), ordered by ``order_by``
+    (a time, then a key that makes the order total).
+
+    ``as_api``: the table has no client grant, so its rows are read as ``fsa_api`` with the
+    ``user_id`` predicate instead of as the user under RLS."""
 
     omit: frozenset[str] = frozenset()
+    order_by: tuple[str, ...] = ("created_at", "id")
+    as_api: bool = False
 
 
 @dataclass(frozen=True)
@@ -80,6 +87,9 @@ EXPORT_REGISTRY: Mapping[str, Rows | Excluded] = MappingProxyType(
         "order_corrections": Rows(),
         "events": Rows(),
         "merchant_name_reports": Rows(),
+        # Every subject hash the account consented under (M2c-2 spec 5.5): the record of which
+        # addresses' consent rows are the account's.
+        "account_subject_hashes": Rows(order_by=("first_seen_at", "subject_hash"), as_api=True),
         "user_keys": Excluded("wrapped key material"),
         "rate_limits": Excluded("operational counters, no personal data"),
         "invoice_snapshots": Excluded(
@@ -89,7 +99,7 @@ EXPORT_REGISTRY: Mapping[str, Rows | Excluded] = MappingProxyType(
 )
 
 # The consent proof is the user's, but its subject hash and key id are of no use to them.
-_CONSENT_AUDIT_OMIT = ("subject_hash", "hmac_key_id")
+_CONSENT_AUDIT = Rows(omit=frozenset({"subject_hash", "hmac_key_id"}))
 
 
 class UnregisteredTables(Exception):
@@ -134,15 +144,20 @@ def _json_rows(
     table: str,
     predicate: sql.Composable,
     params: Mapping[str, object],
-    omit: frozenset[str] | tuple[str, ...] = (),
+    rule: Rows = Rows(),
 ) -> list[dict[str, Any]]:
     """The rows of ``public.<table>`` matching ``predicate``, each as a JSON object without the
-    ``omit`` columns, oldest first. ``table`` is a registry or module constant, never input."""
+    ``rule.omit`` columns, in ``rule.order_by`` order. ``table`` is a registry or module
+    constant, never input."""
     query = sql.SQL(
         "select to_jsonb(t) - %(omit)s::text[] from public.{table} t where {predicate}"
-        " order by t.created_at, t.id"
-    ).format(table=sql.Identifier(table), predicate=predicate)
-    rows = conn.execute(query, {**params, "omit": sorted(omit)}).fetchall()
+        " order by {order}"
+    ).format(
+        table=sql.Identifier(table),
+        predicate=predicate,
+        order=sql.SQL(", ").join(sql.Identifier("t", column) for column in rule.order_by),
+    )
+    rows = conn.execute(query, {**params, "omit": sorted(rule.omit)}).fetchall()
     return [row for (row,) in rows]
 
 
@@ -205,7 +220,8 @@ def build_export(
     """The caller's export: ``schema_version``, ``exported_at`` (``now``), ``account.email``
     (``email``, as Auth holds it), every ``Rows`` table under ``tables`` (each invoice with its
     decrypted ``snapshot`` or null), the ``merchants`` the orders name, the ``consent_audit``
-    rows of this account under any key of the HMAC ring, and the ``pdfs`` list.
+    rows of this account (under any address it consented under and any key of the HMAC ring),
+    and the ``pdfs`` list.
 
     ``conn`` must be idle and in autocommit mode (``as_user`` opens its own transaction). Money
     stays integer paise: ``bigint`` columns are JSON integers.
@@ -220,20 +236,27 @@ def build_export(
     with as_user(conn, caller):
         exported = {
             name: _json_rows(
-                conn, name, _OWN_PROFILE if name == _PROFILES else _OWN_ROWS, own, rule.omit
+                conn, name, _OWN_PROFILE if name == _PROFILES else _OWN_ROWS, own, rule
             )
             for name, rule in tables.items()
+            if not rule.as_api
         }
         merchants = _json_rows(conn, "merchants", _OWN_MERCHANTS, own)
+    exported |= {
+        name: _json_rows(conn, name, _OWN_ROWS, own, rule)
+        for name, rule in tables.items()
+        if rule.as_api
+    }
     snapshots = _snapshots(conn, settings, user_id)
     for invoice in exported["invoices"]:
         invoice["snapshot"] = snapshots.get(invoice["id"])
+    hashes = account_hashes(conn, user_id)
     consent_audit = _json_rows(
         conn,
         "consent_audit",
         OWN_CONSENT_AUDIT,
-        own_consent_audit_params(settings, user_id, email),
-        _CONSENT_AUDIT_OMIT,
+        own_consent_audit_params(user_id, hashes),
+        _CONSENT_AUDIT,
     )
     return {
         "schema_version": EXPORT_SCHEMA_VERSION,

@@ -13,6 +13,7 @@ report.json
 .env
 .env.*
 !.env.example
+!.env.jobs.example
 
 # Python
 .venv/

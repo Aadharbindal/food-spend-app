@@ -4,11 +4,14 @@
   test over the whole catalog means something.
 - `registry_rows` reads a user's rows of every registry table as the superuser; the key column of
   each table comes from the catalog (`user_id`, or `id` for the one table without it).
-- `assert_gone` and `assert_account_deleted` say that a deletion left nothing behind.
+- `assert_gone` and `assert_account_deleted` say that a deletion left nothing behind;
+  `ledger_time` reads the deletion-ledger entry it wrote.
 """
 
 from __future__ import annotations
 
+import uuid
+from datetime import datetime
 from typing import Any, cast
 
 import httpx
@@ -24,6 +27,7 @@ from tests.upload_support import Uploader, stored_blobs, upload
 from app.config import Settings
 from app.db.export import EXPORT_REGISTRY
 from app.identity import open_auth_admin, subject_hash, subject_hashes
+from app.storage import DeletionLedger
 
 ME_PATH = "/v1/me"
 # The wire value, written out on purpose (not imported): stored events and their readers use it.
@@ -151,6 +155,13 @@ def audit_marks_of(stack: Stack, settings: Settings, email: str) -> list[bool]:
         (sorted(subject_hashes(settings, email)),),
     )
     return [marked for (marked,) in rows]
+
+
+def ledger_time(ledger: DeletionLedger, user_id: uuid.UUID) -> datetime | None:
+    """The deletion time the ledger holds for `user_id`; None when it has no entry for them.
+    Reads that one entry only, never the whole shared bucket."""
+    entry = ledger.entry(str(user_id))
+    return None if entry is None else entry.deleted_at
 
 
 def assert_gone(stack: Stack, settings: Settings, user: TestUser) -> None:
