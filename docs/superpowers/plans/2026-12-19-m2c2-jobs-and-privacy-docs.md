@@ -60,12 +60,13 @@
 | File | Responsibility |
 |---|---|
 | `supabase/migrations/*_jobs_role_and_event_details.sql` | `fsa_jobs` role; revoke DELETE and UPDATE on `security_events` from `fsa_api`; `security_events.details jsonb` with its CHECK |
-| `supabase/migrations/*_retention_purges.sql` | `public.purge_security_events(p_now)` and `public.purge_consent_audit(p_now)` (SECURITY DEFINER, owned by `postgres`, granted to `fsa_jobs` only); the `consent_audit` trigger is replaced |
+| `supabase/migrations/*_retention_purges.sql` | `public.purge_security_events(p_now)` (SECURITY DEFINER, owned by `postgres`, granted to `fsa_jobs` only) |
+| `supabase/migrations/*_consent_audit_purge.sql` | `public.purge_consent_audit(p_now)` (same shape, its own migration, Task 4) and the replaced `consent_audit` trigger |
 | `supabase/migrations/*_deletion_ledger_bucket.sql` | the private `deletion-ledger` bucket |
 | `supabase/migrations/*_account_subject_hashes.sql` | the table, its grants and RLS (no client access) |
 | `supabase/migrations/*_feedback_resolved_at.sql` | `parse_feedback.resolved_at` |
 | `supabase/seed.sql` | adds `fsa_jobs_local` |
-| `supabase/tests/009_jobs_role_test.sql` … `013_*` | pgTAP for each migration |
+| `supabase/tests/009_jobs_role_test.sql` … `014_*` | pgTAP for each migration: `009` jobs role, `010` retention purges, `011` consent-audit purge, `012` deletion ledger, `013` account subject hashes, `014` feedback `resolved_at` |
 | `api/src/app/jobs/runner.py` | `JobContext`, `run_job`, `JobSummary`, `Outcome`, the exit codes |
 | `api/src/app/jobs/cli.py` | the typer app `main`; one subcommand per job, each a thin call into its module |
 | `api/src/app/jobs/<job>.py` | one module per job (names in each task) |
@@ -74,7 +75,7 @@
 | `api/src/app/db/invoice_fields.py` | `parse_field_params(invoice, reasons)`, shared by ingest and `reparse` |
 | `api/src/app/db/subject_hashes.py` | `record_subject_hash`, `account_hashes`, `has_subject_hash` |
 | `api/src/app/storage/held.py` | `read_held_pdf` (moved from `app.api.held_pdf`, without the `ApiError` mapping) |
-| `api/src/app/storage/ledger.py` | `DeletionLedger`: `record`, `list_entries`, `remove` over the `deletion-ledger` bucket |
+| `api/src/app/storage/ledger.py` | `DeletionLedger`: `record`, `names`, `entry(name)`, `remove` over the `deletion-ledger` bucket (built: `list_entries` became `names()` plus `entry(name)`, which reads None for an entry removed after the listing; Task 7 below still says `list_entries`) |
 | `api/src/app/storage/store.py` | `InvoiceStore.list_all`, sharing `_list_prefix` |
 | `api/.env.jobs.example` | the jobs' env file |
 | `docs/legal/privacy-notice-v1.md`, `docs/legal/processors.md`, `docs/security/breach-runbook.md`, `docs/ops/jobs-runbook.md` | the documents |

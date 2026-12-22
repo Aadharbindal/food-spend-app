@@ -1,0 +1,28 @@
+# Processors
+
+The vendors that process personal data for the app, as listed in the privacy notice
+(`docs/legal/privacy-notice-v1.md`, section 5) and foundation spec 7.7. This is a working list
+for the owner, not a legal opinion: before staging, the owner reads and accepts each vendor's
+data processing terms, checks every link below still points to the current version, and
+records the date accepted.
+
+| Vendor | Service | Data categories | Region | Data processing terms | Status |
+|---|---|---|---|---|---|
+| Supabase | Postgres database, Storage, Auth | All app data: profiles, orders, items, charges, corrections, feedback, consent records and the pseudonymous `consent_audit`, `security_events`; the account email (Auth); the encrypted PDFs and snapshots (bucket `invoices`); the deletion ledger (bucket `deletion-ledger`: a user id and a deletion time per deleted account) | Mumbai, India (`ap-south-1`) | Supabase DPA: https://supabase.com/legal/dpa | Planned; the hosted project is created at M4 |
+| Google | Sign in with Google | The identity token at sign-in (name, email and Google account id inside it). Supabase Auth keeps the identity data the token carries; the app's own tables hold none of it, and the app uses only the email | Global | Google API Services User Data Policy: https://developers.google.com/terms/api-services-user-data-policy; Google Cloud data processing terms: https://cloud.google.com/terms/data-processing-addendum | Planned (M3 app sign-in) |
+| Email provider for OTP sign-in codes | Sending one-time sign-in codes | Email address, the one-time code | Per vendor | Chosen at M4 | Chosen at M4 |
+| API host | Runs the FastAPI service and the `fsa-jobs` jobs | Request data in transit (tokens, uploaded PDFs while they are parsed and sealed); nothing stored on the host | Nearest region to India | Chosen at M4 | Chosen at M4 |
+
+Notes:
+
+- **Supabase Storage holds two buckets.** `invoices` holds every PDF and snapshot only in
+  sealed (AES-256-GCM) form, under a per-user key that Supabase never sees unwrapped (the
+  master key lives on the API host). `deletion-ledger` holds plain JSON entries of a random
+  user id and a time, nothing else; it must survive a database restore, which is why it lives
+  in Storage and not in a table (see `docs/security/breach-runbook.md`).
+- **Backups.** Supabase's backup window depends on the plan (`BACKUP_WINDOW_DAYS`). The owner
+  records the chosen plan's value here and in the notice at M4.
+- **Data transfer outside India.** Google's sign-in is global. The DPDP Act allows transfer
+  except to countries the Government restricts; the owner re-checks that list before launch.
+- **Sub-processors.** Each vendor's own sub-processor list is part of its terms; the owner
+  checks it when accepting them.

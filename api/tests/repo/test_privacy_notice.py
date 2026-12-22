@@ -1,0 +1,65 @@
+"""Pins the privacy notice to the settings the API accepts and to the retention schedule.
+
+`POST /v1/consent` accepts only the configured notice version and the SHA-256 of the notice's
+text, so an edit to `docs/legal/privacy-notice-v1.md` must bump the hash in the env templates in
+the same change. `.gitattributes` checks every text file out with LF endings, so the bytes on
+disk, and with them the hash, are the same on Windows and on Linux CI; a test below pins that.
+"""
+
+import hashlib
+import re
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+NOTICE = REPO_ROOT / "docs" / "legal" / "privacy-notice-v1.md"
+NOTICE_VERSION = "v1-draft"
+ENV_TEMPLATES = [".env.example", ".env.jobs.example"]
+# Every retention threshold of the global constraints (spec 6 and foundation 7.7).
+RETENTION_THRESHOLDS = ["30 days", "60 days", "90 days", "1 year", "3 years"]
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+
+
+def _env_value(template: str, name: str) -> str:
+    text = (REPO_ROOT / "api" / template).read_text(encoding="utf-8")
+    match = re.search(rf"^{name}=(.*)$", text, flags=re.MULTILINE)
+    assert match, f"{name} is missing from api/{template}"
+    return match.group(1).strip()
+
+
+def _notice_text() -> str:
+    return NOTICE.read_text(encoding="utf-8")
+
+
+def test_notice_is_stored_with_lf_endings() -> None:
+    assert b"\r" not in NOTICE.read_bytes()
+
+
+@pytest.mark.parametrize("template", ENV_TEMPLATES)
+def test_env_example_holds_the_notice_hash(template: str) -> None:
+    assert (
+        _env_value(template, "CONSENT_NOTICE_SHA256")
+        == hashlib.sha256(NOTICE.read_bytes()).hexdigest()
+    )
+
+
+@pytest.mark.parametrize("template", ENV_TEMPLATES)
+def test_env_example_holds_the_notice_version(template: str) -> None:
+    assert _env_value(template, "CONSENT_NOTICE_VERSION") == NOTICE_VERSION
+    assert f"Version: {NOTICE_VERSION}" in _notice_text()
+
+
+@pytest.mark.parametrize("threshold", RETENTION_THRESHOLDS)
+def test_notice_states_every_retention_row(threshold: str) -> None:
+    assert threshold in _notice_text()
+
+
+def test_notice_grievance_email_is_a_marked_placeholder() -> None:
+    """Every address in the notice is on the reserved `.invalid` domain and marked as a
+    placeholder, so no real address ships before the owner provides one."""
+    lines_with_email = [line for line in _notice_text().splitlines() if EMAIL.search(line)]
+    assert lines_with_email, "the notice names no grievance email"
+    for line in lines_with_email:
+        assert all(address.endswith(".invalid") for address in EMAIL.findall(line)), line
+        assert "PLACEHOLDER" in line, line
