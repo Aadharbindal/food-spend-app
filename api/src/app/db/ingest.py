@@ -189,6 +189,10 @@ def ingest(
         store_snapshot(conn, user_id, invoice_id, outcome.snapshot, key)
     fault("snapshot")
 
+    # Last, right before the caller commits: a claim that went stale while this transaction
+    # waited (on a lock, say) after the row was written is lost too.
+    _require_fresh_claim(conn, invoice_id, claim)
+
     return IngestResult(
         status=review_status(placement.review_reasons),
         review_reasons=[reason.value for reason in placement.review_reasons],
@@ -275,6 +279,15 @@ def _find_or_create_order(conn: Conn, user_id: uuid.UUID, params: dict[str, obje
     return _FoundOrder(order_id, _Source(current.rank, fields), corrected)
 
 
+# Whether the claim is still fresh by the database's wall clock. ``clock_timestamp()``, not
+# ``now()``: ``now()`` is the transaction's start, so a transaction that waited on a lock after
+# it started would still pass. The row is already this transaction's (``_RECORD_INVOICE``
+# locked it), so only its age can have changed.
+_FRESH_CLAIM: LiteralString = """
+select uploaded_at > clock_timestamp() - %(stale_after)s from public.invoices where id = %(id)s
+"""
+
+
 @dataclass(frozen=True)
 class _Claim:
     """This attempt's claim on the invoice row: its token and how long it stays valid."""
@@ -294,7 +307,7 @@ _RECORD_INVOICE: LiteralString = (
   pdf_expires_at = %(pdf_expires_at)s
 where id = %(invoice_id)s and user_id = %(user_id)s
   and status = 'processing' and uploaded_at = %(claimed_at)s
-  and uploaded_at > now() - %(stale_after)s
+  and uploaded_at > clock_timestamp() - %(stale_after)s
 returning id
 """
 )
@@ -326,6 +339,15 @@ def _record_invoice(
     if not conn.execute(_RECORD_INVOICE, params).fetchall():
         raise ClaimLost
     touch_profile(conn, user_id, now)
+
+
+def _require_fresh_claim(conn: Conn, invoice_id: uuid.UUID, claim: _Claim) -> None:
+    """Raises ``ClaimLost`` once the claim is ``stale_after`` old by the database clock."""
+    [(fresh,)] = conn.execute(
+        _FRESH_CLAIM, {"id": invoice_id, "stale_after": claim.stale_after}
+    ).fetchall()
+    if not fresh:
+        raise ClaimLost
 
 
 # --- 4. children ---------------------------------------------------------------------------

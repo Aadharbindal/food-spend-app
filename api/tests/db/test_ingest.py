@@ -25,6 +25,7 @@ from tests.db_harness import (
     admin_rows,
     connect_as_api,
     give_consent,
+    wait_until,
     wait_until_blocked_on_a_lock,
 )
 from tests.order_support import (
@@ -357,6 +358,52 @@ def test_ingest_refuses_a_claim_the_database_clock_calls_stale(
     else:
         ingest_it()
         assert invoice_state(stack, invoice_id)["status"] == "parsed"
+
+
+@pytest.mark.db
+def test_ingest_loses_a_claim_that_goes_stale_while_its_transaction_waits(
+    stack: Stack,
+    api_conn: Conn,
+    user: TestUser,
+    key: UserKey,
+    printed_merchant: Callable[[], Merchant],
+) -> None:
+    """A claim fresh when the transaction starts and when the row is written, but stale before
+    the commit (the transaction waited, on a lock say), is lost: the check reads the database's
+    wall clock (`clock_timestamp()`), not the transaction's start (`now()`), and runs last. The
+    fault hook holds the transaction after its last step until the claim is stale by the
+    database clock, so the test does not depend on timing."""
+    stale_after = timedelta(seconds=2)
+    [(claimed_at,)] = admin_rows(stack, "select now()", ())
+    invoice_id = invoice_row(stack, user, claimed_at=claimed_at)
+    before = invoice_state(stack, invoice_id)
+
+    def claim_goes_stale() -> bool:
+        [(stale,)] = admin_rows(
+            stack, "select clock_timestamp() >= %s", (claimed_at + stale_after,)
+        )
+        return stale
+
+    def hold_until_stale(point: str) -> None:
+        if point == "snapshot":
+            wait_until(claim_goes_stale, "the claim went stale")
+
+    with pytest.raises(ClaimLost), api_conn.transaction():
+        ingest(
+            api_conn,
+            user_id=user.id,
+            invoice_id=invoice_id,
+            outcome=outcome_of(COMBINED, printed_merchant(), new_order_id()),
+            key=key,
+            storage_path=None,
+            now=NOW,
+            claimed_at=claimed_at,
+            stale_after=stale_after,
+            fault=hold_until_stale,
+        )
+
+    assert invoice_state(stack, invoice_id) == before
+    assert count_for_user(stack, "orders", user) == 0
 
 
 @pytest.mark.db
