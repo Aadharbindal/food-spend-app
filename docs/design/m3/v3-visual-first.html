@@ -1,0 +1,231 @@
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+
+<h2>v3: visuals first, words second</h2>
+<p class="subtitle">Same black, green and red, same Geist. Now the food, the money and the time are pictures: real dish photos, a living spend chart, a month heatmap, a 3D plate, and a bill that shows where every rupee went. Everything moves.</p>
+
+<svg width="0" height="0" style="position:absolute"><defs>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4M7 9l5-5 5 5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l4.5 4.5L19 7"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+</defs></svg>
+
+<style>
+  .wrap{display:flex;gap:26px;flex-wrap:wrap;justify-content:center;margin-top:18px;padding:26px 16px;border-radius:26px;background:radial-gradient(1200px 600px at 50% 0%,#12201a 0%,#08090a 60%)}
+  .cell{display:flex;flex-direction:column;align-items:center;gap:10px}
+  .lbl{font-family:system-ui;font-size:12px;color:#9aa}
+  .phone{width:300px;height:640px;border-radius:44px;overflow:hidden;position:relative;border:9px solid #000;box-shadow:0 0 0 1px #2a2d31,0 30px 60px rgba(0,0,0,.6);background:#0A0A0B;color:#F4F4F2;font-family:'Geist',system-ui,sans-serif;font-size:13px}
+  .sb{height:26px;font-size:10px;display:flex;justify-content:space-between;padding:7px 20px 0;color:#8b8f96;position:relative;z-index:5}
+  .pad{padding:6px 16px;position:relative;z-index:2}
+  .num{font-variant-numeric:tabular-nums;letter-spacing:-.6px}
+  .muted{color:#8B8F96}.dim{color:#5E636B}.g{color:#2EE59D}.r{color:#FF4D5E}
+  .row{display:flex;justify-content:space-between;align-items:center}
+  .cap{font-size:10px;letter-spacing:1.3px;font-weight:600;color:#8B8F96}
+  .ic{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  .glass{background:linear-gradient(160deg,rgba(255,255,255,.075),rgba(255,255,255,.02));border:1px solid rgba(255,255,255,.085);border-radius:18px}
+  .btn{background:linear-gradient(180deg,#3BF0A8,#1FC47F);color:#04140C;border-radius:16px;padding:14px;text-align:center;font-weight:700;font-size:14px;box-shadow:0 8px 24px rgba(46,229,157,.3),inset 0 1px 0 rgba(255,255,255,.5);display:flex;gap:8px;justify-content:center;align-items:center}
+  .glow{position:absolute;border-radius:50%;filter:blur(60px);z-index:1;animation:breathe 5s ease-in-out infinite}
+  @keyframes breathe{0%,100%{transform:scale(1);opacity:.3}50%{transform:scale(1.15);opacity:.5}}
+  .photo{background-size:cover;background-position:center}
+
+  /* ---------- Welcome: 3D plate with orbiting chips ---------- */
+  .scene{height:330px;position:relative;perspective:900px;margin-top:6px}
+  .plate{position:absolute;left:50%;top:52%;width:210px;height:210px;margin:-105px 0 0 -105px;border-radius:50%;transform:rotateX(58deg);transform-style:preserve-3d;
+         background:radial-gradient(circle at 50% 50%,#1b1d21 0 52%,#2a2d32 53% 56%,#141518 57% 100%);box-shadow:0 40px 60px rgba(0,0,0,.8),inset 0 0 0 2px rgba(255,255,255,.06);animation:platespin 14s linear infinite}
+  @keyframes platespin{to{transform:rotateX(58deg) rotateZ(360deg)}}
+  .dish{position:absolute;left:50%;top:50%;width:150px;height:150px;margin:-118px 0 0 -75px;border-radius:50%;box-shadow:0 26px 40px rgba(0,0,0,.7),0 0 0 6px #1a1b1e,0 0 0 7px rgba(255,255,255,.08);animation:bob 4s ease-in-out infinite}
+  @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+  .orbit{position:absolute;left:50%;top:44%;width:0;height:0;animation:orbit 12s linear infinite}
+  .orbit>div{position:absolute;transform:translate(-50%,-50%);animation:counter 12s linear infinite}
+  @keyframes orbit{to{transform:rotate(360deg)}}
+  @keyframes counter{to{transform:translate(-50%,-50%) rotate(-360deg)}}
+  .tag{padding:7px 11px;border-radius:12px;font-size:11.5px;font-weight:700;white-space:nowrap;backdrop-filter:blur(10px)}
+
+  /* ---------- Home ---------- */
+  .chart{position:relative;height:120px;margin-top:8px}
+  .chart svg{position:absolute;inset:0}
+  .draw{stroke-dasharray:600;stroke-dashoffset:600;animation:draw 2.4s cubic-bezier(.2,.8,.2,1) forwards}
+  @keyframes draw{to{stroke-dashoffset:0}}
+  .fade{opacity:0;animation:fade 1.2s .8s forwards}@keyframes fade{to{opacity:1}}
+  .dot{animation:pulse 1.8s ease-in-out infinite;transform-origin:center;transform-box:fill-box}
+  @keyframes pulse{50%{r:7;opacity:.5}}
+  .rail{display:flex;gap:10px;overflow:hidden;margin-top:8px}
+  .dcard{width:112px;height:140px;border-radius:18px;flex:none;position:relative;overflow:hidden;box-shadow:0 10px 24px rgba(0,0,0,.5)}
+  .dcard::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 35%,rgba(0,0,0,.88))}
+  .dcard .t{position:absolute;left:10px;right:10px;bottom:9px;z-index:2}
+  .dcard .rank{position:absolute;top:8px;left:8px;z-index:2;font-size:10px;font-weight:800;background:rgba(0,0,0,.55);border-radius:8px;padding:3px 7px;backdrop-filter:blur(6px)}
+  .slide{animation:slide 9s ease-in-out infinite}
+  @keyframes slide{0%,30%{transform:translateX(0)}45%,75%{transform:translateX(-122px)}90%,100%{transform:translateX(0)}}
+  .heat{display:grid;grid-template-columns:repeat(7,26px);justify-content:space-between;gap:5px;margin-top:8px;padding-right:64px}
+  .heat i{aspect-ratio:1;border-radius:5px;background:#17191c;animation:pop .5s both}
+  @keyframes pop{from{transform:scale(.3);opacity:0}}
+  .fab{position:absolute;right:16px;bottom:18px;width:56px;height:56px;border-radius:18px;z-index:6}
+
+  /* ---------- Order ---------- */
+  .hero{height:200px;position:relative}
+  .hero::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,10,11,.1) 0%,rgba(10,10,11,.2) 50%,#0A0A0B 100%)}
+  .stack{display:flex;height:34px;border-radius:12px;overflow:hidden;margin-top:10px}
+  .stack div{animation:grow 1.3s cubic-bezier(.2,.8,.2,1) both;transform-origin:left}
+  @keyframes grow{from{transform:scaleX(0)}}
+  .legend{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;margin-top:12px;font-size:11.5px}
+  .legend span{display:flex;align-items:center;gap:7px}
+  .legend b{margin-left:auto}
+  .sw{width:9px;height:9px;border-radius:3px;flex:none}
+  .items{display:flex;gap:10px;margin-top:12px}
+  .it{flex:1;border-radius:16px;overflow:hidden;position:relative;height:96px}
+  .it::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 30%,rgba(0,0,0,.85))}
+  .it div{position:absolute;left:9px;bottom:8px;right:9px;z-index:2;font-size:11px}
+
+  /* ---------- Upload success ---------- */
+  .burst{position:relative;width:200px;height:200px;margin:30px auto 0}
+  .ringA{position:absolute;inset:0;border-radius:50%;border:2px solid rgba(46,229,157,.5);animation:wave 2.4s ease-out infinite}
+  .ringA.b{animation-delay:.8s}.ringA.c{animation-delay:1.6s}
+  @keyframes wave{from{transform:scale(.45);opacity:1}to{transform:scale(1.25);opacity:0}}
+  .core{position:absolute;inset:50px;border-radius:32px;background:linear-gradient(145deg,#3BF0A8,#12804F);display:grid;place-items:center;box-shadow:0 20px 50px rgba(46,229,157,.45),inset 0 2px 0 rgba(255,255,255,.5);transform:rotate(-8deg);animation:land 1s cubic-bezier(.2,1.4,.4,1)}
+  @keyframes land{from{transform:rotate(-30deg) scale(.2);opacity:0}}
+  .core .ic{width:54px;height:54px;color:#04140C;stroke-width:2.6}
+  .fly{position:absolute;width:44px;height:44px;border-radius:12px;box-shadow:0 8px 18px rgba(0,0,0,.6);animation:fly 3s ease-in-out infinite}
+  @keyframes fly{0%{transform:translate(0,0) rotate(0)}50%{transform:translate(0,-10px) rotate(6deg)}100%{transform:translate(0,0) rotate(0)}}
+</style>
+
+<div class="wrap">
+
+<!-- WELCOME -->
+<div class="cell"><div class="lbl">Welcome · 3D plate, money orbiting it</div>
+<div class="phone">
+  <div class="glow" style="width:340px;height:340px;background:#1FC47F;top:40px;left:-20px"></div>
+  <div class="sb"><span>9:41</span><span>5G · 82%</span></div>
+  <div class="pad">
+    <div style="font-weight:800;letter-spacing:3px;font-size:12px" class="g">THAALI</div>
+    <div class="scene">
+      <div class="plate"></div>
+      <div class="dish photo" style="background-image:url(https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=400&q=70)"></div>
+      <div class="orbit">
+        <div style="left:0;top:-140px"><div class="tag glass num">₹18,420</div></div>
+        <div style="left:92px;top:30px"><div class="tag num" style="background:rgba(255,77,94,.18);border:1px solid rgba(255,77,94,.4);color:#FF8A95">₹2,130 fees</div></div>
+        <div style="left:-92px;top:40px"><div class="tag num" style="background:rgba(46,229,157,.15);border:1px solid rgba(46,229,157,.4);color:#2EE59D">₹8,330 bachat</div></div>
+        <div style="left:30px;top:130px"><div class="tag glass">62 orders</div></div>
+      </div>
+    </div>
+    <div style="font-size:30px;font-weight:800;letter-spacing:-1.2px;line-height:1.05;margin-top:4px">Har bite ka<br><span class="g">hisaab.</span></div>
+    <div class="btn" style="margin-top:22px">Shuru karein</div>
+    <div class="dim" style="font-size:10.5px;text-align:center;margin-top:10px">Sample data · Hum Zomato me login nahi karte</div>
+  </div>
+</div></div>
+
+<!-- HOME -->
+<div class="cell"><div class="lbl">Home · chart, dishes, month heatmap</div>
+<div class="phone">
+  <div class="glow" style="width:300px;height:300px;background:#1FC47F;top:-160px;right:-140px;opacity:.25"></div>
+  <div class="sb"><span>9:41</span><span>5G · 82%</span></div>
+  <div class="pad">
+    <div class="row"><div><div class="cap">DECEMBER</div><div class="num" style="font-size:34px;font-weight:800;letter-spacing:-1.3px">₹7,184</div></div>
+      <div style="text-align:right"><div class="glass" style="width:38px;height:38px;border-radius:13px;display:grid;place-items:center;margin-left:auto"><svg class="ic muted"><use href="#i-settings"/></svg></div>
+      <div class="num r" style="font-size:11.5px;font-weight:700;margin-top:6px">+18% vs Nov</div></div></div>
+
+    <div class="chart">
+      <svg viewBox="0 0 268 120" preserveAspectRatio="none">
+        <defs><linearGradient id="ga" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2EE59D" stop-opacity=".45"/><stop offset="1" stop-color="#2EE59D" stop-opacity="0"/></linearGradient></defs>
+        <path class="fade" d="M0 92 C30 88,40 70,67 74 S110 96,134 70 S180 40,201 52 S240 20,268 14 L268 120 L0 120Z" fill="url(#ga)"/>
+        <path class="draw" d="M0 92 C30 88,40 70,67 74 S110 96,134 70 S180 40,201 52 S240 20,268 14" fill="none" stroke="#2EE59D" stroke-width="2.5"/>
+        <line x1="0" y1="60" x2="268" y2="60" stroke="#FF4D5E" stroke-dasharray="4 5" stroke-width="1.2" opacity=".7"/>
+        <circle class="dot" cx="268" cy="14" r="5" fill="#2EE59D"/>
+      </svg>
+      <div style="position:absolute;left:0;top:44px;font-size:9.5px;font-weight:700" class="r">BUDGET ₹6,000</div>
+    </div>
+    <div class="row dim" style="font-size:9.5px;margin-top:2px"><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span><span>Dec</span></div>
+
+    <div class="row" style="margin-top:14px"><div class="cap">SABSE ZYADA</div><div class="dim" style="font-size:10.5px">sab dekhein</div></div>
+    <div style="overflow:hidden"><div class="rail slide">
+      <div class="dcard photo" style="background-image:url(https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=300&q=60)"><div class="rank">#1</div><div class="t"><div style="font-size:11px;font-weight:600">Biryani</div><div class="num" style="font-size:16px;font-weight:800">₹1,940</div></div></div>
+      <div class="dcard photo" style="background-image:url(https://images.unsplash.com/photo-1631452180519-c014fe946bc7?w=300&q=60)"><div class="rank">#2</div><div class="t"><div style="font-size:11px;font-weight:600">Paneer</div><div class="num" style="font-size:16px;font-weight:800">₹1,120</div></div></div>
+      <div class="dcard photo" style="background-image:url(https://images.unsplash.com/photo-1461023058943-07fcbe16d735?w=300&q=60)"><div class="rank">#3</div><div class="t"><div style="font-size:11px;font-weight:600">Cold Coffee</div><div class="num" style="font-size:16px;font-weight:800">₹680</div></div></div>
+      <div class="dcard photo" style="background-image:url(https://images.unsplash.com/photo-1513104890138-7c749659a591?w=300&q=60)"><div class="rank">#4</div><div class="t"><div style="font-size:11px;font-weight:600">Pizza</div><div class="num" style="font-size:16px;font-weight:800">₹590</div></div></div>
+    </div></div>
+
+    <div class="row" style="margin-top:14px"><div class="cap">KIS DIN ORDER KIYA</div><div class="dim" style="font-size:10.5px">23 orders</div></div>
+    <div class="heat" id="heat"></div>
+  </div>
+  <div class="btn fab"><svg class="ic"><use href="#i-upload"/></svg></div>
+</div></div>
+
+<!-- ORDER -->
+<div class="cell"><div class="lbl">Order · where every rupee went</div>
+<div class="phone">
+  <div class="hero photo" style="background-image:url(https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=600&q=70);position:absolute;top:0;left:0;right:0"></div>
+  <div class="sb"><span>9:41</span><span>5G · 82%</span></div>
+  <div class="pad">
+    <div class="glass" style="width:36px;height:36px;border-radius:12px;display:grid;place-items:center;backdrop-filter:blur(10px);background:rgba(0,0,0,.4)"><svg class="ic"><use href="#i-back"/></svg></div>
+    <div style="margin-top:96px"><div style="font-size:22px;font-weight:800;letter-spacing:-.8px">Behrouz Biryani</div>
+      <div class="muted" style="font-size:11px">18 Dec · 9:12 PM · Zomato</div></div>
+    <div class="row" style="margin-top:14px;align-items:flex-end"><div class="num" style="font-size:34px;font-weight:800;letter-spacing:-1.3px">₹486</div><div class="num r" style="font-size:12px;font-weight:700;margin-bottom:6px">11% fees</div></div>
+    <div class="stack">
+      <div style="width:79%;background:linear-gradient(90deg,#1FC47F,#3BF0A8)"></div>
+      <div style="width:11%;background:#FF4D5E;animation-delay:.25s"></div>
+      <div style="width:7%;background:#6B7079;animation-delay:.4s"></div>
+      <div style="width:3%;background:repeating-linear-gradient(45deg,#2EE59D 0 3px,transparent 3px 6px);animation-delay:.55s"></div>
+    </div>
+    <div class="legend">
+      <span><i class="sw" style="background:#2EE59D"></i>Khana<b class="num">₹437</b></span>
+      <span><i class="sw" style="background:#FF4D5E"></i>Fees<b class="num r">₹54</b></span>
+      <span><i class="sw" style="background:#6B7079"></i>Tax<b class="num">₹35</b></span>
+      <span><i class="sw" style="background:repeating-linear-gradient(45deg,#2EE59D 0 2px,transparent 2px 4px)"></i>Discount<b class="num g">−₹40</b></span>
+    </div>
+    <div class="items">
+      <div class="it photo" style="background-image:url(https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=300&q=60)"><div><b>Dum Biryani</b><div class="num">₹339</div></div></div>
+      <div class="it photo" style="background-image:url(https://images.unsplash.com/photo-1601050690597-df0568f70950?w=300&q=60)"><div><b>Veg Samosa ×2</b><div class="num">₹98</div></div></div>
+    </div>
+    <div class="row" style="gap:8px;margin-top:12px">
+      <div class="glass" style="flex:1;padding:11px;border-radius:14px;font-size:12px;font-weight:600;display:flex;gap:6px;justify-content:center;align-items:center"><svg class="ic muted" style="width:15px;height:15px"><use href="#i-file"/></svg>PDF · 24 din</div>
+      <div class="glass" style="flex:1;padding:11px;border-radius:14px;font-size:12px;font-weight:600;text-align:center">Kuch galat hai?</div>
+    </div>
+  </div>
+</div></div>
+
+<!-- UPLOAD SUCCESS -->
+<div class="cell"><div class="lbl">Upload done · the reward moment</div>
+<div class="phone">
+  <div class="glow" style="width:360px;height:360px;background:#1FC47F;top:60px;left:-40px"></div>
+  <div class="sb"><span>9:41</span><span>5G · 82%</span></div>
+  <div class="pad">
+    <div class="burst">
+      <div class="ringA"></div><div class="ringA b"></div><div class="ringA c"></div>
+      <div class="fly photo" style="left:-6px;top:20px;background-image:url(https://images.unsplash.com/photo-1631452180519-c014fe946bc7?w=120&q=60)"></div>
+      <div class="fly photo" style="right:-4px;top:46px;animation-delay:.6s;background-image:url(https://images.unsplash.com/photo-1513104890138-7c749659a591?w=120&q=60)"></div>
+      <div class="fly photo" style="left:24px;bottom:-6px;animation-delay:1.2s;background-image:url(https://images.unsplash.com/photo-1601050690597-df0568f70950?w=120&q=60)"></div>
+      <div class="core"><svg class="ic"><use href="#i-check"/></svg></div>
+    </div>
+    <div style="text-align:center;margin-top:34px">
+      <div class="num" style="font-size:44px;font-weight:900;letter-spacing:-1.8px">+12</div>
+      <div style="font-size:16px;font-weight:700;margin-top:2px">orders jud gaye</div>
+      <div class="num muted" style="font-size:12px;margin-top:6px">₹3,912 · 31 dishes · ₹402 fees</div>
+    </div>
+    <div class="glass" style="margin-top:22px;padding:12px 14px;display:flex;gap:10px;align-items:center;border-radius:14px"><svg class="ic g"><use href="#i-lock"/></svg><span class="muted" style="font-size:11.5px">PDFs encrypted. 30 din baad apne aap delete.</span></div>
+    <div class="btn" style="margin-top:14px">Mera hisaab dekhein</div>
+  </div>
+</div></div>
+
+</div>
+
+<script>
+  // Month heatmap: 35 cells, colour by how much was spent that day (fake data).
+  const spend=[0,0,486,0,0,312,0,0,640,0,0,0,298,0,0,520,0,0,0,780,0,410,0,0,0,560,0,0,350,0,0,690,0,0,0];
+  const heat=document.getElementById('heat');
+  spend.forEach((v,i)=>{const c=document.createElement('i');c.style.animationDelay=(i*25)+'ms';
+    if(v){const a=Math.min(1,v/800);c.style.background=v>600?`rgba(255,77,94,${.35+a*.6})`:`rgba(46,229,157,${.25+a*.7})`;}
+    heat.appendChild(c)});
+</script>
+
+<div class="section" style="max-width:900px;margin:24px auto 0">
+  <h3>How this becomes real in the app</h3>
+  <ul>
+    <li><b>Dish photos:</b> a curated library of about 60 dish-category photos (biryani, paneer, pizza, coffee, sweets...) bundled with the app, from a free commercial-use licence (Unsplash licence). Each order item is matched to a category by simple name rules in M3, and by the dish normaliser in SP3. Never a restaurant's own photo or logo.</li>
+    <li><b>3D:</b> React Native Skia draws the plate, glass, glow and charts on the GPU; the plate turns with the phone's gyroscope. Reanimated runs every animation at 60 fps.</li>
+    <li><b>Charts:</b> the spend line draws itself with the budget line in red; the heatmap shows which days you ordered (red = heavy day); the bill bar shows food vs fees vs tax vs discount.</li>
+    <li><b>Reward moments:</b> the upload-done screen, with haptics, is the "aha" every time.</li>
+    <li><b>Still fast:</b> photos are small WebP files, cached; "Reduce motion" and low-RAM phones get still versions.</li>
+  </ul>
+</div>
