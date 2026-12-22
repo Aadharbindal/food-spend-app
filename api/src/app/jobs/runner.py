@@ -20,7 +20,7 @@ counts are changes and which are failures. ``run_job`` then:
   it changed is audited; if that write fails too, its error is logged and the work's error
   still decides the outcome);
 - prints exactly one JSON summary line on stdout, ``{"command", "outcome", "counts",
-  "seconds"}``.
+  "seconds"}``, plus ``"ids"`` for a report that lists ids (``JobContext.listed_ids``).
 
 Each run has a ``run_id`` (a UUID). It is the ``request_id`` of the run's log lines and of the
 security events it writes, so they can be found together.
@@ -120,6 +120,9 @@ class JobContext:
     auth_admin: AuthAdminClient | None = None
     ledger: DeletionLedger | None = None
     run_id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    # Ids a report-only job lists in its summary line (`inactivity-report --ids`); None for
+    # every other job, whose summary has no "ids".
+    listed_ids: list[uuid.UUID] | None = None
 
     def require_store(self) -> InvoiceStore:
         """The invoice store; a ``RuntimeError`` if the job did not declare ``uses_store``."""
@@ -169,6 +172,7 @@ class JobSummary:
     outcome: Outcome
     counts: dict[str, int]
     seconds: float
+    ids: list[str] | None = None
 
     @property
     def exit_code(self) -> int:
@@ -177,12 +181,15 @@ class JobSummary:
         return _EXIT_CODES[self.outcome]
 
     def line(self) -> str:
+        """The summary object; "ids" only when the job listed ids (F18)."""
+        listed = {} if self.ids is None else {"ids": self.ids}
         return json.dumps(
             {
                 "command": self.command,
                 "outcome": self.outcome.value,
                 "counts": self.counts,
                 "seconds": self.seconds,
+                **listed,
             }
         )
 
@@ -242,8 +249,9 @@ def run_job(context: JobContext, job: Job) -> JobSummary:
         outcome = _run_locked(context, job, counts)
     finally:
         request_id_var.reset(token)
+    ids = None if context.listed_ids is None else [str(listed) for listed in context.listed_ids]
     summary = JobSummary(
-        job.command, outcome, dict(sorted(counts.items())), _seconds_since(started)
+        job.command, outcome, dict(sorted(counts.items())), _seconds_since(started), ids
     )
     _print(summary)
     return summary

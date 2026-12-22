@@ -61,7 +61,7 @@ from app.db.order_children import (
     write_children,
 )
 from app.db.pool import Conn
-from app.db.profiles import Tombstoned, lock_live_profile
+from app.db.profiles import Tombstoned, lock_live_profile, touch_profile
 from app.parsers.document import SNAPSHOT_SCHEMA_VERSION, ExtractedDocument
 from app.parsers.models import ParsedInvoice, ReviewReason
 from app.parsers.pipeline import ParseOutcome
@@ -281,7 +281,6 @@ where id = %(invoice_id)s and user_id = %(user_id)s
 returning id
 """
 )
-_TOUCH_PROFILE: LiteralString = "update public.profiles set last_active_at = %s where id = %s"
 
 
 def _record_invoice(
@@ -308,7 +307,7 @@ def _record_invoice(
     }
     if not conn.execute(_RECORD_INVOICE, params).fetchall():
         raise ClaimLost
-    conn.execute(_TOUCH_PROFILE, (now, user_id))
+    touch_profile(conn, user_id, now)
 
 
 # --- 4. children ---------------------------------------------------------------------------

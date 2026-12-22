@@ -21,11 +21,15 @@ from datetime import datetime, timedelta
 
 import httpx
 from pydantic import SecretStr
-from tests.db_harness import Stack, TestUser, admin_rows
+from tests.db_harness import Stack, TestUser, admin_rows, connect_as_api, random_gstin
 from tests.order_support import (
     COMBINED,
     drop_snapshot,
+    ingested_order,
+    invoice_row,
     make_old,
+    new_order_id,
+    outcome_of,
     reseal_snapshot,
     seed_order,
     snapshot_of_seed_order,
@@ -33,6 +37,7 @@ from tests.order_support import (
 from tests.upload_support import backdate_blob, put_blob, stored_blobs
 
 from app.config import Settings
+from app.parsers.models import Merchant
 from app.storage import LEDGER_BUCKET, DeletionLedger, open_invoice_store, storage_path
 
 # `seed(stack, settings, user, now)` -> the command's extra arguments. `settings` are the jobs'
@@ -301,6 +306,84 @@ def order_parse_rows(stack: Stack, user: TestUser) -> object:
     return invoices, orders
 
 
+def seed_open_feedback(
+    stack: Stack, settings: Settings, user: TestUser, now: datetime
+) -> list[str]:
+    """An open feedback report on one of the user's invoices: `resolve-feedback <id>` resolves
+    it."""
+    invoice_id = invoice_row(stack, user)
+    [(feedback_id,)] = admin_rows(
+        stack,
+        "insert into public.parse_feedback (user_id, invoice_id) values (%s, %s) returning id",
+        (user.id, invoice_id),
+    )
+    return [str(feedback_id)]
+
+
+def feedback_rows(stack: Stack, user: TestUser) -> object:
+    """The user's feedback reports: id, status and resolution time."""
+    return admin_rows(
+        stack,
+        "select id, status::text, resolved_at from public.parse_feedback where user_id = %s"
+        " order by id",
+        (user.id,),
+    )
+
+
+def seed_published_merchant(
+    stack: Stack, settings: Settings, user: TestUser, now: datetime
+) -> list[str]:
+    """An order of the user at a merchant of its own whose name is published:
+    `clear-merchant-name <id>` clears it. The order names the merchant, so the `uploader`
+    fixture deletes it afterwards even once its name reports are gone."""
+    printed = Merchant(
+        name_raw="Test Kitchen", gstin=random_gstin(), fssai=None, city=None, state=None
+    )
+    with connect_as_api(stack) as conn:
+        order_id, _ = ingested_order(
+            stack, conn, user, outcome_of(COMBINED, printed, new_order_id())
+        )
+    [(merchant_id,)] = admin_rows(
+        stack,
+        "update public.merchants set name_raw = 'Test Kitchen'"
+        " where id = (select merchant_id from public.orders where id = %s) returning id",
+        (order_id,),
+    )
+    return [str(merchant_id)]
+
+
+def merchant_rows(stack: Stack, user: TestUser) -> object:
+    """The published names and name-report counts of the merchants the user's orders name."""
+    return admin_rows(
+        stack,
+        "select m.id, m.name_raw,"
+        " (select count(*) from public.merchant_name_reports r where r.merchant_id = m.id)"
+        " from public.merchants m"
+        " where m.id in (select merchant_id from public.orders where user_id = %s) order by m.id",
+        (user.id,),
+    )
+
+
+def seed_idle_account(stack: Stack, settings: Settings, user: TestUser, now: datetime) -> list[str]:
+    """The user was last active 3 years and a day ago: `inactivity-report --ids` lists them."""
+    admin_rows(
+        stack,
+        "update public.profiles set last_active_at = %s::timestamptz - interval '3 years 1 day'"
+        " where id = %s returning id",
+        (now, user.id),
+    )
+    return ["--ids"]
+
+
+def profile_rows(stack: Stack, user: TestUser) -> object:
+    """The user's profile: last activity and tombstone time."""
+    return admin_rows(
+        stack,
+        "select last_active_at, tombstoned_at from public.profiles where id = %s",
+        (user.id,),
+    )
+
+
 CLI_COMMANDS: list[CommandCase] = [
     CommandCase("reset-stuck", seed_stuck_upload, upload_rows),
     CommandCase("purge-failed", no_arguments(old_failed_upload), upload_rows),
@@ -317,4 +400,7 @@ CLI_COMMANDS: list[CommandCase] = [
         "purge-deletion-ledger", recorded_deletion(timedelta(days=365)), account_and_ledger_rows
     ),
     CommandCase("reparse", seed_old_order, order_parse_rows),
+    CommandCase("resolve-feedback", seed_open_feedback, feedback_rows),
+    CommandCase("clear-merchant-name", seed_published_merchant, merchant_rows),
+    CommandCase("inactivity-report", seed_idle_account, profile_rows),
 ]

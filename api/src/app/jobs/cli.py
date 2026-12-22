@@ -29,6 +29,14 @@ from pydantic import ValidationError
 from app.config import Settings
 from app.config.logging import configure_logging
 from app.jobs.deletions import FINISH_DELETIONS, PURGE_DELETION_LEDGER, REPLAY_DELETIONS
+from app.jobs.owner import (
+    CLEAR_MERCHANT_NAME,
+    INACTIVITY_REPORT,
+    RESOLVE_FEEDBACK,
+    clear_merchant_name_job,
+    inactivity_report_job,
+    resolve_feedback_job,
+)
 from app.jobs.purge_pdfs import PURGE_PDFS
 from app.jobs.purges import PURGE_CONSENT_AUDIT, PURGE_FAILED, PURGE_SECURITY_EVENTS
 from app.jobs.reparse import reparse_job
@@ -210,6 +218,58 @@ def _reparse(
     order: OrderOption = None,
 ) -> None:
     _run(reparse_job(order), CliOptions(env_file, dry_run, batch_size))
+
+
+# The owner tools (app.jobs.owner): run by hand. Each takes the common options, as `_register`
+# declares them; keep them in step. None selects in batches, so --batch-size does not apply.
+FeedbackIdArgument = Annotated[uuid.UUID, typer.Argument(help="The feedback report's id.")]
+MerchantIdArgument = Annotated[uuid.UUID, typer.Argument(help="The merchant's id.")]
+IdsOption = Annotated[
+    bool, typer.Option("--ids", help='Also list the user ids, in the summary line\'s "ids".')
+]
+
+
+@app.command(
+    RESOLVE_FEEDBACK,
+    help="Owner tool: resolve a feedback report, releasing its PDF pin. Audited as "
+    "feedback_resolved. Exits 1 if no report has this id.",
+)
+def _resolve_feedback(
+    feedback_id: FeedbackIdArgument,
+    env_file: EnvFileOption = DEFAULT_ENV_FILE,
+    dry_run: DryRunOption = False,
+    batch_size: BatchSizeOption = DEFAULT_BATCH_SIZE,
+) -> None:
+    _run(resolve_feedback_job(feedback_id), CliOptions(env_file, dry_run, batch_size))
+
+
+@app.command(
+    CLEAR_MERCHANT_NAME,
+    help="Owner tool: clear a merchant's published name and its name reports, so two users "
+    "must report a name again. Audited as merchant_name_cleared. Exits 1 if the merchant is "
+    "unknown or has no published name.",
+)
+def _clear_merchant_name(
+    merchant_id: MerchantIdArgument,
+    env_file: EnvFileOption = DEFAULT_ENV_FILE,
+    dry_run: DryRunOption = False,
+    batch_size: BatchSizeOption = DEFAULT_BATCH_SIZE,
+) -> None:
+    _run(clear_merchant_name_job(merchant_id), CliOptions(env_file, dry_run, batch_size))
+
+
+@app.command(
+    INACTIVITY_REPORT,
+    help="Owner tool: count the live accounts inactive for 3 years (and list their ids with "
+    "--ids). Changes nothing.",
+)
+def _inactivity_report(
+    ids: IdsOption = False,
+    env_file: EnvFileOption = DEFAULT_ENV_FILE,
+    dry_run: DryRunOption = False,
+    batch_size: BatchSizeOption = DEFAULT_BATCH_SIZE,
+) -> None:
+    _run(inactivity_report_job(list_ids=ids), CliOptions(env_file, dry_run, batch_size))
 
 
 def main() -> None:

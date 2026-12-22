@@ -1,4 +1,10 @@
-"""The profile lock: the one place a user's ``profiles`` row is locked (M2 design 7.3).
+"""The ``profiles`` row: its lock, the user's last activity, and the owner's inactivity report.
+
+Activity (``touch_profile``): ``last_active_at`` is set by everything the user does that writes
+their data (consent, ingest, a correction, a feedback), in that write's own transaction, after
+the lock below. ``inactive_profile_ids`` reads it for ``fsa-jobs inactivity-report`` (spec 6.12).
+
+The profile lock: the one place a user's ``profiles`` row is locked (M2 design 7.3).
 
 The upload's claim and the ingest both take it first in their transactions, so:
 
@@ -16,11 +22,19 @@ checks (``FOR KEY SHARE``) through, so inserting the user's rows never waits on 
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import Literal, LiteralString
 
 from app.db.pool import Conn, require_read_committed_transaction
 
-__all__ = ["ProfileState", "Tombstoned", "lock_live_profile", "lock_profile"]
+__all__ = [
+    "ProfileState",
+    "Tombstoned",
+    "inactive_profile_ids",
+    "lock_live_profile",
+    "lock_profile",
+    "touch_profile",
+]
 
 
 # "missing": the user has no profile (never consented, or the deletion already removed it).
@@ -57,3 +71,25 @@ def lock_live_profile(conn: Conn, user_id: uuid.UUID) -> None:
     caller rolls back)."""
     if lock_profile(conn, user_id) != "live":
         raise Tombstoned
+
+
+_TOUCH_PROFILE: LiteralString = "update public.profiles set last_active_at = %s where id = %s"
+# Calendar years, as the purges measure theirs: idle for 3 years (spec 6.12, foundation 7.7).
+# An account being deleted is not reported: its deletion is already under way.
+_INACTIVE_IDS: LiteralString = """
+select id from public.profiles
+where last_active_at < %s::timestamptz - interval '3 years' and tombstoned_at is null
+order by id
+"""
+
+
+def touch_profile(conn: Conn, user_id: uuid.UUID, now: datetime) -> None:
+    """Marks the user active at ``now``, inside the caller's transaction (which already holds
+    the profile lock, so two writes by one user cannot deadlock on this update)."""
+    conn.execute(_TOUCH_PROFILE, (now, user_id))
+
+
+def inactive_profile_ids(conn: Conn, now: datetime) -> list[uuid.UUID]:
+    """The ids, in order, of the live accounts last active more than 3 years before ``now``.
+    Read only."""
+    return [user_id for (user_id,) in conn.execute(_INACTIVE_IDS, (now,)).fetchall()]

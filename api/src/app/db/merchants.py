@@ -6,7 +6,9 @@
 - ``merchants.name_raw`` stays null until at least ``MIN_REPORTING_USERS`` distinct users
   reported the same normalised name in ``merchant_name_reports`` (one report per user and
   merchant; a later one replaces the earlier). The printed name of the report that reaches the
-  threshold is published, with its whitespace collapsed, once, and never overwritten.
+  threshold is published, with its whitespace collapsed, once, and never overwritten by a
+  report. Only the owner can take it back (``clear_published_name``), which also clears the
+  reports, so the name rule starts again.
 - Only a publishable name is reported: at most ``MAX_MERCHANT_NAME_CHARS`` characters (before
   and after normalising), and none that is invisible, reorders text or has no meaning (Unicode
   categories in ``_UNSAFE_CATEGORIES``). A shared name is read by every user, so a crafted PDF
@@ -30,6 +32,7 @@ from app.parsers.models import Merchant, ParsedInvoice, Platform
 __all__ = [
     "MAX_MERCHANT_NAME_CHARS",
     "MIN_REPORTING_USERS",
+    "clear_published_name",
     "find_invoice_merchant",
     "normalise_merchant_name",
     "upsert_invoice_merchant",
@@ -216,3 +219,27 @@ def _report_name(
                 "min_users": MIN_REPORTING_USERS,
             },
         )
+
+
+# The same lock `_report_name` takes before publishing, so a clear and a publish never
+# interleave: whichever comes second sees what the first committed.
+_LOCK_NAME: LiteralString = "select name_raw from public.merchants where id = %s for no key update"
+_CLEAR_NAME: LiteralString = "update public.merchants set name_raw = null where id = %s"
+_CLEAR_REPORTS: LiteralString = "delete from public.merchant_name_reports where merchant_id = %s"
+
+
+def clear_published_name(conn: Conn, merchant_id: uuid.UUID) -> str | None:
+    """Clears the merchant's published name and every name report on it, so two users must
+    report a name again before one is published (the owner's ``fsa-jobs clear-merchant-name``,
+    for a name colluding accounts published; spec 6.11). Returns the old name; ``None``, with
+    nothing changed, when there is no such merchant or it has no published name.
+
+    Runs inside the caller's READ COMMITTED transaction (so its audit event commits with it),
+    after locking the merchant row as a publish does."""
+    require_read_committed_transaction(conn, "clear_published_name")
+    row = conn.execute(_LOCK_NAME, (merchant_id,)).fetchone()
+    old_name: str | None = None if row is None else row[0]
+    if old_name is not None:
+        conn.execute(_CLEAR_NAME, (merchant_id,))
+        conn.execute(_CLEAR_REPORTS, (merchant_id,))
+    return old_name
