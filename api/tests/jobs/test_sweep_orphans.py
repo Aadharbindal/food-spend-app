@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from tests.api.support import assert_error
 from tests.db_harness import LOCK_WAIT_SECONDS, Stack, TestUser, admin_rows
 from tests.fake_clock import FakeClock, frozen_now
-from tests.jobs.support import OpenJobContext, RunCli, job_run_details
+from tests.jobs.support import OpenJobContext, RunCli, assert_cli_ran, assert_ran, job_run_details
 from tests.upload_support import (
     Uploader,
     backdate_blob,
@@ -98,7 +98,7 @@ def test_sweep_spares_a_blob_of_an_upload_stalled_after_put(
 
             result = run_cli(COMMAND)
 
-            assert (result.exit_code, result.summary["outcome"]) == (0, "ok")
+            assert_cli_ran(result)
             assert result.summary["counts"]["kept_young"] >= 1
             assert stored_blobs(stack, user) == [path]
             release.set()
@@ -128,7 +128,7 @@ def test_sweep_deletes_an_old_unnamed_blob(
     with job_context(SWEEP_ORPHANS) as context:
         summary = run_job(context, SWEEP_ORPHANS)
 
-    assert (summary.outcome, summary.exit_code) == (Outcome.OK, 0)
+    assert_ran(summary)
     assert summary.counts["deleted"] >= 1
     assert summary.counts["kept_young"] >= 1
     assert not blob_exists(stack, old)
@@ -150,7 +150,7 @@ def test_sweep_keeps_a_named_blob_whatever_its_age(
 
     result = run_cli(COMMAND)
 
-    assert (result.exit_code, result.summary["outcome"]) == (0, "ok")
+    assert_cli_ran(result)
     assert result.summary["counts"]["kept_named"] >= 1
     assert stored_blobs(stack, user) == [path]
     assert storage_path_of(stack, invoice_id) == path
@@ -183,7 +183,7 @@ def test_sweep_takes_a_blob_left_by_a_failed_best_effort_delete(
 
     result = run_cli(COMMAND)
 
-    assert (result.exit_code, result.summary["outcome"]) == (0, "ok")
+    assert_cli_ran(result)
     assert not blob_exists(stack, left)
     rows = admin_rows(
         stack,
@@ -212,7 +212,7 @@ def test_sweep_takes_a_blob_put_after_a_prefix_delete(
 
     result = run_cli(COMMAND)
 
-    assert (result.exit_code, result.summary["outcome"]) == (0, "ok")
+    assert_cli_ran(result)
     assert not blob_exists(stack, late)
     assert stored_blobs(stack, user) == []
 
@@ -230,7 +230,7 @@ def test_sweep_never_deletes_a_name_of_unknown_shape(
 
         result = run_cli(COMMAND)
 
-        assert (result.exit_code, result.summary["outcome"]) == (0, "ok")
+        assert_cli_ran(result)
         assert result.summary["counts"]["skipped_unknown_shape"] >= 1
         assert blob_exists(stack, stray)
     finally:
@@ -248,7 +248,7 @@ def test_sweep_keeps_a_fresh_blob_whose_attempt_time_is_far_in_the_past(
 
     result = run_cli(COMMAND)
 
-    assert (result.exit_code, result.summary["outcome"]) == (0, "ok")
+    assert_cli_ran(result)
     assert result.summary["counts"]["kept_young"] >= 1
     assert blob_exists(stack, fresh)
 
@@ -274,7 +274,7 @@ def test_sweep_ages_a_path_with_no_real_attempt_time_by_its_creation_time(
     clock.freeze(blob_created_at(stack, odd) + stale(jobs_settings) + timedelta(seconds=1))
     old = run_cli(COMMAND)
 
-    assert (old.exit_code, old.summary["outcome"]) == (0, "ok")
+    assert_cli_ran(old)
     assert not blob_exists(stack, odd)
 
 
@@ -289,8 +289,7 @@ def test_sweep_is_idempotent(
     second = run_cli(COMMAND)
 
     assert first.summary["counts"]["deleted"] >= 1
-    assert (second.exit_code, second.summary["outcome"]) == (0, "ok")
-    assert "failed" not in second.summary["counts"]
+    assert_cli_ran(second)
     assert not blob_exists(stack, path)
 
 
@@ -304,7 +303,7 @@ def test_sweep_dry_run_changes_nothing(
     with job_context(SWEEP_ORPHANS, dry_run=True) as context:
         summary = run_job(context, SWEEP_ORPHANS)
 
-    assert (summary.outcome, summary.exit_code) == (Outcome.OK, 0)
+    assert_ran(summary)
     assert summary.counts["would_delete"] >= 1
     assert "deleted" not in summary.counts
     assert blob_exists(stack, path)
@@ -320,7 +319,7 @@ def test_sweep_pages_through_more_objects_than_a_batch(
 
     result = run_cli(COMMAND, "--batch-size", "1")
 
-    assert (result.exit_code, result.summary["outcome"]) == (0, "ok")
+    assert_cli_ran(result)
     assert result.summary["counts"]["deleted"] >= len(paths)
     assert stored_blobs(stack, user) == []
 

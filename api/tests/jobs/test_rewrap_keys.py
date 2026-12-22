@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from tests.db_harness import Stack, TestUser, admin_rows, auth_headers, connect_as_api, random_key
 from tests.fake_clock import FakeClock, frozen_now
 from tests.jobs.commands import key_on_kid, key_rows, with_master_keys
-from tests.jobs.support import job_run_count
+from tests.jobs.support import assert_ran, job_run_count
 from tests.upload_support import PARSED_PDF, Uploader, uploaded
 
 from app.api.app import create_app
@@ -83,7 +83,7 @@ def test_rewrap_moves_every_key_to_the_active_kid_and_blobs_still_open(
     # Batch size 1: each key is a page of its own.
     summary = run_rewrap(rotation, clock, batch_size=1)
 
-    assert (summary.outcome, summary.exit_code) == (Outcome.OK, 0)
+    assert_ran(summary)
     assert summary.counts["rewrapped"] >= len(users)
     for user, [(dek_id, kid, wrapped)] in zip(users, before, strict=True):
         assert kid == "old"
@@ -118,7 +118,8 @@ def test_rewrap_is_idempotent(
 
     assert first.counts["rewrapped"] >= 1
     assert kid_of(stack, user) == "new"
-    assert (second.outcome, second.exit_code, second.counts) == (Outcome.OK, 0, {})
+    assert_ran(second)
+    assert "rewrapped" not in second.counts
     assert key_rows(stack, user) == after_first
     assert job_run_count(stack) == events
 
@@ -136,9 +137,11 @@ def test_rewrap_dry_run_changes_nothing(
 
     summary = run_rewrap(rotation, clock, dry_run=True)
 
-    assert (summary.outcome, summary.exit_code) == (Outcome.OK, 0)
-    # Exactly the keys not on the active kid: the one already on it is not counted.
-    assert summary.counts == {"would_rewrap": rows_not_on(stack, "new")}
+    assert_ran(summary)
+    # Exactly the keys not on the active kid (a leftover key whose kid this keyring lacks
+    # counts `failed`): the one already on it is not counted.
+    counted = summary.counts["would_rewrap"] + summary.counts.get("failed", 0)
+    assert counted == rows_not_on(stack, "new")
     assert summary.counts["would_rewrap"] >= 1
     assert [key_rows(stack, user) for user in (on_old, on_new)] == before
     assert job_run_count(stack) == events

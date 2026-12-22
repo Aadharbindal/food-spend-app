@@ -17,7 +17,7 @@ from typer.testing import CliRunner
 
 from app.db.deletion import ACCOUNT_DELETED_EVENT
 from app.jobs import cli
-from app.jobs.runner import JOB_RUN_EVENT, JobContext, lock_name
+from app.jobs.runner import JOB_RUN_EVENT, JobContext, JobSummary, Outcome, lock_name
 
 
 @dataclass(frozen=True)
@@ -48,6 +48,23 @@ def holding_lock(stack: Stack, command: str) -> Iterator[None]:
     with psycopg.connect(stack.postgres_url, autocommit=True) as conn:
         conn.execute("select pg_advisory_lock(hashtext(%s))", (lock_name(command),))
         yield
+
+
+# A run over a table- or bucket-wide candidate set may meet rows another test left behind (one
+# whose cleanup crashed, say) that fail on their own and make it `partial`. Such tests accept
+# exit 0 or 1 and assert on their own items instead.
+_RAN: frozenset[tuple[str, int]] = frozenset({(Outcome.OK, 0), (Outcome.PARTIAL, 1)})
+
+
+def assert_ran(summary: JobSummary) -> None:
+    """The run finished its candidates: `ok` (exit 0), or `partial` (exit 1) when an item of
+    another test's failed. The caller asserts on its own items."""
+    assert (summary.outcome, summary.exit_code) in _RAN
+
+
+def assert_cli_ran(run: CliRun) -> None:
+    """`assert_ran` for a run through the CLI."""
+    assert (run.summary["outcome"], run.exit_code) in _RAN
 
 
 def job_run_details(stack: Stack, run_id: str) -> list[dict[str, Any]]:

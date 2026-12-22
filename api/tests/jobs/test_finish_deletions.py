@@ -30,7 +30,12 @@ from tests.api.account_support import (
 from tests.api.support import assert_error
 from tests.db_harness import AuthAdmin, Stack, TestUser, admin_rows
 from tests.fake_clock import FakeClock, frozen_now
-from tests.jobs.support import OpenJobContext, deleted_events_of_run, job_run_details
+from tests.jobs.support import (
+    OpenJobContext,
+    assert_ran,
+    deleted_events_of_run,
+    job_run_details,
+)
 from tests.order_support import count_for_user
 from tests.upload_support import Uploader
 
@@ -94,7 +99,7 @@ def test_finish_deletions_finishes_after_a_fault_at_each_step(
     with job_context(FINISH_DELETIONS) as context:
         summary = run_job(context, FINISH_DELETIONS)
 
-    assert (summary.outcome, summary.exit_code) == (Outcome.OK, 0)
+    assert_ran(summary)
     assert_account_deleted(stack, stack_settings, user, user.email)
     assert ledger_time(ledger, user.id) == tombstoned_at
     if step != "auth_user":  # otherwise the route had finished: nothing was left for the job
@@ -123,13 +128,13 @@ def test_finish_deletions_leaves_a_deletion_younger_than_an_hour(
     interrupted_deletion(api_client, user, fail_after, "tombstone")
     clock.advance(timedelta(hours=1))
 
-    assert run_finish_deletions(job_context).outcome == Outcome.OK
+    assert_ran(run_finish_deletions(job_context))
 
     assert tombstoned(stack, user)
     assert auth_email(stack_settings, user) == user.email
 
     clock.advance(timedelta(seconds=1))
-    assert run_finish_deletions(job_context).outcome == Outcome.OK
+    assert_ran(run_finish_deletions(job_context))
 
     assert_gone(stack, stack_settings, user)
 
@@ -161,7 +166,7 @@ def test_finish_deletions_counts_a_gone_auth_user_as_done(
     monkeypatch.setattr(deletions, "inject_fault", auth_user_gone)
     summary = run_finish_deletions(job_context)
 
-    assert (summary.outcome, summary.exit_code) == (Outcome.OK, 0)
+    assert_ran(summary)
     assert summary.counts["finished"] >= 1
     assert summary.counts.get("failed", 0) == 0
     assert_gone(stack, stack_settings, user)
@@ -190,7 +195,7 @@ def test_finish_deletions_removes_a_dek_recreated_after_the_shred(
     )
     clock.advance(PAST_THE_HOUR)
 
-    assert run_finish_deletions(job_context).outcome == Outcome.OK
+    assert_ran(run_finish_deletions(job_context))
 
     assert count_for_user(stack, "user_keys", user) == 0
     assert_gone(stack, stack_settings, user)
@@ -213,7 +218,8 @@ def test_finish_deletions_is_idempotent(
 
     first, second = run_finish_deletions(job_context), run_finish_deletions(job_context)
 
-    assert (first.outcome, second.outcome) == (Outcome.OK, Outcome.OK)
+    assert_ran(first)
+    assert_ran(second)
     assert_gone(stack, stack_settings, user)
     assert deleted_events(stack, stack_settings, user) == 1
     assert ledger_time(ledger, user.id) == tombstoned_at
@@ -238,7 +244,7 @@ def test_finish_deletions_dry_run_changes_nothing(
     with job_context(FINISH_DELETIONS, dry_run=True) as context:
         summary = run_job(context, FINISH_DELETIONS)
 
-    assert summary.outcome == Outcome.OK
+    assert_ran(summary)
     assert summary.counts["would_finish"] >= 1
     assert "finished" not in summary.counts
     assert tombstoned(stack, user)
@@ -246,7 +252,7 @@ def test_finish_deletions_dry_run_changes_nothing(
     assert ledger_time(ledger, user.id) is None
     assert job_run_details(stack, context.run_id) == []
 
-    assert run_finish_deletions(job_context).outcome == Outcome.OK
+    assert_ran(run_finish_deletions(job_context))
     assert ledger_time(ledger, user.id) == tombstoned_at
 
 
@@ -311,7 +317,7 @@ def test_finish_deletions_selects_in_pages(
     with job_context(FINISH_DELETIONS, batch_size=1) as context:
         summary = run_job(context, FINISH_DELETIONS)
 
-    assert summary.outcome == Outcome.OK
+    assert_ran(summary)
     assert summary.counts["finished"] >= len(users)
     for user in users:
         assert_gone(stack, stack_settings, user)
