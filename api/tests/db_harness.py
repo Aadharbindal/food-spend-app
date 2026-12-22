@@ -149,8 +149,8 @@ def give_consent(
 ) -> None:
     """Gives `user` a profile that accepted the stack settings' notice ("test") and records the
     hash of their email in the account's history, as `POST /v1/consent` would, without the API
-    round trip or its rate limit. `with_history=False` leaves the history empty, as for a
-    profile created before the history existed (M2c-2 spec 5.5)."""
+    round trip or its rate limit. `with_history=False` leaves the history empty: a profile the
+    gate refuses until it consents through the API (M2c-2 spec 5.5)."""
     with psycopg.connect(stack.postgres_url) as admin:
         admin.execute(
             "insert into public.profiles (id, consent_version, consented_at)"

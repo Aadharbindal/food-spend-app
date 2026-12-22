@@ -9,11 +9,9 @@ admin API and sign in again, so the fresh token carries the new address.
 from __future__ import annotations
 
 import uuid
-from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import httpx
-import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from tests.api.account_support import audit_marks_of, delete_me
@@ -26,12 +24,9 @@ from tests.db_harness import (
     admin_rows,
     auth_headers,
     give_consent,
-    new_test_email,
-    wait_until_blocked_on_a_lock,
 )
 
 from app.config import Settings
-from app.db.subject_hashes import record_subject_hash
 from app.identity import subject_hash
 
 pytestmark = pytest.mark.db
@@ -152,24 +147,25 @@ def test_delete_marks_consent_rows_under_the_old_address(
     assert _history(stack, user.id) == []  # the cascade took the history with the profile
 
 
-def test_an_account_with_no_history_is_accepted_once_and_recorded(
+def test_an_account_with_no_history_must_consent_and_consenting_records_its_hash(
     stack: Stack,
     stack_settings: Settings,
     api_client: TestClient,
     make_user: MakeUser,
-    auth_admin: AuthAdmin,
 ) -> None:
-    """A profile from before the history existed: the gate accepts its token's address once and
-    records it, and from then on the normal rule applies (spec 5.5)."""
+    """An account with no hash history (every consent records one, so only a profile that never
+    consented through the API has none) is refused like any address it never consented under.
+    Consenting records the token's hash, and from then on the gate lets it in."""
     user = make_user()
     give_consent(stack, stack_settings, user, with_history=False)
 
-    assert _guarded(api_client, user).status_code == 200
-    assert _history(stack, user.id) == [_hash_of(stack_settings, user.email)]
+    assert_error(_guarded(api_client, user), 403, "consent_required")
+    assert _history(stack, user.id) == []
 
-    assert _guarded(api_client, user).status_code == 200
-    assert_error(_guarded(api_client, _moved(auth_admin, user)), 403, "consent_required")
+    consent(api_client, stack_settings, user)
+
     assert _history(stack, user.id) == [_hash_of(stack_settings, user.email)]
+    assert _guarded(api_client, user).status_code == 200
 
 
 def _audit_ids(stack: Stack, settings: Settings, email: str) -> list[str]:
@@ -240,47 +236,3 @@ def test_a_stale_token_cannot_consent(
     assert admin_rows(stack, "select 1 from public.profiles where id = %s", (user.id,)) == []
     assert _audit_ids(stack, stack_settings, user.email) == []
     assert _history(stack, user.id) == []
-
-
-def test_a_stale_token_is_not_recorded_for_an_empty_history(
-    stack: Stack,
-    stack_settings: Settings,
-    api_client: TestClient,
-    make_user: MakeUser,
-    auth_admin: AuthAdmin,
-) -> None:
-    user = make_user()
-    give_consent(stack, stack_settings, user, with_history=False)
-    auth_admin.change_email(user.id)
-
-    assert_error(_guarded(api_client, user), 401, "unauthorized")
-    assert _history(stack, user.id) == []
-
-
-@pytest.mark.parametrize("recorded", ["another address", "this address"])
-def test_a_history_recorded_while_the_gate_waits_is_checked_again(
-    stack: Stack,
-    stack_settings: Settings,
-    api_client: TestClient,
-    make_user: MakeUser,
-    recorded: str,
-) -> None:
-    """The gate found an empty history and waits on the profile lock while another session
-    records a hash and commits. Once it has the lock it checks the history again instead of
-    recording over it: another address means consent again (403), the token's own address
-    passes (200) without a second window."""
-    user = make_user()
-    give_consent(stack, stack_settings, user, with_history=False)
-    email = new_test_email() if recorded == "another address" else user.email
-    kid, hashed = subject_hash(stack_settings, email)
-    with psycopg.connect(stack.postgres_url) as holder:
-        holder.execute("select 1 from public.profiles where id = %s for no key update", (user.id,))
-        with ThreadPoolExecutor(max_workers=1) as executor:
-            pending = executor.submit(_guarded, api_client, user)
-            wait_until_blocked_on_a_lock(stack, "%for no key update%")
-            record_subject_hash(holder, user.id, hashed, kid)
-            holder.commit()
-            response = pending.result()
-
-    assert response.status_code == (403 if recorded == "another address" else 200)
-    assert _history(stack, user.id) == [(hashed, kid)]

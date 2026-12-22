@@ -111,9 +111,9 @@ def test_a_tombstone_inserted_meanwhile_is_not_set_twice(
 def test_without_an_email_the_history_alone_names_the_rows_and_the_event_has_no_subject(
     stack: Stack, services: DeletionServices, make_user: MakeUser, with_history: bool
 ) -> None:
-    """Auth had no email for the user. With no hash history either, nothing names their consent
-    rows, so step 2 marks none (never under some other address). With a history, its hashes
-    alone name them, and step 2 marks them (M2c-2 spec 5.5). Either way the event carries no
+    """Auth had no email for the user. Step 2 never needs it: the hash history alone names
+    the consent rows and step 2 marks them (M2c-2 spec 5.5). With no history nothing names a
+    row, so none is marked (never under some other address). Either way the event carries no
     subject and the other steps still run."""
     user = make_user()
     give_consent(stack, services.settings, user, with_history=with_history)

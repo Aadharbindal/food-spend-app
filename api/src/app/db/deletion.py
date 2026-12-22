@@ -18,8 +18,9 @@ across the Storage or Auth calls), each followed by the fault hook:
    put fails, the step raises and nothing after it runs.
 2. ``audit``: mark this account's ``consent_audit`` rows ``account_deleted_at`` (only rows not
    marked yet, so a retry updates none). They are named by the account's hash history, each
-   hash within the windows the account held it, or by the email while the history is empty
-   (``app.db.consent_audit``); both go with step 5, so this runs before it.
+   hash within the windows the account held it (``app.db.consent_audit``); the history goes
+   with step 5, so this runs before it. An account with no history wrote no row: none is
+   marked.
 3. ``shred``: delete the ``user_keys`` row. Committed before Storage and Auth are touched, so a
    later failure never leaves ciphertext next to its key. An upload that claimed before the
    tombstone may still create a key after this; step 5's cascade removes it (spec 7.11).
@@ -29,8 +30,8 @@ across the Storage or Auth calls), each followed by the fault hook:
 
 The email is the one Auth holds now (the caller reads it), never a token's: Auth lets a user
 change their email, and an older token's address may by now be another account's. With no email
-(Auth no longer has the user) the event has no subject and step 2 marks only the rows the
-account's hash history names (M2c-2 spec 5.5); with no history either, it marks nothing.
+(Auth no longer has the user) the event has no subject. Step 2 never needs the email: the hash
+history alone names the rows (M2c-2 spec 5.5).
 
 A failure raises out of ``delete_account`` with the earlier steps committed; repeating the call
 finishes the rest. Nothing here logs: errors carry only their operation and status.
@@ -47,11 +48,12 @@ from typing import Final, LiteralString
 from psycopg import errors, sql
 
 from app.config import Settings
-from app.db.consent_audit import OWN_CONSENT_AUDIT, own_consent_audit_params, own_subject_hashes
+from app.db.consent_audit import OWN_CONSENT_AUDIT, own_consent_audit_params
 from app.db.paging import page_after
 from app.db.pool import Conn, Pool, read_committed_transaction
 from app.db.profiles import lock_profile
 from app.db.security_events import record_security_event
+from app.db.subject_hashes import account_hashes
 from app.identity import AuthAdminClient, subject_hash
 from app.storage import DeletionLedger, InvoiceStore
 
@@ -131,7 +133,7 @@ def delete_account(
     services.ledger.record(user_id, tombstoned_at)
     fault("tombstone")
     with services.pool.connection() as conn:
-        hashes = own_subject_hashes(conn, services.settings, user_id, email)
+        hashes = account_hashes(conn, user_id)
         if hashes:
             params = {**own_consent_audit_params(user_id, hashes), "now": now}
             conn.execute(_MARK_CONSENT_AUDIT, params)

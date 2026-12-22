@@ -17,9 +17,9 @@ The email comes from the verified token. A token without an ``email`` claim neve
 ``current_caller`` refuses it (401 ``unauthorized``), so there is always an email to hash. A
 token's email can be stale (Auth changed the address after the token was issued, and the old
 address may by now be another account's), so before an address joins the history
-(``record_consent``, and the gate's one-time acceptance of an empty history) ``require_auth_email``
-checks it against the address Auth holds now: a stale token gets 401 ``unauthorized`` and the
-client refreshes its session. The emails and their hashes are never logged.
+(``record_consent``) ``require_auth_email`` checks it against the address Auth holds now: a
+stale token gets 401 ``unauthorized`` and the client refreshes its session. The emails and
+their hashes are never logged.
 """
 
 from __future__ import annotations
@@ -36,8 +36,8 @@ from app.api.errors import ApiErrorCode, error_for, unauthorized
 from app.api.state import auth_admin_of, settings_of
 from app.config import Settings
 from app.db.pool import Conn, read_committed_transaction
-from app.db.profiles import Tombstoned, lock_live_profile, lock_profile
-from app.db.subject_hashes import account_hashes, has_subject_hash, record_subject_hash
+from app.db.profiles import Tombstoned, lock_profile
+from app.db.subject_hashes import has_subject_hash, record_subject_hash
 from app.identity import Caller, normalise_email, subject_hash, subject_hashes
 
 __all__ = [
@@ -140,9 +140,9 @@ def require_consent(
 ) -> None:
     """Dependency: 403 ``consent_required`` unless the caller's profile holds the notice
     version the settings name (no profile yet means no consent) and the token's address is in
-    the account's hash history under some key of the ring. An empty history is accepted once
-    (``_record_first_address``) after ``require_auth_email``; that rare call to Auth is made
-    while the request's connection is held, since a dependency cannot hand it back.
+    the account's hash history under some key of the ring. Every consent records its address,
+    so an account with an empty history is refused like any other address it never consented
+    under; consenting records the hash.
 
     It reads on the request's own connection (``get_conn``, shared with the route and with
     ``enforce_rate_limit``), so a guarded route holds one pooled connection whatever order its
@@ -153,34 +153,5 @@ def require_consent(
     ).fetchone()
     if row is None or row[0] != settings.consent_notice_version:
         raise error_for(ApiErrorCode.CONSENT_REQUIRED)
-    hashes = subject_hashes(settings, caller.email)
-    if has_subject_hash(conn, caller.user_id, hashes):
-        return
-    if account_hashes(conn, caller.user_id):  # a history without this address: consent again
-        raise error_for(ApiErrorCode.CONSENT_REQUIRED)
-    # An empty history: accepted once, under the address Auth holds now.
-    require_auth_email(request, caller)
-    if not _record_first_address(conn, caller, settings, hashes):
-        raise error_for(ApiErrorCode.CONSENT_REQUIRED)
-
-
-def _record_first_address(
-    conn: Conn, caller: Caller, settings: Settings, hashes: frozenset[str]
-) -> bool:
-    """The gate's one-time acceptance of an empty history. An empty history can only be a
-    profile from before the history existed (there is no backfill: a migration cannot compute
-    the HMAC). In one transaction on ``conn`` (idle, as the request's connection is between
-    statements), under the profile lock, the token's address (checked against Auth already) is
-    recorded, and from then on the normal rule applies (spec 5.5). A tombstoned profile raises
-    ``Tombstoned`` (401).
-
-    Answers whether the address is the account's. A history that is no longer empty once the
-    lock is taken (a consent or another request recorded a hash meanwhile) is checked again
-    instead of recorded over: ``hashes`` are the token address's under every key of the ring."""
-    with read_committed_transaction(conn):
-        lock_live_profile(conn, caller.user_id)
-        if account_hashes(conn, caller.user_id):
-            return has_subject_hash(conn, caller.user_id, hashes)
-        hmac_key_id, hashed_subject = subject_hash(settings, caller.email)
-        record_subject_hash(conn, caller.user_id, hashed_subject, hmac_key_id)
-    return True
+    if not has_subject_hash(conn, caller.user_id, subject_hashes(settings, caller.email)):
+        raise error_for(ApiErrorCode.CONSENT_REQUIRED)  # an address it never consented under

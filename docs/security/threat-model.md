@@ -381,8 +381,8 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
   - `consent_audit` is bounded to this account's life (`app.db.consent_audit.OWN_CONSENT_AUDIT`):
     `account_deleted_at is null`, `created_at >=` the profile's `created_at`, and (since M2c-2)
     a hash in the account's history written inside that hash's window (section 2.12); an
-    account with an empty history is matched by the hashes of the email Auth holds now under
-    every key of the HMAC ring. An email used again by a later account never shows the former
+    account with an empty history owns no row (every consent records its hash, so only a
+    profile that never consented has none). An email used again by a later account never shows the former
     account's rows.
   - Since M2c-2 the export needs current consent under the email Auth holds now: after an
     email change it answers 403 `consent_required` until the user consents again (section
@@ -535,8 +535,10 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
   - The consent gate (`require_consent`) also checks that the token email's hash, under any
     configured HMAC key, is in the account's history. If it is not, every consent-gated route
     (the export included) answers 403 `consent_required`, and the app shows the notice again.
-  - `POST /v1/consent` and the empty-history branch of the gate record only the email Auth
-    holds now, read through the Auth admin client. A token whose email is not Auth's current one
+  - An account with an empty history is refused (403 `consent_required`) like any address it
+    never consented under; consenting records its hash. No address is ever recorded outside
+    `POST /v1/consent`.
+  - `POST /v1/consent` records only the email Auth holds now, read through the Auth admin client. A token whose email is not Auth's current one
     (a stale token) gets 401 `unauthorized` and records nothing; the client refreshes its
     session.
   - The export and the deletion match `consent_audit` rows inside the account's windows only
@@ -549,10 +551,9 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
   `test_reconsent_after_an_email_change_restores_access`,
   `test_export_finds_consent_rows_under_the_old_address`,
   `test_delete_marks_consent_rows_under_the_old_address`,
-  `test_an_account_with_no_history_is_accepted_once_and_recorded`,
+  `test_an_account_with_no_history_must_consent_and_consenting_records_its_hash`,
   `test_a_later_holder_of_an_old_address_keeps_its_own_consent_rows`,
-  `test_a_stale_token_cannot_consent`, `test_a_stale_token_is_not_recorded_for_an_empty_history`,
-  `test_a_history_recorded_while_the_gate_waits_is_checked_again`), `db/test_subject_hashes.py`
+  `test_a_stale_token_cannot_consent`), `db/test_subject_hashes.py`
   (`test_recording_opens_one_window_and_again_changes_nothing`,
   `test_a_new_address_closes_the_accounts_other_window_where_its_own_opens`,
   `test_recording_an_address_closes_every_other_accounts_window_for_it`,
@@ -563,10 +564,6 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
   - **Time-of-check gap.** The Auth read of the current email and the consent transaction are
     two steps; an email change between them records the address Auth held a moment earlier.
     The next request's gate check then asks for consent again.
-  - **Legacy empty-history path.** A profile from before the history existed is accepted once
-    and its address recorded. That branch calls Auth while it holds the request's database
-    connection. No hosted account exists yet, so the path has no real users; the final review
-    decides whether to drop it.
   - **HMAC key rotation.** Recording a hash closes another account's window only for the hash
     under the same key: another account's open window on the same address under an older key's
     hash stays open until that account records again.
@@ -696,7 +693,7 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
 | Blob put after an account's prefix delete (unreadable; DEK shredded) | Hourly `sweep-orphans` (M2c-2) |
 | A DEK re-created after the deletion's shred lives until step 5 | Step 5's cascade, or the daily `finish-deletions` (M2c-2) |
 | An interrupted account deletion waits up to a day | The daily `finish-deletions` (M2c-2; tombstoned more than 1 hour ago) |
-| Email change: time-of-check gap between the Auth read and the consent transaction; legacy empty-history path calls Auth while holding the request connection; an HMAC rotation closes another account's window only for the same key's hash | Accepted (M2c-2, section 2.12); the final review decides on the legacy path |
+| Email change: time-of-check gap between the Auth read and the consent transaction; an HMAC rotation closes another account's window only for the same key's hash | Accepted (M2c-2, section 2.12) |
 | Retiring an HMAC key forces re-consent for accounts not consented since the rotation | Keep old kids (breach runbook 3.4) |
 | The deletion ledger lives in the project's Storage, which a database restore most likely rewinds; hosted duplicate-put answer unverified | M4: move the ledger outside the Supabase project (`DeletionLedger` is the seam); deploy checks (breach runbook 5; backlog) |
 | A compromised jobs host can purge audit rows past their retention age | M4: secrets manager, host hardening |

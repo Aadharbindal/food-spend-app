@@ -30,8 +30,9 @@ from psycopg import sql
 from app.config import Settings
 from app.crypto.envelope import InvoiceBlob
 from app.crypto.keys import UserKeyMissing, get_user_key, open_invoice_blob
-from app.db.consent_audit import OWN_CONSENT_AUDIT, own_consent_audit_params, own_subject_hashes
+from app.db.consent_audit import OWN_CONSENT_AUDIT, own_consent_audit_params
 from app.db.pool import Conn, as_user
+from app.db.subject_hashes import account_hashes
 from app.identity import Caller
 
 __all__ = [
@@ -249,7 +250,7 @@ def build_export(
     snapshots = _snapshots(conn, settings, user_id)
     for invoice in exported["invoices"]:
         invoice["snapshot"] = snapshots.get(invoice["id"])
-    hashes = own_subject_hashes(conn, settings, user_id, email)
+    hashes = account_hashes(conn, user_id)
     consent_audit = _json_rows(
         conn,
         "consent_audit",
