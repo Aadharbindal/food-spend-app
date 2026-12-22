@@ -4,20 +4,17 @@ database as the API role. The route's headers, event and guards are in
 
 from __future__ import annotations
 
-import base64
 import json
-import os
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from pydantic import SecretStr
-from tests.db_harness import MerchantKey, Stack, TestUser, admin_rows
+from tests.db_harness import MerchantKey, Stack, TestUser, admin_rows, random_key
 from tests.order_support import COMBINED, invoice_row, new_order_id, outcome_of, run_ingest
 from tests.upload_support import Uploader
 
 from app.api.consent import record_consent
-from app.config import KEY_BYTES, Settings
+from app.config import Settings
 from app.crypto.keys import UserKeyMissing, get_or_create_user_key
 from app.db import export as export_module
 from app.db.export import (
@@ -54,10 +51,6 @@ def ingest_order(
 def merchant_named(merchant_key: MerchantKey, name: str) -> Merchant:
     gstin, fssai = merchant_key()
     return Merchant(name_raw=name, gstin=gstin, fssai=fssai, city=None, state=None)
-
-
-def random_hmac_key() -> SecretStr:
-    return SecretStr(base64.b64encode(os.urandom(KEY_BYTES)).decode())
 
 
 # --- the registry --------------------------------------------------------------------------
@@ -192,14 +185,14 @@ def test_consent_audit_found_under_an_old_hmac_key(
     api_conn: Conn, stack_settings: Settings, uploader: Uploader
 ) -> None:
     user = uploader()
-    old_key = random_hmac_key()
+    old_key = random_key()
     under_old = stack_settings.model_copy(
         update={"consent_hmac_keys": {"old": old_key}, "active_hmac_kid": "old"}
     )
     record_consent(api_conn, user.caller(), under_old)
     rotated = stack_settings.model_copy(
         update={
-            "consent_hmac_keys": {"old": old_key, "new": random_hmac_key()},
+            "consent_hmac_keys": {"old": old_key, "new": random_key()},
             "active_hmac_kid": "new",
         }
     )

@@ -13,9 +13,7 @@ To add a command, append a `CommandCase` to `CLI_COMMANDS`:
 
 from __future__ import annotations
 
-import base64
 import hashlib
-import os
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -23,7 +21,7 @@ from datetime import datetime, timedelta
 
 import httpx
 from pydantic import SecretStr
-from tests.db_harness import Stack, TestUser, admin_rows, connect_as_api, random_gstin
+from tests.db_harness import Stack, TestUser, admin_rows, connect_as_api, random_gstin, random_key
 from tests.order_support import (
     COMBINED,
     drop_snapshot,
@@ -38,7 +36,7 @@ from tests.order_support import (
 )
 from tests.upload_support import backdate_blob, put_blob, stored_blobs
 
-from app.config import KEY_BYTES, Settings
+from app.config import Settings
 from app.crypto.keys import get_or_create_user_key
 from app.parsers.models import Merchant
 from app.storage import LEDGER_BUCKET, DeletionLedger, open_invoice_store, storage_path
@@ -387,11 +385,6 @@ def profile_rows(stack: Stack, user: TestUser) -> object:
     )
 
 
-def random_master_key() -> SecretStr:
-    """A fresh master key, as `INVOICE_MASTER_KEYS` holds one (base64 of 32 random bytes)."""
-    return SecretStr(base64.b64encode(os.urandom(KEY_BYTES)).decode())
-
-
 def with_master_keys(settings: Settings, active: str, keys: dict[str, SecretStr]) -> Settings:
     """`settings` with the master keyring `keys`, `active` the kid new DEKs are wrapped under."""
     return settings.model_copy(update={"invoice_master_keys": keys, "active_master_kid": active})
@@ -407,7 +400,7 @@ def key_on_kid(stack: Stack, settings: Settings, user: TestUser, kid: str) -> No
 def seed_retired_key(stack: Stack, settings: Settings, user: TestUser, now: datetime) -> list[str]:
     """The user's DEK is wrapped under a kid other than the active one, whose key the jobs'
     settings do not hold: `rewrap-keys` tries to move it and counts it failed."""
-    retired = {**settings.invoice_master_keys, "retired": random_master_key()}
+    retired = {**settings.invoice_master_keys, "retired": random_key()}
     key_on_kid(
         stack, with_master_keys(settings, settings.active_master_kid, retired), user, "retired"
     )

@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import random
@@ -35,7 +36,7 @@ from psycopg_pool import ConnectionPool
 from pydantic import SecretStr
 
 from app.api.auth import caller_from_claims
-from app.config import Settings
+from app.config import KEY_BYTES, Settings
 from app.db.pool import Conn
 from app.db.subject_hashes import record_subject_hash
 from app.identity import AuthAdminClient, Caller, subject_hash
@@ -306,6 +307,12 @@ def random_gstin() -> str:
 
 def random_fssai() -> str:
     return "".join(random.choices(string.digits, k=14))  # noqa: S311 - test data
+
+
+def random_key() -> SecretStr:
+    """A fresh key as `INVOICE_MASTER_KEYS` and `CONSENT_HMAC_KEYS` hold one: base64 of
+    `KEY_BYTES` random bytes. Lives only in memory."""
+    return SecretStr(base64.b64encode(os.urandom(KEY_BYTES)).decode())
 
 
 # The `merchant_key` fixture: `merchant_key()` -> (gstin, fssai) for a merchant keyed on a fresh

@@ -24,11 +24,9 @@ The upload and deletion fixtures are here, not in `tests/api`, because the job t
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import io
 import logging
-import os
 from collections.abc import Callable, Iterator
 
 import pytest
@@ -51,6 +49,7 @@ from tests.db_harness import (
     give_consent,
     random_fssai,
     random_gstin,
+    random_key,
     require_stack,
     users_made_by,
 )
@@ -61,7 +60,7 @@ from tests.upload_support import ParseStub, Uploader, parsed_outcome, stored_blo
 from app.api import upload as flow
 from app.api.app import create_app
 from app.api.routers import me
-from app.config import KEY_BYTES, Settings
+from app.config import Settings
 from app.config.logging import build_log_handler
 from app.db.pool import Conn, Pool, open_pool
 from app.parsers.models import Merchant
@@ -73,10 +72,6 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
     """A `db` test skips (or fails under FSA_REQUIRE_DB) before its fixtures run."""
     if item.get_closest_marker("db") is not None:
         require_stack()
-
-
-def _session_key() -> SecretStr:
-    return SecretStr(base64.b64encode(os.urandom(KEY_BYTES)).decode())
 
 
 @pytest.fixture(scope="session")
@@ -93,9 +88,9 @@ def stack_settings(stack: Stack) -> Settings:
         supabase_url=AnyHttpUrl(stack.api_url),
         supabase_service_role_key=SecretStr(stack.service_role_key),
         jwt_issuer=stack.jwt_issuer,
-        invoice_master_keys={"test": _session_key()},
+        invoice_master_keys={"test": random_key()},
         active_master_kid="test",
-        consent_hmac_keys={"test": _session_key()},
+        consent_hmac_keys={"test": random_key()},
         active_hmac_kid="test",
         consent_notice_version="test",
         consent_notice_sha256=hashlib.sha256(b"test notice").hexdigest(),

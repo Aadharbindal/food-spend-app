@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import os
 import threading
 import uuid
@@ -10,8 +9,13 @@ from concurrent.futures import ThreadPoolExecutor
 
 import psycopg
 import pytest
-from pydantic import SecretStr
-from tests.db_harness import MakeUser, Stack, connect_as_api, wait_until_blocked_on_a_lock
+from tests.db_harness import (
+    MakeUser,
+    Stack,
+    connect_as_api,
+    random_key,
+    wait_until_blocked_on_a_lock,
+)
 
 from app.config import Settings
 from app.crypto import keys
@@ -87,16 +91,12 @@ def test_user_key_repr_hides_the_dek() -> None:
 # --- get_or_create_user_key (database) -----------------------------------------------------
 
 
-def _key_text() -> SecretStr:
-    return SecretStr(base64.b64encode(os.urandom(32)).decode())
-
-
 @pytest.fixture
 def keyring(stack_settings: Settings) -> Settings:
     """Stack settings with a two-key master keyring, `k1` active."""
     return stack_settings.model_copy(
         update={
-            "invoice_master_keys": {"k1": _key_text(), "k2": _key_text()},
+            "invoice_master_keys": {"k1": random_key(), "k2": random_key()},
             "active_master_kid": "k1",
         }
     )

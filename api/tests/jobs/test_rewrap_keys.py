@@ -12,9 +12,9 @@ from __future__ import annotations
 
 import pytest
 from fastapi.testclient import TestClient
-from tests.db_harness import Stack, TestUser, admin_rows, auth_headers, connect_as_api
+from tests.db_harness import Stack, TestUser, admin_rows, auth_headers, connect_as_api, random_key
 from tests.fake_clock import FakeClock, frozen_now
-from tests.jobs.commands import key_on_kid, key_rows, random_master_key, with_master_keys
+from tests.jobs.commands import key_on_kid, key_rows, with_master_keys
 from tests.jobs.support import job_run_count
 from tests.upload_support import PARSED_PDF, Uploader, uploaded
 
@@ -44,7 +44,7 @@ def run_rewrap(
 def keyring(settings: Settings, active: str, *kids: str) -> Settings:
     """`settings` with the session's master key plus a fresh key for each of `kids`, `active`
     the active kid. The session's key stays, so the run can open any other test's leftovers."""
-    keys = {**settings.invoice_master_keys, **{kid: random_master_key() for kid in kids}}
+    keys = {**settings.invoice_master_keys, **{kid: random_key() for kid in kids}}
     return with_master_keys(settings, active, keys)
 
 

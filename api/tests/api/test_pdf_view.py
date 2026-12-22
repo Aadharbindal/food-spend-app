@@ -7,7 +7,6 @@ time passing is set up in the rows instead (an invoice uploaded long ago, a pin 
 
 from __future__ import annotations
 
-import base64
 import io
 import os
 import uuid
@@ -18,7 +17,6 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
 from tests.api.support import (
     assert_error,
     backdate_pins,
@@ -26,7 +24,7 @@ from tests.api.support import (
     security_event_subjects,
     without_request_id,
 )
-from tests.db_harness import MakeUser, Stack, TestUser, admin_rows, auth_headers
+from tests.db_harness import MakeUser, Stack, TestUser, admin_rows, auth_headers, random_key
 from tests.fake_clock import FakeClock, frozen_now
 from tests.fixtures.synth.generate import build_simple_pdf
 from tests.upload_support import PARSED_PDF, Uploader, store_of, uploaded
@@ -219,7 +217,7 @@ def test_a_user_key_that_does_not_unwrap_is_500(
     user = uploader()
     invoice_id = uploaded(api_client, user)
     kid = stack_settings.active_master_kid
-    other_master = SecretStr(base64.b64encode(os.urandom(32)).decode())
+    other_master = random_key()
     rekeyed = stack_settings.model_copy(update={"invoice_master_keys": {kid: other_master}})
 
     with TestClient(create_app(rekeyed, clock=clock)) as rekeyed_client:
