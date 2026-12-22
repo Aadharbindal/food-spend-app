@@ -29,13 +29,15 @@ Counts, one per candidate:
 
 ``fsa-jobs replay-deletions`` runs after a database restore (the breach runbook makes it a
 mandatory step): a restore rewinds every table, so an account deleted after the backup was taken
-is back. The deletion ledger lives outside the database (``app.storage.ledger``), so it still
-names every such account. The job lists the ledger's names and, for each one whose Auth user
-exists (``profiles.id`` cascades from ``auth.users``, so a restored profile always comes with its
-Auth user), runs ``delete_account`` with the email Auth holds now, ``request_id``
-``"job:replay-deletions"``: its tombstone step tombstones the restored profile (writing a new
-``account_deleted`` event: the restore rewound the first one) and its ledger put keeps the first
-deletion time, so a replay never extends the entry's retention. Entries are never removed here.
+is back. The deletion ledger (``app.storage.ledger``) is meant to still name every such
+account; until M4 moves it out of the Supabase project a hosted restore most likely rewinds it
+too (its docstring says why), so this job is only as good as the ledger's store. The job lists
+the ledger's names and, for each one whose Auth user exists (``profiles.id`` cascades from
+``auth.users``, so a restored profile always comes with its Auth user), runs ``delete_account``
+with the email Auth holds now, ``request_id`` ``"job:replay-deletions"``: its tombstone step
+tombstones the restored profile (writing a new ``account_deleted`` event: the restore rewound
+the first one) and its ledger put keeps the first deletion time, so a replay never extends the
+entry's retention. Entries are never removed here.
 It reads only the names, not the bodies: a listed user id is the record of a deletion. A
 deletion still in flight (its route between the ledger put and step 5) is run again alongside
 it; every step is idempotent, so that is harmless.

@@ -12,9 +12,10 @@ across the Storage or Auth calls), each followed by the fault hook:
    another request already finished step 5: the deletion is complete and nothing else runs.
    Once the tombstone has committed (by this call or an earlier one), the step writes the
    account's deletion-ledger entry with the stored tombstone time (M2c-2 spec 6.13): the record
-   a database restore cannot rewind. A put-if-absent, so a retry (or a replay after a restore)
-   writes it again without an error and the first deletion time stays; if the put fails, the
-   step raises and nothing after it runs.
+   meant to outlive a database restore (``app.storage.ledger`` says why it does not yet on
+   hosted Supabase, and the M4 move that fixes it). A put-if-absent, so a retry (or a replay
+   after a restore) writes it again without an error and the first deletion time stays; if the
+   put fails, the step raises and nothing after it runs.
 2. ``audit``: mark this account's ``consent_audit`` rows ``account_deleted_at`` (only rows not
    marked yet, so a retry updates none). They are named by the account's hash history, each
    hash within the windows the account held it, or by the email while the history is empty

@@ -22,7 +22,8 @@ PLACEHOLDER items before staging.
 
 Watch `public.security_events` (kept 1 year). Each row has `event`, `at`, `request_id`, and for
 account events the caller's `subject_hash` (never an email); job events carry `details` (counts
-and ids, at most 2 KB, never personal data). Signs to look for:
+and ids, plus the merchant's old name for `merchant_name_cleared`; at most 2 KB, never customer
+personal data). Signs to look for:
 
 | Event | Normal | Look into |
 |---|---|---|
@@ -96,7 +97,11 @@ the JWKS when it sees an unknown `kid`, at most once a minute.
    the current one (follow Supabase's procedure for the plan in use).
 2. The API picks the new key up from the JWKS on the first token signed with it; no restart is
    needed.
-3. Revoke the old key. Access tokens signed with it stop verifying. Whether users must then
+3. Revoke the old key. Each API instance caches the JWKS for up to 10 minutes
+   (`JWKS_CACHE_TTL` in `app/api/auth.py`), so tokens signed with the revoked key keep verifying
+   until its cache expires. **After revoking a leaked key, restart every API instance at once**
+   (or, if the key did not leak, wait 10 minutes); only then do tokens signed with it stop
+   verifying. Whether users must then
    sign in again depends on Supabase's refresh tokens, which may mint new access tokens under
    the new key; check Supabase's rotation documentation (an owner check listed in the privacy
    notice draft). If sessions themselves may be compromised, also revoke them.
@@ -155,15 +160,17 @@ data.
 ## 5. Restore from a backup, then replay deletions
 
 A database restore rewinds every table, `consent_audit` and `profiles` included, so accounts
-deleted after the backup come back. The deletion ledger (Storage bucket `deletion-ledger`, one
-object per deleted account: the user id and the deletion time) lives outside the database for
-this reason.
+deleted after the backup come back. The deletion ledger (one object per deleted account: the
+user id and the deletion time) exists to survive the restore. **Today it does not:** it is the
+Storage bucket `deletion-ledger` of the same Supabase project, and Supabase keeps Storage
+metadata in that database (`storage.objects`), so a restore is expected to rewind the ledger
+too, losing exactly the entries written after the backup point.
 
-1. **Before relying on this, verify once for the chosen plan (M4) that a database backup or PITR
-   restore does not rewind Storage objects.** Test: write a ledger entry, take a backup point,
-   delete the entry, restore, and check the entry is still gone (Storage not rewound) and that
-   a new entry written after the backup point survives the restore. If a restore does rewind
-   Storage, move the ledger to a separate store before launch.
+1. **Before launch (M4), move the ledger to a store outside the Supabase project** (a separate
+   provider's bucket or a separate project, reached by its own credentials; `DeletionLedger`
+   is the seam). Then verify once on the chosen plan: write a ledger entry, take a backup
+   point, write a second entry, restore, and check that both entries are still listed. Until
+   the move, a restore can bring back accounts deleted after the backup point unseen.
 2. Stop the API (or put it in maintenance) and the job scheduler.
 3. Restore the database.
 4. Make sure `INVOICE_MASTER_KEYS` holds every kid the restored `user_keys` rows use (section

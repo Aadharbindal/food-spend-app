@@ -17,9 +17,11 @@ Notes:
 
 - **Supabase Storage holds two buckets.** `invoices` holds every PDF and snapshot only in
   sealed (AES-256-GCM) form, under a per-user key that Supabase never sees unwrapped (the
-  master key lives on the API host). `deletion-ledger` holds plain JSON entries of a random
-  user id and a time, nothing else; it must survive a database restore, which is why it lives
-  in Storage and not in a table (see `docs/security/breach-runbook.md`).
+  master key lives on the API host and the jobs host). `deletion-ledger` holds plain JSON entries of a random
+  user id and a time, nothing else; it must survive a database restore. Supabase keeps
+  Storage metadata in the same database, so a restore most likely rewinds this bucket too: at
+  M4 the ledger moves to a store outside the Supabase project, which becomes a processor of its
+  own here (see `docs/security/breach-runbook.md`, section 5).
 - **Backups.** Supabase's backup window depends on the plan (`BACKUP_WINDOW_DAYS`). The owner
   records the chosen plan's value here and in the notice at M4.
 - **Data transfer outside India.** Google's sign-in is global. The DPDP Act allows transfer

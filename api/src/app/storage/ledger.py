@@ -1,8 +1,12 @@
 """The deletion ledger: the private ``deletion-ledger`` bucket, through the Supabase Storage HTTP
 API (M2c-2 spec 6.13).
 
-A database restore rewinds every table, so the record that an account was deleted lives outside
-the database: one object per deleted account, named ``{user_id}``, whose JSON body holds the
+A database restore rewinds every table, so the record that an account was deleted must live
+where a restore cannot reach it. Today it is a Storage bucket of the same Supabase project, and
+Storage keeps its object metadata in that database (``storage.objects``), so a hosted backup or
+PITR restore most likely rewinds the ledger too. M4 moves it to a store outside the project;
+this class (``record``, ``names``, ``entry``, ``remove``) is the seam, so only its backend
+changes. One object per deleted account, named ``{user_id}``, whose JSON body holds the
 deletion time only, ``{"deleted_at": "<ISO 8601 with offset>"}``. A user id is a random UUID and
 the body holds no email or hash. The bucket (migration ``*_deletion_ledger_bucket.sql``) is
 private, takes JSON only, at most 256 bytes an object, and gives clients no access at all.

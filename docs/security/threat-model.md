@@ -27,8 +27,8 @@ with `supabase/tests/` (pgTAP). Residual risks are listed per threat and collect
 | Keys | `INVOICE_MASTER_KEYS`, `CONSENT_HMAC_KEYS` (API host env and the jobs' env file); wrapped DEKs in `user_keys` | Master keys only in the API's and the jobs' environment; DEKs only wrapped in the database |
 | Tokens | Supabase access tokens (bearer), the service-role key (API host env and the jobs' env file) | Never logged or returned; the service-role key is used for Storage calls and the Auth admin API (read the account email, delete the Auth user) only |
 | Consent evidence | `consent_audit`, `profiles`, `account_subject_hashes` (each hash an account consented under, with its window) | Append-only audit (purged only by `fsa_jobs`, 3 years after the last event); the subject is an HMAC of the email, never the email; `account_subject_hashes` has no client grant |
-| Security events | `security_events` | Append-only for `fsa_api` (SELECT and INSERT only); purged only by `fsa_jobs` after 1 year; the subject is an HMAC of the email; `details` is a JSON object of at most 2 KB with counts and ids, never personal data |
-| Deletion ledger | Storage bucket `deletion-ledger` (private, JSON only, at most 256 bytes an object, no client policy): one object `{user_id}` per deleted account, body `{"deleted_at"}` | No email or hash; kept for `BACKUP_WINDOW_DAYS` + 30 days; lives outside the database so a restore cannot rewind it |
+| Security events | `security_events` | Append-only for `fsa_api` (SELECT and INSERT only); purged only by `fsa_jobs` after 1 year; the subject is an HMAC of the email; `details` is a JSON object of at most 2 KB with counts and ids, plus the merchant's old name for `merchant_name_cleared` (a restaurant name, not a customer's), never customer personal data |
+| Deletion ledger | Storage bucket `deletion-ledger` (private, JSON only, at most 256 bytes an object, no client policy): one object `{user_id}` per deleted account, body `{"deleted_at"}` | No email or hash; kept for `BACKUP_WINDOW_DAYS` + 30 days. Meant to survive a database restore, but Supabase keeps Storage metadata (`storage.objects`) in the same database, so a restore most likely rewinds it too: M4 moves it to a store outside the Supabase project (section 2.13, Residual) |
 | The data export (in transit) | `GET /v1/me/export` response: every row the account holds, its decrypted snapshots, the merchants its orders name, its own consent rows and the account email | Not stored by the API; TLS in transit (M4), `Cache-Control: no-store`, sent as an attachment; never logged; no key material, `invoices.layout_fingerprint` or `invoices.storage_path` in it |
 | A decrypted invoice PDF (in transit) | `GET /v1/invoices/{id}/pdf` response (the API opens the sealed blob with the user's DEK) | Not stored by the API in plaintext; no signed URL is ever issued (the DEK never leaves the API); `Cache-Control: no-store`, `Content-Disposition: attachment; filename="invoice.pdf"`; never logged |
 
@@ -630,10 +630,13 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
   | Every command | Exits 0 while its lock is held; logs no personal data | `jobs/test_every_command.py` (`test_every_command_exits_0_while_its_lock_is_held`, `test_every_command_logs_no_personal_data`) |
 
 - **Controls: the deletion ledger** (spec 6.13, `app.storage.ledger`)
-  - A database restore rewinds every table, so the record of a deletion lives in the private
-    Storage bucket `deletion-ledger`: one object `{user_id}` per deleted account, body
-    `{"deleted_at": ...}` only (no email, no hash). JSON only, at most 256 bytes an object, no
-    client policy.
+  - A database restore rewinds every table, so the record of a deletion must live where a
+    restore cannot reach it. Today it is the private Storage bucket `deletion-ledger`: one
+    object `{user_id}` per deleted account, body `{"deleted_at": ...}` only (no email, no
+    hash). JSON only, at most 256 bytes an object, no client policy. Supabase keeps Storage
+    metadata in `storage.objects`, a table of the same database, so a restore most likely
+    rewinds the ledger too (see Residual): until M4 moves it out of the project, the ledger
+    does not yet meet its purpose on a hosted restore.
   - `DELETE /v1/me` and `finish-deletions` write it right after the tombstone commits. A failed
     put fails the step (500), and the retry or `finish-deletions` writes it.
   - Put-if-absent: the first deletion time stays, so a retry or a replay's new tombstone never
@@ -660,9 +663,14 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
   `test_a_run_that_changed_data_writes_one_job_run_event`, `test_a_dry_run_writes_no_job_run_event`,
   `test_a_failing_audit_write_never_replaces_the_works_error`).
 - **Residual**
-  - **Storage and restores.** The ledger assumes a database backup or PITR restore does not
-    rewind Storage objects. Verify for the chosen plan at M4 (breach runbook, section 5); if it
-    does, move the ledger to a separate store.
+  - **Storage and restores.** Supabase Storage resolves every list and read through
+    `storage.objects`, a table of the project's own database, so a database backup or PITR
+    restore is expected to rewind the ledger: the entries written after the backup point,
+    exactly the ones `replay-deletions` needs, would vanish. M4 moves the ledger to a store
+    outside the Supabase project (a separate provider's bucket or a separate project, reached
+    by its own credentials); `DeletionLedger` (`record`, `names`, `entry`, `remove`) is the
+    seam, so only its backend changes. Verify the expected answer once on the chosen plan
+    (breach runbook, section 5).
   - **Hosted duplicate put.** The ledger's put-if-absent reads Storage's duplicate answer.
     Locally Storage answers `KeyAlreadyExists`; the hosted Storage may answer 409 `Duplicate`.
     Check before the first hosted deploy (backlog).
@@ -690,7 +698,7 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
 | An interrupted account deletion waits up to a day | The daily `finish-deletions` (M2c-2; tombstoned more than 1 hour ago) |
 | Email change: time-of-check gap between the Auth read and the consent transaction; legacy empty-history path calls Auth while holding the request connection; an HMAC rotation closes another account's window only for the same key's hash | Accepted (M2c-2, section 2.12); the final review decides on the legacy path |
 | Retiring an HMAC key forces re-consent for accounts not consented since the rotation | Keep old kids (breach runbook 3.4) |
-| The deletion ledger assumes a restore does not rewind Storage; hosted duplicate-put answer unverified | M4 deploy checks (breach runbook 5; backlog) |
+| The deletion ledger lives in the project's Storage, which a database restore most likely rewinds; hosted duplicate-put answer unverified | M4: move the ledger outside the Supabase project (`DeletionLedger` is the seam); deploy checks (breach runbook 5; backlog) |
 | A compromised jobs host can purge audit rows past their retention age | M4: secrets manager, host hardening |
 | Inactivity deletion (3 years, 48-hour warning) is reported, not enforced | M4 (SMTP) |
 | Hosted Storage must support list-v2 (with `created_at`) for the prefix delete and the sweep | Deploy-time check (M4) |
