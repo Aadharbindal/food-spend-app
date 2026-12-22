@@ -30,7 +30,7 @@ from tests.api.account_support import (
 from tests.api.support import assert_error
 from tests.db_harness import AuthAdmin, Stack, TestUser, admin_rows
 from tests.fake_clock import FakeClock, frozen_now
-from tests.jobs.support import OpenJobContext, job_run_details
+from tests.jobs.support import OpenJobContext, deleted_events_of_run, job_run_details
 from tests.order_support import count_for_user
 from tests.upload_support import Uploader
 
@@ -102,6 +102,9 @@ def test_finish_deletions_finishes_after_a_fault_at_each_step(
         assert job_run_details(stack, context.run_id) == [
             {"command": "finish-deletions", "counts": summary.counts}
         ]
+    # The route's tombstone wrote the one `account_deleted` event; the run (whose events carry its
+    # id as their request id) wrote none.
+    assert deleted_events_of_run(stack, context.run_id) == 0
 
 
 def test_finish_deletions_leaves_a_deletion_younger_than_an_hour(
@@ -316,4 +319,3 @@ def test_finish_deletions_selects_in_pages(
 
 def test_the_unfinished_threshold_is_an_hour() -> None:
     assert timedelta(hours=1) == UNFINISHED_AFTER
-    assert deletions.REQUEST_ID == "job:finish-deletions"

@@ -15,6 +15,7 @@ import psycopg
 from tests.db_harness import Stack, admin_rows
 from typer.testing import CliRunner
 
+from app.db.deletion import ACCOUNT_DELETED_EVENT
 from app.jobs import cli
 from app.jobs.runner import JOB_RUN_EVENT, JobContext, lock_name
 
@@ -57,6 +58,16 @@ def job_run_details(stack: Stack, run_id: str) -> list[dict[str, Any]]:
         (JOB_RUN_EVENT, run_id),
     )
     return [details for (details,) in rows]
+
+
+def deleted_events_of_run(stack: Stack, run_id: str) -> int:
+    """How many `account_deleted` events the run `run_id` wrote (their request id is its id)."""
+    [(count,)] = admin_rows(
+        stack,
+        "select count(*) from public.security_events where event = %s and request_id = %s",
+        (ACCOUNT_DELETED_EVENT, run_id),
+    )
+    return count
 
 
 def job_run_count(stack: Stack) -> int:

@@ -10,7 +10,8 @@ running it) is a candidate. Candidates are read in pages of ``--batch-size``, by
 pooled connection that goes back before any of them is handled. For each one, the job:
 
 1. reads the email Auth holds now (``user_email``; None when Auth no longer has the user);
-2. runs ``app.db.deletion.delete_account`` with it, ``request_id`` ``"job:finish-deletions"``.
+2. runs ``app.db.deletion.delete_account`` with it, ``request_id`` the run's ``run_id`` (so an
+   ``account_deleted`` event a run writes is found with the run's other events and log lines).
 
 Every step is idempotent, so running the steps again finishes whatever is left: the tombstone
 step finds the tombstone set (no second ``account_deleted`` event) and writes the deletion-ledger
@@ -34,7 +35,7 @@ account; until M4 moves it out of the Supabase project a hosted restore most lik
 too (its docstring says why), so this job is only as good as the ledger's store. The job lists
 the ledger's names and, for each one whose Auth user exists (``profiles.id`` cascades from
 ``auth.users``, so a restored profile always comes with its Auth user), runs ``delete_account``
-with the email Auth holds now, ``request_id`` ``"job:replay-deletions"``: its tombstone step
+with the email Auth holds now, ``request_id`` the run's ``run_id``: its tombstone step
 tombstones the restored profile (writing a new ``account_deleted`` event: the restore rewound
 the first one) and its ledger put keeps the first deletion time, so a replay never extends the
 entry's retention. Entries are never removed here.
@@ -83,8 +84,6 @@ __all__ = [
     "REMOVED",
     "REPLAYED",
     "REPLAY_DELETIONS",
-    "REPLAY_REQUEST_ID",
-    "REQUEST_ID",
     "WOULD_FINISH",
     "WOULD_REMOVE",
     "WOULD_REPLAY",
@@ -104,9 +103,6 @@ ALREADY_GONE: Final = "already_gone"
 REMOVED: Final = "removed"
 KEPT: Final = "kept"
 WOULD_REMOVE: Final = "would_remove"
-# The request id of what the jobs' deletions write (their security events).
-REQUEST_ID: Final = "job:finish-deletions"
-REPLAY_REQUEST_ID: Final = "job:replay-deletions"
 # How long past the backup window a ledger entry is kept (spec 6.13).
 LEDGER_GRACE: Final = timedelta(days=30)
 
@@ -131,14 +127,16 @@ def finish_deletions(context: JobContext, counts: Counter[str]) -> None:
         if context.dry_run:
             counts[WOULD_FINISH] += len(page)
         else:
-            for_each_item(page, lambda user_id: _finish_one(services, now, user_id), counts)
+            for_each_item(
+                page, lambda user_id: _finish_one(services, now, context.run_id, user_id), counts
+            )
 
 
-def _finish_one(services: DeletionServices, now: datetime, user_id: uuid.UUID) -> str:
-    """Runs what is left of one account's deletion, with the email Auth holds now. An error
-    propagates (``for_each_item`` counts it ``failed``)."""
+def _finish_one(services: DeletionServices, now: datetime, run_id: str, user_id: uuid.UUID) -> str:
+    """Runs what is left of one account's deletion, with the email Auth holds now and the run's
+    id as the request id. An error propagates (``for_each_item`` counts it ``failed``)."""
     email = services.auth_admin.user_email(user_id)
-    delete_account(services, user_id=user_id, email=email, now=now, request_id=REQUEST_ID)
+    delete_account(services, user_id=user_id, email=email, now=now, request_id=run_id)
     return FINISHED
 
 
@@ -149,22 +147,22 @@ def replay_deletions(context: JobContext, counts: Counter[str]) -> None:
     services = _deletion_services(context)
     for_each_item(
         services.ledger.names(),
-        lambda name: _replay_one(services, now, context.dry_run, name),
+        lambda name: _replay_one(services, now, context, name),
         counts,
     )
 
 
-def _replay_one(services: DeletionServices, now: datetime, dry_run: bool, name: str) -> str:
-    """Replays the deletion the ledger object ``name`` records, if its account is back. An
-    error propagates (``for_each_item`` counts it ``failed``)."""
+def _replay_one(services: DeletionServices, now: datetime, context: JobContext, name: str) -> str:
+    """Replays the deletion the ledger object ``name`` records, if its account is back, with the
+    run's id as the request id. An error propagates (``for_each_item`` counts it ``failed``)."""
     user_id = entry_user_id(name)
     user = services.auth_admin.find_user(user_id)
     if user is None:
         return ALREADY_GONE
-    if dry_run:
+    if context.dry_run:
         return WOULD_REPLAY
     deleted = delete_account(
-        services, user_id=user_id, email=user.email, now=now, request_id=REPLAY_REQUEST_ID
+        services, user_id=user_id, email=user.email, now=now, request_id=context.run_id
     )
     # Not deleted: the Auth user went between the lookup and the tombstone (another deletion).
     return REPLAYED if deleted else ALREADY_GONE

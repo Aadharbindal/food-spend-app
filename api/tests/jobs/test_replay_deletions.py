@@ -33,13 +33,12 @@ from tests.api.account_support import (
 )
 from tests.db_harness import AuthAdmin, Stack, TestUser, admin_rows
 from tests.fake_clock import FakeClock, frozen_now
-from tests.jobs.support import OpenJobContext, job_run_details
+from tests.jobs.support import OpenJobContext, deleted_events_of_run, job_run_details
 from tests.order_support import count_for_user
 from tests.upload_support import Uploader, delete_blob, put_blob, stored_blobs
 
 from app.config import Settings
 from app.identity import AuthUser
-from app.jobs import deletions
 from app.jobs.deletions import PURGE_DELETION_LEDGER, REPLAY_DELETIONS, ledger_retention
 from app.jobs.runner import Job, JobSummary, Outcome, run_job
 from app.storage import LEDGER_BUCKET, DeletionLedger, storage_path
@@ -124,6 +123,9 @@ def test_replay_deletes_an_account_a_restore_brought_back(
     assert job_run_details(stack, context.run_id) == [
         {"command": "replay-deletions", "counts": summary.counts}
     ]
+    # The replay's new tombstone wrote the restored account's `account_deleted` event under the
+    # run's id, so it is found with the run's `job_run` event and log lines.
+    assert deleted_events_of_run(stack, context.run_id) == 1
 
 
 def test_replay_counts_a_still_deleted_account_as_already_gone(
@@ -420,4 +422,3 @@ def test_the_ledger_retention_is_the_backup_window_plus_30_days(stack_settings: 
     for days in (0, 7, 35):
         settings = stack_settings.model_copy(update={"backup_window_days": days})
         assert ledger_retention(settings) == timedelta(days=days + 30)
-    assert deletions.REPLAY_REQUEST_ID == "job:replay-deletions"
