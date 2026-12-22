@@ -30,8 +30,9 @@ def record_security_event(
     """Records one event. On a connection it joins the caller's transaction (and commits with
     it); from a pool it takes a connection and commits on its own.
 
-    `details` (counts and ids only, never personal data) is stored as a JSON object; the
-    database refuses one larger than 2 KB."""
+    `details` (counts and ids, plus the merchant's old name for `merchant_name_cleared`; never
+    customer personal data) is stored as a JSON object; the database refuses one larger than
+    2 KB."""
     params = (event, request_id, subject_hash, None if details is None else Jsonb(dict(details)))
     if isinstance(pool_or_conn, ConnectionPool):
         with pool_or_conn.connection() as conn:

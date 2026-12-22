@@ -6,8 +6,9 @@
   ``storage_path`` and its inverse ``attempt_time``, ``is_storage_path``, the whole-bucket
   listing (``list_all``), ``delete_blobs_best_effort`` (cleanup after a commit) and the bucket's
   size limits.
-- ``ledger``: ``DeletionLedger`` (``deletion-ledger``), one entry per deleted account, kept
-  outside the database so a restore cannot forget a deletion.
+- ``ledger``: ``DeletionLedger`` (``deletion-ledger``), one entry per deleted account, in a
+  private Storage bucket. Storage keeps its metadata in the project's database, so a restore
+  most likely rewinds the ledger too; M4 moves it out of the Supabase project.
 """
 
 from app.storage.bucket import NO_SUCH_KEY, ListedObject, StorageError

@@ -25,10 +25,11 @@ English now; a Hindi version will be offered before the public launch.
 5. Whether revoking the Supabase JWT signing key forces users to sign in again, given refresh
    tokens (`docs/security/breach-runbook.md`, section 3.2).
 6. Every PLACEHOLDER below, and the backup window of the chosen plan.
-7. That the deletion record (section 9) lives outside the database before this is published.
-   Today it is a Storage bucket of the same Supabase project, which a database restore most
-   likely rewinds; M4 moves it to a separate store (`docs/security/breach-runbook.md`,
-   section 5).
+7. The deletion record (section 9). Today it is a Storage bucket of the same Supabase project,
+   which a database restore most likely rewinds; M4 moves it to a separate store
+   (`docs/security/breach-runbook.md`, section 5). If that move has not happened before
+   publishing, rewrite section 9 to say what the record does then; never publish the
+   "outside the database" promise before it is true.
 
 ## 1. Who we are and what this notice covers
 

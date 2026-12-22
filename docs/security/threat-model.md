@@ -699,4 +699,5 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
 | A compromised jobs host can purge audit rows past their retention age | M4: secrets manager, host hardening |
 | Inactivity deletion (3 years, 48-hour warning) is reported, not enforced | M4 (SMTP) |
 | Hosted Storage must support list-v2 (with `created_at`) for the prefix delete and the sweep | Deploy-time check (M4) |
+| Ingest compares `uploaded_at` (set by the API host's clock) with the database's `clock_timestamp()`: clock skew beyond about the stale window (`STALE_PROCESSING_SECONDS`) makes every upload fail closed (500) | Deploy-time check (M4): the API host is NTP-synced with the database (backlog) |
 | Shared merchants named only by a deleted user's orders stay | Accepted: shared reference data, not personal data |
