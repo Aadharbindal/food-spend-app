@@ -526,6 +526,7 @@ def _store_and_ingest(
             storage_path=claim.path,
             now=claim.claimed_at,
             claimed_at=claim.claimed_at,
+            stale_after=timedelta(seconds=context.settings.stale_processing_seconds),
             fault=inject_fault,
         )
     inject_fault("after_commit")

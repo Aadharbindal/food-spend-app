@@ -85,7 +85,9 @@ PDF_RETENTION: Final = timedelta(days=30)
 class ClaimLost(Exception):
     """The invoice row is no longer this attempt's: it is not ``processing`` with the
     ``uploaded_at`` this attempt claimed it at (another upload claimed it again, or it was
-    marked failed or finished meanwhile). Nothing may be written over it."""
+    marked failed or finished meanwhile), or the claim has gone stale by the database clock (so
+    ``reset-stuck`` and ``sweep-orphans`` may already treat the attempt as dead). Nothing may be
+    written over it."""
 
     def __init__(self) -> None:
         super().__init__("the invoice row is no longer held by this upload attempt")
@@ -147,6 +149,7 @@ def ingest(
     storage_path: str | None,
     now: datetime,
     claimed_at: datetime,
+    stale_after: timedelta,
     fault: Callable[[str], None] = lambda _: None,
 ) -> IngestResult:
     """Writes a parsed (or needs-review) outcome for the user's existing invoice row.
@@ -155,7 +158,11 @@ def ingest(
     caller rolls back and nothing of it remains. ``storage_path`` is where the encrypted PDF was
     put (None if none is kept); ``now`` sets ``pdf_expires_at`` and ``last_active_at``.
     ``claimed_at`` is the ``uploaded_at`` the upload claimed the row at: unless the row is still
-    ``processing`` with it, ``ClaimLost`` is raised and the caller's transaction must roll back.
+    ``processing`` with it, and the claim is younger than ``stale_after``
+    (``stale_processing_seconds``) by the database clock, ``ClaimLost`` is raised and the
+    caller's transaction must roll back. The age check makes the invariant ``sweep-orphans``
+    relies on hold in code: an unnamed blob older than the stale window can never be named by an
+    ingest that commits later.
     ``fault(name)`` is called after each step, also after a step that had nothing to do.
     """
     invoice = _invoice_of(outcome)
@@ -165,7 +172,8 @@ def ingest(
     fault("merchant")
 
     placement = _place(conn, user_id, invoice, merchant_id)
-    _record_invoice(conn, user_id, invoice_id, outcome, placement, storage_path, now, claimed_at)
+    claim = _Claim(claimed_at, stale_after)
+    _record_invoice(conn, user_id, invoice_id, outcome, placement, storage_path, now, claim)
     fault("order")
 
     adopt = placement.adopt
@@ -267,6 +275,14 @@ def _find_or_create_order(conn: Conn, user_id: uuid.UUID, params: dict[str, obje
     return _FoundOrder(order_id, _Source(current.rank, fields), corrected)
 
 
+@dataclass(frozen=True)
+class _Claim:
+    """This attempt's claim on the invoice row: its token and how long it stays valid."""
+
+    claimed_at: datetime
+    stale_after: timedelta
+
+
 _RECORD_INVOICE: LiteralString = (
     "update public.invoices set"
     + PARSE_FIELD_ASSIGNMENTS
@@ -278,6 +294,7 @@ _RECORD_INVOICE: LiteralString = (
   pdf_expires_at = %(pdf_expires_at)s
 where id = %(invoice_id)s and user_id = %(user_id)s
   and status = 'processing' and uploaded_at = %(claimed_at)s
+  and uploaded_at > now() - %(stale_after)s
 returning id
 """
 )
@@ -291,11 +308,11 @@ def _record_invoice(
     placement: _Placement,
     storage_path: str | None,
     now: datetime,
-    claimed_at: datetime,
+    claim: _Claim,
 ) -> None:
     """Writes the parse result to the invoice row and marks the user active. A merge that added
-    a review reason lowers the confidence accordingly. Only the row this attempt claimed is
-    written (``ClaimLost`` otherwise)."""
+    a review reason lowers the confidence accordingly. Only the row this attempt claimed, while
+    the claim is not stale, is written (``ClaimLost`` otherwise)."""
     params = parse_field_params(_invoice_of(outcome), placement.review_reasons) | {
         "snapshot_status": enum_value(outcome.snapshot_status),
         "order_id": placement.order_id,
@@ -303,7 +320,8 @@ def _record_invoice(
         "pdf_expires_at": None if storage_path is None else now + PDF_RETENTION,
         "invoice_id": invoice_id,
         "user_id": user_id,
-        "claimed_at": claimed_at,
+        "claimed_at": claim.claimed_at,
+        "stale_after": claim.stale_after,
     }
     if not conn.execute(_RECORD_INVOICE, params).fetchall():
         raise ClaimLost

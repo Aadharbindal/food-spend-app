@@ -28,17 +28,19 @@ from tests.db_harness import (
     wait_until_blocked_on_a_lock,
 )
 from tests.order_support import (
-    CLAIMED_AT,
     COMBINED,
     COMBINED_NEEDS_REVIEW,
     COMBINED_OTHER_TOTALS,
     MERCHANT_ONLY,
     NOW,
+    STALE_AFTER,
     charges_of,
     child_sums,
     children_sources,
+    claim_time,
     count_for_user,
     fixture_outcome,
+    fresh_claim_time,
     invoice_row,
     invoice_state,
     items_of,
@@ -139,6 +141,7 @@ def test_parsed_invoice_creates_order_children_snapshot(
     invoice = outcome.invoice
     assert invoice is not None and invoice.merchant is not None
     invoice_id = invoice_row(stack, user)
+    claimed_at = claim_time(api_conn, invoice_id)
 
     result = run_ingest(api_conn, user, invoice_id, outcome, key)
 
@@ -204,7 +207,7 @@ def test_parsed_invoice_creates_order_children_snapshot(
         "review_reasons": [],
         "snapshot_status": "stored",
         "order_id": str(result.order_id),
-        "storage_path": storage_path(user.id, invoice_id, CLAIMED_AT),
+        "storage_path": storage_path(user.id, invoice_id, claimed_at),
     }
     assert datetime.fromisoformat(state["pdf_expires_at"]) == NOW + timedelta(days=30)
     assert admin_rows(
@@ -277,11 +280,11 @@ def test_no_snapshot_row_when_outcome_has_none(
 
 @pytest.mark.db
 @pytest.mark.parametrize(
-    ("status", "claimed_at"),
+    ("status", "claimed_again_after"),
     [
-        ("failed", CLAIMED_AT),  # marked failed meanwhile
-        ("parsed", CLAIMED_AT),  # finished by another attempt
-        ("processing", CLAIMED_AT + timedelta(minutes=3)),  # claimed again by a later upload
+        ("failed", None),  # marked failed meanwhile
+        ("parsed", None),  # finished by another attempt
+        ("processing", timedelta(seconds=3)),  # claimed again by a later upload
     ],
     ids=["failed", "finished", "claimed_again"],
 )
@@ -292,23 +295,68 @@ def test_ingest_refuses_a_row_this_attempt_no_longer_holds(
     key: UserKey,
     printed_merchant: Callable[[], Merchant],
     status: str,
-    claimed_at: datetime,
+    claimed_again_after: timedelta | None,
 ) -> None:
     """The claim's uploaded_at is the attempt's token: a late attempt writes nothing over a row
     that another attempt claimed or finished, and its transaction rolls back."""
+    attempt_claimed_at = fresh_claim_time() - timedelta(seconds=5)
     if status == "parsed":
-        invoice_id = invoice_row(stack, user)
+        invoice_id = invoice_row(stack, user, claimed_at=attempt_claimed_at)
         run_ingest(api_conn, user, invoice_id, outcome_of(COMBINED, printed_merchant(), "1"), key)
     else:
-        invoice_id = invoice_row(stack, user, status=status, claimed_at=claimed_at)
+        row_claimed_at = attempt_claimed_at + (claimed_again_after or timedelta())
+        invoice_id = invoice_row(stack, user, status=status, claimed_at=row_claimed_at)
     before = invoice_state(stack, invoice_id)
     orders_before = count_for_user(stack, "orders", user)
 
     with pytest.raises(ClaimLost):
-        run_ingest(api_conn, user, invoice_id, outcome_of(COMBINED, printed_merchant(), "2"), key)
+        run_ingest(
+            api_conn,
+            user,
+            invoice_id,
+            outcome_of(COMBINED, printed_merchant(), "2"),
+            key,
+            claimed_at=attempt_claimed_at,
+        )
 
     assert invoice_state(stack, invoice_id) == before
     assert count_for_user(stack, "orders", user) == orders_before
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
+    ("age", "claim_lost"),
+    [(STALE_AFTER, True), (STALE_AFTER - timedelta(seconds=10), False)],
+    ids=["stale", "young"],
+)
+def test_ingest_refuses_a_claim_the_database_clock_calls_stale(
+    stack: Stack,
+    api_conn: Conn,
+    user: TestUser,
+    key: UserKey,
+    printed_merchant: Callable[[], Merchant],
+    age: timedelta,
+    claim_lost: bool,
+) -> None:
+    """An attempt that stalls past the stale window (by the database's clock, whatever the
+    caller's) loses its claim, even though the row is still `processing` with its token: by then
+    `sweep-orphans` may have deleted its unnamed blob and `reset-stuck` may mark the row failed.
+    A younger claim is still honoured."""
+    [(db_now,)] = admin_rows(stack, "select now()", ())
+    invoice_id = invoice_row(stack, user, claimed_at=db_now - age)
+    before = invoice_state(stack, invoice_id)
+
+    def ingest_it() -> None:
+        run_ingest(api_conn, user, invoice_id, outcome_of(COMBINED, printed_merchant(), "1"), key)
+
+    if claim_lost:
+        with pytest.raises(ClaimLost):
+            ingest_it()
+        assert invoice_state(stack, invoice_id) == before
+        assert count_for_user(stack, "orders", user) == 0
+    else:
+        ingest_it()
+        assert invoice_state(stack, invoice_id)["status"] == "parsed"
 
 
 @pytest.mark.db
@@ -329,7 +377,8 @@ def test_no_pdf_kept_means_no_expiry(
             key=key,
             storage_path=None,
             now=NOW,
-            claimed_at=CLAIMED_AT,
+            claimed_at=claim_time(api_conn, invoice_id),
+            stale_after=STALE_AFTER,
         )
 
     state = invoice_state(stack, invoice_id)
@@ -745,7 +794,8 @@ def test_ingest_refuses_a_connection_outside_a_transaction(
             key=key,
             storage_path=None,
             now=NOW,
-            claimed_at=CLAIMED_AT,
+            claimed_at=fresh_claim_time(),
+            stale_after=STALE_AFTER,
         )
 
 
@@ -761,7 +811,8 @@ def test_ingest_refuses_a_failed_outcome() -> None:
             key=random_user_key(),
             storage_path=None,
             now=NOW,
-            claimed_at=CLAIMED_AT,
+            claimed_at=fresh_claim_time(),
+            stale_after=STALE_AFTER,
         )
 
 

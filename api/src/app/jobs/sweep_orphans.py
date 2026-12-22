@@ -17,7 +17,9 @@ deleted only when both hold:
   run's from the database's; taking the later one means a lagging host clock can only make a
   blob look younger, never older. Between its put and its ingest commit an in-flight upload's
   blob is named by no row: this age, the same window after which a claim is stale, is the only
-  thing that spares it. Never use a shorter one.
+  thing that spares it. Never use a shorter one. Ingest enforces the other half: it refuses
+  (``ClaimLost``) a claim older than that window by the database clock, so a blob this job
+  deleted is never named by an ingest that commits later.
 
 A name that is not the ``storage_path`` shape is never deleted, however old: nothing this app
 writes has it, so it is reported, not guessed at. The batch's orphans go to Storage in batch
