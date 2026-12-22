@@ -42,16 +42,23 @@ from app.config.logging import error_fields
 from app.db import retention
 from app.db.pool import read_committed_transaction
 from app.db.profiles import Tombstoned
-from app.jobs.purges import PURGED, WOULD_PURGE
-from app.jobs.runner import FAILED, Job, JobContext, for_each_item, keyset_pages
+from app.jobs.runner import (
+    FAILED,
+    PURGED,
+    SKIPPED_TOMBSTONED,
+    WOULD_PURGE,
+    Job,
+    JobContext,
+    for_each_item,
+    keyset_pages,
+)
 from app.storage import InvoiceStore, delete_blobs_best_effort
 
-__all__ = ["PURGED_BLOB_LEFT", "PURGE_PDFS", "SKIPPED_TOMBSTONED", "purge_pdfs"]
+__all__ = ["PURGED_BLOB_LEFT", "PURGE_PDFS", "purge_pdfs"]
 
 logger = logging.getLogger(__name__)
 
 PURGED_BLOB_LEFT: Final = "purged_blob_left"
-SKIPPED_TOMBSTONED: Final = "skipped_tombstoned"
 
 # One candidate: (invoice_id, user_id).
 type Candidate = tuple[uuid.UUID, uuid.UUID]

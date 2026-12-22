@@ -52,13 +52,23 @@ from psycopg.errors import InsufficientPrivilege
 from app.config import Settings
 from app.config.clock import Clock
 from app.config.logging import error_fields, request_id_var, stack_summary
-from app.db.pool import CONNECT_TIMEOUT_SECONDS, Conn, Pool, open_pool
+from app.db.pool import (
+    CONNECT_TIMEOUT_SECONDS,
+    Conn,
+    Pool,
+    open_pool,
+    read_committed_transaction,
+)
 from app.db.security_events import record_security_event
 from app.identity import AuthAdminClient, open_auth_admin
 from app.storage import DeletionLedger, InvoiceStore, open_deletion_ledger, open_invoice_store
 
 __all__ = [
+    "ALREADY_GONE",
     "DEFAULT_BATCH_SIZE",
+    "PURGED",
+    "SKIPPED_TOMBSTONED",
+    "WOULD_PURGE",
     "DatabaseClock",
     "FAILED",
     "JOB_RUN_EVENT",
@@ -68,6 +78,7 @@ __all__ = [
     "Outcome",
     "Work",
     "for_each_item",
+    "in_transaction",
     "keyset_pages",
     "lock_name",
     "open_job_context",
@@ -80,6 +91,13 @@ logger = logging.getLogger(__name__)
 JOB_RUN_EVENT: Final = "job_run"
 # The count of items that raised (``for_each_item``); every job's default failure count.
 FAILED: Final = "failed"
+# Count names more than one job uses, defined here so no job imports another job's module.
+# Nothing left to do for the item: it (or its account, or its ledger entry) is gone already.
+ALREADY_GONE: Final = "already_gone"
+# The item's account is being deleted: ``finish-deletions`` owns it.
+SKIPPED_TOMBSTONED: Final = "skipped_tombstoned"
+PURGED: Final = "purged"
+WOULD_PURGE: Final = "would_purge"
 # Candidates a job selects per batch (``--batch-size``, at least 1).
 DEFAULT_BATCH_SIZE: Final = 500
 _LOCK_PREFIX: Final = "fsa-jobs:"
@@ -303,6 +321,21 @@ def keyset_pages[T](
         if len(page) < context.batch_size:
             return
         after = key(page[-1])
+
+
+def in_transaction[T](
+    context: JobContext, statement: Callable[[Conn], T], *, roll_back: bool = False
+) -> T:
+    """Runs ``statement`` in a short READ COMMITTED transaction of its own on a pooled
+    connection, returned to the pool when the transaction ends. The transaction commits, or with
+    ``roll_back`` (a dry run that runs the real statements to count them) is rolled back."""
+    with context.pool.connection() as conn:
+        with read_committed_transaction(conn):
+            result = statement(conn)
+            if roll_back:
+                # Ends the transaction block quietly, undoing the statement.
+                raise psycopg.Rollback
+        return result
 
 
 def _run_locked(context: JobContext, job: Job, counts: Counter[str]) -> Outcome:

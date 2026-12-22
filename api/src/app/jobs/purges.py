@@ -25,25 +25,18 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Final
 
-from psycopg import Rollback
-
 from app.db import retention
-from app.db.pool import Conn, read_committed_transaction
-from app.jobs.runner import Job, JobContext
+from app.db.pool import Conn
+from app.jobs.runner import PURGED, WOULD_PURGE, Job, JobContext, in_transaction
 
 __all__ = [
-    "PURGED",
     "PURGE_CONSENT_AUDIT",
     "PURGE_FAILED",
     "PURGE_SECURITY_EVENTS",
-    "WOULD_PURGE",
     "purge_consent_audit",
     "purge_failed",
     "purge_security_events",
 ]
-
-PURGED: Final = "purged"
-WOULD_PURGE: Final = "would_purge"
 
 # A purge function of ``app.db.retention``: `(conn, now)` -> how many rows it deleted.
 type PurgeFunction = Callable[[Conn, datetime], int]
@@ -54,12 +47,12 @@ def purge_failed(context: JobContext, counts: Counter[str]) -> None:
     (``would_purge``)."""
     now = context.clock()
     if context.dry_run:
-        counts[WOULD_PURGE] += _in_transaction(
+        counts[WOULD_PURGE] += in_transaction(
             context, lambda conn: retention.count_failed_invoices_to_purge(conn, now)
         )
         return
     while True:
-        purged = _in_transaction(
+        purged = in_transaction(
             context, lambda conn: retention.purge_failed_invoices(conn, now, context.batch_size)
         )
         counts[PURGED] += purged
@@ -83,23 +76,8 @@ def _call_purge_function(context: JobContext, counts: Counter[str], purge: Purge
     """Calls ``purge`` once as of the run's clock. On a dry run the call is rolled back and its
     count reported as ``would_purge``."""
     now = context.clock()
-    purged = _in_transaction(context, lambda conn: purge(conn, now), roll_back=context.dry_run)
+    purged = in_transaction(context, lambda conn: purge(conn, now), roll_back=context.dry_run)
     counts[WOULD_PURGE if context.dry_run else PURGED] += purged
-
-
-def _in_transaction(
-    context: JobContext, statement: Callable[[Conn], int], *, roll_back: bool = False
-) -> int:
-    """Runs ``statement`` in a short READ COMMITTED transaction of its own on a pooled
-    connection, returned to the pool when the transaction ends. The transaction commits, or with
-    ``roll_back`` is rolled back (a dry run of a purge function)."""
-    with context.pool.connection() as conn:
-        with read_committed_transaction(conn):
-            result = statement(conn)
-            if roll_back:
-                # Ends the transaction block quietly, undoing the statement.
-                raise Rollback
-        return result
 
 
 PURGE_FAILED: Final = Job("purge-failed", purge_failed, changes=frozenset({PURGED}))

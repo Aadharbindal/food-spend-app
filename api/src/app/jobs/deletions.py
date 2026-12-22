@@ -71,11 +71,10 @@ from typing import Final
 
 from app.config import Settings
 from app.db.deletion import DeletionServices, delete_account, unfinished_deletions
-from app.jobs.runner import Job, JobContext, for_each_item, keyset_pages
+from app.jobs.runner import ALREADY_GONE, Job, JobContext, for_each_item, keyset_pages
 from app.storage import DeletionLedger, entry_user_id
 
 __all__ = [
-    "ALREADY_GONE",
     "FINISHED",
     "FINISH_DELETIONS",
     "KEPT",
@@ -98,8 +97,6 @@ FINISHED: Final = "finished"
 WOULD_FINISH: Final = "would_finish"
 REPLAYED: Final = "replayed"
 WOULD_REPLAY: Final = "would_replay"
-# Nothing left to do for the item: the account (or the ledger entry) is gone already.
-ALREADY_GONE: Final = "already_gone"
 REMOVED: Final = "removed"
 KEPT: Final = "kept"
 WOULD_REMOVE: Final = "would_remove"

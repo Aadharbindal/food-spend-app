@@ -28,14 +28,12 @@ from collections import Counter
 from collections.abc import Callable
 from typing import Final
 
-import psycopg
-
 from app.db.feedback import resolve_feedback
 from app.db.merchants import clear_published_name
-from app.db.pool import Conn, read_committed_transaction
+from app.db.pool import Conn
 from app.db.profiles import inactive_profile_ids
 from app.db.security_events import record_security_event
-from app.jobs.runner import FAILED, Job, JobContext, for_each_item
+from app.jobs.runner import FAILED, Job, JobContext, for_each_item, in_transaction
 
 __all__ = [
     "CLEAR_MERCHANT_NAME",
@@ -113,10 +111,9 @@ def _owner_tool(command: str, act: _Act) -> Job:
     ``not_found`` as a failure."""
 
     def apply(context: JobContext) -> str:
-        with context.pool.connection() as conn, read_committed_transaction(conn):
-            outcome = act(conn, context)
-            if context.dry_run:
-                raise psycopg.Rollback  # ends this transaction, rolled back, without an error
+        outcome = in_transaction(
+            context, lambda conn: act(conn, context), roll_back=context.dry_run
+        )
         return _WOULD.get(outcome, outcome) if context.dry_run else outcome
 
     def work(context: JobContext, counts: Counter[str]) -> None:

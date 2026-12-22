@@ -219,7 +219,9 @@ for _job, _help_text in _COMMANDS:
     "is left as it is.",
 )
 def _reparse(
-    # The common options, as `_register` declares them; keep the two in step.
+    # The common options, as `_register` declares them; keep the two in step. typer reads a
+    # command's options from its own signature, so each command repeats the parameters; their
+    # types and help (the `*Option` aliases) are shared.
     env_file: EnvFileOption = DEFAULT_ENV_FILE,
     dry_run: DryRunOption = False,
     batch_size: BatchSizeOption = DEFAULT_BATCH_SIZE,

@@ -32,7 +32,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
-from enum import StrEnum
+from enum import StrEnum, auto
 from typing import Final, LiteralString
 
 from app.crypto.keys import UserKey
@@ -41,6 +41,7 @@ from app.db.ingest import store_snapshot
 from app.db.invoice_fields import PARSE_FIELD_ASSIGNMENTS, parse_field_params
 from app.db.item_deletion import OrderChanged, lock_order
 from app.db.order_children import CurrentSource, SourceRank, current_source, enum_value, source_rank
+from app.db.paging import page_after
 from app.db.pool import Conn, require_read_committed_transaction
 from app.db.profiles import lock_live_profile
 from app.db.rebuild import (
@@ -64,9 +65,6 @@ __all__ = [
     "old_invoice_ids",
     "orders_to_reparse",
 ]
-
-# Below every UUID: the first page starts here.
-_FIRST_PAGE: Final = uuid.UUID(int=0)
 
 # An invoice parsed by a parser that is no longer current. Only parsed and needs-review rows
 # carry a parse (a parsed row always names its parser_version).
@@ -149,14 +147,15 @@ class Reparsed:
 
 
 class ReparseResult(StrEnum):
-    """What ``apply_reparse`` did (the values are the job's count names)."""
+    """What ``apply_reparse`` did. The values (``auto``: the member names in lower case) are the
+    job's count names."""
 
-    REPARSED = "reparsed"
-    SKIPPED_CORRECTED = "skipped_corrected"
-    SKIPPED_WORSE = "skipped_worse"
-    NO_FIT = "no_fit"
+    REPARSED = auto()
+    SKIPPED_CORRECTED = auto()
+    SKIPPED_WORSE = auto()
+    NO_FIT = auto()
     # The order was deleted after its parses were gathered.
-    ALREADY_GONE = "already_gone"
+    ALREADY_GONE = auto()
 
 
 def orders_to_reparse(
@@ -173,7 +172,7 @@ def orders_to_reparse(
     params = {
         "versions": sorted(versions),
         "limit": limit,
-        "after": after or _FIRST_PAGE,
+        "after": page_after(after),
         "only": only,
     }
     rows = conn.execute(_ORDERS_TO_REPARSE, params).fetchall()

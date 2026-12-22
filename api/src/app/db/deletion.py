@@ -48,6 +48,7 @@ from psycopg import errors, sql
 
 from app.config import Settings
 from app.db.consent_audit import OWN_CONSENT_AUDIT, own_consent_audit_params, own_subject_hashes
+from app.db.paging import page_after
 from app.db.pool import Conn, Pool, read_committed_transaction
 from app.db.profiles import lock_profile
 from app.db.security_events import record_security_event
@@ -99,7 +100,7 @@ _SHRED: LiteralString = "delete from public.user_keys where user_id = %s"
 _UNFINISHED: LiteralString = """
 select id from public.profiles
 where tombstoned_at < %(now)s - %(unfinished_after)s
-  and (%(after)s::uuid is null or id > %(after)s::uuid)
+  and id > %(after)s
 order by id
 limit %(limit)s
 """
@@ -188,5 +189,10 @@ def unfinished_deletions(
     """Up to ``limit`` users whose deletion was tombstoned more than ``UNFINISHED_AFTER`` before
     ``now`` and is not finished (the profile, and so the Auth user, is still there), by id and
     after ``after``: one page of ``finish-deletions``' candidates."""
-    params = {"now": now, "unfinished_after": UNFINISHED_AFTER, "after": after, "limit": limit}
+    params = {
+        "now": now,
+        "unfinished_after": UNFINISHED_AFTER,
+        "after": page_after(after),
+        "limit": limit,
+    }
     return [user_id for (user_id,) in conn.execute(_UNFINISHED, params).fetchall()]

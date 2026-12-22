@@ -69,8 +69,7 @@ from app.db.reparse import (
     old_invoice_ids,
     orders_to_reparse,
 )
-from app.jobs.purge_pdfs import SKIPPED_TOMBSTONED
-from app.jobs.runner import Job, JobContext, for_each_item, keyset_pages
+from app.jobs.runner import SKIPPED_TOMBSTONED, Job, JobContext, for_each_item, keyset_pages
 from app.parsers.registry import current_parser_versions
 from app.parsers.sandbox import parse_pdf_sandboxed
 from app.storage import InvoiceStore

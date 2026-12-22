@@ -22,6 +22,7 @@ from typing import LiteralString, cast
 
 from app.config import KEY_BYTES, Settings, key_bytes
 from app.crypto.envelope import DecryptError, InvoiceBlob, invoice_aad, open_sealed, seal
+from app.db.paging import page_after
 from app.db.pool import Conn
 
 __all__ = [
@@ -155,7 +156,7 @@ _REWRAP: LiteralString = (
 # or "until none are left" would read it again in the same run.
 _TO_REWRAP: LiteralString = """
 select user_id from public.user_keys
-where master_key_id <> %(active)s and (%(after)s::uuid is null or user_id > %(after)s)
+where master_key_id <> %(active)s and user_id > %(after)s
 order by user_id
 limit %(limit)s
 """
@@ -206,5 +207,5 @@ def user_keys_to_rewrap(
 ) -> list[uuid.UUID]:
     """Up to ``limit`` users whose DEK is wrapped under a kid other than ``active_kid``, in user
     id order, from after the user id ``after`` (None: from the first)."""
-    params = {"active": active_kid, "after": after, "limit": limit}
+    params = {"active": active_kid, "after": page_after(after), "limit": limit}
     return [user_id for (user_id,) in conn.execute(_TO_REWRAP, params)]

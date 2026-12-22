@@ -25,9 +25,10 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from enum import StrEnum
+from enum import StrEnum, auto
 from typing import Final, LiteralString
 
+from app.db.paging import page_after
 from app.db.pool import Conn
 from app.db.profiles import lock_live_profile
 
@@ -86,8 +87,6 @@ _MARK_PDF_DELETED: LiteralString = (
     "update public.invoices set pdf_deleted_at = %(now)s, storage_path = null"
     " where id = %(invoice_id)s and user_id = %(user_id)s"
 )
-# Below every UUID: the first page starts here.
-_FIRST_PAGE: Final = uuid.UUID(int=0)
 
 _PURGE_SECURITY_EVENTS: LiteralString = "select public.purge_security_events(%(now)s)"
 _PURGE_CONSENT_AUDIT: LiteralString = "select public.purge_consent_audit(%(now)s)"
@@ -101,12 +100,13 @@ class PurgedPdf:
 
 
 class PdfKept(StrEnum):
-    """Why ``purge_pdf`` changed nothing (the values are the job's count names)."""
+    """Why ``purge_pdf`` changed nothing. The values (``auto``: the member names in lower case)
+    are the job's count names."""
 
     # A feedback pin made after the listing holds the PDF again.
-    HELD_AGAIN = "held_again"
+    HELD_AGAIN = auto()
     # Purged by another run, or the invoice deleted, after the listing.
-    ALREADY_GONE = "already_gone"
+    ALREADY_GONE = auto()
 
 
 def pdfs_to_purge(
@@ -115,7 +115,7 @@ def pdfs_to_purge(
     """Up to ``limit`` ``(invoice_id, user_id)`` pairs whose PDF is still stored but no longer
     held at ``now``, in id order, from after the invoice id ``after`` (the last one of the
     previous page; None for the first page)."""
-    params = {"now": now, "limit": limit, "after": after or _FIRST_PAGE}
+    params = {"now": now, "limit": limit, "after": page_after(after)}
     return [(invoice_id, user_id) for invoice_id, user_id in conn.execute(_PDFS_TO_PURGE, params)]
 
 
