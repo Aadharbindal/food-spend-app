@@ -315,7 +315,11 @@ with `supabase/tests/` (pgTAP). Residual risks are listed per threat and collect
   another kid, does not open. The master keyring may
   hold old kids: a DEK unwraps under the kid stored in its row, so re-wrapping under a new
   master kid (M2c `rewrap-keys`) changes only `wrapped_dek` and `master_key_id`, never an AAD.
-  Deleting a user's key row crypto-shreds their PDFs and snapshots.
+  Deleting a user's key row crypto-shreds their PDFs and snapshots in the live database and
+  bucket only: a database backup taken before the deletion holds both the sealed snapshots and
+  the wrapped DEK, and the master key is not rotated on deletion, so whoever holds that backup
+  and the master key can open them until the backup expires. The privacy notice (section 9)
+  says so; after a restore, `replay-deletions` deletes the account again (section 2.13).
 - **Tests**: `crypto/test_envelope.py` (`test_wrong_aad_fails`,
   `test_invoice_aad_names_kind_invoice_user_and_dek_id`,
   `test_a_snapshot_does_not_open_as_the_pdf_of_its_invoice`, `test_decrypt_error_reveals_nothing`),

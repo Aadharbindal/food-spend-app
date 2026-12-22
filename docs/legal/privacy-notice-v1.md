@@ -11,6 +11,21 @@ hash, and a material change asks you to consent again.
 
 English now; a Hindi version will be offered before the public launch.
 
+**Owner checks before publishing** (remove this list once each item is settled):
+
+1. Whether the data processing terms linked in `docs/legal/processors.md` are the terms that
+   cover Sign in with Google (the Google API Services User Data Policy and the OAuth client
+   terms may apply rather than the Google Cloud data processing addendum).
+2. The breach duties against the gazetted text of Rule 7 of the DPDP Rules 2025
+   (`docs/security/breach-runbook.md`, section 6, summarises it from memory).
+3. The exact Google profile fields the hosted Supabase Auth keeps from a Google sign-in
+   (section 3 lists them conservatively).
+4. Whether the hosted Supabase Auth logs IP addresses (in its sign-in sessions and its audit
+   log), and for how long it keeps them.
+5. Whether revoking the Supabase JWT signing key forces users to sign in again, given refresh
+   tokens (`docs/security/breach-runbook.md`, section 3.2).
+6. Every PLACEHOLDER below, and the backup window of the chosen plan.
+
 ## 1. Who we are and what this notice covers
 
 The app ("we") helps you understand what you spend on food delivery and quick commerce by reading
@@ -34,9 +49,10 @@ or phone number printed on an invoice in your order history (section 3).
 
 | Data | Why we need it | How long we keep it |
 |---|---|---|
-| Your email address (held by our sign-in provider). If you use Sign in with Google, the sign-in provider also keeps the name and Google account id that Google sends; the app does not use them | To sign you in and to identify your account | Until you delete your account, or after 3 years with no activity (see "Inactive accounts") |
+| Your email address (held by our sign-in provider) | To sign you in and to identify your account | Until you delete your account, or after 3 years with no activity (see "Inactive accounts") |
 | The original invoice PDF you upload, encrypted | To read your order, to let you view it, and to re-read it when the reader improves | 30 days after upload, then deleted. If you report a problem with an invoice and choose to keep its PDF for checking, it is kept until the report is resolved, and never more than 60 days after you made that choice |
 | A redacted copy of the invoice ("snapshot"), encrypted | To re-read the invoice with a better reader after the PDF is gone. The customer's name, address and phone are removed first; if that cannot be checked, no snapshot is stored | For the life of the order; deleted with the order, the invoice or your account |
+| Sign-in records kept by our sign-in provider (Supabase Auth): the IP address and the device or browser (user agent) of each sign-in session, the IP address in its sign-in audit log, and sign-in times. If you use Sign in with Google, also the profile details Google sends in its sign-in token (such as your name, email, profile picture link and Google account id); the app itself does not use them | To sign you in, keep you signed in, and protect your account | With your account; the provider's audit log for the provider's own period ([PLACEHOLDER: the hosted provider's period, checked before launch]) |
 | Orders, items, prices, fees, discounts, taxes, restaurant or store name | To show your spending | Until you delete them or your account, or after 3 years with no activity |
 | Your corrections to an order | To keep your corrections, and an audit of what changed | As above |
 | Feedback you send about an invoice (the field and an optional note) | To fix reading errors | As above. Deleting the invoice deletes its feedback too, and so does the automatic removal of an invoice that could not be read (next row) |
@@ -47,6 +63,8 @@ or phone number printed on an invoice in your order history (section 3).
 | Usage limits (`rate_limits`: counters per action) | To protect the service from abuse | With your account; each counter resets with its time window |
 | Last-activity time | To find inactive accounts | With your account |
 | Security events (`security_events`, see below) | To detect and investigate misuse and breaches | 1 year, then deleted |
+| API access logs kept by our API host (one line per request: time, method, path (which can hold a record id), status, duration and a request id; no email, token, file name or invoice content) | To run the service and investigate errors and misuse | 1 year, then deleted |
+| On your phone: your acceptance of this notice, until you sign in, and temporary copies of PDFs you are uploading | To send your consent once you sign in, and to upload the file | The consent copy is cleared once it is sent to us after sign-in; temporary PDFs are cleared when the app starts |
 | The deletion record (`deletion-ledger`, see below) | To make sure a deleted account stays deleted after a backup restore | The backup window plus 30 days after the deletion |
 | Backups made by our database provider | To recover from failures | The provider's backup window (see "Backups") |
 
@@ -98,8 +116,9 @@ with neither cannot be re-read and stays as it is.
 ## 6. How we protect your data
 
 - PDFs and snapshots are encrypted with a key that is unique to you. That key is itself
-  encrypted with a master key kept outside the database. Deleting your account deletes your key,
-  so any copy of your PDFs and snapshots left in a backup can no longer be read.
+  encrypted with a master key kept outside the database. Deleting your account deletes your
+  key, your PDFs and your snapshots from the live systems. Copies in backups are covered in
+  section 9.
 - Your orders are readable only by you (row-level security), through the app.
 - Logs never hold your email, tokens, file names, PDF text, order contents or feedback notes.
 
@@ -112,8 +131,9 @@ with neither cannot be re-read and stays as it is.
   Deleting your account needs a recent sign-in. It removes your PDFs, snapshots, orders and
   every other record linked to your account, deletes your encryption key and your sign-in
   account, and marks your consent evidence as "account deleted". Only the pseudonymous consent
-  evidence (3 years), the security events (1 year) and the deletion record (below) remain, for
-  the periods stated.
+  evidence (3 years), the security events (1 year), the API access logs (1 year), the sign-in
+  provider's audit log (its own period), the deletion record and backups (section 9) remain,
+  for the periods stated.
 - **Withdrawing consent.** The app cannot work without reading your invoices, so withdrawing
   consent means deleting your account. The app offers "Export my data" first.
 - **Grievance.** Write to the grievance contact below. We answer within 90 days.
@@ -140,8 +160,12 @@ the notice again.
 
 **Backups.** Our database provider keeps backups for a limited window
 ([PLACEHOLDER: the provider's backup window for the chosen plan, documented before launch]).
-Deleted data can remain in a backup until the window ends, but your PDFs and snapshots in a
-backup cannot be read once your key is deleted.
+After you delete your account, your data can remain in the provider's database and file
+storage backups until the window ends: this includes your encrypted PDFs and snapshots
+together with your encrypted key, so during the window they could still be opened by someone
+who also holds our master key. Backups are not used for anything but recovery. When the window
+ends, those copies expire with the backups. If we ever restore from a backup, we delete your
+account again (next paragraph).
 
 **The deletion record.** When you delete your account we write a deletion record outside the
 database: your account's random user id and the time of deletion, nothing else (no email, no

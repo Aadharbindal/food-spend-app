@@ -96,8 +96,10 @@ the JWKS when it sees an unknown `kid`, at most once a minute.
    the current one (follow Supabase's procedure for the plan in use).
 2. The API picks the new key up from the JWKS on the first token signed with it; no restart is
    needed.
-3. Revoke the old key. Tokens signed with it stop working, so every user signs in again; that
-   is the point when the old key leaked.
+3. Revoke the old key. Access tokens signed with it stop verifying. Whether users must then
+   sign in again depends on Supabase's refresh tokens, which may mint new access tokens under
+   the new key; check Supabase's rotation documentation (an owner check listed in the privacy
+   notice draft). If sessions themselves may be compromised, also revoke them.
 
 ### 3.3 Master key (`INVOICE_MASTER_KEYS`, `ACTIVE_MASTER_KID`)
 

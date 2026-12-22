@@ -18,6 +18,9 @@ NOTICE_VERSION = "v1-draft"
 ENV_TEMPLATES = [".env.example", ".env.jobs.example"]
 # Every retention threshold of the global constraints (spec 6 and foundation 7.7).
 RETENTION_THRESHOLDS = ["30 days", "60 days", "90 days", "1 year", "3 years"]
+# The foundation 7.7 retention rows that are easy to forget: data kept on the phone, the API's
+# access logs, and the sign-in records the Auth provider keeps.
+RETENTION_ITEMS = ["On your phone", "API access logs", "Sign-in records"]
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
 
@@ -53,6 +56,12 @@ def test_env_example_holds_the_notice_version(template: str) -> None:
 @pytest.mark.parametrize("threshold", RETENTION_THRESHOLDS)
 def test_notice_states_every_retention_row(threshold: str) -> None:
     assert threshold in _notice_text()
+
+
+@pytest.mark.parametrize("item", RETENTION_ITEMS)
+def test_notice_lists_every_retention_item(item: str) -> None:
+    rows = [line for line in _notice_text().splitlines() if line.startswith(f"| {item}")]
+    assert len(rows) == 1, f"the retention table has no row for {item!r}"
 
 
 def test_notice_grievance_email_is_a_marked_placeholder() -> None:
