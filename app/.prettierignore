@@ -1,0 +1,8 @@
+# Generated: rewritten by scripts/gen-types.sh and diffed by scripts/check-types-fresh.sh.
+src/types/
+# Generated native projects and build output.
+android/
+ios/
+.expo/
+coverage/
+expo-env.d.ts

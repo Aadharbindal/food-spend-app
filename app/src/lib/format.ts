@@ -1,0 +1,78 @@
+/**
+ * Money, date and percent formatting for display.
+ *
+ * Money stays integer paise until this module turns it into text: only integer arithmetic is
+ * used on it, so no float rounding can creep in. Dates are shown in India time. Asia/Kolkata is
+ * a fixed UTC+05:30 with no daylight saving, so the offset is applied directly instead of
+ * depending on the runtime's time-zone data.
+ */
+
+const RUPEE = '₹';
+/** U+2212 MINUS SIGN: the typographic minus the design uses, not the hyphen. */
+const MINUS = '−';
+const PAISE_PER_RUPEE = 100;
+
+const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** An ISO 8601 timestamp that names its time zone (`Z` or `±hh:mm`), as Postgres timestamptz does. */
+const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+
+export type DatePrecision = 'date' | 'minute';
+
+/**
+ * Formats integer paise as rupees with Indian digit grouping: `₹1,24,500`, `₹486.50`, `−₹40`.
+ * Paise are shown only when they are not zero.
+ */
+export function formatMoney(paise: number): string {
+  if (!Number.isSafeInteger(paise)) {
+    throw new RangeError('formatMoney expects a whole number of paise');
+  }
+  const negative = paise < 0;
+  const magnitude = Math.abs(paise);
+  const paisePart = magnitude % PAISE_PER_RUPEE;
+  const rupees = (magnitude - paisePart) / PAISE_PER_RUPEE; // exact: a multiple of 100
+  const fraction = paisePart === 0 ? '' : `.${String(paisePart).padStart(2, '0')}`;
+  return `${negative ? MINUS : ''}${RUPEE}${groupIndian(String(rupees))}${fraction}`;
+}
+
+/** `12345678` -> `1,23,45,678`: the last three digits, then groups of two. */
+function groupIndian(digits: string): string {
+  if (digits.length <= 3) return digits;
+  const lastThree = digits.slice(-3);
+  const head = digits.slice(0, -3);
+  const pairs: string[] = [];
+  for (let end = head.length; end > 0; end -= 2) {
+    pairs.unshift(head.slice(Math.max(0, end - 2), end));
+  }
+  return `${pairs.join(',')},${lastThree}`;
+}
+
+/**
+ * Formats a timestamp in India time: `18 Dec` (precision `date`) or `18 Dec · 9:12 PM`
+ * (precision `minute`). The input must carry its time zone, so it is never read as device time.
+ */
+export function formatDate(iso: string, precision: DatePrecision): string {
+  const instant = ISO_WITH_ZONE.test(iso) ? Date.parse(iso) : Number.NaN;
+  if (Number.isNaN(instant)) {
+    throw new RangeError('formatDate expects an ISO timestamp with a time zone');
+  }
+  // Shift to India time, then read the parts in UTC so the device's own zone never applies.
+  const india = new Date(instant + IST_OFFSET_MS);
+  const day = `${india.getUTCDate()} ${MONTHS[india.getUTCMonth()]}`;
+  if (precision === 'date') return day;
+
+  const hours24 = india.getUTCHours();
+  const hours12 = hours24 % 12 === 0 ? 12 : hours24 % 12;
+  const minutes = String(india.getUTCMinutes()).padStart(2, '0');
+  return `${day} · ${hours12}:${minutes} ${hours24 < 12 ? 'AM' : 'PM'}`;
+}
+
+/** Formats a ratio as a whole percent: `0.111` -> `11%`, `-0.25` -> `−25%`. */
+export function formatPercent(ratio: number): string {
+  if (!Number.isFinite(ratio)) {
+    throw new RangeError('formatPercent expects a finite ratio');
+  }
+  const percent = Math.round(ratio * 100);
+  // Math.round(-0.4) is -0: show it as plain 0%.
+  return percent < 0 ? `${MINUS}${-percent}%` : `${Math.abs(percent)}%`;
+}

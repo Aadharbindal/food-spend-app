@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Single quality gate. CI and the pre-push hook both run exactly this script,
 # so no check logic may live anywhere else. Stops at the first failing section.
-# Later milestones add their app sections here.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -10,14 +9,14 @@ section() { printf '\n==> %s\n' "$1"; }
 
 cd "$repo_root/api"
 
-section "1/7 ruff: format and lint"
+section "1/8 ruff: format and lint"
 uv run ruff format --check .
 uv run ruff check .
 
-section "2/7 pyright (strict)"
+section "2/8 pyright (strict)"
 uv run pyright
 
-section "3/7 OpenAPI document is current"
+section "3/8 OpenAPI document is current"
 # api/openapi.json must match the app: run `cd api && uv run fsa-api-openapi` after an endpoint
 # change and commit the result with it.
 uv run fsa-api-openapi --check
@@ -25,7 +24,7 @@ uv run fsa-api-openapi --check
 # The database comes up before pytest: the db-marked API tests run against it.
 cd "$repo_root"
 
-section "4/7 db: migrations, pgTAP, drift, immutability"
+section "4/8 db: migrations, pgTAP, drift, immutability"
 if ! docker info >/dev/null 2>&1; then
   echo "ERROR: Docker is not running. Start Docker Desktop and retry." >&2
   exit 1
@@ -53,7 +52,7 @@ bash scripts/check-migrations-immutable
 
 cd "$repo_root/api"
 
-section "5/7 pytest + coverage floors"
+section "5/8 pytest + coverage floors"
 # FSA_REQUIRE_DB=1: a db-marked test fails instead of skipping when the stack is unreachable.
 # Coverage is measured over all of app; the floors are per package (global constraints):
 # parsers >= 95%, the M2 server packages >= 90%, each in branch and in statement + branch terms.
@@ -67,14 +66,25 @@ uv run python -I "$repo_root/scripts/check-coverage-floors" "$coverage_json" \
   app.identity=90! app.jobs=90!
 rm -f "$coverage_json"  # gitignored, so a leftover after a failure is harmless
 
-section "6/7 parser accuracy scorecard"
+section "6/8 parser accuracy scorecard"
 # Real samples (samples/invoices, gitignored) must match their goldens: order ID and grand
 # total 100%, item fields >= 98%. Without samples (CI) it prints "SKIPPED: ..." and passes.
 uv run python -m app.tools.scorecard --gate
 
+section "7/8 app: install, types, lint, format, generated types, tests + coverage floor"
+cd "$repo_root/app"
+npm ci --no-audit --no-fund
+npx --no-install tsc --noEmit
+npx --no-install eslint . --max-warnings 0
+npx --no-install prettier --check .
+# Needs the local stack started in section 4: database.ts is generated from its public schema.
+bash scripts/check-types-fresh.sh
+# jest.config.js holds the 85% statement and branch floor per directory (spec 7.11).
+npx --no-install jest --coverage --ci
+
 cd "$repo_root"
 
-section "7/7 gitleaks"
+section "8/8 gitleaks"
 if command -v gitleaks >/dev/null 2>&1; then
   gitleaks git --no-banner
 else

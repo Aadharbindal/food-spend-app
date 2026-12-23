@@ -26,7 +26,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: package-lock.json
+          # The repo tooling, and the app: scripts/check runs `npm ci` in app/ itself.
+          cache-dependency-path: |
+            package-lock.json
+            app/package-lock.json
       - name: Install dependencies
         working-directory: api
         run: uv sync
@@ -44,6 +47,31 @@ jobs:
           -x realtime,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
       # The same gate developers run locally (gitleaks has its own job below).
       - run: bash scripts/check
+
+  # Proves the Android release build compiles (spec 7.11). android/ is generated here by prebuild
+  # and never committed. The release build is signed with the template's debug key: a compile
+  # check, never distributed.
+  android-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - run: npm ci --no-audit --no-fund
+      # The public build-time settings the bundle inlines: the template's local-stack values.
+      - run: cp .env.example .env
+      - run: npx expo prebuild --platform android --no-install && cd android && ./gradlew assembleRelease -x lint
 
   secrets:
     runs-on: ubuntu-latest
