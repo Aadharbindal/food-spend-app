@@ -1,0 +1,184 @@
+/**
+ * Order reads: straight from Supabase with the user's session, RLS limiting every row to the user
+ * (M3 spec 7.3). Every select names its columns. Writes go through the API, and after one the
+ * affected queries are invalidated, never patched.
+ */
+import { useQuery } from '@tanstack/react-query';
+
+import { ApiError } from '@/lib/errors';
+import type { ItemRow } from '@/lib/summary';
+import { supabase } from '@/lib/supabase';
+import type { Tables } from '@/types/database';
+
+/** The order list. Invalidating it also refreshes everything else keyed under `'orders'`. */
+export const ORDERS_QUERY_KEY = ['orders'] as const;
+/** Every item line of the user's, for the Home dishes. Under `'orders'`: see above. */
+export const DISH_ITEMS_QUERY_KEY = ['orders', 'items'] as const;
+export const orderQueryKey = (id: string) => ['order', id] as const;
+
+/**
+ * How long a feedback pin holds an invoice: `public.feedback_pin_cap()` (60 days) in
+ * supabase/migrations/20261214130000_feedback_pin_time.sql. Change both together.
+ */
+export const FEEDBACK_PIN_CAP_DAYS = 60;
+const FEEDBACK_PIN_CAP_MS = FEEDBACK_PIN_CAP_DAYS * 24 * 60 * 60 * 1000;
+
+type Feedback = Pick<Tables<'parse_feedback'>, 'status' | 'pinned_at'>;
+type SourceRef = Pick<Tables<'order_items'>, 'source_invoice_id'>;
+type InvoiceState = Pick<Tables<'invoices'>, 'id' | 'status' | 'pdf_expires_at'> & {
+  pinned_for_feedback: boolean;
+};
+
+/**
+ * Whether open feedback pins the invoice (so its PDF is kept for the report): some open feedback
+ * was pinned less than the cap ago. Mirrors `public.active_pin_started_at` being non-null.
+ */
+export function isPinnedForFeedback(feedback: readonly Feedback[], now: Date): boolean {
+  const capStart = now.getTime() - FEEDBACK_PIN_CAP_MS;
+  return feedback.some(
+    ({ status, pinned_at }) =>
+      status === 'open' && pinned_at !== null && Date.parse(pinned_at) > capStart,
+  );
+}
+
+/**
+ * The order's source invoice (M3 spec 7.8): the one its items and charges point at, which is not
+ * always the newest. Every item and charge of an order shares one source, so the first found
+ * names it. Null when nothing points at an invoice in the list.
+ */
+export function sourceInvoice<T extends { id: string }>(
+  order: { order_items: readonly SourceRef[]; order_charges: readonly SourceRef[] },
+  invoices: readonly T[],
+): T | null {
+  const sourceId = (order.order_items[0] ?? order.order_charges[0])?.source_invoice_id;
+  return invoices.find((invoice) => invoice.id === sourceId) ?? null;
+}
+
+/** The name to show: the published shared name, else the one printed on the user's invoice. */
+function merchantName(row: {
+  merchants: { name_raw: string | null } | null;
+  merchant_name_raw: string | null;
+}): string | null {
+  return row.merchants?.name_raw ?? row.merchant_name_raw;
+}
+
+function invoiceState(
+  invoice: Pick<Tables<'invoices'>, 'id' | 'status' | 'pdf_expires_at'> & {
+    parse_feedback: Feedback[];
+  },
+  now: Date,
+): InvoiceState {
+  return {
+    id: invoice.id,
+    status: invoice.status,
+    pdf_expires_at: invoice.pdf_expires_at,
+    pinned_for_feedback: isPinnedForFeedback(invoice.parse_feedback, now),
+  };
+}
+
+/**
+ * The error a failed read throws. Status 0 means no response arrived. The response text is never
+ * kept: it may quote the query, and errors can reach logs.
+ */
+function readFailed(status: number): ApiError {
+  return new ApiError(status === 0 ? 'network' : 'unexpected', status);
+}
+
+/** The invoices embed shared by the list and the detail: state plus feedback for the pin. */
+const INVOICES_EMBED =
+  'invoices!invoices_order_fk(id, status, pdf_expires_at, parse_feedback(status, pinned_at))';
+
+const ORDER_LIST_COLUMNS = `id, ordered_at, ordered_at_precision, grand_total, fee_total, discount_total, merchant_name_raw, merchants(name_raw), order_items(source_invoice_id), order_charges(source_invoice_id), ${INVOICES_EMBED}`;
+
+export type OrderListRow = Pick<
+  Tables<'orders'>,
+  'id' | 'ordered_at' | 'ordered_at_precision' | 'grand_total' | 'fee_total' | 'discount_total'
+> & {
+  merchant_name: string | null;
+  /** The source invoice's state; null only if nothing points at one. */
+  source_invoice: InvoiceState | null;
+};
+
+/** The order list, newest first. `now` decides which feedback pins are still active. */
+export async function fetchOrders(now: Date): Promise<OrderListRow[]> {
+  const { data, error, status } = await supabase
+    .from('orders')
+    .select(ORDER_LIST_COLUMNS)
+    .order('ordered_at', { ascending: false })
+    // One source reference per order is enough (see sourceInvoice).
+    .limit(1, { referencedTable: 'order_items' })
+    .limit(1, { referencedTable: 'order_charges' });
+  if (error) throw readFailed(status);
+  return data.map((row) => {
+    const source = sourceInvoice(row, row.invoices);
+    return {
+      id: row.id,
+      merchant_name: merchantName(row),
+      ordered_at: row.ordered_at,
+      ordered_at_precision: row.ordered_at_precision,
+      grand_total: row.grand_total,
+      fee_total: row.fee_total,
+      discount_total: row.discount_total,
+      source_invoice: source === null ? null : invoiceState(source, now),
+    };
+  });
+}
+
+const ORDER_DETAIL_COLUMNS = `id, platform, ordered_at, ordered_at_precision, item_total, fee_total, tax_total, discount_total, grand_total, completeness, corrected_at, merchant_name_raw, merchants(name_raw), order_items(id, line_no, line_kind, parent_item_id, raw_name, variant_raw, is_veg, quantity, quantity_unit, unit_price, line_total, source_invoice_id), order_charges(id, kind, label_raw, amount, discount_funder, tax_component, tax_rate_bp, taxed_charge_kind, source_invoice_id), ${INVOICES_EMBED}`;
+
+type DetailQueryRow = NonNullable<Awaited<ReturnType<typeof detailQuery>>['data']>;
+
+export type OrderDetail = {
+  order: Omit<DetailQueryRow, 'merchants' | 'order_items' | 'order_charges' | 'invoices'> & {
+    merchant_name: string | null;
+  };
+  /** In invoice order (`line_no`). */
+  items: DetailQueryRow['order_items'];
+  charges: DetailQueryRow['order_charges'];
+  /** Every invoice of the order; `sourceInvoice` picks the one its lines come from. */
+  invoices: InvoiceState[];
+};
+
+function detailQuery(id: string) {
+  return supabase
+    .from('orders')
+    .select(ORDER_DETAIL_COLUMNS)
+    .eq('id', id)
+    .order('line_no', { referencedTable: 'order_items' })
+    .maybeSingle();
+}
+
+/** One order with its lines and invoices; null when it does not exist (or is not the user's). */
+export async function fetchOrder(id: string, now: Date): Promise<OrderDetail | null> {
+  const { data, error, status } = await detailQuery(id);
+  if (error) throw readFailed(status);
+  if (data === null) return null;
+  const { merchants, order_items, order_charges, invoices, ...order } = data;
+  return {
+    order: { ...order, merchant_name: merchantName({ merchants, ...order }) },
+    items: order_items,
+    charges: order_charges,
+    invoices: invoices.map((invoice) => invoiceState(invoice, now)),
+  };
+}
+
+/** Every item line of the user's, with the columns `summarise` reads. */
+export async function fetchDishItems(): Promise<ItemRow[]> {
+  const { data, error, status } = await supabase
+    .from('order_items')
+    .select('order_id, raw_name, line_kind, line_total');
+  if (error) throw readFailed(status);
+  return data;
+}
+
+export function useOrders() {
+  return useQuery({ queryKey: ORDERS_QUERY_KEY, queryFn: () => fetchOrders(new Date()) });
+}
+
+export function useOrder(id: string) {
+  return useQuery({ queryKey: orderQueryKey(id), queryFn: () => fetchOrder(id, new Date()) });
+}
+
+export function useDishItems() {
+  return useQuery({ queryKey: DISH_ITEMS_QUERY_KEY, queryFn: fetchDishItems });
+}

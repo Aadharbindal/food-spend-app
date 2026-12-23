@@ -1,0 +1,355 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { renderHook, waitFor } from '@testing-library/react-native';
+import { createElement, type ReactNode } from 'react';
+
+import { ApiError } from '@/lib/errors';
+
+import {
+  DISH_ITEMS_QUERY_KEY,
+  FEEDBACK_PIN_CAP_DAYS,
+  fetchDishItems,
+  fetchOrder,
+  fetchOrders,
+  isPinnedForFeedback,
+  ORDERS_QUERY_KEY,
+  orderQueryKey,
+  sourceInvoice,
+  useDishItems,
+  useOrder,
+  useOrders,
+} from './queries';
+
+/** One recorded builder call: the method and its arguments. */
+type Call = [method: string, ...args: unknown[]];
+type Result = { data: unknown; error: unknown; status: number };
+
+/**
+ * A stand-in for the Supabase query builder: every call is recorded and returns the builder,
+ * and awaiting it gives the next queued result.
+ */
+const mockCalls: { table: string; calls: Call[] }[] = [];
+const mockResults: Result[] = [];
+jest.mock('@/lib/supabase', () => ({
+  supabase: {
+    from: (table: string) => {
+      const entry: { table: string; calls: Call[] } = { table, calls: [] };
+      mockCalls.push(entry);
+      const builder: Record<string, unknown> = {};
+      for (const method of ['select', 'order', 'limit', 'eq', 'maybeSingle']) {
+        builder[method] = (...args: unknown[]) => {
+          entry.calls.push([method, ...args]);
+          return builder;
+        };
+      }
+      builder.then = (
+        resolve: (value: Result) => unknown,
+        reject: (reason: unknown) => unknown,
+      ) => {
+        const next = mockResults.shift();
+        return next === undefined
+          ? Promise.reject(new Error('no queued result')).then(resolve, reject)
+          : Promise.resolve(next).then(resolve, reject);
+      };
+      return builder;
+    },
+  },
+}));
+
+function queue(data: unknown, error: unknown = null, status = 200): void {
+  mockResults.push({ data, error, status });
+}
+
+/** The select string of the only query made. */
+function selected(): string {
+  expect(mockCalls).toHaveLength(1);
+  const select = mockCalls[0]?.calls.find(([method]) => method === 'select');
+  return String(select?.[1]);
+}
+
+const NOW = new Date('2026-12-23T06:30:00Z');
+const DAY_MS = 24 * 60 * 60 * 1000;
+const daysBefore = (days: number) => new Date(NOW.getTime() - days * DAY_MS).toISOString();
+
+const OLD_INVOICE = {
+  id: 'inv-old',
+  status: 'parsed' as const,
+  uploaded_at: '2026-12-01T10:00:00Z',
+};
+const NEW_INVOICE = {
+  id: 'inv-new',
+  status: 'needs_review' as const,
+  uploaded_at: '2026-12-20T10:00:00Z',
+};
+
+beforeEach(() => {
+  mockCalls.length = 0;
+  mockResults.length = 0;
+});
+
+describe('sourceInvoice', () => {
+  it("sourceInvoice picks the items' source invoice, not the newest", () => {
+    const order = { order_items: [{ source_invoice_id: 'inv-old' }], order_charges: [] };
+    expect(sourceInvoice(order, [NEW_INVOICE, OLD_INVOICE])).toBe(OLD_INVOICE);
+  });
+
+  it("falls back to the charges' source invoice when the order has no items", () => {
+    const order = { order_items: [], order_charges: [{ source_invoice_id: 'inv-new' }] };
+    expect(sourceInvoice(order, [OLD_INVOICE, NEW_INVOICE])).toBe(NEW_INVOICE);
+  });
+
+  it('is null when nothing points at an invoice, or the invoice is not in the list', () => {
+    expect(sourceInvoice({ order_items: [], order_charges: [] }, [OLD_INVOICE])).toBeNull();
+    const order = { order_items: [{ source_invoice_id: 'inv-gone' }], order_charges: [] };
+    expect(sourceInvoice(order, [OLD_INVOICE])).toBeNull();
+  });
+});
+
+describe('isPinnedForFeedback', () => {
+  it('is true for open feedback pinned inside the cap', () => {
+    expect(isPinnedForFeedback([{ status: 'open', pinned_at: daysBefore(1) }], NOW)).toBe(true);
+    const almostCapped = daysBefore(FEEDBACK_PIN_CAP_DAYS - 0.001);
+    expect(isPinnedForFeedback([{ status: 'open', pinned_at: almostCapped }], NOW)).toBe(true);
+  });
+
+  it('is false once the cap has passed, as public.active_pin_started_at reads it', () => {
+    const capped = daysBefore(FEEDBACK_PIN_CAP_DAYS);
+    expect(isPinnedForFeedback([{ status: 'open', pinned_at: capped }], NOW)).toBe(false);
+  });
+
+  it('is false for resolved, unpinned or no feedback', () => {
+    expect(isPinnedForFeedback([], NOW)).toBe(false);
+    expect(isPinnedForFeedback([{ status: 'resolved', pinned_at: daysBefore(1) }], NOW)).toBe(
+      false,
+    );
+    expect(isPinnedForFeedback([{ status: 'open', pinned_at: null }], NOW)).toBe(false);
+  });
+
+  it('is true when any one of several feedback rows pins the invoice', () => {
+    const feedback = [
+      { status: 'resolved' as const, pinned_at: daysBefore(2) },
+      { status: 'open' as const, pinned_at: daysBefore(3) },
+    ];
+    expect(isPinnedForFeedback(feedback, NOW)).toBe(true);
+  });
+});
+
+/** An orders row as the list query returns it. */
+function listRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'order-1',
+    ordered_at: '2026-12-18T15:42:00+00:00',
+    ordered_at_precision: 'minute',
+    grand_total: 48650,
+    fee_total: 5400,
+    discount_total: 4000,
+    merchant_name_raw: 'Printed Name',
+    merchants: { name_raw: 'Published Name' },
+    order_items: [{ source_invoice_id: 'inv-old' }],
+    order_charges: [{ source_invoice_id: 'inv-old' }],
+    invoices: [
+      {
+        id: 'inv-new',
+        status: 'needs_review',
+        pdf_expires_at: '2027-01-19T10:00:00+00:00',
+        parse_feedback: [],
+      },
+      {
+        id: 'inv-old',
+        status: 'parsed',
+        pdf_expires_at: '2026-12-31T10:00:00+00:00',
+        parse_feedback: [{ status: 'open', pinned_at: daysBefore(5) }],
+      },
+    ],
+    ...overrides,
+  };
+}
+
+describe('fetchOrders', () => {
+  it('returns the list rows with the source invoice state, newest order first', async () => {
+    queue([listRow()]);
+    await expect(fetchOrders(NOW)).resolves.toEqual([
+      {
+        id: 'order-1',
+        merchant_name: 'Published Name',
+        ordered_at: '2026-12-18T15:42:00+00:00',
+        ordered_at_precision: 'minute',
+        grand_total: 48650,
+        fee_total: 5400,
+        discount_total: 4000,
+        source_invoice: {
+          id: 'inv-old',
+          status: 'parsed',
+          pdf_expires_at: '2026-12-31T10:00:00+00:00',
+          pinned_for_feedback: true,
+        },
+      },
+    ]);
+    expect(mockCalls[0]?.table).toBe('orders');
+    expect(mockCalls[0]?.calls).toContainEqual(['order', 'ordered_at', { ascending: false }]);
+    // One source reference per order is enough: every item and charge points at the same one.
+    expect(mockCalls[0]?.calls).toContainEqual(['limit', 1, { referencedTable: 'order_items' }]);
+    expect(mockCalls[0]?.calls).toContainEqual(['limit', 1, { referencedTable: 'order_charges' }]);
+  });
+
+  it('names its columns and never selects *', async () => {
+    queue([]);
+    await fetchOrders(NOW);
+    expect(selected()).not.toContain('*');
+    expect(selected()).toContain('parse_feedback(status, pinned_at)');
+  });
+
+  it('shows the printed merchant name when none is published, and null when neither is', async () => {
+    queue([
+      listRow({ merchants: { name_raw: null } }),
+      listRow({ id: 'order-2', merchants: null, merchant_name_raw: null }),
+    ]);
+    const rows = await fetchOrders(NOW);
+    expect(rows.map((row) => row.merchant_name)).toEqual(['Printed Name', null]);
+  });
+
+  it('has no source invoice when nothing points at one', async () => {
+    queue([listRow({ order_items: [], order_charges: [] })]);
+    const [row] = await fetchOrders(NOW);
+    expect(row?.source_invoice).toBeNull();
+  });
+
+  it('throws a network error when no response arrived', async () => {
+    queue(null, { message: 'TypeError: Network request failed' }, 0);
+    const error = await fetchOrders(NOW).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ code: 'network', status: 0 });
+  });
+
+  it('throws an unexpected error, without the response text, on a failed read', async () => {
+    queue(null, { message: 'column orders.secret does not exist' }, 400);
+    const error = await fetchOrders(NOW).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: 'unexpected', status: 400 });
+    expect(String(error)).not.toContain('secret');
+  });
+});
+
+/** An orders row as the detail query returns it. */
+function detailRow() {
+  return {
+    id: 'order-1',
+    platform: 'zomato',
+    ordered_at: '2026-12-18T15:42:00+00:00',
+    ordered_at_precision: 'minute',
+    item_total: 44000,
+    fee_total: 5400,
+    tax_total: 3250,
+    discount_total: 4000,
+    grand_total: 48650,
+    completeness: 'complete',
+    corrected_at: null,
+    merchant_name_raw: 'Printed Name',
+    merchants: null,
+    order_items: [{ id: 'item-1', source_invoice_id: 'inv-old', raw_name: 'Dosa' }],
+    order_charges: [{ id: 'charge-1', source_invoice_id: 'inv-old', kind: 'delivery' }],
+    invoices: [
+      { id: 'inv-old', status: 'parsed', pdf_expires_at: null, parse_feedback: [] },
+      {
+        id: 'inv-new',
+        status: 'needs_review',
+        pdf_expires_at: null,
+        parse_feedback: [{ status: 'open', pinned_at: daysBefore(1) }],
+      },
+    ],
+  };
+}
+
+describe('fetchOrder', () => {
+  it('returns the order with its items, charges and invoices', async () => {
+    queue(detailRow());
+    const detail = await fetchOrder('order-1', NOW);
+    expect(detail?.order).toMatchObject({
+      id: 'order-1',
+      merchant_name: 'Printed Name',
+      grand_total: 48650,
+    });
+    expect(detail?.items).toEqual([
+      { id: 'item-1', source_invoice_id: 'inv-old', raw_name: 'Dosa' },
+    ]);
+    expect(detail?.charges).toEqual([
+      { id: 'charge-1', source_invoice_id: 'inv-old', kind: 'delivery' },
+    ]);
+    expect(detail?.invoices).toEqual([
+      { id: 'inv-old', status: 'parsed', pdf_expires_at: null, pinned_for_feedback: false },
+      { id: 'inv-new', status: 'needs_review', pdf_expires_at: null, pinned_for_feedback: true },
+    ]);
+    expect(mockCalls[0]?.calls).toContainEqual(['eq', 'id', 'order-1']);
+    expect(mockCalls[0]?.calls).toContainEqual([
+      'order',
+      'line_no',
+      { referencedTable: 'order_items' },
+    ]);
+    expect(selected()).not.toContain('*');
+  });
+
+  it('is null when the order does not exist, or is not the user’s', async () => {
+    queue(null);
+    await expect(fetchOrder('missing', NOW)).resolves.toBeNull();
+  });
+
+  it('throws on a failed read', async () => {
+    queue(null, { message: 'boom' }, 500);
+    await expect(fetchOrder('order-1', NOW)).rejects.toMatchObject({ code: 'unexpected' });
+  });
+});
+
+describe('fetchDishItems', () => {
+  it("reads the user's item lines with named columns", async () => {
+    const items = [{ order_id: 'order-1', raw_name: 'Dosa', line_kind: 'item', line_total: 15000 }];
+    queue(items);
+    await expect(fetchDishItems()).resolves.toEqual(items);
+    expect(mockCalls[0]?.table).toBe('order_items');
+    expect(selected()).toBe('order_id, raw_name, line_kind, line_total');
+  });
+
+  it('throws on a failed read', async () => {
+    queue(null, { message: 'boom' }, 0);
+    await expect(fetchDishItems()).rejects.toMatchObject({ code: 'network' });
+  });
+});
+
+describe('query hooks', () => {
+  function setup() {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children);
+    return { client, wrapper };
+  }
+
+  it("useOrders caches the list under ['orders']", async () => {
+    const { client, wrapper } = setup();
+    queue([listRow()]);
+    const { result } = await renderHook(() => useOrders(), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(ORDERS_QUERY_KEY).toEqual(['orders']);
+    expect(client.getQueryData(['orders'])).toBe(result.current.data);
+    expect(result.current.data).toHaveLength(1);
+  });
+
+  it("useOrder caches one order under ['order', id]", async () => {
+    const { client, wrapper } = setup();
+    queue(detailRow());
+    const { result } = await renderHook(() => useOrder('order-1'), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(orderQueryKey('order-1')).toEqual(['order', 'order-1']);
+    expect(client.getQueryData(['order', 'order-1'])).toBe(result.current.data);
+  });
+
+  it("useDishItems sits under ['orders'], so invalidating the orders refreshes it", async () => {
+    const { client, wrapper } = setup();
+    queue([]);
+    const { result } = await renderHook(() => useDishItems(), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(DISH_ITEMS_QUERY_KEY[0]).toBe('orders');
+    queue([{ order_id: 'order-1', raw_name: 'Dosa', line_kind: 'item', line_total: 1 }]);
+    await client.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
+    // invalidateQueries resolves once the active query has refetched.
+    expect(client.getQueryData(DISH_ITEMS_QUERY_KEY)).toHaveLength(1);
+  });
+});

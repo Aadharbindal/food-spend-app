@@ -20,6 +20,14 @@ const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{
 export type DatePrecision = 'date' | 'minute';
 
 /**
+ * The instant shifted to India wall time: read it with the `getUTC*` methods (year, month, day,
+ * hours) so the device's own time zone never applies.
+ */
+export function toIndiaClock(instant: number): Date {
+  return new Date(instant + IST_OFFSET_MS);
+}
+
+/**
  * Formats integer paise as rupees with Indian digit grouping: `₹1,24,500`, `₹486.50`, `−₹40`.
  * Paise are shown only when they are not zero.
  */
@@ -56,8 +64,7 @@ export function formatDate(iso: string, precision: DatePrecision): string {
   if (Number.isNaN(instant)) {
     throw new RangeError('formatDate expects an ISO timestamp with a time zone');
   }
-  // Shift to India time, then read the parts in UTC so the device's own zone never applies.
-  const india = new Date(instant + IST_OFFSET_MS);
+  const india = toIndiaClock(instant);
   const day = `${india.getUTCDate()} ${MONTHS[india.getUTCMonth()]}`;
   if (precision === 'date') return day;
 

@@ -1,4 +1,4 @@
-import { formatDate, formatMoney, formatPercent } from './format';
+import { formatDate, formatMoney, formatPercent, toIndiaClock } from './format';
 
 describe('formatMoney', () => {
   it('formats paise with Indian grouping', () => {
@@ -37,6 +37,17 @@ describe('formatMoney', () => {
       expect(() => formatMoney(value)).toThrow(RangeError);
     },
   );
+});
+
+describe('toIndiaClock', () => {
+  it('reads India wall time through the UTC getters', () => {
+    // 20:00Z on 18 Dec is 01:30 on 19 Dec in India.
+    const india = toIndiaClock(Date.parse('2026-12-18T20:00:00Z'));
+    expect([india.getUTCFullYear(), india.getUTCMonth(), india.getUTCDate()]).toEqual([
+      2026, 11, 19,
+    ]);
+    expect([india.getUTCHours(), india.getUTCMinutes()]).toEqual([1, 30]);
+  });
 });
 
 describe('formatDate', () => {

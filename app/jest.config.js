@@ -1,7 +1,6 @@
 // Jest runs the app's unit and component tests on the jest-expo preset (native modules mocked).
 // Coverage floor (spec 7.11): 85% statements and branches per directory. A directory gets its
 // threshold entry once it holds source: Jest fails a threshold path that matches no files.
-// src/features/ joins in M3 Task 5.
 const FLOOR = { statements: 85, branches: 85 };
 
 /** @type {import('jest').Config} */
@@ -18,5 +17,6 @@ module.exports = {
   coverageReporters: ['text', 'text-summary'],
   coverageThreshold: {
     './src/lib/': FLOOR,
+    './src/features/': FLOOR,
   },
 };
