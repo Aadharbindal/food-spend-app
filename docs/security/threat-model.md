@@ -193,7 +193,9 @@ with `supabase/tests/` (pgTAP). Residual risks are listed per threat and collect
 ### 2.5 Upload floods (denial of service)
 
 - **Controls**
-  - Rate limit: 30 uploads per user per hour, and rejected uploads count (consent: 10 per hour).
+  - Rate limit: 120 uploads per user per hour, and rejected uploads count (consent: 10 per hour).
+    Raised from 30 in M3 for heavy testers' first upload (100 or more invoices on day one); one
+    parse per file is cheap, and the admission gate and in-flight cap below still bound the load.
     `take_rate_limit` runs in its own READ COMMITTED autocommit call, so it is exact under
     concurrency.
   - Admission gate: at most `max_concurrent_parses + max_waiting_parses` uploads (default 2 + 6)
@@ -205,13 +207,15 @@ with `supabase/tests/` (pgTAP). Residual risks are listed per threat and collect
   - Per-user in-flight cap: a user with `MAX_UPLOADS_IN_FLIGHT = 2` uploads processing gets 429.
   - No pooled connection is held while the body streams, the sandbox parses or Storage is
     called.
-- **Tests**: `api/test_upload.py` (`test_upload_rate_limited_after_30`,
+- **Tests**: `api/test_upload.py` (`test_the_120th_upload_in_an_hour_is_allowed`,
+  `test_upload_rate_limited_after_120`,
   `test_a_rejected_upload_counts_against_the_limit`,
   `test_waiting_uploads_hold_no_worker_thread_and_a_full_queue_is_refused`,
   `test_a_burst_cannot_overfill_the_parse_queue`, `test_every_answer_gives_its_admission_back`,
   `test_a_user_with_two_uploads_in_flight_is_refused`,
   `test_no_pooled_connection_is_held_while_the_parse_runs`), `api/test_admission.py`,
-  `db/test_rate_limit.py` (`test_rate_limit_concurrent_calls_are_exact`,
+  `db/test_rate_limit.py` (`test_upload_bucket_allows_120_per_hour`,
+  `test_rate_limit_concurrent_calls_are_exact`,
   `test_rate_limit_refuses_a_connection_inside_a_transaction`).
 - **Residual**: the request body (at most about 5 MiB) is read before the admission gate, and
   there is no per-IP limit; many accounts can still load the parse queue. Edge rate limiting is

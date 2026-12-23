@@ -72,7 +72,7 @@ def serializable_pool(stack_settings: Settings) -> Iterator[Pool]:
 
 def test_buckets() -> None:
     assert {
-        "upload": RateLimit(30, HOUR),
+        "upload": RateLimit(120, HOUR),
         "consent": RateLimit(10, HOUR),
         "feedback": RateLimit(30, HOUR),
         "pdf": RateLimit(60, HOUR),
@@ -81,6 +81,11 @@ def test_buckets() -> None:
         "export": RateLimit(5, timedelta(days=1)),
         "delete": RateLimit(3, HOUR),
     } == BUCKETS
+
+
+def test_upload_bucket_allows_120_per_hour() -> None:
+    # Heavy testers bring 100 or more invoices on day one; the per-user limit still stops abuse.
+    assert BUCKETS["upload"] == RateLimit(120, timedelta(hours=1))
 
 
 def test_rate_limit_allows_limit_then_refuses(db_pool: Pool, make_user: MakeUser) -> None:
