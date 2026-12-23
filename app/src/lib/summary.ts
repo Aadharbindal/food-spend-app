@@ -7,7 +7,7 @@
  */
 import type { Tables } from '@/types/database';
 
-import { toIndiaClock } from './format';
+import { fromIndiaClock, toIndiaClock } from './format';
 
 /** The order columns the summary reads. */
 export type OrderRow = Pick<Tables<'orders'>, 'id' | 'ordered_at' | 'grand_total' | 'fee_total'>;
@@ -35,7 +35,10 @@ export type Summary = {
   feeTotal: number;
   /** Orders this month. */
   orderCount: number;
-  /** This month's top five dishes by total; `count` is the number of orders with the dish. */
+  /**
+   * The top five dishes by total over the six months (the same window as `months`); `count` is
+   * the number of orders with the dish.
+   */
   topDishes: { name: string; total: number; count: number }[];
   /** Every day of this month, 1 to its last day, with that day's total. */
   heat: { day: number; total: number }[];
@@ -69,6 +72,26 @@ function daysInMonth(year: number, month: number): number {
   return new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
 }
 
+/** The oldest of the six months shown, ending with `today`'s month (`month` may run below 0). */
+function firstWindowMonth(today: IndiaDay): { year: number; month: number } {
+  return { year: today.year, month: today.month - (MONTHS_SHOWN - 1) };
+}
+
+/**
+ * When the summary window opens: midnight in India on the first day of the oldest of the six
+ * months. The dish read filters on it server-side, and `summarise` counts dishes from it.
+ */
+export function summaryWindowStart(now: Date): Date {
+  const first = firstWindowMonth(indiaDay(now.getTime()));
+  return fromIndiaClock(Date.UTC(first.year, first.month, 1));
+}
+
+/** A plain code-point comparison, so the order never depends on the device's locale. */
+function compareText(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
 /** The dish grouping key: case-folded, whitespace collapsed (normalisation proper is SP3). */
 function dishKey(rawName: string): string {
   return collapseWhitespace(rawName).toLowerCase();
@@ -84,9 +107,11 @@ function addTo<K>(totals: Map<K, number>, key: K, amount: number): void {
 
 export function summarise(orders: OrderRow[], items: ItemRow[], now: Date): Summary {
   const today = indiaDay(now.getTime());
+  const first = firstWindowMonth(today);
   const windowKeys = Array.from({ length: MONTHS_SHOWN }, (_, index) =>
-    monthKey(today.year, today.month - (MONTHS_SHOWN - 1 - index)),
+    monthKey(first.year, first.month + index),
   );
+  const windowStart = summaryWindowStart(now).getTime();
   const thisMonth = monthKey(today.year, today.month);
   const lastMonth = monthKey(today.year, today.month - 1);
 
@@ -94,10 +119,13 @@ export function summarise(orders: OrderRow[], items: ItemRow[], now: Date): Summ
   const monthsWithOrders = new Set<string>();
   const dayTotals = new Map<number, number>();
   const thisMonthOrderIds = new Set<string>();
+  const windowOrderIds = new Set<string>();
   let feeTotal = 0;
 
   for (const order of orders) {
-    const day = indiaDay(Date.parse(order.ordered_at));
+    const orderedAt = Date.parse(order.ordered_at);
+    if (orderedAt >= windowStart) windowOrderIds.add(order.id);
+    const day = indiaDay(orderedAt);
     const key = monthKey(day.year, day.month);
     addTo(monthTotals, key, order.grand_total);
     monthsWithOrders.add(key);
@@ -120,7 +148,7 @@ export function summarise(orders: OrderRow[], items: ItemRow[], now: Date): Summ
     average: averageFromFirstOrder(months, monthsWithOrders),
     feeTotal,
     orderCount: thisMonthOrderIds.size,
-    topDishes: topDishes(items, thisMonthOrderIds),
+    topDishes: topDishes(items, windowOrderIds),
     heat: Array.from({ length: daysInMonth(today.year, today.month) }, (_, index) => ({
       day: index + 1,
       total: dayTotals.get(index + 1) ?? 0,
@@ -141,25 +169,40 @@ function averageFromFirstOrder(
 }
 
 /**
- * The top dishes among the given orders' item lines, grouped by `dishKey`. A dish shows under
- * the first spelling met; ties in total go by name so the order is stable.
+ * The top dishes among the given orders' item lines, grouped by `dishKey`. A dish shows under its
+ * most frequent spelling (whitespace collapsed), a tie going to the first by code point, so the
+ * name does not depend on the order the rows arrive in. Ties in total go by name.
  */
 function topDishes(items: ItemRow[], orderIds: ReadonlySet<string>): Summary['topDishes'] {
-  const dishes = new Map<string, { name: string; total: number; orders: Set<string> }>();
+  const dishes = new Map<
+    string,
+    { spellings: Map<string, number>; total: number; orders: Set<string> }
+  >();
   for (const item of items) {
     if (!orderIds.has(item.order_id) || UNCOUNTED_LINE_KINDS.has(item.line_kind)) continue;
     const key = dishKey(item.raw_name);
-    const dish = dishes.get(key) ?? {
-      name: collapseWhitespace(item.raw_name),
-      total: 0,
-      orders: new Set<string>(),
-    };
+    const dish = dishes.get(key) ?? { spellings: new Map(), total: 0, orders: new Set<string>() };
+    addTo(dish.spellings, collapseWhitespace(item.raw_name), 1);
     dish.total += item.line_total;
     dish.orders.add(item.order_id);
     dishes.set(key, dish);
   }
   return [...dishes.values()]
-    .map(({ name, total, orders }) => ({ name, total, count: orders.size }))
-    .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name))
+    .map(({ spellings, total, orders }) => ({
+      name: mostFrequent(spellings),
+      total,
+      count: orders.size,
+    }))
+    .sort((a, b) => b.total - a.total || compareText(a.name, b.name))
     .slice(0, TOP_DISHES);
+}
+
+/** The key seen most often; a tie goes to the first by code point. `counts` is never empty. */
+function mostFrequent(counts: ReadonlyMap<string, number>): string {
+  const [name] = [...counts].reduce((best, entry) =>
+    entry[1] > best[1] || (entry[1] === best[1] && compareText(entry[0], best[0]) < 0)
+      ? entry
+      : best,
+  );
+  return name;
 }

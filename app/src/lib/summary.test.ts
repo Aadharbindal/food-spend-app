@@ -1,4 +1,4 @@
-import { summarise, type ItemRow, type OrderRow } from './summary';
+import { summarise, summaryWindowStart, type ItemRow, type OrderRow } from './summary';
 
 // 23 Dec 2026, 12:00 in India: the current month is December 2026 (31 days).
 const NOW = new Date('2026-12-23T06:30:00Z');
@@ -101,14 +101,15 @@ describe('summarise', () => {
     ]);
   });
 
-  it('breaks a tie in dish totals by name', () => {
+  it('breaks a tie in dish totals by name, by code point and not the device locale', () => {
     const first = order('2026-12-05T08:00:00Z', 2000);
     const summary = summarise(
       [first],
-      [item(first.id, 'Naan', 1000), item(first.id, 'Dal', 1000)],
+      [item(first.id, 'apple pie', 1000), item(first.id, 'Banana Split', 1000)],
       NOW,
     );
-    expect(summary.topDishes.map((dish) => dish.name)).toEqual(['Dal', 'Naan']);
+    // Code points put upper case first; a locale-aware compare would put 'apple pie' first.
+    expect(summary.topDishes.map((dish) => dish.name)).toEqual(['Banana Split', 'apple pie']);
   });
 
   it('leaves combo components out of the dishes, as the parser leaves them out of the total', () => {
@@ -125,16 +126,43 @@ describe('summarise', () => {
     expect(summary.topDishes.map((dish) => dish.name)).toEqual(['Thali Combo', 'Extra Butter']);
   });
 
-  it("counts only this month's orders in the dishes, fees and order count", () => {
-    const now = order('2026-12-05T08:00:00Z', 20000, 3000);
-    const old = order('2026-11-05T08:00:00Z', 50000, 9000);
+  it("counts the six months' orders in the dishes, and only this month's in fees and order count", () => {
+    const current = order('2026-12-05T08:00:00Z', 20000, 3000);
+    const earlier = order('2026-07-05T08:00:00Z', 50000, 9000);
+    // 18:00Z on 30 Jun is 23:30 on 30 Jun in India: just before the window opens.
+    const older = order('2026-06-30T18:00:00Z', 90000, 1000);
     const summary = summarise(
-      [now, old],
-      [item(now.id, 'Dosa', 15000), item(old.id, 'Pizza', 45000)],
+      [current, earlier, older],
+      [
+        item(current.id, 'Dosa', 15000),
+        item(earlier.id, 'Pizza', 45000),
+        item(older.id, 'Thali', 80000),
+      ],
       NOW,
     );
     expect(summary).toMatchObject({ feeTotal: 3000, orderCount: 1 });
-    expect(summary.topDishes).toEqual([{ name: 'Dosa', total: 15000, count: 1 }]);
+    expect(summary.topDishes).toEqual([
+      { name: 'Pizza', total: 45000, count: 1 },
+      { name: 'Dosa', total: 15000, count: 1 },
+    ]);
+  });
+
+  it('shows a dish under its most frequent spelling, ties going to the first by code point', () => {
+    const [a, b, c, d] = ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'].map((day) =>
+      order(`${day}T08:00:00Z`, 1000),
+    ) as [OrderRow, OrderRow, OrderRow, OrderRow];
+    const lines = [
+      item(a.id, 'chicken biryani', 100),
+      item(b.id, 'Chicken Biryani', 100),
+      item(c.id, 'Chicken  Biryani', 100),
+      // 'dal' and 'Dal' once each: the tie goes to 'Dal' ('D' < 'd'), whatever the row order.
+      item(d.id, 'dal', 50),
+      item(d.id, 'Dal', 50),
+    ];
+    const names = (rows: ItemRow[]) =>
+      summarise([a, b, c, d], rows, NOW).topDishes.map((dish) => dish.name);
+    expect(names(lines)).toEqual(['Chicken Biryani', 'Dal']);
+    expect(names([...lines].reverse())).toEqual(['Chicken Biryani', 'Dal']);
   });
 
   it('counts an order on its Asia/Kolkata day for the heatmap', () => {
@@ -199,5 +227,19 @@ describe('summarise', () => {
       NOW,
     );
     expect(summary.average).toBe(15001);
+  });
+});
+
+describe('summaryWindowStart', () => {
+  it('is midnight in India on the first day of the oldest of the six months', () => {
+    expect(summaryWindowStart(NOW).toISOString()).toBe('2026-06-30T18:30:00.000Z');
+    // Across a year end: February 2027 opens a window from September 2026.
+    expect(summaryWindowStart(new Date('2027-02-10T08:00:00Z')).toISOString()).toBe(
+      '2026-08-31T18:30:00.000Z',
+    );
+    // 20:00Z on 30 Nov is already December in India.
+    expect(summaryWindowStart(new Date('2026-11-30T20:00:00Z')).toISOString()).toBe(
+      '2026-06-30T18:30:00.000Z',
+    );
   });
 });

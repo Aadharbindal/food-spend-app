@@ -27,6 +27,11 @@ export function toIndiaClock(instant: number): Date {
   return new Date(instant + IST_OFFSET_MS);
 }
 
+/** The inverse of `toIndiaClock`: India wall time (built with `Date.UTC`) back to the instant. */
+export function fromIndiaClock(wallClock: number): Date {
+  return new Date(wallClock - IST_OFFSET_MS);
+}
+
 /**
  * Formats integer paise as rupees with Indian digit grouping: `₹1,24,500`, `₹486.50`, `−₹40`.
  * Paise are shown only when they are not zero.

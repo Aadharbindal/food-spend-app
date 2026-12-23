@@ -3,6 +3,7 @@ import { renderHook, waitFor } from '@testing-library/react-native';
 import { createElement, type ReactNode } from 'react';
 
 import { ApiError } from '@/lib/errors';
+import { summaryWindowStart } from '@/lib/summary';
 
 import {
   DISH_ITEMS_QUERY_KEY,
@@ -12,12 +13,16 @@ import {
   fetchOrders,
   isPinnedForFeedback,
   ORDERS_QUERY_KEY,
+  PAGE_SIZE,
   orderQueryKey,
   sourceInvoice,
   useDishItems,
   useOrder,
   useOrders,
 } from './queries';
+
+/** Jest's module scope has `__dirname`; the app's types (no Node) do not declare it. */
+declare const __dirname: string;
 
 /** One recorded builder call: the method and its arguments. */
 type Call = [method: string, ...args: unknown[]];
@@ -35,7 +40,7 @@ jest.mock('@/lib/supabase', () => ({
       const entry: { table: string; calls: Call[] } = { table, calls: [] };
       mockCalls.push(entry);
       const builder: Record<string, unknown> = {};
-      for (const method of ['select', 'order', 'limit', 'eq', 'maybeSingle']) {
+      for (const method of ['select', 'order', 'limit', 'eq', 'gte', 'range', 'maybeSingle']) {
         builder[method] = (...args: unknown[]) => {
           entry.calls.push([method, ...args]);
           return builder;
@@ -186,6 +191,9 @@ describe('fetchOrders', () => {
     ]);
     expect(mockCalls[0]?.table).toBe('orders');
     expect(mockCalls[0]?.calls).toContainEqual(['order', 'ordered_at', { ascending: false }]);
+    // A tie-break on the key, so pages never overlap or skip a row.
+    expect(mockCalls[0]?.calls).toContainEqual(['order', 'id']);
+    expect(mockCalls[0]?.calls).toContainEqual(['range', 0, PAGE_SIZE - 1]);
     // One source reference per order is enough: every item and charge points at the same one.
     expect(mockCalls[0]?.calls).toContainEqual(['limit', 1, { referencedTable: 'order_items' }]);
     expect(mockCalls[0]?.calls).toContainEqual(['limit', 1, { referencedTable: 'order_charges' }]);
@@ -218,6 +226,38 @@ describe('fetchOrders', () => {
     const error = await fetchOrders(NOW).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({ code: 'network', status: 0 });
+  });
+
+  it('reads every page until one comes back short', async () => {
+    const fullPage = Array.from({ length: PAGE_SIZE }, (_, index) =>
+      listRow({ id: `order-${index}` }),
+    );
+    queue(fullPage);
+    queue([listRow({ id: 'order-last' })]);
+    const rows = await fetchOrders(NOW);
+    expect(rows).toHaveLength(PAGE_SIZE + 1);
+    expect(rows.at(-1)?.id).toBe('order-last');
+    expect(mockCalls).toHaveLength(2);
+    expect(mockCalls[0]?.calls).toContainEqual(['range', 0, PAGE_SIZE - 1]);
+    expect(mockCalls[1]?.calls).toContainEqual(['range', PAGE_SIZE, 2 * PAGE_SIZE - 1]);
+  });
+
+  it('reads one more, empty, page when the last page is exactly full', async () => {
+    queue(Array.from({ length: PAGE_SIZE }, (_, index) => listRow({ id: `order-${index}` })));
+    queue([]);
+    await expect(fetchOrders(NOW)).resolves.toHaveLength(PAGE_SIZE);
+    expect(mockCalls).toHaveLength(2);
+  });
+
+  it('throws when a later page fails, rather than returning part of the list', async () => {
+    queue(Array.from({ length: PAGE_SIZE }, (_, index) => listRow({ id: `order-${index}` })));
+    queue(null, { message: 'boom' }, 500);
+    await expect(fetchOrders(NOW)).rejects.toMatchObject({ code: 'unexpected', status: 500 });
+  });
+
+  it('throws unauthorized on a 401, so the screen offers sign-in', async () => {
+    queue(null, { message: 'JWT expired' }, 401);
+    await expect(fetchOrders(NOW)).rejects.toMatchObject({ code: 'unauthorized', status: 401 });
   });
 
   it('throws an unexpected error, without the response text, on a failed read', async () => {
@@ -298,17 +338,62 @@ describe('fetchOrder', () => {
 });
 
 describe('fetchDishItems', () => {
-  it("reads the user's item lines with named columns", async () => {
-    const items = [{ order_id: 'order-1', raw_name: 'Dosa', line_kind: 'item', line_total: 15000 }];
-    queue(items);
-    await expect(fetchDishItems()).resolves.toEqual(items);
+  const windowStart = summaryWindowStart(NOW).toISOString();
+
+  it("reads the window's item lines with named columns, in a stable order", async () => {
+    queue([
+      {
+        order_id: 'order-1',
+        raw_name: 'Dosa',
+        line_kind: 'item',
+        line_total: 15000,
+        orders: { ordered_at: '2026-12-18T15:42:00+00:00' },
+      },
+    ]);
+    await expect(fetchDishItems(NOW)).resolves.toEqual([
+      { order_id: 'order-1', raw_name: 'Dosa', line_kind: 'item', line_total: 15000 },
+    ]);
     expect(mockCalls[0]?.table).toBe('order_items');
-    expect(selected()).toBe('order_id, raw_name, line_kind, line_total');
+    expect(selected()).toBe('order_id, raw_name, line_kind, line_total, orders!inner(ordered_at)');
+    expect(mockCalls[0]?.calls).toContainEqual(['order', 'id']);
+    expect(mockCalls[0]?.calls).toContainEqual(['range', 0, PAGE_SIZE - 1]);
+  });
+
+  it('filters to the summary window on the server, from the same window start', async () => {
+    queue([]);
+    await fetchDishItems(NOW);
+    expect(windowStart).toBe('2026-06-30T18:30:00.000Z');
+    expect(mockCalls[0]?.calls).toContainEqual(['gte', 'orders.ordered_at', windowStart]);
+  });
+
+  it('reads every page until one comes back short', async () => {
+    const line = { order_id: 'o', raw_name: 'Dosa', line_kind: 'item', line_total: 1, orders: {} };
+    queue(Array.from({ length: PAGE_SIZE }, () => line));
+    queue([line]);
+    await expect(fetchDishItems(NOW)).resolves.toHaveLength(PAGE_SIZE + 1);
+    expect(mockCalls).toHaveLength(2);
+    expect(mockCalls[1]?.calls).toContainEqual(['range', PAGE_SIZE, 2 * PAGE_SIZE - 1]);
+    expect(mockCalls[1]?.calls).toContainEqual(['gte', 'orders.ordered_at', windowStart]);
   });
 
   it('throws on a failed read', async () => {
     queue(null, { message: 'boom' }, 0);
-    await expect(fetchDishItems()).rejects.toMatchObject({ code: 'network' });
+    await expect(fetchDishItems(NOW)).rejects.toMatchObject({ code: 'network' });
+  });
+});
+
+describe('PAGE_SIZE', () => {
+  it('is no larger than the PostgREST row cap, or a capped page would look like the last', () => {
+    // The app has no Node types (it runs on React Native), so the two Node modules the test
+    // needs are typed here by hand.
+    const { readFileSync } = jest.requireActual<{
+      readFileSync: (path: string, encoding: 'utf8') => string;
+    }>('fs');
+    const { join } = jest.requireActual<{ join: (...parts: string[]) => string }>('path');
+    const config = readFileSync(join(__dirname, '../../../../supabase/config.jsonc'), 'utf8');
+    const maxRows = Number(/"max_rows":\s*(\d+)/.exec(config)?.[1]);
+    expect(maxRows).toBeGreaterThan(0);
+    expect(PAGE_SIZE).toBeLessThanOrEqual(maxRows);
   });
 });
 

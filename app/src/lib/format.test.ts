@@ -1,4 +1,4 @@
-import { formatDate, formatMoney, formatPercent, toIndiaClock } from './format';
+import { formatDate, formatMoney, formatPercent, fromIndiaClock, toIndiaClock } from './format';
 
 describe('formatMoney', () => {
   it('formats paise with Indian grouping', () => {
@@ -47,6 +47,15 @@ describe('toIndiaClock', () => {
       2026, 11, 19,
     ]);
     expect([india.getUTCHours(), india.getUTCMinutes()]).toEqual([1, 30]);
+  });
+});
+
+describe('fromIndiaClock', () => {
+  it('turns India wall time back into the instant', () => {
+    // Midnight on 1 Jul in India is 18:30Z on 30 Jun.
+    expect(fromIndiaClock(Date.UTC(2026, 6, 1)).toISOString()).toBe('2026-06-30T18:30:00.000Z');
+    const instant = Date.parse('2026-12-18T20:00:00Z');
+    expect(fromIndiaClock(toIndiaClock(instant).getTime()).getTime()).toBe(instant);
   });
 });
 

@@ -2,17 +2,21 @@
  * Order reads: straight from Supabase with the user's session, RLS limiting every row to the user
  * (M3 spec 7.3). Every select names its columns. Writes go through the API, and after one the
  * affected queries are invalidated, never patched.
+ *
+ * `pinned_for_feedback` is worked out when the rows are fetched, so a cached result can still
+ * show a pin that has since lapsed until the query refetches. The cap is 60 days, so the window
+ * for that is small, and any refetch corrects it.
  */
 import { useQuery } from '@tanstack/react-query';
 
 import { ApiError } from '@/lib/errors';
-import type { ItemRow } from '@/lib/summary';
+import { summaryWindowStart, type ItemRow } from '@/lib/summary';
 import { supabase } from '@/lib/supabase';
 import type { Tables } from '@/types/database';
 
 /** The order list. Invalidating it also refreshes everything else keyed under `'orders'`. */
 export const ORDERS_QUERY_KEY = ['orders'] as const;
-/** Every item line of the user's, for the Home dishes. Under `'orders'`: see above. */
+/** The item lines of the summary window, for the Home dishes. Under `'orders'`: see above. */
 export const DISH_ITEMS_QUERY_KEY = ['orders', 'items'] as const;
 export const orderQueryKey = (id: string) => ['order', id] as const;
 
@@ -25,9 +29,9 @@ const FEEDBACK_PIN_CAP_MS = FEEDBACK_PIN_CAP_DAYS * 24 * 60 * 60 * 1000;
 
 type Feedback = Pick<Tables<'parse_feedback'>, 'status' | 'pinned_at'>;
 type SourceRef = Pick<Tables<'order_items'>, 'source_invoice_id'>;
-type InvoiceState = Pick<Tables<'invoices'>, 'id' | 'status' | 'pdf_expires_at'> & {
-  pinned_for_feedback: boolean;
-};
+/** The invoice columns the list and the detail read. */
+type InvoiceColumns = Pick<Tables<'invoices'>, 'id' | 'status' | 'pdf_expires_at'>;
+type InvoiceState = InvoiceColumns & { pinned_for_feedback: boolean };
 
 /**
  * Whether open feedback pins the invoice (so its PDF is kept for the report): some open feedback
@@ -63,9 +67,7 @@ function merchantName(row: {
 }
 
 function invoiceState(
-  invoice: Pick<Tables<'invoices'>, 'id' | 'status' | 'pdf_expires_at'> & {
-    parse_feedback: Feedback[];
-  },
+  invoice: InvoiceColumns & { parse_feedback: Feedback[] },
   now: Date,
 ): InvoiceState {
   return {
@@ -77,11 +79,40 @@ function invoiceState(
 }
 
 /**
- * The error a failed read throws. Status 0 means no response arrived. The response text is never
- * kept: it may quote the query, and errors can reach logs.
+ * The error a failed read throws. Status 0 means no response arrived; 401 means PostgREST refused
+ * the session's JWT (expired or invalid), which `unauthorized` answers with sign-in. A 403 means
+ * the signed-in role lacks a grant: signing in again cannot fix that, so it stays `unexpected`.
+ * The response text is never kept: it may quote the query, and errors can reach logs.
  */
 function readFailed(status: number): ApiError {
-  return new ApiError(status === 0 ? 'network' : 'unexpected', status);
+  if (status === 0) return new ApiError('network', 0);
+  return new ApiError(status === 401 ? 'unauthorized' : 'unexpected', status);
+}
+
+/**
+ * Rows per page. PostgREST silently cuts a response at `max_rows` (1000 in
+ * supabase/config.jsonc, and Supabase's hosted default), so a page must be no larger, or a cut
+ * page would look like the last one. The test pins it to the config.
+ */
+export const PAGE_SIZE = 1000;
+
+type PageResult<Row> = { data: Row[] | null; error: unknown; status: number };
+
+/**
+ * Every row of a read, page by page: `page(from, to)` runs the query with `.range(from, to)`, and
+ * reading stops at the first page shorter than `PAGE_SIZE`. The query must have a total order (a
+ * unique tie-break), so pages neither overlap nor skip. Any failed page fails the whole read.
+ */
+async function readAllPages<Row>(
+  page: (from: number, to: number) => PromiseLike<PageResult<Row>>,
+): Promise<Row[]> {
+  const rows: Row[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error, status } = await page(from, from + PAGE_SIZE - 1);
+    if (error !== null || data === null) throw readFailed(status);
+    rows.push(...data);
+    if (data.length < PAGE_SIZE) return rows;
+  }
 }
 
 /** The invoices embed shared by the list and the detail: state plus feedback for the pin. */
@@ -101,15 +132,18 @@ export type OrderListRow = Pick<
 
 /** The order list, newest first. `now` decides which feedback pins are still active. */
 export async function fetchOrders(now: Date): Promise<OrderListRow[]> {
-  const { data, error, status } = await supabase
-    .from('orders')
-    .select(ORDER_LIST_COLUMNS)
-    .order('ordered_at', { ascending: false })
-    // One source reference per order is enough (see sourceInvoice).
-    .limit(1, { referencedTable: 'order_items' })
-    .limit(1, { referencedTable: 'order_charges' });
-  if (error) throw readFailed(status);
-  return data.map((row) => {
+  const rows = await readAllPages((from, to) =>
+    supabase
+      .from('orders')
+      .select(ORDER_LIST_COLUMNS)
+      .order('ordered_at', { ascending: false })
+      .order('id')
+      // One source reference per order is enough (see sourceInvoice).
+      .limit(1, { referencedTable: 'order_items' })
+      .limit(1, { referencedTable: 'order_charges' })
+      .range(from, to),
+  );
+  return rows.map((row) => {
     const source = sourceInvoice(row, row.invoices);
     return {
       id: row.id,
@@ -162,13 +196,27 @@ export async function fetchOrder(id: string, now: Date): Promise<OrderDetail | n
   };
 }
 
-/** Every item line of the user's, with the columns `summarise` reads. */
-export async function fetchDishItems(): Promise<ItemRow[]> {
-  const { data, error, status } = await supabase
-    .from('order_items')
-    .select('order_id, raw_name, line_kind, line_total');
-  if (error) throw readFailed(status);
-  return data;
+/**
+ * The item lines of orders inside the summary window (`summaryWindowStart`, the window
+ * `summarise` counts dishes in), with the columns `summarise` reads. The window is filtered on
+ * the server, so older lines are never fetched.
+ */
+export async function fetchDishItems(now: Date): Promise<ItemRow[]> {
+  const windowStart = summaryWindowStart(now).toISOString();
+  const rows = await readAllPages((from, to) =>
+    supabase
+      .from('order_items')
+      .select('order_id, raw_name, line_kind, line_total, orders!inner(ordered_at)')
+      .gte('orders.ordered_at', windowStart)
+      .order('id')
+      .range(from, to),
+  );
+  return rows.map(({ order_id, raw_name, line_kind, line_total }) => ({
+    order_id,
+    raw_name,
+    line_kind,
+    line_total,
+  }));
 }
 
 export function useOrders() {
@@ -180,5 +228,5 @@ export function useOrder(id: string) {
 }
 
 export function useDishItems() {
-  return useQuery({ queryKey: DISH_ITEMS_QUERY_KEY, queryFn: fetchDishItems });
+  return useQuery({ queryKey: DISH_ITEMS_QUERY_KEY, queryFn: () => fetchDishItems(new Date()) });
 }
