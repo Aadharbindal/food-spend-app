@@ -6,313 +6,10 @@
 <title>Thaali · M3 states (v3 language)</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800;900&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
-<style>
-  /* ================= v3 kit: tokens ================= */
-  :root{
-    --bg:#0A0A0B; --gr:#16181B; --sheet:#121315; --line:rgba(255,255,255,.08);
-    --tx:#F4F4F2; --mu:#9A9FA7; --fa:#888D95; --dim:#5E636B;           /* dim: shapes only, never text */
-    --g:#2EE59D; --g2:#1FC47F; --g3:#3BF0A8; --r:#FF4D5E; --r2:#FF8A95;
-    --ease:cubic-bezier(.2,.8,.2,1); --spring:cubic-bezier(.2,1.4,.4,1);
-  }
-  *{box-sizing:border-box}
-  html,body{margin:0;background:#050506;color:#E8E8E6;font-family:'Geist',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-  .page{max-width:1680px;margin:0 auto;padding:64px 32px 96px}
-  .page-h{max-width:980px;margin:0 auto 8px;text-align:center}
-  .page-h .eyebrow{font-size:12px;letter-spacing:3px;font-weight:700;color:var(--g)}
-  .page-h h1{font-size:44px;letter-spacing:-1.8px;font-weight:800;margin:12px 0 10px;color:#F4F4F2}
-  .page-h p{font-size:16px;line-height:1.55;color:var(--mu);margin:0}
-  .sec{margin-top:64px}
-  .sec-h{max-width:1180px;margin:0 auto 18px;display:flex;align-items:baseline;gap:14px;padding:0 8px}
-  .sec-h h2{font-size:24px;letter-spacing:-.7px;font-weight:750;margin:0;color:#F4F4F2}
-  .sec-h span{font-size:14px;color:var(--fa)}
-  .wrap{display:flex;gap:40px 36px;flex-wrap:wrap;justify-content:center;padding:44px 24px;border-radius:34px;background:radial-gradient(1400px 700px at 50% 0%,#10201a 0%,#08090a 62%);border:1px solid #14161a}
-  .cell{display:flex;flex-direction:column;align-items:center;gap:12px;width:380px}
-  .lbl{font-size:13px;color:var(--mu);font-weight:500;text-align:center}
-  .lbl b{color:#F4F4F2;font-weight:650}
-  .note{font-size:12.5px;color:var(--fa);max-width:370px;line-height:1.55;text-align:left;background:#0c0d0f;border:1px solid #17191d;border-radius:14px;padding:12px 14px}
-  .note b{color:#C9CCD1;font-weight:600}
-
-  /* ================= phone frame: 360 x 780 dp ================= */
-  .phone{width:360px;height:780px;box-sizing:content-box;border:10px solid #000;border-radius:52px;overflow:hidden;position:relative;background:var(--bg);color:var(--tx);font-size:14px;line-height:1.4;
-         box-shadow:0 0 0 1px #2a2d31,0 40px 80px rgba(0,0,0,.7),0 0 0 11px #0d0e10}
-  .fx{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0}
-  .sb{height:32px;display:flex;justify-content:space-between;align-items:center;padding:4px 26px 0;font-size:12.5px;font-weight:600;color:#D6D8DC;position:relative;z-index:12}
-  .sb .cam{position:absolute;left:50%;top:9px;width:13px;height:13px;margin-left:-6.5px;border-radius:50%;background:#000;box-shadow:inset 0 0 0 2px #15171a}
-  .sb svg{height:12px;fill:#D6D8DC}
-  .pad{position:absolute;top:32px;left:0;right:0;bottom:0;padding:8px 20px 28px;display:flex;flex-direction:column;z-index:2}
-  .pill{position:absolute;bottom:9px;left:50%;width:110px;height:4px;margin-left:-55px;border-radius:4px;background:rgba(255,255,255,.4);z-index:30}
-
-  /* ================= type ================= */
-  .num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;letter-spacing:-.5px}
-  .mono{font-family:'Geist Mono',ui-monospace,monospace;font-size:12px;letter-spacing:0}
-  .t-hero{font-size:40px;font-weight:800;letter-spacing:-1.8px;line-height:1}
-  .t-h1{font-size:30px;font-weight:800;letter-spacing:-1.2px;line-height:1.08}
-  .t-h2{font-size:22px;font-weight:750;letter-spacing:-.7px;line-height:1.15}
-  .t-h3{font-size:16px;font-weight:650;letter-spacing:-.25px}
-  .t-sm{font-size:12.5px}
-  .t-xs{font-size:11.5px}
-  .cap{font-size:11px;letter-spacing:1.4px;font-weight:650;color:var(--mu);text-transform:uppercase}
-  .mu{color:var(--mu)} .fa{color:var(--fa)} .g{color:var(--g)} .r{color:var(--r)} .r2{color:var(--r2)}
-  .row{display:flex;justify-content:space-between;align-items:center}
-  .hs{display:flex;align-items:center}
-  .grow{flex:1;min-width:0}
-  .ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .spacer{flex:1}
-  .ic{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
-  .ic.s{width:16px;height:16px}.ic.xs{width:14px;height:14px;stroke-width:2}
-
-  /* ================= surfaces ================= */
-  .glass{background:linear-gradient(160deg,rgba(255,255,255,.075),rgba(255,255,255,.02));border:1px solid rgba(255,255,255,.085);border-radius:20px;box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
-  .glass-r{background:linear-gradient(160deg,rgba(255,77,94,.14),rgba(255,77,94,.05));border:1px solid rgba(255,77,94,.32);border-radius:18px}
-  .glass-g{background:linear-gradient(160deg,rgba(46,229,157,.14),rgba(46,229,157,.04));border:1px solid rgba(46,229,157,.3);border-radius:18px}
-  .ibtn{width:40px;height:40px;border-radius:14px;display:grid;place-items:center;flex:none}
-  .glow{position:absolute;border-radius:50%;filter:blur(64px);animation:breathe 6s ease-in-out infinite}
-  .glow.red{background:#FF4D5E}
-  @keyframes breathe{0%,100%{transform:scale(1);opacity:.28}50%{transform:scale(1.14);opacity:.46}}
-  .photo{background-size:cover;background-position:center;background-color:#1a1b1e}
-  .hr{height:1px;background:var(--line)}
-
-  /* ================= controls ================= */
-  .btn{height:54px;border-radius:17px;background:linear-gradient(180deg,#3BF0A8,#1FC47F);color:#04140C;font-weight:700;font-size:15px;letter-spacing:-.1px;display:flex;gap:9px;justify-content:center;align-items:center;
-       box-shadow:0 10px 28px rgba(46,229,157,.28),inset 0 1px 0 rgba(255,255,255,.55),inset 0 -2px 0 rgba(0,0,0,.08);position:relative;overflow:hidden;flex:none}
-  .btn::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 35%,rgba(255,255,255,.35) 50%,transparent 65%);transform:translateX(-120%);animation:sheen 5s 1.5s ease-in-out infinite}
-  @keyframes sheen{0%{transform:translateX(-120%)}30%,100%{transform:translateX(120%)}}
-  .btn.off{background:#1C1E21;color:#80858D;box-shadow:none}.btn.off::after{display:none}
-  .btn-2{height:52px;border-radius:17px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.03);font-weight:600;font-size:14.5px;display:flex;gap:9px;justify-content:center;align-items:center;flex:none;color:var(--tx)}
-  .btn-red{height:54px;border-radius:17px;background:linear-gradient(180deg,#FF6372,#FF4D5E);color:#0A0A0B;font-weight:700;font-size:15px;display:flex;gap:9px;justify-content:center;align-items:center;box-shadow:0 10px 28px rgba(255,77,94,.28),inset 0 1px 0 rgba(255,255,255,.4);flex:none}
-  .btn-g{height:54px;border-radius:17px;background:#fff;color:#1F1F1F;font-weight:600;font-size:15px;display:flex;gap:12px;justify-content:center;align-items:center;flex:none;font-family:'Roboto','Geist',system-ui,sans-serif}
-  .link{color:var(--g);font-weight:600}
-  .chip{font-size:11.5px;font-weight:650;border-radius:99px;padding:4px 10px;display:inline-flex;gap:5px;align-items:center;white-space:nowrap}
-  .chip .ic{width:12px;height:12px;stroke-width:2.4}
-  .c-ok{background:rgba(46,229,157,.12);color:var(--g)}
-  .c-warn{background:rgba(255,77,94,.13);color:#FF6B79}
-  .c-busy{background:rgba(255,255,255,.07);color:#B4B8BE}
-  .field{height:54px;border-radius:16px;border:1px solid #6B7079;background:rgba(255,255,255,.03);display:flex;align-items:center;gap:12px;padding:0 16px;font-size:15px}
-  .field.on{border-color:var(--g);box-shadow:0 0 0 4px rgba(46,229,157,.12)}
-  .field.bad{border-color:var(--r);box-shadow:0 0 0 4px rgba(255,77,94,.12)}
-  .caret{display:inline-block;width:2px;height:20px;background:var(--g);margin-left:1px;animation:blink 1.05s steps(1) infinite;vertical-align:middle}
-  @keyframes blink{50%{opacity:0}}
-  .check{width:24px;height:24px;border-radius:8px;background:var(--g);color:#04140C;display:grid;place-items:center;flex:none;box-shadow:0 0 0 4px rgba(46,229,157,.12)}
-  .check .ic{width:15px;height:15px;stroke-width:3}
-  .box{width:24px;height:24px;border-radius:8px;border:1.5px solid #757A83;flex:none}
-  .toggle{width:46px;height:28px;border-radius:99px;background:var(--g);position:relative;flex:none}
-  .toggle::after{content:"";position:absolute;top:3px;right:3px;width:22px;height:22px;border-radius:50%;background:#04140C}
-  .toggle.offt{background:#2A2D32}.toggle.offt::after{right:auto;left:3px;background:#9A9FA7}
-
-  /* ================= sheets ================= */
-  .scrim{position:absolute;inset:0;background:rgba(3,3,4,.62);backdrop-filter:blur(3px);z-index:10}
-  .sheet{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(180deg,#17181B,#111214);border-top:1px solid rgba(255,255,255,.1);border-radius:30px 30px 0 0;padding:12px 20px 30px;z-index:11;animation:up .8s var(--ease) both;box-shadow:0 -30px 60px rgba(0,0,0,.6)}
-  @keyframes up{from{transform:translateY(100%)}}
-  .grab{width:40px;height:4px;border-radius:9px;background:#3A3D43;margin:0 auto 16px}
-
-  /* ================= skeletons, banners, errors ================= */
-  .sk{background:linear-gradient(90deg,#141518 0%,#202227 45%,#141518 80%);background-size:260% 100%;animation:shimmer 1.5s linear infinite;border-radius:10px}
-  @keyframes shimmer{from{background-position:130% 0}to{background-position:-130% 0}}
-  .offline{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:14px;background:#1A1C1F;border:1px solid rgba(255,255,255,.09);font-size:12.5px;color:#D6D8DC;animation:drop .7s var(--ease) both}
-  @keyframes drop{from{transform:translateY(-14px);opacity:0}}
-  .rid{display:flex;align-items:center;gap:8px;justify-content:center;color:var(--fa);font-size:12px}
-  .rid .mono{color:#B4B8BE}
-
-  /* ================= shared motion ================= */
-  .draw{stroke-dasharray:700;stroke-dashoffset:700;animation:draw 2.4s var(--ease) forwards}
-  @keyframes draw{to{stroke-dashoffset:0}}
-  .fade{opacity:0;animation:fade 1.2s .8s forwards}@keyframes fade{to{opacity:1}}
-  .rise{animation:rise .9s var(--ease) both}
-  @keyframes rise{from{transform:translateY(16px);opacity:0}}
-  .pop{animation:popin .7s var(--spring) both}
-  @keyframes popin{from{transform:scale(.6);opacity:0}}
-  .grow-x{animation:growx 1.3s var(--ease) both;transform-origin:left}
-  @keyframes growx{from{transform:scaleX(0)}}
-  .pulse{animation:pulse 1.8s ease-in-out infinite;transform-origin:center;transform-box:fill-box}
-  @keyframes pulse{50%{transform:scale(1.5);opacity:.45}}
-
-  /* Calendar heatmap: built by the script from data-spend */
-  .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
-  .cal .wd{font-size:11px;color:var(--fa);text-align:center;font-weight:600;padding-bottom:2px}
-  .cal i{height:22px;border-radius:7px;background:#16181B;animation:popc .5s var(--ease) both}
-  .cal i.x{background:transparent}
-  .cal i.today{box-shadow:0 0 0 1.5px var(--g) inset}
-  @keyframes popc{from{transform:scale(.3);opacity:0}}
-
-  /* Dish photo tiles */
-  .dcard{width:124px;height:158px;border-radius:20px;flex:none;position:relative;overflow:hidden;box-shadow:0 12px 26px rgba(0,0,0,.55)}
-  .dcard::after,.it::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0) 32%,rgba(0,0,0,.88) 100%)}
-  .dcard .t{position:absolute;left:12px;right:12px;bottom:11px;z-index:2}
-  .rank{position:absolute;top:9px;left:9px;z-index:2;font-size:11px;font-weight:800;background:rgba(0,0,0,.62);border-radius:9px;padding:3px 8px;backdrop-filter:blur(6px)}
-  .thumb{width:50px;height:50px;border-radius:15px;flex:none;position:relative;overflow:hidden;box-shadow:0 6px 14px rgba(0,0,0,.45)}
-  .plain{background:radial-gradient(circle at 50% 50%,#24272c 0 30%,#1b1d21 31% 52%,#2b2e33 53% 56%,#16181B 57%);}
-
-  @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important}.draw{stroke-dashoffset:0}.fade{opacity:1}}
-
-  /* ================= footer ================= */
-  .foot{max-width:1180px;margin:72px auto 0;display:grid;grid-template-columns:1fr 1fr;gap:28px}
-  .foot h3{font-size:16px;margin:0 0 12px;color:#F4F4F2;letter-spacing:-.2px}
-  .foot table{width:100%;border-collapse:collapse;font-size:12.5px}
-  .foot td,.foot th{padding:7px 8px;border-bottom:1px solid #17191d;text-align:left;color:#B4B8BE}
-  .foot th{color:var(--fa);font-weight:600;font-size:11.5px;letter-spacing:.6px;text-transform:uppercase}
-  .foot .sw{display:inline-block;width:12px;height:12px;border-radius:4px;vertical-align:-2px;margin-right:6px;border:1px solid #2a2d31}
-  .foot ul{margin:0;padding-left:18px;color:#B4B8BE;font-size:13px;line-height:1.7}
-  .foot .card{background:#0c0d0f;border:1px solid #17191d;border-radius:20px;padding:20px 22px}
-
-  /* ---------- Welcome: 3D plate, sample chips orbiting ---------- */
-  .scene{height:360px;position:relative;perspective:900px;margin-top:4px}
-  .plate{position:absolute;left:50%;top:54%;width:240px;height:240px;margin:-120px 0 0 -120px;border-radius:50%;transform:rotateX(60deg);transform-style:preserve-3d;
-         background:radial-gradient(circle at 50% 50%,#1c1e22 0 50%,#2c2f35 51% 55%,#121316 56% 100%);box-shadow:0 46px 70px rgba(0,0,0,.85),inset 0 0 0 2px rgba(255,255,255,.07);animation:platespin 16s linear infinite}
-  .plate::after{content:"";position:absolute;inset:6%;border-radius:50%;background:conic-gradient(from 0deg,transparent 0 70%,rgba(255,255,255,.09) 78%,transparent 86%)}
-  @keyframes platespin{to{transform:rotateX(60deg) rotateZ(360deg)}}
-  .dish{position:absolute;left:50%;top:50%;width:168px;height:168px;margin:-128px 0 0 -84px;border-radius:50%;box-shadow:0 30px 44px rgba(0,0,0,.75),0 0 0 7px #1a1b1e,0 0 0 8px rgba(255,255,255,.09);animation:bob 4.5s ease-in-out infinite}
-  .dish::after{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 30% 22%,rgba(255,255,255,.22),transparent 45%)}
-  @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
-  .orbit{position:absolute;left:50%;top:45%;width:0;height:0;animation:orbit 14s linear infinite}
-  .orbit>div{position:absolute;transform:translate(-50%,-50%);animation:counter 14s linear infinite}
-  @keyframes orbit{to{transform:rotate(360deg)}}
-  @keyframes counter{to{transform:translate(-50%,-50%) rotate(-360deg)}}
-  .tag{padding:8px 12px;border-radius:13px;font-size:12.5px;font-weight:700;white-space:nowrap;backdrop-filter:blur(12px);background:rgba(22,24,27,.72);border:1px solid rgba(255,255,255,.1)}
-  .tag small{display:block;font-size:11px;font-weight:500;color:var(--mu);letter-spacing:0}
-
-  /* ---------- Consent: the invoice, read and redacted ---------- */
-  .inv-stage{perspective:1000px;height:236px;position:relative;margin-top:16px}
-  .inv{position:absolute;left:14px;right:14px;top:8px;border-radius:16px;padding:14px 16px;background:linear-gradient(180deg,#1E2024,#17191C);border:1px solid rgba(255,255,255,.09);
-       transform:rotateX(14deg) rotateY(-8deg) rotateZ(-1deg);box-shadow:0 30px 50px rgba(0,0,0,.7);animation:float 7s ease-in-out infinite}
-  @keyframes float{0%,100%{transform:rotateX(14deg) rotateY(-8deg) rotateZ(-1deg)}50%{transform:rotateX(10deg) rotateY(6deg) rotateZ(0)}}
-  .ln{height:7px;border-radius:4px;background:#2E3136}
-  .redact{height:12px;border-radius:4px;background:repeating-linear-gradient(135deg,#FF4D5E 0 6px,#C63543 6px 12px);box-shadow:0 0 18px rgba(255,77,94,.35);transform-origin:left;animation:growx 1s .6s var(--ease) both}
-  .keep{border-radius:6px;background:rgba(46,229,157,.13);box-shadow:inset 0 0 0 1px rgba(46,229,157,.35);padding:4px 7px;display:flex;justify-content:space-between;font-size:11px;font-weight:600}
-  .callout{position:absolute;font-size:11.5px;font-weight:700;padding:6px 10px;border-radius:11px;white-space:nowrap;z-index:3;backdrop-filter:blur(10px)}
-  .ring30{width:44px;height:44px;border-radius:50%;background:conic-gradient(var(--g) 0 100%);display:grid;place-items:center;flex:none;animation:spinin 1.6s var(--ease) both}
-  .ring30>i{width:34px;height:34px;border-radius:50%;background:#141517;display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:800}
-  @keyframes spinin{from{transform:rotate(-180deg) scale(.6);opacity:0}}
-
-  /* ---------- Sign in: fanned dish stack ---------- */
-  .fan{position:relative;height:178px;perspective:800px;margin-top:6px}
-  .fan>div{position:absolute;top:18px;left:50%;width:112px;height:140px;margin-left:-56px;border-radius:22px;box-shadow:0 22px 40px rgba(0,0,0,.7),0 0 0 1px rgba(255,255,255,.08)}
-  .fan .a{transform:translateX(-78px) rotate(-14deg) translateY(12px);animation:fanA 6s ease-in-out infinite}
-  .fan .b{z-index:2;animation:fanB 6s ease-in-out infinite}
-  .fan .c{transform:translateX(78px) rotate(14deg) translateY(12px);animation:fanC 6s ease-in-out infinite}
-  @keyframes fanA{50%{transform:translateX(-84px) rotate(-17deg) translateY(8px)}}
-  @keyframes fanB{50%{transform:translateY(-8px) rotateY(8deg)}}
-  @keyframes fanC{50%{transform:translateX(84px) rotate(17deg) translateY(8px)}}
-  .otp{display:flex;gap:8px;margin-top:20px}
-  .otp div{flex:1;height:56px;border-radius:15px;display:grid;place-items:center;font-size:24px;font-weight:700;border:1px solid #6B7079;background:rgba(255,255,255,.03)}
-  .otp .on{border-color:var(--g);box-shadow:0 0 0 4px rgba(46,229,157,.12)}
-  .otp .fill{border-color:rgba(255,255,255,.2);animation:popin .45s var(--spring) both}
-  .kbd{position:absolute;left:0;right:0;bottom:0;background:#1B1C1F;padding:10px 8px 34px;display:grid;grid-template-columns:repeat(3,1fr);gap:7px;z-index:5;border-top:1px solid rgba(255,255,255,.06)}
-  .kbd span{height:46px;border-radius:10px;background:#2A2C30;display:grid;place-items:center;font-size:21px;font-weight:500;color:#E8E8E6}
-  .kbd span.k2{background:transparent}
-  .tring{width:20px;height:20px;border-radius:50%;background:conic-gradient(var(--g) 0 70%,#2A2D32 70%);display:grid;place-items:center}
-  .tring::after{content:"";width:14px;height:14px;border-radius:50%;background:var(--bg)}
-
-  /* ---------- Guide: illustrated steps ---------- */
-  .gstep{display:flex;gap:14px;padding:12px;border-radius:22px;align-items:center}
-  .mini{width:118px;height:118px;border-radius:18px;background:#0E0F11;border:1px solid rgba(255,255,255,.08);flex:none;position:relative;overflow:hidden;padding:10px}
-  .mrow{display:flex;gap:7px;align-items:center;margin-bottom:8px}
-  .mrow .p{width:22px;height:22px;border-radius:7px;flex:none}
-  .mbtn{position:absolute;left:10px;right:10px;bottom:12px;height:26px;border-radius:9px;background:var(--g);color:#04140C;font-size:10.5px;font-weight:800;display:grid;place-items:center;box-shadow:0 0 0 0 rgba(46,229,157,.6);animation:ping 2s ease-out infinite}
-  @keyframes ping{0%{box-shadow:0 0 0 0 rgba(46,229,157,.55)}100%{box-shadow:0 0 0 12px rgba(46,229,157,0)}}
-  .apps{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:6px}
-  .apps i{aspect-ratio:1;border-radius:50%;background:#26282C}
-  .apps i.me{background:linear-gradient(145deg,#3BF0A8,#12804F);display:grid;place-items:center;color:#04140C;font-style:normal;font-weight:900;font-size:13px;animation:ping 2s ease-out infinite}
-  .sn{width:26px;height:26px;border-radius:9px;background:rgba(46,229,157,.12);color:var(--g);display:grid;place-items:center;font-weight:800;font-size:13px;flex:none}
-
-  /* ---------- Home ---------- */
-  .chart{position:relative;height:132px;margin-top:12px}
-  .chart svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-  .rail{display:flex;gap:10px;margin-top:10px;animation:slide 10s ease-in-out infinite}
-  @keyframes slide{0%,30%{transform:translateX(0)}45%,75%{transform:translateX(-134px)}90%,100%{transform:translateX(0)}}
-  .fab{position:absolute;right:20px;bottom:40px;width:60px;height:60px;border-radius:20px;z-index:6;padding:0}
-  .olist .o{display:flex;gap:12px;align-items:center;padding:9px 0}
-  .olist .o+.o{border-top:1px solid var(--line)}
-
-  /* ---------- Order ---------- */
-  .hero{position:absolute;top:0;left:0;right:0;height:236px;z-index:1}
-  .hero::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,10,11,.15) 0%,rgba(10,10,11,.3) 45%,#0A0A0B 100%)}
-  .hero.zoom{animation:kb 14s ease-in-out infinite alternate}
-  @keyframes kb{to{transform:scale(1.08)}}
-  .bar4{display:flex;height:36px;border-radius:12px;overflow:hidden;margin-top:12px;position:relative}
-  .bar4>div{transform-origin:left;animation:growx 1.3s var(--ease) both}
-  .hatch{position:absolute;top:0;bottom:0;right:0;background:repeating-linear-gradient(45deg,rgba(10,10,11,.9) 0 3px,rgba(46,229,157,.9) 3px 6px);animation:fade .8s 1.2s both;opacity:0}
-  .legend{display:grid;grid-template-columns:1fr 1fr;gap:9px 16px;margin-top:13px;font-size:12.5px}
-  .legend span{display:flex;align-items:center;gap:8px}
-  .legend b{margin-left:auto;font-weight:650}
-  .sw{width:10px;height:10px;border-radius:3px;flex:none}
-  .items{display:flex;gap:10px;margin-top:14px}
-  .it{flex:1;border-radius:18px;overflow:hidden;position:relative;height:112px}
-  .it>div{position:absolute;left:11px;bottom:10px;right:11px;z-index:2;font-size:12.5px}
-  .bill .l{display:flex;justify-content:space-between;gap:12px;padding:9px 0;font-size:13.5px}
-  .bill .l+.l{border-top:1px solid var(--line)}
-  .bill .l b{font-weight:650}
-  .dring{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;flex:none;animation:spinin 1.4s var(--ease) both}
-  .dring>i{width:42px;height:42px;border-radius:50%;background:#16171A;display:grid;place-items:center;font-style:normal;font-weight:800;font-size:15px}
-  .flag{outline:1.5px dashed var(--r);outline-offset:3px;border-radius:6px;animation:flagp 1.6s ease-in-out infinite}
-  @keyframes flagp{50%{outline-color:rgba(255,77,94,.35)}}
-  .topbar{display:flex;align-items:center;gap:12px;padding:4px 0 10px}
-
-  /* ---------- Upload ---------- */
-  .uprow{display:flex;gap:12px;align-items:center;padding:11px 0}
-  .uprow+.uprow{border-top:1px solid var(--line)}
-  .ficon{width:40px;height:40px;border-radius:13px;display:grid;place-items:center;flex:none;background:#1C1E21}
-  .pbar{height:5px;border-radius:9px;background:#24262A;overflow:hidden;margin-top:7px}
-  .pbar i{display:block;height:100%;border-radius:9px;background:linear-gradient(90deg,#1FC47F,#3BF0A8);animation:pg 3s ease-in-out infinite}
-  @keyframes pg{0%{width:18%}100%{width:86%}}
-  .segs{display:flex;gap:4px;margin-top:14px}
-  .segs i{flex:1;height:6px;border-radius:6px;background:#24262A}
-  .burst{position:relative;width:220px;height:220px;margin:34px auto 0}
-  .ringA{position:absolute;inset:0;border-radius:50%;border:2px solid rgba(46,229,157,.5);animation:wave 2.4s ease-out infinite}
-  .ringA.b{animation-delay:.8s}.ringA.c{animation-delay:1.6s}
-  @keyframes wave{from{transform:scale(.45);opacity:1}to{transform:scale(1.3);opacity:0}}
-  .core{position:absolute;inset:56px;border-radius:34px;background:linear-gradient(145deg,#3BF0A8,#12804F);display:grid;place-items:center;box-shadow:0 22px 54px rgba(46,229,157,.45),inset 0 2px 0 rgba(255,255,255,.5);transform:rotate(-8deg);animation:land 1s var(--spring)}
-  @keyframes land{from{transform:rotate(-30deg) scale(.2);opacity:0}}
-  .core .ic{width:56px;height:56px;color:#04140C;stroke-width:2.6}
-  .fly{position:absolute;width:48px;height:48px;border-radius:14px;box-shadow:0 10px 20px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.08);animation:flyb 3s ease-in-out infinite}
-  @keyframes flyb{50%{transform:translateY(-10px) rotate(6deg)}}
-
-  /* ---------- Settings / account ---------- */
-  .srow{display:flex;align-items:center;gap:14px;padding:14px 4px}
-  .srow+.srow{border-top:1px solid var(--line)}
-  .sico{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:rgba(255,255,255,.05);flex:none;color:#C9CCD1}
-  .stat{flex:1;padding:12px 12px;border-radius:16px}
-  .avatar{width:48px;height:48px;border-radius:16px;background:linear-gradient(135deg,#3BF0A8,#0F5A3A);display:grid;place-items:center;font-weight:800;font-size:19px;color:#04140C;flex:none;box-shadow:0 8px 20px rgba(46,229,157,.25)}
-  .doc h4{font-size:15px;margin:18px 0 6px;letter-spacing:-.2px}
-  .doc p{margin:0 0 10px;font-size:13.5px;line-height:1.6;color:#D2D4D8}
-  .gone{display:flex;align-items:center;gap:12px;padding:10px 0}
-  .gone+.gone{border-top:1px solid var(--line)}
-  .gone .n{min-width:44px;font-weight:800;font-size:17px}
-  .strike{position:relative}
-  .strike::after{content:"";position:absolute;left:-2px;right:-2px;top:52%;height:2px;background:var(--r);transform-origin:left;animation:growx .7s var(--ease) both}
-  .ver{width:132px;height:88px;border-radius:22px;display:grid;place-items:center;font-size:26px;font-weight:800;position:absolute}
-</style>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800;900&family=Geist+Mono:wght@400;500&family=Roboto:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="v3-kit.css">
 </head>
 <body>
-<!-- Lucide line icons (ISC licence), used only where they do a job -->
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-  <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
-  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
-  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
-  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
-  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></symbol>
-  <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
-  <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></symbol>
-  <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
-  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
-  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></symbol>
-  <symbol id="i-mail" viewBox="0 0 24 24"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></symbol>
-  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
-  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
-  <symbol id="i-wifioff" viewBox="0 0 24 24"><path d="M12 20h.01"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/><path d="M5 12.86a10 10 0 0 1 5.17-2.69"/><path d="M19 12.86a10 10 0 0 0-2-1.52"/><path d="M2 8.82a15 15 0 0 1 4.18-2.64"/><path d="M22 8.82a15 15 0 0 0-11.29-3.76"/><path d="m2 2 20 20"/></symbol>
-  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
-  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
-  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><path d="M10 11v6M14 11v6"/></symbol>
-  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/></symbol>
-  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/></symbol>
-  <symbol id="i-open" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
-  <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
-  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
-  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
-  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
-  <symbol id="i-del" viewBox="0 0 24 24"><path d="M10 5a2 2 0 0 0-1.34.52l-6.27 5.74a1 1 0 0 0 0 1.48l6.27 5.74A2 2 0 0 0 10 19h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z"/><path d="m12 9 6 6M18 9l-6 6"/></symbol>
-  <symbol id="g-logo" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></symbol>
-</defs></svg>
 <style>
   /* ---------- states-only pieces ---------- */
   .na{width:380px;align-self:stretch;display:flex;flex-direction:column;gap:12px;justify-content:center}
@@ -339,7 +36,7 @@
   <header class="page-h">
     <div class="eyebrow">THAALI · M3 MOCKUPS · STATES</div>
     <h1>Loading, empty, error, offline</h1>
-    <p>Every screen's states, designed in the same v3 language as <a href="v3-screens.html" style="color:#2EE59D">v3-screens.html</a>. Loading is always a skeleton in the shape of the real screen, never a spinner. Unexpected errors show a retry and the request ID from the API. Offline keeps cached data readable under one calm banner.</p>
+    <p>Every screen's states, designed in the same v3 language as <a href="v3-screens.html" style="color:#2EE59D">v3-screens.html</a>. Loading is always a skeleton in the shape of the real screen, never a spinner. Failed reads show a plain retry; failed API calls also show the API's request ID. Offline keeps cached data readable under one calm banner.</p>
   </header>
 
   <!-- ============================== HOME ============================== -->
@@ -388,7 +85,7 @@
       </div>
       <div class="note"><b>No fake numbers</b> on a real account: the turning plate waits for its first PDF. The guide link opens screen 4.</div></div>
 
-      <div class="cell"><div class="lbl"><b>Home · error</b> · unexpected, with request ID</div>
+      <div class="cell"><div class="lbl"><b>Home · error</b> · the read failed</div>
       <div class="phone">
         <div class="sb"></div>
         <div class="pad">
@@ -402,10 +99,9 @@
           <div class="mu" style="text-align:center;margin-top:8px;font-size:14px;line-height:1.5">Something went wrong on our side. Your data is safe.</div>
           <div class="spacer"></div>
           <div class="btn"><svg class="ic"><use href="#i-retry"/></svg>Try again</div>
-          <div class="rid" style="margin-top:14px">Request ID <span class="mono">7c1e9a40-3b2f-4d81</span><svg class="ic xs"><use href="#i-copy"/></svg></div>
         </div>
       </div>
-      <div class="note"><b>Request ID</b> comes from the API error body and copies with one tap, for the tester to send. Expected errors (rate limit, consent) never show an ID.</div></div>
+      <div class="note"><b>No request ID:</b> Home reads straight from Supabase, not our API. Only failed API calls (upload, consent, export, delete, corrections, reports, PDF) show the API's <span class="mono">request_id</span>.</div></div>
 
       <div class="cell"><div class="lbl"><b>Home · offline</b> · cached data, one banner</div>
       <div class="phone">
@@ -422,7 +118,7 @@
             <svg viewBox="0 0 320 132" preserveAspectRatio="none">
               <defs><linearGradient id="gb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2EE59D" stop-opacity=".36"/><stop offset="1" stop-color="#2EE59D" stop-opacity="0"/></linearGradient></defs>
               <path d="M0 98 C34 94,48 76,64 80 S112 102,128 78 S176 46,192 58 S240 64,256 44 S300 20,320 16 L320 132 L0 132Z" fill="url(#gb)"/>
-              <line x1="0" y1="66" x2="320" y2="66" stroke="#9A9FA7" stroke-dasharray="3 6" stroke-width="1.4" opacity=".8"/>
+              <line x1="0" y1="66" x2="320" y2="66" stroke="#8B8F96" stroke-dasharray="3 6" stroke-width="1.4" opacity=".8"/>
               <path d="M0 98 C34 94,48 76,64 80 S112 102,128 78 S176 46,192 58 S240 64,256 44 S300 20,320 16" fill="none" stroke="#2EE59D" stroke-width="2.6" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
             </svg>
           </div>
@@ -472,7 +168,7 @@
           <div class="ibtn glass"><svg class="ic"><use href="#i-back"/></svg></div>
           <div style="position:relative;height:300px;perspective:900px;margin-top:20px">
             <div class="eplate" style="width:200px;height:200px;margin:-100px 0 0 -100px;top:60%"></div>
-            <div class="ghost" style="border-color:rgba(255,255,255,.28);background:rgba(255,255,255,.03)"><svg class="ic" style="color:#9A9FA7"><use href="#i-file"/></svg></div>
+            <div class="ghost" style="border-color:rgba(255,255,255,.28);background:rgba(255,255,255,.03)"><svg class="ic" style="color:#8B8F96"><use href="#i-file"/></svg></div>
           </div>
           <div class="t-h2" style="text-align:center">This order is no longer here</div>
           <div class="mu" style="text-align:center;margin-top:8px;font-size:14px;line-height:1.5">It was deleted, maybe from another phone. Your other orders are fine.</div>
@@ -481,7 +177,7 @@
         </div>
       </div></div>
 
-      <div class="cell"><div class="lbl"><b>Order · error</b> · unexpected</div>
+      <div class="cell"><div class="lbl"><b>Order · error</b> · the read failed</div>
       <div class="phone">
         <div class="fx"><div class="hero photo" style="background-image:url(https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=760&q=72&auto=format&fit=crop);filter:grayscale(.85) brightness(.55)"></div></div>
         <div class="sb"></div>
@@ -491,14 +187,13 @@
           <div class="glass" style="margin-top:22px;padding:22px 18px;text-align:center">
             <div style="width:52px;height:52px;border-radius:18px;margin:0 auto;background:rgba(255,77,94,.12);display:grid;place-items:center"><svg class="ic r" style="width:24px;height:24px"><use href="#i-alert"/></svg></div>
             <div class="t-h3" style="margin-top:14px">Couldn't load the bill</div>
-            <div class="mu t-sm" style="margin-top:6px;line-height:1.5">Something went wrong on our side.<br>Try again in a moment.</div>
+            <div class="mu t-sm" style="margin-top:6px;line-height:1.5">We couldn't reach your data.<br>Your order is safe.</div>
           </div>
           <div class="spacer"></div>
           <div class="btn"><svg class="ic"><use href="#i-retry"/></svg>Try again</div>
-          <div class="rid" style="margin-top:14px">Request ID <span class="mono">b52d01e7-91aa-4c0e</span><svg class="ic xs"><use href="#i-copy"/></svg></div>
         </div>
       </div>
-      <div class="note"><b>The photo goes grey</b> while the bill is missing, so colour only ever means real money.</div></div>
+      <div class="note"><b>The photo goes grey</b> while the bill is missing, so colour only ever means real money. No request ID: the order is read from Supabase.</div></div>
 
       <div class="cell"><div class="lbl"><b>Order · offline</b> · readable, PDF waits</div>
       <div class="phone">
@@ -516,8 +211,8 @@
           </div>
           <div class="legend">
             <span><i class="sw" style="background:#2EE59D"></i>Food<b class="num">₹437</b></span>
-            <span><i class="sw" style="background:#FF4D5E"></i>Fees<b class="num r">₹54</b></span>
-            <span><i class="sw" style="background:#6B7079"></i>Tax<b class="num">₹35</b></span>
+            <span><i class="sw" style="background:#FF4D5E"></i>Fees<b class="num r">₹53.60</b></span>
+            <span><i class="sw" style="background:#6B7079"></i>Tax<b class="num">₹35.40</b></span>
             <span><i class="sw" style="background:repeating-linear-gradient(45deg,#0A0A0B 0 2px,#2EE59D 2px 4px)"></i>Discount<b class="num g">−₹40</b></span>
           </div>
           <div class="items">
@@ -526,8 +221,8 @@
           </div>
           <div class="spacer"></div>
           <div class="hs" style="gap:10px">
-            <div class="btn-2 grow" style="font-size:13.5px;color:#888D95;border-color:rgba(255,255,255,.08)"><svg class="ic s"><use href="#i-wifioff"/></svg>PDF offline</div>
-            <div class="btn-2 grow" style="font-size:13.5px;color:#888D95;border-color:rgba(255,255,255,.08)"><svg class="ic s"><use href="#i-flag"/></svg>Something's wrong</div>
+            <div class="btn-2 grow" style="font-size:13.5px;color:#8B8F96;border-color:rgba(255,255,255,.08)"><svg class="ic s"><use href="#i-wifioff"/></svg>PDF offline</div>
+            <div class="btn-2 grow" style="font-size:13.5px;color:#8B8F96;border-color:rgba(255,255,255,.08)"><svg class="ic s"><use href="#i-flag"/></svg>Something's wrong</div>
           </div>
         </div>
       </div>
@@ -538,7 +233,7 @@
 
   <!-- ============================== SIGN IN + CONSENT ============================== -->
   <section class="sec">
-    <div class="sec-h"><h2>Sign in and consent</h2><span>sending · wrong code · sign-in failed · offline · notice updated · consent not saved</span></div>
+    <div class="sec-h"><h2>Sign in and consent</h2><span>sending · wrong code · sign-in failed · offline · notice updated · consent not saved · consent offline</span></div>
     <div class="wrap">
 
       <div class="cell"><div class="lbl"><b>Sign in · sending the code</b> · loading</div>
@@ -627,11 +322,11 @@
         <div class="pad">
           <div style="position:relative;height:250px;margin-top:20px;perspective:900px">
             <div class="glass" style="position:absolute;left:44px;top:34px;width:150px;height:186px;border-radius:20px;transform:rotate(-8deg);padding:18px 16px">
-              <div class="cap">Notice</div><div class="num" style="font-size:30px;font-weight:800;color:#888D95;margin-top:4px"><span class="strike">v1</span></div>
+              <div class="cap">Notice</div><div class="num" style="font-size:30px;font-weight:800;color:#8B8F96;margin-top:4px"><span class="strike">v1</span></div>
               <div class="ln" style="margin-top:16px;width:90%"></div><div class="ln" style="margin-top:8px;width:70%"></div><div class="ln" style="margin-top:8px;width:80%"></div></div>
-            <div class="pop" style="position:absolute;right:40px;top:58px;width:150px;height:186px;border-radius:20px;transform:rotate(6deg);padding:18px 16px;background:linear-gradient(160deg,#173A2C,#0E1F18);border:1px solid rgba(46,229,157,.45);box-shadow:0 24px 50px rgba(0,0,0,.6),0 0 40px rgba(46,229,157,.18);animation-delay:.3s">
-              <div class="cap" style="color:#7FD8B2">Notice</div><div class="num g" style="font-size:30px;font-weight:800;margin-top:4px">v2</div>
-              <div class="ln" style="margin-top:16px;width:90%;background:rgba(46,229,157,.35)"></div><div class="ln" style="margin-top:8px;width:60%;background:rgba(46,229,157,.25)"></div><div class="ln" style="margin-top:8px;width:76%;background:rgba(46,229,157,.25)"></div></div>
+            <div class="pop" style="position:absolute;right:40px;top:58px;width:150px;height:186px;border-radius:20px;transform:rotate(6deg);padding:18px 16px;background:linear-gradient(160deg,#2A2C31,#1A1B1F);border:1px solid rgba(255,255,255,.28);box-shadow:0 24px 50px rgba(0,0,0,.6);animation-delay:.3s">
+              <div class="cap">Notice</div><div class="num" style="font-size:30px;font-weight:800;margin-top:4px">v2</div>
+              <div class="ln" style="margin-top:16px;width:90%;background:#4A4D54"></div><div class="ln" style="margin-top:8px;width:60%;background:#3A3D43"></div><div class="ln" style="margin-top:8px;width:76%;background:#3A3D43"></div></div>
           </div>
           <div class="t-h1" style="margin-top:8px">We updated our<br>privacy notice</div>
           <div class="mu" style="margin-top:10px;font-size:14px;line-height:1.5">Read what changed and agree to keep using the app. Nothing you uploaded is affected.</div>
@@ -661,10 +356,26 @@
         </div>
       </div></div>
 
-      <div class="na">
-        <div class="card"><h4>Consent · offline</h4><p>Works offline: the choice is saved on the phone and sent with the first request after sign-in. The offline banner shows; “Agree and continue” stays on and leads to sign-in, which then shows its own offline state.</p></div>
-        <div class="card"><h4>Consent and sign-in · loading, empty</h4><p>Consent has no loading or empty state: the notice is bundled with the app. Sign-in's empty state is its first step, the email field (screens page, 3).</p></div>
+      <div class="cell"><div class="lbl"><b>Consent · offline</b> · works, saved on the phone</div>
+      <div class="phone">
+        <div class="sb"></div>
+        <div class="pad">
+          <div class="offline"><svg class="ic s"><use href="#i-wifioff"/></svg><span>Offline. You can still agree now.</span></div>
+          <div class="t-h1" style="margin-top:18px;font-size:28px">Your data,<br>your call.</div>
+          <div class="glass" style="margin-top:18px;padding:4px 16px">
+            <div class="srow" style="padding:13px 0"><span class="grow">Dishes, prices, fees</span><span class="chip c-ok">Kept</span></div>
+            <div class="srow" style="padding:13px 0"><span class="grow">Original PDF, encrypted</span><span class="chip c-busy num">30 days</span></div>
+            <div class="srow" style="padding:13px 0"><span class="grow">Name, address, phone</span><span class="chip c-warn">Never</span></div>
+            <div class="srow" style="padding:13px 0"><span class="grow">Export or delete</span><span class="chip c-busy">Any time</span></div>
+          </div>
+          <div class="row" style="margin-top:12px;padding:12px 2px;border-bottom:1px solid var(--line)"><span class="hs" style="gap:10px;font-size:14px"><svg class="ic g"><use href="#i-shield"/></svg>Read the full privacy notice</span><svg class="ic fa"><use href="#i-chev"/></svg></div>
+          <div class="spacer"></div>
+          <div class="hs" style="gap:12px;margin-bottom:12px"><div class="check"><svg class="ic"><use href="#i-check"/></svg></div><span style="font-size:14px">I am 18 or older</span></div>
+          <div class="hs" style="gap:12px;margin-bottom:16px"><div class="check"><svg class="ic"><use href="#i-check"/></svg></div><span style="font-size:14px">I have read the notice and I agree</span></div>
+          <div class="btn">Agree and continue</div>
+        </div>
       </div>
+      <div class="note"><b>Works offline:</b> the choice and the notice hash are saved on the phone and posted right after sign-in, which then shows its own offline state. Loading and empty: none, the notice is bundled. Sign-in's empty state is its email step (screens page, 3).</div></div>
 
     </div>
   </section>
@@ -682,7 +393,7 @@
         <div class="sheet">
           <div class="grab"></div>
           <div style="position:relative;height:150px">
-            <div class="ghost" style="top:50%;margin-top:-60px;border-color:rgba(255,255,255,.28);background:rgba(255,255,255,.03)"><svg class="ic" style="color:#9A9FA7"><use href="#i-file"/></svg></div>
+            <div class="ghost" style="top:50%;margin-top:-60px;border-color:rgba(255,255,255,.28);background:rgba(255,255,255,.03)"><svg class="ic" style="color:#8B8F96"><use href="#i-file"/></svg></div>
           </div>
           <div class="t-h2" style="text-align:center">No invoice in what you shared</div>
           <div class="mu" style="text-align:center;margin-top:8px;font-size:14px;line-height:1.5">Share the invoice PDF from Zomato, or choose PDFs here.</div>
@@ -795,7 +506,7 @@
 
   <!-- ============================== SETTINGS + ACCOUNT ============================== -->
   <section class="sec">
-    <div class="sec-h"><h2>Settings and account delete</h2><span>loading · export · export failed · offline · deleting · delete failed</span></div>
+    <div class="sec-h"><h2>Settings and account delete</h2><span>loading · counts failed · export · export failed · offline · delete offline · delete failed</span></div>
     <div class="wrap">
 
       <div class="cell"><div class="lbl"><b>Settings · loading</b></div>
@@ -830,7 +541,7 @@
           <div class="grab"></div>
           <div style="position:relative;height:150px;perspective:800px">
             <div class="glass" style="position:absolute;left:50%;top:14px;width:104px;height:128px;margin-left:-52px;border-radius:18px;transform:rotate(-7deg) translateX(-18px)"></div>
-            <div style="position:absolute;left:50%;top:8px;width:104px;height:128px;margin-left:-52px;border-radius:18px;background:linear-gradient(160deg,#173A2C,#0E1F18);border:1px solid rgba(46,229,157,.45);display:grid;place-items:center;transform:rotate(5deg) translateX(14px);box-shadow:0 20px 40px rgba(0,0,0,.6)" class="pop"><svg class="ic g" style="width:36px;height:36px;stroke-width:1.5"><use href="#i-download"/></svg></div>
+            <div style="position:absolute;left:50%;top:8px;width:104px;height:128px;margin-left:-52px;border-radius:18px;background:linear-gradient(160deg,#2A2C31,#1A1B1F);border:1px solid rgba(255,255,255,.28);display:grid;place-items:center;transform:rotate(5deg) translateX(14px);box-shadow:0 20px 40px rgba(0,0,0,.6)" class="pop"><svg class="ic" style="color:#E4E5E7;width:36px;height:36px;stroke-width:1.5"><use href="#i-download"/></svg></div>
           </div>
           <div class="t-h2" style="text-align:center;margin-top:6px">Preparing your export</div>
           <div class="mu t-sm num" style="text-align:center;margin-top:6px">62 orders · 64 invoices · your corrections</div>
@@ -881,42 +592,67 @@
       </div>
       <div class="note"><b>Sign out</b> works offline (it clears this phone). Export and delete say why they're off.</div></div>
 
-      <div class="cell"><div class="lbl"><b>Delete account · deleting</b> · loading</div>
+      <div class="cell"><div class="lbl"><b>Settings · counts didn't load</b> · a read failed</div>
       <div class="phone">
         <div class="sb"></div>
         <div class="pad">
-          <div class="t-h1" style="margin-top:70px">Deleting your account</div>
-          <div class="mu" style="margin-top:8px;font-size:14.5px;line-height:1.5">Keep the app open. This takes a few seconds.</div>
-          <div class="glass" style="margin-top:26px;padding:6px 18px">
-            <div class="gone"><span class="ficon" style="width:32px;height:32px;border-radius:10px;background:rgba(46,229,157,.12)"><svg class="ic s g"><use href="#i-check"/></svg></span><span class="grow">Original PDFs</span><span class="fa t-sm">Deleted</span></div>
-            <div class="gone"><span class="ficon" style="width:32px;height:32px;border-radius:10px;background:rgba(46,229,157,.12)"><svg class="ic s g"><use href="#i-check"/></svg></span><span class="grow">Orders and dishes</span><span class="fa t-sm">Deleted</span></div>
-            <div class="gone"><span class="ficon" style="width:32px;height:32px;border-radius:10px"><span class="sk" style="width:14px;height:14px;border-radius:50%"></span></span><span class="grow">Invoices and reports</span><span class="t-sm" style="color:#E4E5E7">Deleting</span></div>
-            <div class="gone"><span class="ficon" style="width:32px;height:32px;border-radius:10px"></span><span class="grow mu">Your sign-in</span><span class="fa t-sm">Next</span></div>
+          <div class="ibtn glass"><svg class="ic mu"><use href="#i-back"/></svg></div>
+          <div class="t-h1" style="margin-top:14px">Settings</div>
+          <div class="glass hs" style="gap:14px;margin-top:18px;padding:14px 16px">
+            <div class="avatar">R</div>
+            <div class="grow"><div style="font-weight:650" class="ell">rahul.s@gmail.com</div><div class="mu t-sm hs" style="gap:6px;margin-top:2px"><svg width="13" height="13"><use href="#g-logo"/></svg>Signed in with Google</div></div>
           </div>
-          <div style="height:6px;border-radius:6px;background:#24262A;margin-top:22px;overflow:hidden"><div class="grow-x" style="width:62%;height:100%;background:#E4E5E7"></div></div>
+          <div class="hs" style="gap:8px;margin-top:10px">
+            <div class="glass stat"><div class="num mu" style="font-weight:800;font-size:19px">–</div><div class="fa t-xs">orders</div></div>
+            <div class="glass stat"><div class="num mu" style="font-weight:800;font-size:19px">–</div><div class="fa t-xs">invoices</div></div>
+            <div class="glass stat"><div class="num mu" style="font-weight:800;font-size:19px">–</div><div class="fa t-xs">PDFs held</div></div>
+          </div>
+          <div class="row t-sm" style="margin-top:10px"><span class="mu">Couldn't load your counts.</span><span class="link hs" style="gap:6px"><svg class="ic xs"><use href="#i-retry"/></svg>Retry</span></div>
+          <div class="cap" style="margin-top:20px">Your data</div>
+          <div style="margin-top:4px">
+            <div class="srow"><div class="sico"><svg class="ic s"><use href="#i-shield"/></svg></div><div class="grow">Privacy notice</div><svg class="ic s fa"><use href="#i-chev"/></svg></div>
+            <div class="srow"><div class="sico"><svg class="ic s"><use href="#i-download"/></svg></div><div class="grow"><div>Export my data</div><div class="fa t-xs">One file with everything we hold</div></div><svg class="ic s fa"><use href="#i-chev"/></svg></div>
+            <div class="srow"><div class="sico"><svg class="ic s"><use href="#i-file"/></svg></div><div class="grow">How to get invoices</div><svg class="ic s fa"><use href="#i-chev"/></svg></div>
+          </div>
+          <div class="cap" style="margin-top:16px">Account</div>
+          <div style="margin-top:4px">
+            <div class="srow"><div class="sico"><svg class="ic s"><use href="#i-logout"/></svg></div><div class="grow">Sign out</div><svg class="ic s fa"><use href="#i-chev"/></svg></div>
+            <div class="srow"><div class="sico" style="background:rgba(255,77,94,.12);color:var(--r)"><svg class="ic s"><use href="#i-trash"/></svg></div><div class="grow"><div class="r" style="font-weight:600">Delete account</div><div class="fa t-xs">Removes everything, for good</div></div><svg class="ic s r"><use href="#i-chev"/></svg></div>
+          </div>
         </div>
       </div>
-      <div class="note"><b>Real steps,</b> not a fake timer: each row ticks as the API's delete moves on. White, not emerald: nothing here is money.</div></div>
+      <div class="note"><b>No full-screen error for a card:</b> the rows still work. No request ID, the counts are a Supabase read. Settings has no empty state.</div></div>
 
-      <div class="cell"><div class="lbl"><b>Delete account · failed</b> · unexpected</div>
+      <div class="cell"><div class="lbl"><b>Delete account · offline</b></div>
+      <div class="phone">
+        <div class="sb"></div>
+        <div class="pad" style="filter:blur(2px)"><div class="t-h1" style="margin-top:62px">Settings</div><div class="glass" style="height:76px;margin-top:18px"></div></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <div class="offline"><svg class="ic s"><use href="#i-wifioff"/></svg><span>Offline. Deleting needs internet.</span></div>
+          <div class="t-h2" style="margin-top:18px">Delete your account?</div>
+          <div class="mu" style="margin-top:6px;font-size:14px;line-height:1.5">Everything is deleted, for good. It can't be undone.</div>
+          <div class="btn off" style="margin-top:20px">Connect to delete your account</div>
+          <div class="btn-2" style="margin-top:10px;border-color:transparent">Keep my account</div>
+        </div>
+      </div>
+      <div class="note"><b>Nothing is queued:</b> a delete never starts in the background. The button turns red again when the connection returns.</div></div>
+
+      <div class="cell"><div class="lbl"><b>Delete account · failed</b> · the API call failed</div>
       <div class="phone">
         <div class="sb"></div>
         <div class="pad">
           <div class="ibtn glass"><svg class="ic mu"><use href="#i-x"/></svg></div>
           <div style="width:72px;height:72px;border-radius:24px;background:rgba(255,77,94,.13);display:grid;place-items:center;margin-top:60px;box-shadow:0 0 0 1px rgba(255,77,94,.3),0 18px 40px rgba(255,77,94,.2)" class="pop"><svg class="ic r" style="width:32px;height:32px"><use href="#i-alert"/></svg></div>
-          <div class="t-h1" style="margin-top:22px">Couldn't finish<br>deleting</div>
-          <div class="mu" style="margin-top:10px;font-size:14.5px;line-height:1.5">Some of your data is already gone. Try again to delete the rest. We also finish it on our side.</div>
+          <div class="t-h1" style="margin-top:22px">We couldn't finish<br>deleting your account</div>
+          <div class="mu" style="margin-top:10px;font-size:14.5px;line-height:1.5">Try again. If it keeps failing, send us the request ID below.</div>
           <div class="spacer"></div>
           <div class="btn-red"><svg class="ic"><use href="#i-retry"/></svg>Try again</div>
           <div class="rid" style="margin-top:14px">Request ID <span class="mono">5d20be81-7a4c-49f0</span><svg class="ic xs"><use href="#i-copy"/></svg></div>
         </div>
       </div>
-      <div class="note"><b>Honest:</b> <span class="mono">DELETE /v1/me</span> is crash-safe and the jobs finish an interrupted delete, so the copy says so. The retry stays red: it deletes.</div></div>
-
-      <div class="na">
-        <div class="card"><h4>Delete account · offline</h4><p>The confirmation sheet opens, but “Delete everything” is off and reads “Connect to delete your account”. Nothing is queued: a delete never starts in the background.</p></div>
-        <div class="card"><h4>Settings · empty, error</h4><p>No empty state. If the counts fail to load, the three tiles show “–” and the rows still work; no full-screen error for a card.</p></div>
-      </div>
+      <div class="note"><b>No claim about what is gone:</b> <span class="mono">DELETE /v1/me</span> is one call. The deleting state itself is on the screens page (Delete account · 3). The retry stays red: it deletes.</div></div>
 
     </div>
   </section>
@@ -931,83 +667,18 @@
       <div class="na" style="width:300px"><div class="card"><h4>Update required</h4><p>It is itself the state for <span class="mono">app_update_required</span>. Offline, the Play button still opens the Play Store app.</p></div></div>
     </div>
   </section>
-  <!-- ============================== FOOTER: checks ============================== -->
-  <footer class="foot">
+  <footer class="foot" style="grid-template-columns:1fr">
     <div class="card">
-      <h3>Contrast, checked (WCAG 2.2 AA)</h3>
-      <table>
-        <tr><th>Text or icon</th><th>On</th><th>Ratio</th><th>Needs</th></tr>
-        <tr><td><i class="sw" style="background:#F4F4F2"></i>Primary #F4F4F2</td><td>Black #0A0A0B</td><td>17.97</td><td>4.5</td></tr>
-        <tr><td><i class="sw" style="background:#F4F4F2"></i>Primary #F4F4F2</td><td>Glass ≈ #1C1C1D</td><td>15.46</td><td>4.5</td></tr>
-        <tr><td><i class="sw" style="background:#9A9FA7"></i>Muted #9A9FA7</td><td>Black / glass / sheet</td><td>7.44 / 6.40 / 6.99</td><td>4.5</td></tr>
-        <tr><td><i class="sw" style="background:#888D95"></i>Faint #888D95</td><td>Black / glass / sheet</td><td>5.93 / 5.10 / 5.57</td><td>4.5</td></tr>
-        <tr><td><i class="sw" style="background:#888D95"></i>Faint #888D95</td><td>Glass on sheet ≈ #262729</td><td>4.60</td><td>4.5</td></tr>
-        <tr><td><i class="sw" style="background:#2EE59D"></i>Emerald #2EE59D</td><td>Black / glass / green tint</td><td>12.07 / 10.39 / 9.44</td><td>4.5</td></tr>
-        <tr><td><i class="sw" style="background:#FF4D5E"></i>Red #FF4D5E</td><td>Black / glass / graphite</td><td>6.10 / 5.25 / 5.48</td><td>4.5</td></tr>
-        <tr><td><i class="sw" style="background:#FF6B79"></i>Red chip #FF6B79</td><td>Red tint ≈ #271215</td><td>6.45</td><td>4.5</td></tr>
-        <tr><td><i class="sw" style="background:#FF8A95"></i>Light red #FF8A95</td><td>Red tint ≈ #2A1317</td><td>7.69</td><td>4.5</td></tr>
-        <tr><td><i class="sw" style="background:#E4E5E7"></i>Banner body #E4E5E7</td><td>Red tint ≈ #2A1317</td><td>13.74</td><td>4.5</td></tr>
-        <tr><td><i class="sw" style="background:#B4B8BE"></i>Neutral chip #B4B8BE</td><td>Chip ≈ #1A1A1B</td><td>8.64</td><td>4.5</td></tr>
-        <tr><td><i class="sw" style="background:#04140C"></i>Button text #04140C</td><td>Emerald #1FC47F … #3BF0A8</td><td>8.34 … 12.80</td><td>4.5</td></tr>
-        <tr><td><i class="sw" style="background:#0A0A0B"></i>Delete text #0A0A0B</td><td>Red #FF4D5E … #FF6372</td><td>6.10 … 6.86</td><td>4.5</td></tr>
-        <tr><td><i class="sw" style="background:#888D95"></i>Off button #888D95</td><td>#1C1E21</td><td>5.00</td><td>4.5</td></tr>
-        <tr><td><i class="sw" style="background:#1F1F1F"></i>Google text #1F1F1F</td><td>White</td><td>16.48</td><td>4.5</td></tr>
-        <tr><td><i class="sw" style="background:#F4F4F2"></i>Text on photos</td><td>Worst case: white photo under the 78% scrim ≈ #383838</td><td>10.65</td><td>4.5</td></tr>
-        <tr><td><i class="sw" style="background:#6B7079"></i>Field and code-box border #6B7079</td><td>Black / sheet</td><td>3.98 / 3.73</td><td>3 (UI)</td></tr>
-        <tr><td><i class="sw" style="background:#757A83"></i>Empty checkbox #757A83</td><td>Black / sheet</td><td>4.59 / 4.31</td><td>3 (UI)</td></tr>
-        <tr><td><i class="sw" style="background:#5E636B"></i>Dim #5E636B</td><td>Black</td><td>3.27</td><td>shapes only, never text</td></tr>
-      </table>
-      <p style="font-size:12px;color:#888D95;line-height:1.55;margin:12px 0 0">Ratios from the WCAG relative-luminance formula; translucent surfaces are flattened over #0A0A0B or the sheet #121315 first. Smallest text in the frames is 11 px caps at 650 weight.</p>
-    </div>
-    <div class="card">
-      <h3>Dish photos (Unsplash licence), each checked by eye</h3>
-      <table>
-        <tr><th>Label in the mockups</th><th>Unsplash id</th><th>What the photo shows</th></tr>
-        <tr><td>Biryani · Chicken Dum Biryani</td><td class="mono">1563379091339-03b21ab4a4f8</td><td>Biryani in a copper handi</td></tr>
-        <tr><td>Paneer · Paneer Butter Masala</td><td class="mono">1631452180519-c014fe946bc7</td><td>Paneer in orange gravy, rice, roti</td></tr>
-        <tr><td>Cold Coffee</td><td class="mono">1461023058943-07fcbe16d735</td><td>Iced coffee in a tall glass</td></tr>
-        <tr><td>Veg Samosa</td><td class="mono">1601050690597-df0568f70950</td><td>Samosas with green chilli</td></tr>
-        <tr><td>Pizza</td><td class="mono">1513104890138-7c749659a591</td><td>Sliced pizza on a board</td></tr>
-        <tr><td>Butter Chicken (Tadka Junction)</td><td class="mono">1565557623262-b51c2513a641</td><td>Chicken curry with naan</td></tr>
-        <tr><td>Idli (Annapurna Tiffins)</td><td class="mono">1589301760014-d929f3979dbc</td><td>Idli with coconut chutney on a banana leaf</td></tr>
-        <tr><td>Plain plate tile (Kitchen 42, Butter Naan)</td><td>none</td><td>No matching category: a drawn plate, never a wrong photo</td></tr>
-      </table>
-      <h3 style="margin-top:22px">Rules these frames follow</h3>
+      <h3>Checks</h3>
       <ul>
-        <li>English only. No emojis. Icons are Lucide line shapes, only where they do a job; Google's button keeps Google's logo.</li>
-        <li>Emerald means money kept or an action. Red means fees, overspend, warnings or delete.</li>
-        <li>Every number uses Geist with tabular digits. Money is shown in whole rupees, computed from paise.</li>
-        <li>All motion has a still end state for “Reduce motion” (<span class="mono">prefers-reduced-motion</span> is honoured here too).</li>
-        <li>No restaurant's own photo or logo, nothing styled like Zomato.</li>
+        <li>Same tokens, photos and rules as <a href="v3-screens.html" style="color:#2EE59D">v3-screens.html</a>; its footer lists every contrast pair and photo id. Pairs that appear only here: offline banner #D6D8DC on #1A1C1F 11.97; request ID #B4B8BE on black 9.93; red text #FF8A95 on black 8.78; muted #8B8F96 on the sheet 5.72.</li>
+        <li>Money is stored in paise; paise show only when they are not zero (₹53.60), with Indian grouping, and negatives as −₹40.</li>
+        <li>Request IDs appear only when an API call fails (upload, consent, export, delete, corrections, reports, PDF). Reads go straight to Supabase and show a plain retry.</li>
+        <li>No stock spinners: skeletons, a sweep in a busy button, or an indeterminate sweep bar.</li>
       </ul>
     </div>
   </footer>
 </div>
-<script>
-  // Android status bar and gesture pill, drawn once into every phone (system UI, not app UI).
-  const SB = '<span>9:41</span><i class="cam"></i><span class="hs" style="gap:6px">' +
-    '<svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>' +
-    '<svg viewBox="0 0 26 12"><rect x=".5" y=".5" width="22" height="11" rx="3" fill="none" stroke="#D6D8DC" opacity=".5"/><rect x="2.5" y="2.5" width="15" height="7" rx="1.5"/><rect x="23.5" y="4" width="2" height="4" rx="1" opacity=".5"/></svg></span>';
-  document.querySelectorAll('.phone').forEach(p => {
-    const sb = p.querySelector('.sb'); if (sb && !sb.innerHTML.trim()) sb.innerHTML = SB;
-    const pill = document.createElement('i'); pill.className = 'pill'; p.appendChild(pill);
-  });
-
-  // Calendar heatmap: one cell per day of December 2026 (1 Dec is a Tuesday).
-  // data-spend: comma list of rupees per day; colour by that day's spend, red for heavy days (> ₹600).
-  document.querySelectorAll('.cal[data-spend]').forEach(cal => {
-    const spend = cal.dataset.spend.split(',').map(Number);
-    const lead = Number(cal.dataset.lead || 1), today = Number(cal.dataset.today || 0);
-    ['M','T','W','T','F','S','S'].forEach(d => { const h = document.createElement('div'); h.className = 'wd'; h.textContent = d; cal.appendChild(h); });
-    for (let i = 0; i < lead; i++) { const c = document.createElement('i'); c.className = 'x'; cal.appendChild(c); }
-    spend.forEach((v, i) => {
-      const c = document.createElement('i'); c.style.animationDelay = (i * 22) + 'ms';
-      if (cal.dataset.grey) c.style.background = '#16181B';
-      else if (v) { const a = Math.min(1, v / 800); c.style.background = v > 600 ? `rgba(255,77,94,${.45 + a * .5})` : `rgba(46,229,157,${.22 + a * .62})`; }
-      if (i + 1 === today) c.classList.add('today');
-      cal.appendChild(c);
-    });
-  });
-</script>
+<script src="v3-kit.js"></script>
 </body>
 </html>
