@@ -1,0 +1,205 @@
+import { z } from 'zod';
+
+import { apiFetch } from './api';
+import { config } from './config';
+import { ApiError } from './errors';
+
+// The Supabase client is replaced by its two auth calls apiFetch uses.
+const mockGetSession = jest.fn();
+const mockRefreshSession = jest.fn();
+jest.mock('./supabase', () => ({
+  supabase: {
+    auth: {
+      getSession: () => mockGetSession(),
+      refreshSession: () => mockRefreshSession(),
+    },
+  },
+}));
+
+const fetchMock = jest.fn<Promise<Response>, [string, RequestInit]>();
+globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+const ok = z.object({ ok: z.literal(true) });
+
+function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', ...headers },
+  });
+}
+
+function errorBody(code: string, requestId = 'req-1') {
+  return { error: { code, message: 'safe message', request_id: requestId } };
+}
+
+function sessionWith(token: string | null) {
+  return { data: { session: token === null ? null : { access_token: token } }, error: null };
+}
+
+/** The request headers of the nth fetch call. */
+function headersOf(call: number): Headers {
+  return new Headers(fetchMock.mock.calls[call]?.[1].headers);
+}
+
+async function caught(promise: Promise<unknown>): Promise<ApiError> {
+  try {
+    await promise;
+  } catch (error) {
+    if (error instanceof ApiError) return error;
+    throw error;
+  }
+  throw new Error('expected an ApiError');
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockGetSession.mockResolvedValue(sessionWith('token-1'));
+  mockRefreshSession.mockResolvedValue(sessionWith('token-2'));
+});
+
+describe('apiFetch', () => {
+  it('sends Authorization and X-App-Version on every request', async () => {
+    fetchMock.mockResolvedValue(json(200, { ok: true }));
+
+    await expect(apiFetch('/v1/health', { schema: ok })).resolves.toEqual({ ok: true });
+
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe(`${config.apiUrl}/v1/health`);
+    expect(init?.method).toBeUndefined();
+    const headers = headersOf(0);
+    expect(headers.get('Authorization')).toBe('Bearer token-1');
+    expect(headers.get('X-App-Version')).toBe(config.appVersion);
+    expect(headers.get('Accept')).toBe('application/json');
+  });
+
+  it('keeps the caller’s method, body and headers', async () => {
+    fetchMock.mockResolvedValue(json(200, { ok: true }));
+    await apiFetch('/v1/consent', {
+      schema: ok,
+      method: 'POST',
+      body: '{}',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    const init = fetchMock.mock.calls[0]?.[1];
+    expect(init).toMatchObject({ method: 'POST', body: '{}' });
+    expect(init).not.toHaveProperty('schema');
+    expect(headersOf(0).get('Content-Type')).toBe('application/json');
+  });
+
+  it('sends no Authorization when signed out', async () => {
+    mockGetSession.mockResolvedValue(sessionWith(null));
+    fetchMock.mockResolvedValue(json(200, { ok: true }));
+    await apiFetch('/v1/health', { schema: ok });
+    expect(headersOf(0).has('Authorization')).toBe(false);
+    expect(headersOf(0).get('X-App-Version')).toBe(config.appVersion);
+  });
+
+  it('refreshes once on 401 then retries', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json(401, errorBody('unauthorized')))
+      .mockResolvedValueOnce(json(200, { ok: true }));
+
+    await expect(apiFetch('/v1/health', { schema: ok })).resolves.toEqual({ ok: true });
+
+    expect(mockRefreshSession).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(headersOf(1).get('Authorization')).toBe('Bearer token-2');
+  });
+
+  it('gives up with unauthorized when the retry is refused too', async () => {
+    fetchMock.mockResolvedValue(json(401, errorBody('unauthorized', 'req-2')));
+
+    const error = await caught(apiFetch('/v1/health', { schema: ok }));
+
+    expect(error).toMatchObject({ code: 'unauthorized', status: 401, requestId: 'req-2' });
+    expect(mockRefreshSession).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry when the refresh fails', async () => {
+    mockRefreshSession.mockResolvedValue({
+      data: { session: null },
+      error: new Error('refresh failed'),
+    });
+    fetchMock.mockResolvedValue(json(401, errorBody('unauthorized')));
+
+    const error = await caught(apiFetch('/v1/health', { schema: ok }));
+
+    expect(error.code).toBe('unauthorized');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('throws ApiError with code and request_id from the error body', async () => {
+    fetchMock.mockResolvedValue(json(403, errorBody('consent_required', 'req-403')));
+
+    const error = await caught(apiFetch('/v1/me/export', { schema: ok }));
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ code: 'consent_required', status: 403, requestId: 'req-403' });
+    expect(error.retryAfterSeconds).toBeUndefined();
+    expect(mockRefreshSession).not.toHaveBeenCalled();
+  });
+
+  it('reads Retry-After into retryAfterSeconds on 429', async () => {
+    fetchMock.mockResolvedValue(json(429, errorBody('rate_limited'), { 'Retry-After': '120' }));
+
+    const error = await caught(apiFetch('/v1/invoices', { schema: ok, method: 'POST' }));
+
+    expect(error).toMatchObject({ code: 'rate_limited', status: 429, retryAfterSeconds: 120 });
+  });
+
+  it('ignores a Retry-After that is not a whole number of seconds', async () => {
+    fetchMock.mockResolvedValue(
+      json(429, errorBody('rate_limited'), { 'Retry-After': 'Wed, 21 Oct 2026 07:28:00 GMT' }),
+    );
+    const error = await caught(apiFetch('/v1/invoices', { schema: ok }));
+    expect(error.retryAfterSeconds).toBeUndefined();
+  });
+
+  it("rejects a response that fails its zod schema as 'unexpected'", async () => {
+    fetchMock.mockResolvedValue(json(200, { ok: 'yes' }, { 'X-Request-ID': 'req-bad' }));
+
+    const error = await caught(apiFetch('/v1/health', { schema: ok }));
+
+    expect(error).toMatchObject({ code: 'unexpected', status: 200, requestId: 'req-bad' });
+  });
+
+  it('treats a body that is not JSON as unexpected', async () => {
+    fetchMock.mockResolvedValue(new Response('<html>', { status: 200 }));
+    expect((await caught(apiFetch('/v1/health', { schema: ok }))).code).toBe('unexpected');
+  });
+
+  it('treats an error without the API error body as unexpected, keeping its status', async () => {
+    fetchMock.mockResolvedValue(
+      new Response('Bad gateway', { status: 502, headers: { 'X-Request-ID': 'req-502' } }),
+    );
+    const error = await caught(apiFetch('/v1/health', { schema: ok }));
+    expect(error).toMatchObject({ code: 'unexpected', status: 502, requestId: 'req-502' });
+  });
+
+  it('treats an unknown error code as unexpected', async () => {
+    fetchMock.mockResolvedValue(json(418, errorBody('teapot', 'req-418')));
+    const error = await caught(apiFetch('/v1/health', { schema: ok }));
+    expect(error).toMatchObject({ code: 'unexpected', status: 418 });
+  });
+
+  it('passes an empty 204 body to the schema as undefined', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+    await expect(
+      apiFetch('/v1/orders/1', { schema: z.undefined(), method: 'DELETE' }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('throws network when the request never reaches the API', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Network request failed'));
+    const error = await caught(apiFetch('/v1/health', { schema: ok }));
+    expect(error).toMatchObject({ code: 'network', status: 0 });
+    expect(error.requestId).toBeUndefined();
+  });
+
+  it('lets a caller’s abort through unchanged', async () => {
+    const abort = new DOMException('Aborted', 'AbortError');
+    fetchMock.mockRejectedValue(abort);
+    await expect(apiFetch('/v1/health', { schema: ok })).rejects.toBe(abort);
+  });
+});

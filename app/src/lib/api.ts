@@ -1,0 +1,113 @@
+import { z } from 'zod';
+
+import type { components } from '@/types/api';
+
+import { config } from './config';
+import { ApiError, isApiErrorCode, type ApiErrorCode } from './errors';
+import { supabase } from './supabase';
+
+/**
+ * The typed client for the app's FastAPI backend: every write goes through it (spec 7.3).
+ *
+ * Each request carries the user's access token and `X-App-Version` (the API answers 426
+ * `app_update_required` to an old or missing version). A 401 refreshes the session once and
+ * retries. Every failure is an `ApiError`; a success is checked against the caller's zod schema,
+ * so a screen never renders a body the API did not promise.
+ */
+export type ApiInit<T> = RequestInit & { schema: z.ZodType<T> };
+
+const REQUEST_ID_HEADER = 'X-Request-ID';
+
+/** The API's error body (`errors.py`), checked against the generated type. */
+const errorBodySchema: z.ZodType<components['schemas']['ErrorResponse']> = z.object({
+  error: z.object({
+    code: z.custom<ApiErrorCode>((value) => typeof value === 'string' && isApiErrorCode(value)),
+    message: z.string(),
+    request_id: z.string(),
+  }),
+});
+
+export async function apiFetch<T>(path: string, init: ApiInit<T>): Promise<T> {
+  const { schema, ...request } = init;
+
+  let response = await send(path, request, await accessToken());
+  if (response.status === 401) {
+    const refreshed = await refreshedToken();
+    if (refreshed !== null) response = await send(path, request, refreshed);
+  }
+
+  if (!response.ok) throw await errorFrom(response);
+  return parseSuccess(response, schema);
+}
+
+async function accessToken(): Promise<string | null> {
+  const { data } = await supabase.auth.getSession();
+  return data.session?.access_token ?? null;
+}
+
+/** A new access token, or null when the session cannot be refreshed (the user must sign in). */
+async function refreshedToken(): Promise<string | null> {
+  const { data, error } = await supabase.auth.refreshSession();
+  return error === null ? (data.session?.access_token ?? null) : null;
+}
+
+async function send(path: string, request: RequestInit, token: string | null): Promise<Response> {
+  const headers = new Headers(request.headers);
+  headers.set('Accept', 'application/json');
+  headers.set('X-App-Version', config.appVersion);
+  if (token !== null) headers.set('Authorization', `Bearer ${token}`);
+  try {
+    return await fetch(`${config.apiUrl}${path}`, { ...request, headers });
+  } catch (error) {
+    // A caller that aborts gets its own abort back, not an error to show.
+    if (error instanceof Error && error.name === 'AbortError') throw error;
+    throw new ApiError('network', 0);
+  }
+}
+
+async function errorFrom(response: Response): Promise<ApiError> {
+  const parsed = errorBodySchema.safeParse(await readJson(response));
+  if (!parsed.success) {
+    return new ApiError('unexpected', response.status, requestIdOf(response));
+  }
+  const { code, request_id: requestId } = parsed.data.error;
+  const retryAfterSeconds =
+    response.status === 429 ? retryAfter(response.headers.get('Retry-After')) : undefined;
+  return new ApiError(code, response.status, {
+    requestId,
+    ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }),
+  });
+}
+
+async function parseSuccess<T>(response: Response, schema: z.ZodType<T>): Promise<T> {
+  const text = await response.text();
+  let body: unknown;
+  try {
+    // An empty body (204) is `undefined`, so a caller expecting none passes `z.undefined()`.
+    body = text === '' ? undefined : JSON.parse(text);
+  } catch {
+    throw new ApiError('unexpected', response.status, requestIdOf(response));
+  }
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) throw new ApiError('unexpected', response.status, requestIdOf(response));
+  return parsed.data;
+}
+
+/** The JSON body, or undefined when there is none or it is not JSON. */
+async function readJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch {
+    return undefined;
+  }
+}
+
+function requestIdOf(response: Response): { requestId?: string } {
+  const id = response.headers.get(REQUEST_ID_HEADER);
+  return id === null ? {} : { requestId: id };
+}
+
+/** `Retry-After` as whole seconds; the API sends only that form (`errors.rate_limited`). */
+function retryAfter(header: string | null): number | undefined {
+  return header !== null && /^\d+$/.test(header.trim()) ? Number(header.trim()) : undefined;
+}
