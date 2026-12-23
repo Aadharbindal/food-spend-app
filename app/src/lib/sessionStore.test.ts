@@ -91,6 +91,21 @@ describe('LargeSecureStore', () => {
     expect(await store.getItem(KEY)).toBeNull();
   });
 
+  it('treats a stored key that is not 64 hex characters as no session', async () => {
+    const store = new LargeSecureStore();
+    await store.setItem(KEY, SESSION);
+    const [entry] = [...mockSecure.keys()];
+    for (const badKey of ['abc', 'Z'.repeat(64), '0'.repeat(63)]) {
+      mockSecure.set(entry ?? '', badKey);
+      await expect(store.getItem(KEY)).resolves.toBeNull();
+    }
+    // The blob cannot be read without its key, so it is dropped; the next write makes a new key.
+    expect(await AsyncStorage.getItem(KEY)).toBeNull();
+    await store.setItem(KEY, SESSION);
+    expect(mockSecure.get(entry ?? '')).toMatch(/^[0-9a-f]{64}$/);
+    expect(await store.getItem(KEY)).toBe(SESSION);
+  });
+
   it('drops a blob it cannot read instead of handing back garbage', async () => {
     const store = new LargeSecureStore();
     await store.setItem(KEY, SESSION);

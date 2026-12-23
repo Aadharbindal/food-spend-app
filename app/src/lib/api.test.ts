@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { apiFetch } from './api';
+import { apiFetch, DEFAULT_TIMEOUT_MS } from './api';
 import { config } from './config';
 import { ApiError } from './errors';
 
@@ -198,8 +198,39 @@ describe('apiFetch', () => {
   });
 
   it('lets a caller’s abort through unchanged', async () => {
+    const controller = new AbortController();
+    controller.abort();
     const abort = new DOMException('Aborted', 'AbortError');
     fetchMock.mockRejectedValue(abort);
-    await expect(apiFetch('/v1/health', { schema: ok })).rejects.toBe(abort);
+    await expect(apiFetch('/v1/health', { schema: ok, signal: controller.signal })).rejects.toBe(
+      abort,
+    );
+    // The caller's own signal is used as given: no default timeout replaces it.
+    expect(fetchMock.mock.calls[0]?.[1].signal).toBe(controller.signal);
+  });
+
+  it('applies a 30 s timeout when the caller passes no signal', async () => {
+    const timeout = jest.spyOn(AbortSignal, 'timeout');
+    fetchMock.mockResolvedValue(json(200, { ok: true }));
+
+    await apiFetch('/v1/health', { schema: ok });
+
+    expect(DEFAULT_TIMEOUT_MS).toBe(30_000);
+    expect(timeout).toHaveBeenCalledWith(DEFAULT_TIMEOUT_MS);
+    expect(fetchMock.mock.calls[0]?.[1].signal).toBe(timeout.mock.results[0]?.value);
+    timeout.mockRestore();
+  });
+
+  it('reports a timed-out request as network', async () => {
+    // A signal that has already timed out stands in for 30 s passing.
+    const timedOut = AbortSignal.abort(new DOMException('signal timed out', 'TimeoutError'));
+    const timeout = jest.spyOn(AbortSignal, 'timeout').mockReturnValue(timedOut);
+    // React Native's fetch rejects an aborted request with an AbortError.
+    fetchMock.mockRejectedValue(new DOMException('Aborted', 'AbortError'));
+
+    const error = await caught(apiFetch('/v1/health', { schema: ok }));
+
+    expect(error).toMatchObject({ code: 'network', status: 0 });
+    timeout.mockRestore();
   });
 });

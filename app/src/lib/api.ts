@@ -18,6 +18,9 @@ export type ApiInit<T> = RequestInit & { schema: z.ZodType<T> };
 
 const REQUEST_ID_HEADER = 'X-Request-ID';
 
+/** How long one request may take when the caller passes no `signal` of its own. */
+export const DEFAULT_TIMEOUT_MS = 30_000;
+
 /** The API's error body (`errors.py`), checked against the generated type. */
 const errorBodySchema: z.ZodType<components['schemas']['ErrorResponse']> = z.object({
   error: z.object({
@@ -33,6 +36,8 @@ export async function apiFetch<T>(path: string, init: ApiInit<T>): Promise<T> {
   let response = await send(path, request, await accessToken());
   if (response.status === 401) {
     const refreshed = await refreshedToken();
+    // The retry re-sends request.body: strings and FormData can be sent twice, a one-shot
+    // stream body cannot.
     if (refreshed !== null) response = await send(path, request, refreshed);
   }
 
@@ -57,10 +62,13 @@ async function send(path: string, request: RequestInit, token: string | null): P
   headers.set('X-App-Version', config.appVersion);
   if (token !== null) headers.set('Authorization', `Bearer ${token}`);
   try {
-    return await fetch(`${config.apiUrl}${path}`, { ...request, headers });
+    // Each attempt gets its own timeout, unless the caller manages cancellation itself.
+    const signal = request.signal ?? AbortSignal.timeout(DEFAULT_TIMEOUT_MS);
+    return await fetch(`${config.apiUrl}${path}`, { ...request, headers, signal });
   } catch (error) {
-    // A caller that aborts gets its own abort back, not an error to show.
-    if (error instanceof Error && error.name === 'AbortError') throw error;
+    // A caller that aborts gets its own abort back, not an error to show. Anything else,
+    // a timeout included, means the API could not be reached.
+    if (request.signal?.aborted === true) throw error;
     throw new ApiError('network', 0);
   }
 }

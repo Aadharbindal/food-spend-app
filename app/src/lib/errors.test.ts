@@ -28,19 +28,17 @@ describe('errorCopy', () => {
     }
   });
 
-  it('says when uploads open again on rate_limited, in India time', () => {
+  it('says when to try again on rate_limited, in India time, for any endpoint', () => {
     const error = new ApiError('rate_limited', 429, { retryAfterSeconds: 720 });
     expect(errorCopy(error, NOW)).toEqual({
-      title: 'Too many uploads for now',
-      body: 'You can upload again at 18 Dec · 9:12 PM.',
+      title: 'Too many requests for now',
+      body: 'Try again at 18 Dec · 9:12 PM.',
       action: 'wait',
     });
   });
 
   it('falls back to "later" when rate_limited has no Retry-After', () => {
-    expect(errorCopy(new ApiError('rate_limited', 429), NOW).body).toBe(
-      'You can upload again later.',
-    );
+    expect(errorCopy(new ApiError('rate_limited', 429), NOW).body).toBe('Try again later.');
   });
 
   it('shows the request ID and a retry on unexpected and internal errors', () => {
@@ -50,6 +48,14 @@ describe('errorCopy', () => {
       expect(copy.body).toContain('req-123');
     }
     expect(errorCopy(new ApiError('unexpected', 502)).body).not.toContain('ID');
+  });
+
+  it('says the app cannot reach Thaali on network errors', () => {
+    expect(errorCopy(new ApiError('network', 0))).toEqual({
+      title: 'Can’t reach Thaali',
+      body: 'Check your connection and try again.',
+      action: 'retry',
+    });
   });
 
   it('asks to sign in, update or retry where those fix the problem', () => {

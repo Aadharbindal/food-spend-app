@@ -23,6 +23,11 @@ function keyEntry(key: string): string {
   return `${key.replace(/[^A-Za-z0-9._-]/g, '_')}.aes-key`;
 }
 
+/** The AES key stored as hex, or null when it is not a 256-bit key this store wrote. */
+function parseKey(hex: string | null): Uint8Array | null {
+  return hex !== null && /^[0-9a-f]{64}$/.test(hex) ? aesjs.utils.hex.toBytes(hex) : null;
+}
+
 function cipher(aesKey: Uint8Array, iv: Uint8Array): aesjs.ModeOfOperation.ModeOfOperationCTR {
   return new aesjs.ModeOfOperation.ctr(aesKey, new aesjs.Counter(iv));
 }
@@ -33,17 +38,19 @@ export class LargeSecureStore {
       AsyncStorage.getItem(key),
       SecureStore.getItemAsync(keyEntry(key)),
     ]);
-    if (blob === null || hexKey === null) return null;
+    if (blob === null) return null;
+    const aesKey = parseKey(hexKey);
 
     const parts = BLOB.exec(blob);
-    if (parts === null) {
-      // Not something this store wrote: drop it, so Supabase sees no session rather than junk.
+    if (aesKey === null || parts === null) {
+      // Unreadable (no valid key, or not a blob this store wrote): drop it, so Supabase sees no
+      // session rather than junk. The next write makes a fresh key.
       await AsyncStorage.removeItem(key);
       return null;
     }
     const iv = aesjs.utils.hex.toBytes(parts[1] ?? '');
     const encrypted = aesjs.utils.hex.toBytes(parts[2] ?? '');
-    const decrypted = cipher(aesjs.utils.hex.toBytes(hexKey), iv).decrypt(encrypted);
+    const decrypted = cipher(aesKey, iv).decrypt(encrypted);
     return aesjs.utils.utf8.fromBytes(decrypted);
   }
 
@@ -74,8 +81,8 @@ export class LargeSecureStore {
   private readonly keyLookups = new Map<string, Promise<Uint8Array>>();
 
   private async loadOrCreateKey(key: string): Promise<Uint8Array> {
-    const stored = await SecureStore.getItemAsync(keyEntry(key));
-    if (stored !== null && /^[0-9a-f]{64}$/.test(stored)) return aesjs.utils.hex.toBytes(stored);
+    const stored = parseKey(await SecureStore.getItemAsync(keyEntry(key)));
+    if (stored !== null) return stored;
     const fresh = getRandomBytes(KEY_BYTES);
     await SecureStore.setItemAsync(keyEntry(key), aesjs.utils.hex.fromBytes(fresh));
     return fresh;

@@ -121,11 +121,11 @@ const COPY: Record<ErrorCode, CopyFor> = {
   },
   // Wait and retry.
   rate_limited: (error, now) => ({
-    title: 'Too many uploads for now',
+    title: 'Too many requests for now',
     body:
       error.retryAfterSeconds === undefined
-        ? 'You can upload again later.'
-        : `You can upload again at ${formatDate(
+        ? 'Try again later.'
+        : `Try again at ${formatDate(
             new Date(now + error.retryAfterSeconds * 1000).toISOString(),
             'minute',
           )}.`,
@@ -159,7 +159,7 @@ const COPY: Record<ErrorCode, CopyFor> = {
   },
   // Failures.
   network: {
-    title: 'You’re offline',
+    title: 'Can’t reach Thaali',
     body: 'Check your connection and try again.',
     action: 'retry',
   },
