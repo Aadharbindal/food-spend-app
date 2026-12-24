@@ -7,12 +7,13 @@ import {
   SweepGradient,
   vec,
 } from '@shopify/react-native-skia';
-import { Image, StyleSheet, type ImageSourcePropType } from 'react-native';
+import { StyleSheet, type ImageSourcePropType } from 'react-native';
 import Animated, { useAnimatedStyle, useDerivedValue } from 'react-native-reanimated';
 
 import { useLoop } from '../motion/presets';
 import { useTiltStyle } from '../motion/useTiltStyle';
 import { useMotionPolicy } from '../motion/useMotionPolicy';
+import { Photo } from '../primitives/Photo';
 import { alpha, shadow, tokens } from '../tokens';
 import { PlateRings } from './PlainPlate';
 import { useLayoutSize } from '../useLayoutSize';
@@ -97,7 +98,7 @@ export function Plate3D({ image }: Plate3DProps) {
         </Canvas>
       )}
       <Animated.View testID="plate-dish" style={[styles.dish, float]}>
-        <Image source={image} style={styles.photo} resizeMode="cover" />
+        <Photo source={image} />
         <Canvas style={StyleSheet.absoluteFill}>
           <Circle cx={scene.dish / 2} cy={scene.dish / 2} r={scene.dish / 2}>
             <RadialGradient
@@ -125,5 +126,4 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     boxShadow: shadow('dish', tokens.color.black),
   },
-  photo: { width: '100%', height: '100%' },
 });

@@ -363,6 +363,26 @@ describe('visuals', () => {
     }
   });
 
+  it('fills every photo frame with the whole photo, cropped to cover', async () => {
+    await render(
+      <>
+        <DishCard name="Biryani" totalPaise={194000} rank={1} category="biryani" />
+        <Plate3D image={PHOTO} />
+        <RewardBurst images={[PHOTO]} />
+      </>,
+    );
+    const photos = screen.getAllByTestId('photo', { includeHiddenElements: true });
+    expect(photos).toHaveLength(3);
+    for (const photo of photos) {
+      // Sized as 100% of the frame: `absoluteFill` alone drew the photo at its pixel size.
+      expect(StyleSheet.flatten(photo.props.style)).toMatchObject({
+        width: '100%',
+        height: '100%',
+      });
+      expect(photo.props.resizeMode).toBe('cover');
+    }
+  });
+
   it('says so when a month has no orders yet', async () => {
     await render(<Heatmap heat={[{ day: 1, total: 0 }]} heavyAbove={60000} />);
     expect(screen.getByLabelText('Order days: no orders this month yet.')).toBeOnTheScreen();

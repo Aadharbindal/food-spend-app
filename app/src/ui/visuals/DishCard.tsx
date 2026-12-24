@@ -1,10 +1,11 @@
-import { Image, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { dishImage, type DishCategory } from '@/lib/dishes';
 import { formatMoney } from '@/lib/format';
 
 import { GradientFill } from '../primitives/GradientFill';
 import { Money } from '../primitives/Money';
+import { Photo } from '../primitives/Photo';
 import { Text } from '../primitives/Text';
 import { alpha, tokens } from '../tokens';
 import { PlainPlate } from './PlainPlate';
@@ -32,11 +33,7 @@ export function DishCard({ name, totalPaise, rank, category }: DishCardProps) {
       accessibilityLabel={`Number ${rank}, ${name}, ${formatMoney(totalPaise)}`}
       style={styles.card}
     >
-      {category === null ? (
-        <PlainPlate />
-      ) : (
-        <Image source={dishImage(category)} style={StyleSheet.absoluteFill} resizeMode="cover" />
-      )}
+      {category === null ? <PlainPlate /> : <Photo source={dishImage(category)} />}
       <GradientFill colors={SHADE} positions={SHADE_FROM} />
       <View style={styles.rank}>
         <Text variant="caption" weight="extrabold" tabular maxFontSizeMultiplier={MAX_SCALE}>

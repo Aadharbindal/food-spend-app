@@ -59,10 +59,9 @@ export function Sheet({ open, onClose, children }: SheetProps) {
   }, [open, mounted, reduced, shown]);
 
   const scrim = useAnimatedStyle(() => ({ opacity: shown.value }));
-  const panel = useAnimatedStyle(
-    () => ({ transform: [{ translateY: (1 - shown.value) * slideFrom }] }),
-    [slideFrom],
-  );
+  const panel = useAnimatedStyle(() => ({
+    transform: [{ translateY: (1 - shown.value) * slideFrom }],
+  }));
 
   return (
     <Modal

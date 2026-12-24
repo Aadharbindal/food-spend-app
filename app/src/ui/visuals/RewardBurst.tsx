@@ -1,6 +1,6 @@
 import { Check } from 'lucide-react-native';
 import { useEffect } from 'react';
-import { Image, StyleSheet, View, type ImageSourcePropType } from 'react-native';
+import { StyleSheet, View, type ImageSourcePropType } from 'react-native';
 import Animated, {
   cancelAnimation,
   useAnimatedStyle,
@@ -13,6 +13,7 @@ import { spring, useLoop } from '../motion/presets';
 import { useMotionPolicy } from '../motion/useMotionPolicy';
 import { DIAGONAL, GradientFill } from '../primitives/GradientFill';
 import { Icon } from '../primitives/Icon';
+import { Photo } from '../primitives/Photo';
 import { alpha, shadow, tokens } from '../tokens';
 
 export type RewardBurstProps = {
@@ -60,7 +61,7 @@ function FloatingPhoto({ image, index }: { image: ImageSourcePropType; index: nu
   }));
   return (
     <Animated.View style={[styles.photo, PHOTO_SLOTS[index], float]}>
-      <Image source={image} style={StyleSheet.absoluteFill} resizeMode="cover" />
+      <Photo source={image} />
     </Animated.View>
   );
 }
