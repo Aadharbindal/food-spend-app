@@ -1,10 +1,10 @@
-import { useState } from 'react';
-import { StyleSheet, View, type DimensionValue, type LayoutChangeEvent } from 'react-native';
+import { StyleSheet, View, type DimensionValue } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { useLoop } from '../motion/presets';
 import { alpha, tokens } from '../tokens';
 import { GradientFill, HORIZONTAL } from './GradientFill';
+import { useLayoutSize } from '../useLayoutSize';
 
 /**
  * A highlight band sweeping left to right across its parent, forever (v3 `.sk` shimmer and the
@@ -12,13 +12,12 @@ import { GradientFill, HORIZONTAL } from './GradientFill';
  * the still state.
  */
 export function Sweep({ color }: { color: string }) {
-  const [width, setWidth] = useState(0);
+  const [{ width }, onLayout] = useLayoutSize();
   const progress = useLoop('shimmer', { still: -1 });
   const band = useAnimatedStyle(() => ({
     opacity: progress.value < 0 ? 0 : 1,
     transform: [{ translateX: (progress.value * 2 - 1) * width }],
   }));
-  const onLayout = (event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width);
   return (
     <View style={StyleSheet.absoluteFill} onLayout={onLayout} pointerEvents="none">
       <Animated.View style={[StyleSheet.absoluteFill, band]}>

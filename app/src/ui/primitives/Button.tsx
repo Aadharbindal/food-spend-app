@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { useMotionPolicy } from '../motion/useMotionPolicy';
-import { alpha, tokens } from '../tokens';
+import { alpha, shadow, tokens } from '../tokens';
 import { GradientFill } from './GradientFill';
 import { Sweep } from './Skeleton';
 import { Text, type TextTone } from './Text';
@@ -30,13 +30,13 @@ const LOOK: Record<ButtonKind, Look> = {
   primary: {
     gradient: [color.emeraldLight, color.emeraldDeep],
     text: 'onEmerald',
-    glow: `0 10px 28px ${alpha(color.emerald, 0.28)}`,
+    glow: shadow('button', color.emerald),
   },
   secondary: { gradient: null, text: 'bone', glow: null },
   danger: {
     gradient: [color.redLight, color.red],
     text: 'ink',
-    glow: `0 10px 28px ${alpha(color.red, 0.28)}`,
+    glow: shadow('button', color.red),
   },
 };
 

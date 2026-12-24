@@ -3,6 +3,7 @@ import {
   formatMoney,
   formatMonthShort,
   formatPercent,
+  parseMonth,
   fromIndiaClock,
   toIndiaClock,
 } from './format';
@@ -95,6 +96,17 @@ describe('formatDate', () => {
       expect(() => formatDate(value, 'minute')).toThrow(RangeError);
     },
   );
+});
+
+describe('parseMonth', () => {
+  it('reads a YYYY-MM key as numbers', () => {
+    expect(parseMonth('2026-12')).toEqual({ year: 2026, month: 12 });
+    expect(parseMonth('2027-01')).toEqual({ year: 2027, month: 1 });
+  });
+
+  it.each(['2026-13', '2026-00', '2026-1', 'Dec', '2026-12-01'])('rejects %s', (key) => {
+    expect(() => parseMonth(key)).toThrow(RangeError);
+  });
 });
 
 describe('formatMonthShort', () => {

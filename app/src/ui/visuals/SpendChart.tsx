@@ -7,8 +7,7 @@ import {
   Path,
   vec,
 } from '@shopify/react-native-skia';
-import { useState } from 'react';
-import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useDerivedValue } from 'react-native-reanimated';
 
 import { formatMoney, formatMonthShort } from '@/lib/format';
@@ -18,6 +17,7 @@ import { useEntrance, useLoop } from '../motion/presets';
 import { Text } from '../primitives/Text';
 import { alpha, tokens } from '../tokens';
 import { spendChartGeometry, type ChartBox } from './geometry';
+import { useLayoutSize } from '../useLayoutSize';
 
 export type SpendChartProps = {
   /** Oldest first, as `Summary.months`. */
@@ -48,8 +48,7 @@ export function describeSpendChart(months: Summary['months'], average: number | 
  * it fades in, the newest month pulses, and the dashed line is the user's average.
  */
 export function SpendChart({ months, average }: SpendChartProps) {
-  const [width, setWidth] = useState(0);
-  const onLayout = (event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width);
+  const [{ width }, onLayout] = useLayoutSize();
 
   const drawn = useEntrance('draw');
   const filled = useEntrance('count', { delay: tokens.motion.duration.slow });

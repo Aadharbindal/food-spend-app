@@ -77,7 +77,7 @@ export function OrbitChips({ chips }: OrbitChipsProps) {
     >
       <View style={styles.centre}>
         {chips.map((chip, index) => (
-          <Chip key={chip.label} chip={chip} index={index} count={chips.length} turn={turn} />
+          <Chip key={index} chip={chip} index={index} count={chips.length} turn={turn} />
         ))}
       </View>
     </View>

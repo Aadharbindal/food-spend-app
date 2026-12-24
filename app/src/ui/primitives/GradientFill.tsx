@@ -1,6 +1,7 @@
 import { Canvas, LinearGradient, RoundedRect, vec } from '@shopify/react-native-skia';
-import { useState } from 'react';
-import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+
+import { useLayoutSize } from '../useLayoutSize';
 
 /** A gradient direction as fractions of the box: (0,0) is top-left, (1,1) bottom-right. */
 export type GradientDirection = { from: [number, number]; to: [number, number] };
@@ -32,12 +33,7 @@ export function GradientFill({
   direction = VERTICAL,
   radius = 0,
 }: GradientFillProps) {
-  const [size, setSize] = useState({ width: 0, height: 0 });
-  const onLayout = (event: LayoutChangeEvent) => {
-    const { width, height } = event.nativeEvent.layout;
-    setSize({ width, height });
-  };
-  const { width, height } = size;
+  const [{ width, height }, onLayout] = useLayoutSize();
   return (
     <View
       style={StyleSheet.absoluteFill}

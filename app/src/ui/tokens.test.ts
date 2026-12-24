@@ -1,4 +1,4 @@
-import { alpha, tokens } from './tokens';
+import { alpha, shadow, tokens } from './tokens';
 
 /** WCAG 2.x relative luminance of a `#rrggbb` colour. */
 function luminance(hex: string): number {
@@ -109,6 +109,12 @@ describe('tokens', () => {
     expect(contrast(tokens.color[foreground], tokens.color[background])).toBeGreaterThanOrEqual(
       4.5,
     );
+  });
+
+  it('builds a boxShadow value from a shadow token with shadow()', () => {
+    expect(shadow('button', tokens.color.emerald)).toBe('0 10px 28px rgba(46,229,157,0.28)');
+    expect(shadow('dish', tokens.color.black)).toBe('0 30px 44px rgba(0,0,0,0.75)');
+    expect(shadow('burst', tokens.color.emerald)).toBe('0 20px 50px rgba(46,229,157,0.45)');
   });
 
   it('tints a token with alpha() and rejects anything but #rrggbb and 0-1', () => {

@@ -1,8 +1,8 @@
 import { Canvas, Circle, Group } from '@shopify/react-native-skia';
-import { useState } from 'react';
-import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { tokens } from '../tokens';
+import { useLayoutSize } from '../useLayoutSize';
 
 /**
  * An empty plate seen from above, centred on (cx, cy) with outer radius r: the edge, a rim ring
@@ -23,12 +23,7 @@ export function PlateRings({ cx, cy, r }: { cx: number; cy: number; r: number })
  * Fills its parent.
  */
 export function PlainPlate() {
-  const [size, setSize] = useState({ width: 0, height: 0 });
-  const onLayout = (event: LayoutChangeEvent) => {
-    const { width, height } = event.nativeEvent.layout;
-    setSize({ width, height });
-  };
-  const { width, height } = size;
+  const [{ width, height }, onLayout] = useLayoutSize();
   return (
     <View testID="plain-plate" style={[StyleSheet.absoluteFill, styles.tile]} onLayout={onLayout}>
       {width > 0 && (

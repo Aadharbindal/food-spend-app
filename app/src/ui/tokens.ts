@@ -72,6 +72,11 @@ const font = {
   },
   /** Every money value uses tabular figures so columns of amounts line up. */
   tabularNums: ['tabular-nums'],
+  /**
+   * The largest system font scale a fixed-size surface follows. `tile`: the 124x158 dish card,
+   * whose two-line name and amount still fit at 1.5x.
+   */
+  maxScale: { tile: 1.5 },
 } as const;
 
 /** Type scale (dp): font size, line height and letter spacing per role, from v3-kit.css. */
@@ -106,6 +111,16 @@ const size = {
   grabber: { width: 40, height: 4 },
   /** Soft glow behind hero visuals: its diameter and blur (off under 3 GiB of RAM). */
   glow: { size: 340, blur: 64 },
+  /**
+   * Drop shadows (v3 box-shadow): vertical offset and blur (dp) and the shadow colour's opacity.
+   * `button` and `burst` are coloured glows, off under 3 GiB of RAM; `dish` lifts the Welcome
+   * dish off its plate. Build the style value with `shadow()`.
+   */
+  shadow: {
+    button: { y: 10, blur: 28, opacity: 0.28 },
+    dish: { y: 30, blur: 44, opacity: 0.75 },
+    burst: { y: 20, blur: 50, opacity: 0.45 },
+  },
   /** Hairline borders. */
   hairline: 1,
 } as const;
@@ -174,8 +189,11 @@ const motion = {
     /** Reward moments: a livelier landing. */
     bouncy: { damping: 12, stiffness: 220, mass: 1 },
   },
-  /** Gyroscope parallax: the largest tilt (degrees) and shift (dp) a hero element follows. */
-  parallax: { maxTiltDeg: 8, maxShift: 10 },
+  /**
+   * Gyroscope parallax: the largest tilt (degrees) and shift (dp) a hero element follows, and the
+   * perspective distance (dp) the tilt is seen from (v3 scene CSS `perspective`).
+   */
+  parallax: { maxTiltDeg: 8, maxShift: 10, perspective: 900 },
   /** Ambient loops (ms per cycle); every one stops under Reduce motion. */
   loop: {
     /** Chips orbiting the plate. */
@@ -216,3 +234,12 @@ export function alpha(hex: string, opacity: number): string {
 
 export type Tokens = typeof tokens;
 export type ColorToken = keyof typeof color;
+
+/**
+ * A `boxShadow` style value from a shadow token in the given token colour:
+ * `shadow('button', tokens.color.emerald)` is `0 10px 28px rgba(46,229,157,0.28)`.
+ */
+export function shadow(name: keyof typeof size.shadow, hex: string): string {
+  const { y, blur, opacity } = size.shadow[name];
+  return `0 ${y}px ${blur}px ${alpha(hex, opacity)}`;
+}

@@ -1,6 +1,6 @@
 import { Canvas, Group, Path, Rect } from '@shopify/react-native-skia';
-import { useState, type ReactNode } from 'react';
-import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import type { ReactNode } from 'react';
+import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
 import { useEntrance } from '../motion/presets';
@@ -9,6 +9,7 @@ import { Money, type MoneyTone } from '../primitives/Money';
 import { Text } from '../primitives/Text';
 import { alpha, tokens } from '../tokens';
 import { moneyBarGeometry, type MoneyParts } from './geometry';
+import { useLayoutSize } from '../useLayoutSize';
 
 export type MoneyBarProps = MoneyParts;
 
@@ -18,12 +19,7 @@ const STRIPE_PERIOD = 6;
 
 /** Diagonal emerald stripes on ink: the part of a bill a discount took off. */
 function Hatch() {
-  const [size, setSize] = useState({ width: 0, height: 0 });
-  const onLayout = (event: LayoutChangeEvent) => {
-    const { width, height } = event.nativeEvent.layout;
-    setSize({ width, height });
-  };
-  const { width, height } = size;
+  const [{ width, height }, onLayout] = useLayoutSize();
   let stripes = '';
   for (let x = -height; x < width + height; x += STRIPE_PERIOD) {
     stripes += `M${x} ${height} L${x + height} 0 `;

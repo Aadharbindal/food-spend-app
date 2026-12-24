@@ -7,15 +7,15 @@ import {
   SweepGradient,
   vec,
 } from '@shopify/react-native-skia';
-import { useState } from 'react';
-import { Image, StyleSheet, type ImageSourcePropType, type LayoutChangeEvent } from 'react-native';
+import { Image, StyleSheet, type ImageSourcePropType } from 'react-native';
 import Animated, { useAnimatedStyle, useDerivedValue } from 'react-native-reanimated';
 
 import { useLoop } from '../motion/presets';
-import { useGyroTilt } from '../motion/useGyroTilt';
+import { useTiltStyle } from '../motion/useTiltStyle';
 import { useMotionPolicy } from '../motion/useMotionPolicy';
-import { alpha, tokens } from '../tokens';
+import { alpha, shadow, tokens } from '../tokens';
 import { PlateRings } from './PlainPlate';
+import { useLayoutSize } from '../useLayoutSize';
 
 export type Plate3DProps = {
   /** The dish photo floating above the plate (a bundled `dishImage`). */
@@ -30,7 +30,6 @@ const PLATE_CENTRE = 0.54;
 const DISH_CENTRE = 0.38;
 /** How far (dp) the dish floats up and back. */
 const BOB = 9;
-const PERSPECTIVE = 900;
 /** Glow opacity at rest and at the top of a breath. */
 const GLOW = { rest: 0.28, peak: 0.46 };
 
@@ -41,10 +40,9 @@ const GLOW = { rest: 0.28, peak: 0.46 };
  */
 export function Plate3D({ image }: Plate3DProps) {
   const { lowRam } = useMotionPolicy();
-  const [width, setWidth] = useState(0);
-  const onLayout = (event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width);
+  const [{ width }, onLayout] = useLayoutSize();
 
-  const { tiltX, tiltY } = useGyroTilt();
+  const tilt = useTiltStyle();
   const spin = useLoop('plateSpin');
   const bob = useLoop('bob', { mirror: true });
   const breath = useLoop('breathe', { mirror: true, enabled: !lowRam });
@@ -53,13 +51,6 @@ export function Plate3D({ image }: Plate3DProps) {
   const sheenTurn = useDerivedValue(() => [{ rotate: spin.value * 2 * Math.PI }]);
   const glowOpacity = useDerivedValue(() => GLOW.rest + (GLOW.peak - GLOW.rest) * breath.value);
 
-  const tilt = useAnimatedStyle(() => ({
-    transform: [
-      { perspective: PERSPECTIVE },
-      { rotateX: `${tiltX.value}deg` },
-      { rotateY: `${tiltY.value}deg` },
-    ],
-  }));
   const float = useAnimatedStyle(() => ({ transform: [{ translateY: -BOB * bob.value }] }));
 
   const cx = width / 2;
@@ -132,7 +123,7 @@ const styles = StyleSheet.create({
     borderWidth: scene.rim,
     borderColor: tokens.color.plate,
     overflow: 'hidden',
-    boxShadow: `0 30px 44px ${alpha(tokens.color.black, 0.75)}`,
+    boxShadow: shadow('dish', tokens.color.black),
   },
   photo: { width: '100%', height: '100%' },
 });

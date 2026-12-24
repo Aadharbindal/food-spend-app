@@ -13,7 +13,7 @@ import { spring, useLoop } from '../motion/presets';
 import { useMotionPolicy } from '../motion/useMotionPolicy';
 import { DIAGONAL, GradientFill } from '../primitives/GradientFill';
 import { Icon } from '../primitives/Icon';
-import { alpha, tokens } from '../tokens';
+import { alpha, shadow, tokens } from '../tokens';
 
 export type RewardBurstProps = {
   /** Up to four dish photos floating round the tile; more are ignored. */
@@ -78,9 +78,11 @@ function useLanding(): SharedValue<number> {
 
 /**
  * The upload-done reward (approved mockup): an emerald check tile lands, rings ripple out of it
- * and dish photos float round it. Decoration: the screen's text says what happened.
+ * and dish photos float round it. Decoration: the screen's text says what happened. Under 3 GiB
+ * of RAM the tile has no glow.
  */
 export function RewardBurst({ images }: RewardBurstProps) {
+  const { lowRam } = useMotionPolicy();
   const landed = useLanding();
   const land = useAnimatedStyle(() => ({
     opacity: Math.min(1, landed.value),
@@ -102,7 +104,7 @@ export function RewardBurst({ images }: RewardBurstProps) {
       {images.slice(0, PHOTO_SLOTS.length).map((image, index) => (
         <FloatingPhoto key={index} image={image} index={index} />
       ))}
-      <Animated.View testID="reward-core" style={[styles.core, land]}>
+      <Animated.View testID="reward-core" style={[styles.core, !lowRam && styles.glow, land]}>
         <GradientFill
           colors={[tokens.color.emeraldLight, tokens.color.emeraldShade]}
           direction={DIAGONAL}
@@ -147,6 +149,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
-    boxShadow: `0 20px 50px ${alpha(tokens.color.emerald, 0.45)}`,
   },
+  /** The tile's emerald glow (v3 `.core`), off under 3 GiB of RAM. */
+  glow: { boxShadow: shadow('burst', tokens.color.emerald) },
 });

@@ -21,6 +21,8 @@ export type DishCardProps = {
 /** The shade over the photo's lower part, so the name and amount stay readable. */
 const SHADE = [alpha(tokens.color.black, 0), alpha(tokens.color.black, 0.88)];
 const SHADE_FROM = [0.32, 1];
+/** The card has a fixed size, so its text follows the system font scale only up to the cap. */
+const MAX_SCALE = tokens.font.maxScale.tile;
 
 /** A top-dish tile (approved Home mockup): the dish photo, its rank, name and total. */
 export function DishCard({ name, totalPaise, rank, category }: DishCardProps) {
@@ -37,15 +39,15 @@ export function DishCard({ name, totalPaise, rank, category }: DishCardProps) {
       )}
       <GradientFill colors={SHADE} positions={SHADE_FROM} />
       <View style={styles.rank}>
-        <Text variant="caption" weight="extrabold" tabular>
+        <Text variant="caption" weight="extrabold" tabular maxFontSizeMultiplier={MAX_SCALE}>
           #{rank}
         </Text>
       </View>
       <View style={styles.caption}>
-        <Text variant="small" weight="semibold" numberOfLines={2}>
+        <Text variant="small" weight="semibold" numberOfLines={2} maxFontSizeMultiplier={MAX_SCALE}>
           {name}
         </Text>
-        <Money paise={totalPaise} size="md" />
+        <Money paise={totalPaise} size="md" maxFontSizeMultiplier={MAX_SCALE} />
       </View>
     </View>
   );

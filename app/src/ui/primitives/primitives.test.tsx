@@ -1,10 +1,13 @@
 /** @jest-environment ./jest.skia-env.js */
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { WifiOff } from 'lucide-react-native';
-import { StyleSheet, Text as NativeText } from 'react-native';
+import type { ReactNode } from 'react';
+import { Dimensions, StyleSheet, Text as NativeText, type ViewStyle } from 'react-native';
+import { getAnimatedStyle } from 'react-native-reanimated';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import type { MotionPolicy } from '../motion/useMotionPolicy';
-import { tokens } from '../tokens';
+import { shadow, tokens } from '../tokens';
 import { DishCard } from '../visuals/DishCard';
 import { Heatmap } from '../visuals/Heatmap';
 import { MoneyBar } from '../visuals/MoneyBar';
@@ -39,6 +42,8 @@ beforeEach(() => {
   Object.assign(mockPolicy, { reduced: false, lowRam: false, gyro: false });
 });
 
+afterEach(() => jest.useRealTimers());
+
 type HostNode = { type: string; props: Record<string, unknown>; children: unknown[] | null };
 
 /** Every host node in a rendered tree that matches: reaches the Skia nodes, which have no IDs. */
@@ -53,6 +58,18 @@ function findHostNodes(tree: unknown, matches: (node: HostNode) => boolean): Hos
 function byTestId(testID: string) {
   return screen.getByTestId(testID, { includeHiddenElements: true });
 }
+
+/** The app root (expo-router) provides the safe area; a sheet reads the bottom inset from it. */
+function inSafeArea(children: ReactNode, bottom = 0) {
+  const metrics = {
+    frame: { x: 0, y: 0, width: 360, height: 780 },
+    insets: { top: 24, right: 0, bottom, left: 0 },
+  };
+  return <SafeAreaProvider initialMetrics={metrics}>{children}</SafeAreaProvider>;
+}
+
+// Reanimated's Jest build takes the rendered element; its published type is the web stub's.
+const animatedStyleOf = getAnimatedStyle as unknown as (element: unknown) => ViewStyle;
 
 function styleOf(testID: string) {
   return StyleSheet.flatten(byTestId(testID).props.style) ?? {};
@@ -143,20 +160,59 @@ describe('the other primitives', () => {
     mockPolicy.reduced = true; // the sheet is up and the scrim shown
     const onClose = jest.fn();
     await render(
-      <Sheet open onClose={onClose}>
-        <NativeText>Fix this order</NativeText>
-      </Sheet>,
+      inSafeArea(
+        <Sheet open onClose={onClose}>
+          <NativeText>Fix this order</NativeText>
+        </Sheet>,
+      ),
     );
     expect(screen.getByText('Fix this order')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the sheet content above the navigation bar inset', async () => {
+    mockPolicy.reduced = true;
+    await render(
+      inSafeArea(
+        <Sheet open onClose={jest.fn()}>
+          <NativeText>Delete order</NativeText>
+        </Sheet>,
+        48,
+      ),
+    );
+    expect(styleOf('sheet-panel').paddingBottom).toBe(48 + tokens.space.xxl);
+  });
+
+  it('starts the sheet below the screen and slides it up from its own height', async () => {
+    jest.useFakeTimers(); // frames advance only when the test says so
+    await render(
+      inSafeArea(
+        <Sheet open onClose={jest.fn()}>
+          <NativeText>Fix this order</NativeText>
+        </Sheet>,
+      ),
+    );
+    const window = Dimensions.get('window').height;
+    expect(styleOf('sheet-panel').transform).toEqual([{ translateY: window }]);
+
+    await fireEvent(byTestId('sheet-panel'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 420 } },
+    });
+    await act(async () => jest.advanceTimersByTime(1));
+    // One frame on: the spring has only just left the sheet's own height.
+    const [slide] = (StyleSheet.flatten(animatedStyleOf(byTestId('sheet-panel')))?.transform ??
+      []) as { translateY: number }[];
+    expect(slide?.translateY).toBeCloseTo(420, 0);
+  });
+
   it('renders nothing of a closed sheet', async () => {
     await render(
-      <Sheet open={false} onClose={jest.fn()}>
-        <NativeText>Hidden</NativeText>
-      </Sheet>,
+      inSafeArea(
+        <Sheet open={false} onClose={jest.fn()}>
+          <NativeText>Hidden</NativeText>
+        </Sheet>,
+      ),
     );
     expect(screen.queryByText('Hidden')).toBeNull();
   });
@@ -264,6 +320,47 @@ describe('visuals', () => {
     // No category: the plain plate, never a guessed photo.
     expect(screen.getByTestId('plain-plate')).toBeOnTheScreen();
     expect(screen.getByLabelText('₹2,130 fees, Biryani ×14')).toBeOnTheScreen();
+  });
+
+  it('draws the coloured glows only on phones with 3 GiB of RAM or more', async () => {
+    const scene = (
+      <>
+        <Button label="Save" kind="primary" onPress={jest.fn()} />
+        <Plate3D image={PHOTO} />
+        <RewardBurst images={[PHOTO]} />
+      </>
+    );
+    const blurMasks = () =>
+      findHostNodes(screen.toJSON(), (node) => node.type === 'skBlurMaskFilter').length;
+    const buttonStyle = () =>
+      StyleSheet.flatten(screen.getByRole('button', { name: 'Save' }).props.style);
+
+    const { unmount } = await render(scene);
+    await fireEvent(byTestId('plate-3d'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 360 } },
+    });
+    expect(buttonStyle().boxShadow).toBe(shadow('button', tokens.color.emerald));
+    expect(styleOf('reward-core').boxShadow).toBe(shadow('burst', tokens.color.emerald));
+    expect(blurMasks()).toBe(1);
+    await unmount();
+
+    mockPolicy.lowRam = true;
+    await render(scene);
+    await fireEvent(byTestId('plate-3d'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 360 } },
+    });
+    expect(buttonStyle().boxShadow).toBeUndefined();
+    expect(styleOf('reward-core').boxShadow).toBeUndefined();
+    expect(blurMasks()).toBe(0);
+  });
+
+  it('caps the dish card text at the tile font scale so it never clips', async () => {
+    await render(
+      <DishCard name="Chicken Dum Biryani" totalPaise={194000} rank={1} category={null} />,
+    );
+    for (const text of ['#1', 'Chicken Dum Biryani', '₹1,940']) {
+      expect(screen.getByText(text).props.maxFontSizeMultiplier).toBe(tokens.font.maxScale.tile);
+    }
   });
 
   it('says so when a month has no orders yet', async () => {

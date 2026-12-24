@@ -6,6 +6,8 @@
  * Money arrives as integer paise; the maths only ever turns it into shares and coordinates.
  */
 
+import { parseMonth } from '@/lib/format';
+
 export type Point = { x: number; y: number };
 
 /** The drawing area of the spend chart, in dp. Padding keeps the line and its dot inside. */
@@ -143,13 +145,10 @@ export function heatCell(
   return { tone, opacity: round(floor + strength * range) };
 }
 
-const MONTH_KEY = /^(\d{4})-(0[1-9]|1[0-2])$/;
-
 /** Empty cells before the 1st of a `YYYY-MM` month in a calendar whose weeks start on Monday. */
 export function leadingBlanks(month: string): number {
-  const match = MONTH_KEY.exec(month);
-  if (!match) throw new RangeError(`leadingBlanks expects YYYY-MM: ${month}`);
-  const sundayFirst = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, 1)).getUTCDay();
+  const { year, month: monthNumber } = parseMonth(month);
+  const sundayFirst = new Date(Date.UTC(year, monthNumber - 1, 1)).getUTCDay();
   return (sundayFirst + 6) % 7;
 }
 

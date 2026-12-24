@@ -79,13 +79,18 @@ export function formatDate(iso: string, precision: DatePrecision): string {
   return `${day} · ${hours12}:${minutes} ${hours24 < 12 ? 'AM' : 'PM'}`;
 }
 
-const MONTH_KEY = /^\d{4}-(0[1-9]|1[0-2])$/;
+const MONTH_KEY = /^(\d{4})-(0[1-9]|1[0-2])$/;
+
+/** A `YYYY-MM` month key (as `Summary.months`) as numbers; `month` is 1-12. Throws otherwise. */
+export function parseMonth(key: string): { year: number; month: number } {
+  const match = MONTH_KEY.exec(key);
+  if (!match) throw new RangeError(`Expected a YYYY-MM month: ${key}`);
+  return { year: Number(match[1]), month: Number(match[2]) };
+}
 
 /** The short name of a `YYYY-MM` month, as the chart labels it: `2026-12` -> `Dec`. */
-export function formatMonthShort(month: string): string {
-  const match = MONTH_KEY.exec(month);
-  if (!match) throw new RangeError('formatMonthShort expects YYYY-MM');
-  return MONTHS[Number(match[1]) - 1] as string;
+export function formatMonthShort(key: string): string {
+  return MONTHS[parseMonth(key).month - 1] as string;
 }
 
 /** Formats a ratio as a whole percent: `0.111` -> `11%`, `-0.25` -> `−25%`. */

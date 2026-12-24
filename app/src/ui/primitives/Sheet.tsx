@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, {
   cancelAnimation,
   useAnimatedStyle,
@@ -7,11 +7,13 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { spring, timing } from '../motion/presets';
 import { useMotionPolicy } from '../motion/useMotionPolicy';
 import { alpha, tokens } from '../tokens';
+import { useLayoutSize } from '../useLayoutSize';
 import { GradientFill } from './GradientFill';
 
 export type SheetProps = {
@@ -21,15 +23,18 @@ export type SheetProps = {
   children: ReactNode;
 };
 
-/** How far (dp) the sheet starts below its resting place; it slides up from off screen. */
-const SLIDE_FROM = 600;
-
 /**
  * A bottom sheet over a dimmed scrim (v3 `.sheet`). It slides up with the gentle spring and back
  * down when closed; with Reduce motion on it appears and goes at once.
  */
 export function Sheet({ open, onClose, children }: SheetProps) {
   const { reduced } = useMotionPolicy();
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  // The sheet slides up from just below the screen: its own height once measured, the window's
+  // before that, so no part of it shows on the first frame.
+  const [{ height: sheetHeight }, onSheetLayout] = useLayoutSize();
+  const slideFrom = sheetHeight > 0 ? sheetHeight : windowHeight;
   const [mounted, setMounted] = useState(open);
   const shown = useSharedValue(open && reduced ? 1 : 0);
 
@@ -54,9 +59,10 @@ export function Sheet({ open, onClose, children }: SheetProps) {
   }, [open, mounted, reduced, shown]);
 
   const scrim = useAnimatedStyle(() => ({ opacity: shown.value }));
-  const panel = useAnimatedStyle(() => ({
-    transform: [{ translateY: (1 - shown.value) * SLIDE_FROM }],
-  }));
+  const panel = useAnimatedStyle(
+    () => ({ transform: [{ translateY: (1 - shown.value) * slideFrom }] }),
+    [slideFrom],
+  );
 
   return (
     <Modal
@@ -75,7 +81,12 @@ export function Sheet({ open, onClose, children }: SheetProps) {
           accessibilityLabel="Close"
         />
       </Animated.View>
-      <Animated.View style={[styles.sheet, panel]}>
+      <Animated.View
+        testID="sheet-panel"
+        onLayout={onSheetLayout}
+        // Above the navigation bar the Modal draws behind (3-button or gesture navigation).
+        style={[styles.sheet, { paddingBottom: insets.bottom + tokens.space.xxl }, panel]}
+      >
         <GradientFill colors={[tokens.color.sheetFrom, tokens.color.sheetTo]} />
         <View style={styles.grabber} />
         {children}
@@ -98,7 +109,6 @@ const styles = StyleSheet.create({
     borderColor: alpha(tokens.color.white, 0.1),
     paddingTop: tokens.space.sm,
     paddingHorizontal: tokens.space.lg,
-    paddingBottom: tokens.space.xxl,
   },
   grabber: {
     alignSelf: 'center',

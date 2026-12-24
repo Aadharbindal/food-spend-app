@@ -14,6 +14,8 @@ export type MoneyProps = {
   size: MoneySize;
   tone?: MoneyTone;
   style?: StyleProp<TextStyle>;
+  /** Caps how far the system font size scales the amount, for fixed-size surfaces. */
+  maxFontSizeMultiplier?: number;
 };
 
 const SIZE: Record<MoneySize, { variant: TextVariant; weight: TextWeight }> = {
@@ -26,10 +28,17 @@ const SIZE: Record<MoneySize, { variant: TextVariant; weight: TextWeight }> = {
 const TONE: Record<MoneyTone, TextTone> = { default: 'bone', fee: 'red', saving: 'emerald' };
 
 /** An amount of money: Indian grouping, tabular digits, its colour saying what it means. */
-export function Money({ paise, size, tone = 'default', style }: MoneyProps) {
+export function Money({ paise, size, tone = 'default', style, maxFontSizeMultiplier }: MoneyProps) {
   const { variant, weight } = SIZE[size];
   return (
-    <Text variant={variant} weight={weight} tone={TONE[tone]} tabular style={style}>
+    <Text
+      variant={variant}
+      weight={weight}
+      tone={TONE[tone]}
+      tabular
+      style={style}
+      maxFontSizeMultiplier={maxFontSizeMultiplier}
+    >
       {formatMoney(paise)}
     </Text>
   );
