@@ -12,11 +12,12 @@
  * - a dish that names its form wins over the protein inside it ("Chicken Momos" is momos,
  *   "Paneer Tikka Pizza" is pizza), so containers and named dishes come before the generic
  *   protein rules ("paneer", "chicken", "mutton") near the end;
- * - drinks come before desserts ("Brownie Shake" is a shake), and desserts before dal and rice
- *   ("Moong Dal Halwa", "Rice Kheer"); a dessert named after a drink is caught first
- *   ("Coffee Cake", "Tea Cake");
+ * - cold drinks come before desserts ("Brownie Shake" is a shake), and desserts before tea, hot
+ *   coffee, dal and rice ("Coffee Cake", "Green Tea Ice Cream", "Moong Dal Halwa", "Rice Kheer");
  * - a combo maps to its highest-priority rule, not to the dish named first: "Butter Naan with
  *   Paneer Butter Masala" is paneer_curry, because named curries come before breads;
+ * - a form with no fitting photo stops with null instead of falling through to a later rule (a
+ *   kebab that names no meat: "Moong Dal Seekh Kebab" is not a dal);
  * - a longer phrase always comes before a shorter one it contains ("paneer tikka masala" before
  *   "paneer tikka" before "paneer"); the tests fail on any phrase an earlier one shadows.
  *
@@ -82,15 +83,25 @@ export const VEG_MARKER_PHRASES = [
   'jackfruit',
   'kathal',
   'beetroot',
+  'palak',
+  'dal',
+  'daal',
+  'moong',
+  'lauki',
+  'methi',
+  'makai',
+  'subz',
+  'sabz',
+  'sabzi',
 ] as const;
 
-type DishRule = { readonly category: string; readonly phrases: readonly string[] };
+/** A rule with a null category stops matching: names in that form get no photo. */
+type DishRule = { readonly category: string | null; readonly phrases: readonly string[] };
 
 const DISH_RULES = [
-  // Dishes named after a drink or another dish's form, caught before that rule.
-  { category: 'ice_cream', phrases: ['ice cream sandwich', 'coffee ice cream'] },
-  { category: 'cake', phrases: ['tea cake', 'coffee cake', 'coffee brownie', 'swiss roll'] },
-  { category: 'tea', phrases: ['chai latte'] },
+  // Dishes named after another dish's form, caught before that rule.
+  { category: 'ice_cream', phrases: ['ice cream sandwich'] },
+  { category: 'cake', phrases: ['swiss roll'] },
 
   // Dishes that name their form: they win over any protein or bread they mention.
   { category: 'biryani', phrases: ['biryani', 'biriyani', 'briyani'] },
@@ -134,7 +145,8 @@ const DISH_RULES = [
   { category: 'salad', phrases: ['salad'] },
   { category: 'soup', phrases: ['soup', 'manchow', 'hot and sour', 'shorba'] },
 
-  // Drinks, before desserts: "Brownie Shake" is a shake, "Cold Coffee with Ice Cream" a coffee.
+  // Cold drinks, before desserts: "Cold Coffee with Ice Cream" is a coffee, "Brownie Shake" a
+  // shake. Juices come before soft drinks ("Fresh Lime Soda").
   {
     category: 'coffee_cold',
     phrases: [
@@ -148,10 +160,6 @@ const DISH_RULES = [
       'iced americano',
       'iced mocha',
     ],
-  },
-  {
-    category: 'coffee_hot',
-    phrases: ['coffee', 'cappuccino', 'latte', 'espresso', 'americano', 'mocha', 'macchiato'],
   },
   { category: 'lassi', phrases: ['lassi', 'chaas', 'chhaas', 'chach', 'buttermilk'] },
   { category: 'milkshake', phrases: ['shake', 'milkshake', 'thickshake', 'smoothie'] },
@@ -194,9 +202,9 @@ const DISH_RULES = [
       'energy drink',
     ],
   },
-  { category: 'tea', phrases: ['tea', 'chai'] },
 
-  // Desserts, before dal and rice: "Moong Dal Halwa", "Rice Kheer".
+  // Desserts, before tea and hot coffee ("Mocha Cake", "Coffee Kulfi", "Green Tea Ice Cream")
+  // and before dal and rice ("Moong Dal Halwa", "Rice Kheer").
   { category: 'gulab_jamun', phrases: ['gulab jamun', 'gulabjamun', 'kala jamun'] },
   { category: 'jalebi', phrases: ['jalebi', 'imarti'] },
   { category: 'halwa', phrases: ['halwa', 'halva', 'sheera'] },
@@ -208,6 +216,14 @@ const DISH_RULES = [
   {
     category: 'cake',
     phrases: ['cake', 'pastry', 'brownie', 'cheesecake', 'muffin', 'cupcake'],
+  },
+
+  // Tea and hot coffee, after desserts and soft drinks ("Iced Tea"); tea before coffee
+  // ("Chai Latte").
+  { category: 'tea', phrases: ['tea', 'chai'] },
+  {
+    category: 'coffee_hot',
+    phrases: ['coffee', 'cappuccino', 'latte', 'espresso', 'americano', 'mocha', 'macchiato'],
   },
 
   // South Indian and breakfast.
@@ -297,7 +313,7 @@ const DISH_RULES = [
     category: 'chicken_tikka',
     phrases: ['chicken tikka', 'murgh tikka', 'chicken malai tikka', 'murgh malai tikka'],
   },
-  // The photo is a meat seekh: kebabs that name another filling are left to other rules.
+  // The photo is a meat seekh, so it is shown only for kebabs that name chicken or mutton.
   {
     category: 'kebab',
     phrases: [
@@ -305,19 +321,18 @@ const DISH_RULES = [
       'chicken kabab',
       'mutton kebab',
       'mutton kabab',
+      'murgh kebab',
+      'murgh kabab',
       'chicken seekh',
+      'murgh seekh',
       'mutton seekh',
-      'seekh kebab',
-      'seekh kabab',
-      'galouti',
-      'shami kebab',
-      'shami kabab',
-      'reshmi kebab',
-      'reshmi kabab',
-      'boti kebab',
-      'boti kabab',
+      'lamb seekh',
     ],
   },
+  { category: 'seafood', phrases: ['fish kebab', 'fish kabab', 'fish seekh', 'prawn kebab'] },
+  // Any other kebab gets no photo: a bare "Seekh Kebab" or "Galouti" may be vegetarian, and the
+  // rules below would show a dal or a curry for "Moong Dal Seekh Kebab" or "Aloo Shami Kebab".
+  { category: null, phrases: ['kebab', 'kabab', 'seekh', 'galouti', 'shami'] },
   {
     category: 'fried_chicken',
     phrases: [
@@ -347,7 +362,10 @@ const DISH_RULES = [
   { category: 'roti', phrases: ['roti', 'chapati', 'chapathi', 'phulka', 'rumali'] },
 
   // Eggs, meat and fish by their main ingredient.
-  { category: 'omelette', phrases: ['omelette', 'omelet', 'omlette', 'bhurji'] },
+  {
+    category: 'omelette',
+    phrases: ['omelette', 'omelet', 'omlette', 'egg bhurji', 'anda bhurji'],
+  },
   { category: 'egg_curry', phrases: ['egg curry', 'anda curry', 'egg masala', 'egg', 'anda'] },
   {
     category: 'mutton_curry',
@@ -384,11 +402,11 @@ const DISH_RULES = [
 ] as const satisfies readonly DishRule[];
 
 /** A dish category id; the union is derived from the rules above, never written twice. */
-export type DishCategory = (typeof DISH_RULES)[number]['category'];
+export type DishCategory = NonNullable<(typeof DISH_RULES)[number]['category']>;
 
 /** Every category, once each, in rule order. */
 export const DISH_CATEGORIES: readonly DishCategory[] = [
-  ...new Set(DISH_RULES.map((rule) => rule.category)),
+  ...new Set(DISH_RULES.flatMap((rule) => (rule.category === null ? [] : [rule.category]))),
 ];
 
 /** Categories whose photo shows meat, fish or egg: never shown for a vegetarian name. */
@@ -406,8 +424,8 @@ export const NON_VEG_CATEGORIES: ReadonlySet<DishCategory> = new Set<DishCategor
   'omelette',
 ]);
 
-/** Every dish phrase with its category, in the order they are tried. */
-export const DISH_RULE_PHRASES: readonly { phrase: string; category: DishCategory }[] =
+/** Every dish phrase with its category (null: no photo), in the order they are tried. */
+export const DISH_RULE_PHRASES: readonly { phrase: string; category: DishCategory | null }[] =
   DISH_RULES.flatMap((rule) => rule.phrases.map((phrase) => ({ phrase, category: rule.category })));
 
 /**
@@ -447,8 +465,8 @@ export function normaliseDishName(rawName: string): string {
 }
 
 /**
- * The category of an invoice item name, or null for a charge line, a look-alike or a name no
- * rule knows. A vegetarian name skips the non-vegetarian categories.
+ * The category of an invoice item name, or null for a charge line, a look-alike, a form with no
+ * fitting photo or a name no rule knows. A vegetarian name skips the non-vegetarian categories.
  */
 export function dishCategory(rawName: string): DishCategory | null {
   const name = normaliseDishName(rawName);
@@ -460,7 +478,8 @@ export function dishCategory(rawName: string): DishCategory | null {
   return (
     DISH_MATCHERS.find(
       ({ pattern, category }) =>
-        !(vegetarian && NON_VEG_CATEGORIES.has(category)) && pattern.test(name),
+        !(vegetarian && category !== null && NON_VEG_CATEGORIES.has(category)) &&
+        pattern.test(name),
     )?.category ?? null
   );
 }

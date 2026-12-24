@@ -213,6 +213,14 @@ describe('dishCategory', () => {
     ['Dahi Kebab', null],
     ['Paneer Kebab', 'paneer_tikka'],
     ['Soya Bhurji', null],
+    ['Paneer Bhurji', 'paneer_curry'],
+    ['Palak Seekh Kebab', null],
+    ['Moong Dal Seekh Kebab', null],
+    ['Lauki Kofta', 'veg_curry'],
+    ['Methi Malai Mutter', null],
+    ['Makai Palak', null],
+    ['Subz Galouti Kebab', null],
+    ['Dal Shami Kebab', null],
     ['Veg Omelette', null],
     ['Veg Burger', 'burger'],
     ['Aloo Tikki Burger', 'burger'],
@@ -236,8 +244,27 @@ describe('dishCategory', () => {
   });
 
   it('still maps a "non veg" name to its non-vegetarian category', () => {
-    expect(dishCategory('Non Veg Seekh Kebab')).toBe('kebab');
+    expect(dishCategory('Non Veg Chicken Seekh Kebab')).toBe('kebab');
   });
+
+  it.each([
+    ['Seekh Kebab', null],
+    ['Galouti Kebab', null],
+    ['Shami Kebab', null],
+    ['Bhurji', null],
+    ['Murgh Seekh Kebab', 'kebab'],
+    ['Lamb Seekh Kebab', 'kebab'],
+    ['Mutton Galouti Kebab', null],
+    ['Chicken Shami Kebab', null],
+    ['Aloo Seekh Kebab', null],
+    ['Fish Seekh Kebab', 'seafood'],
+    ['Anda Bhurji', 'omelette'],
+  ] as const)(
+    'shows the meat or egg photo for %s only when the name says so: %s',
+    (name, category) => {
+      expect(dishCategory(name)).toBe(category);
+    },
+  );
 
   it.each([
     ['Fish Tikka', 'seafood'],
@@ -267,6 +294,15 @@ describe('dishCategory', () => {
     ['French Toast', null],
     ['Coffee Brownie', 'cake'],
     ['Coffee Mousse', null],
+    ['Coffee Walnut Cake', 'cake'],
+    ['Mocha Cake', 'cake'],
+    ['Coffee Kulfi', 'ice_cream'],
+    ['Green Tea Ice Cream', 'ice_cream'],
+    ['Masala Chai', 'tea'],
+    ['Lemon Iced Tea', 'soft_drink'],
+    ['Fresh Lime Soda', 'juice'],
+    ['Cold Coffee with Ice Cream', 'coffee_cold'],
+    ['Mango Lassi', 'lassi'],
   ] as const)('maps %s to its own dish form: %s', (name, category) => {
     expect(dishCategory(name)).toBe(category);
   });
