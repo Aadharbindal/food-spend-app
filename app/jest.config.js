@@ -9,9 +9,16 @@ module.exports = {
   setupFiles: ['<rootDir>/jest.setup-env.js'],
   // jest-expo's documented pattern: transpile React Native and Expo packages, nothing else.
   transformIgnorePatterns: [
-    'node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg|standard-navigation)',
+    'node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg|standard-navigation|@shopify/react-native-skia)',
   ],
-  moduleNameMapper: { '^@/(.*)$': '<rootDir>/src/$1' },
+  moduleNameMapper: {
+    '^@/(.*)$': '<rootDir>/src/$1',
+    // Its "react-native" export is an .mjs file, which Jest does not transform: use the CommonJS build.
+    '^lucide-react-native$':
+      '<rootDir>/node_modules/lucide-react-native/dist/cjs/lucide-react-native.js',
+  },
+  // Reanimated's documented Jest resolver: loads its web build of the native-only modules.
+  resolver: 'react-native-reanimated/jest/resolver',
   testPathIgnorePatterns: ['/node_modules/', '/android/', '/ios/'],
   collectCoverageFrom: ['src/**/*.{ts,tsx}', '!src/types/**', '!src/**/*.test.{ts,tsx}'],
   coverageReporters: ['text', 'text-summary'],

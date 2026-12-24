@@ -1,4 +1,11 @@
-import { formatDate, formatMoney, formatPercent, fromIndiaClock, toIndiaClock } from './format';
+import {
+  formatDate,
+  formatMoney,
+  formatMonthShort,
+  formatPercent,
+  fromIndiaClock,
+  toIndiaClock,
+} from './format';
 
 describe('formatMoney', () => {
   it('formats paise with Indian grouping', () => {
@@ -88,6 +95,18 @@ describe('formatDate', () => {
       expect(() => formatDate(value, 'minute')).toThrow(RangeError);
     },
   );
+});
+
+describe('formatMonthShort', () => {
+  it('names a YYYY-MM month by its short name', () => {
+    expect(formatMonthShort('2026-12')).toBe('Dec');
+    expect(formatMonthShort('2027-01')).toBe('Jan');
+  });
+
+  it('rejects anything but YYYY-MM', () => {
+    expect(() => formatMonthShort('2026-13')).toThrow(RangeError);
+    expect(() => formatMonthShort('2026-1')).toThrow(RangeError);
+  });
 });
 
 describe('formatPercent', () => {

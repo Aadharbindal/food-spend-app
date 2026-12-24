@@ -1,4 +1,4 @@
-import { tokens } from './tokens';
+import { alpha, tokens } from './tokens';
 
 /** WCAG 2.x relative luminance of a `#rrggbb` colour. */
 function luminance(hex: string): number {
@@ -36,6 +36,23 @@ describe('tokens', () => {
         'glassFrom',
         'glassTo',
         'glassBorder',
+        'emeraldLight',
+        'emeraldDeep',
+        'emeraldShade',
+        'onEmerald',
+        'redLight',
+        'redOnTint',
+        'slate',
+        'sheetFrom',
+        'sheetTo',
+        'grabber',
+        'skeleton',
+        'skeletonHighlight',
+        'plate',
+        'plateRim',
+        'plateEdge',
+        'black',
+        'white',
       ].sort(),
     );
   });
@@ -52,6 +69,23 @@ describe('tokens', () => {
       glassFrom: 'rgba(255,255,255,0.075)',
       glassTo: 'rgba(255,255,255,0.02)',
       glassBorder: 'rgba(255,255,255,0.085)',
+      emeraldLight: '#3BF0A8',
+      emeraldDeep: '#1FC47F',
+      emeraldShade: '#12804F',
+      onEmerald: '#04140C',
+      redLight: '#FF6372',
+      redOnTint: '#FF6B79',
+      slate: '#6B7079',
+      sheetFrom: '#17181B',
+      sheetTo: '#111214',
+      grabber: '#3A3D43',
+      skeleton: '#141518',
+      skeletonHighlight: '#202227',
+      plate: '#1C1E22',
+      plateRim: '#2C2F35',
+      plateEdge: '#121316',
+      black: '#000000',
+      white: '#FFFFFF',
     });
   });
 
@@ -62,10 +96,26 @@ describe('tokens', () => {
     ['red', 'ink'],
     ['bone', 'graphite'],
     ['muted', 'graphite'],
+    // Button labels: on both ends of the primary gradient, and ink on the danger gradient.
+    ['onEmerald', 'emeraldLight'],
+    ['onEmerald', 'emeraldDeep'],
+    ['ink', 'redLight'],
+    ['ink', 'red'],
+    // Red text on a red-tinted chip, which sits on the app background.
+    ['redOnTint', 'ink'],
+    ['bone', 'sheetFrom'],
+    ['muted', 'sheetTo'],
   ] as const)('text colour %s on %s meets WCAG AA (4.5:1)', (foreground, background) => {
     expect(contrast(tokens.color[foreground], tokens.color[background])).toBeGreaterThanOrEqual(
       4.5,
     );
+  });
+
+  it('tints a token with alpha() and rejects anything but #rrggbb and 0-1', () => {
+    expect(alpha(tokens.color.emerald, 0.12)).toBe('rgba(46,229,157,0.12)');
+    expect(alpha(tokens.color.black, 1)).toBe('rgba(0,0,0,1)');
+    expect(() => alpha(tokens.color.glassFrom, 0.5)).toThrow(RangeError);
+    expect(() => alpha(tokens.color.red, 1.5)).toThrow(RangeError);
   });
 
   it('names Geist as the only font family, with every bundled weight', () => {

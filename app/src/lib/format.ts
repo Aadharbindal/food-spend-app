@@ -79,6 +79,15 @@ export function formatDate(iso: string, precision: DatePrecision): string {
   return `${day} · ${hours12}:${minutes} ${hours24 < 12 ? 'AM' : 'PM'}`;
 }
 
+const MONTH_KEY = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** The short name of a `YYYY-MM` month, as the chart labels it: `2026-12` -> `Dec`. */
+export function formatMonthShort(month: string): string {
+  const match = MONTH_KEY.exec(month);
+  if (!match) throw new RangeError('formatMonthShort expects YYYY-MM');
+  return MONTHS[Number(match[1]) - 1] as string;
+}
+
 /** Formats a ratio as a whole percent: `0.111` -> `11%`, `-0.25` -> `−25%`. */
 export function formatPercent(ratio: number): string {
   if (!Number.isFinite(ratio)) {
