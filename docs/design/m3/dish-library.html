@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thaali · M3 dish photo library</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800;900&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="v3-kit.css">
+<style>
+  /* Contact-sheet layout only; colours and type come from v3-kit.css. */
+  .lib-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:22px;padding:32px;border-radius:34px;background:radial-gradient(1400px 700px at 50% 0%,#10201a 0%,#08090a 62%);border:1px solid #14161a;max-width:1400px;margin:0 auto}
+  .lib-card{margin:0;border-radius:20px;overflow:hidden;background:var(--gr);border:1px solid var(--line)}
+  .lib-ph{aspect-ratio:4/3;background:#1a1b1e;overflow:hidden}
+  .lib-ph img{width:100%;height:100%;object-fit:cover;display:block}
+  .lib-card figcaption{padding:12px 14px 14px;display:flex;flex-direction:column;gap:6px}
+  .lib-id{font-family:'Geist Mono',ui-monospace,monospace;font-size:13px;color:var(--g);font-weight:500}
+  .lib-ex{font-size:13px;color:var(--tx);line-height:1.45}
+  .lib-cr{font-size:11.5px;color:var(--mu);line-height:1.45}
+  .lib-cr a{color:var(--mu)}
+  .lib-rules{max-width:980px;margin:28px auto 0;font-size:14px;line-height:1.6;color:var(--mu)}
+  .lib-rules b{color:var(--tx);font-weight:600}
+  .lib-rules code{font-family:'Geist Mono',ui-monospace,monospace;font-size:12.5px;color:var(--tx)}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="page-h">
+    <div class="eyebrow">THAALI · M3 DISH LIBRARY</div>
+    <h1>64 dish photos for the Home cards</h1>
+    <p>Every bundled photo with its category id, invented item names that map to it, and its credit. All photos are from Unsplash under the Unsplash License, converted to WebP at 480&nbsp;px on the long side and at most 40&nbsp;KB each (1.49&nbsp;MB in all). Credits also live in <code>app/assets/dishes/manifest.json</code>.</p>
+  </header>
+  <div class="lib-rules">
+    <p><b>How a name finds its photo.</b> <code>dishCategory(rawName)</code> lower-cases the invoice name, drops bracketed portion text such as “(Half)” or “[2 pieces]”, and tries ordered keyword rules; the first match wins. A dish that names its form wins over the protein inside it (“Chicken Momos” is momos), and a longer phrase always comes before a shorter one it contains. Charges, fees, taxes, packaging and tips return no category, and so does any name no rule knows: the card then shows its neutral fallback instead of a guessed photo.</p>
+  </div>
+  <section class="sec">
+    <div class="lib-grid">
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/biryani.webp" alt="biryani" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">biryani</div>
+          <div class="lib-ex">Chicken Dum Biryani (Half) · Hyderabadi Mutton Biryani</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/o5XB6XwTb1I">Omkar Jadhav</a> on Unsplash · Unsplash License · 33 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/burger.webp" alt="burger" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">burger</div>
+          <div class="lib-ex">Chicken Burger</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/pu6b4yIlQF4">Eiliv Aceron</a> on Unsplash · Unsplash License · 18 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/butter_chicken.webp" alt="butter chicken" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">butter_chicken</div>
+          <div class="lib-ex">Butter Chicken (Boneless) · Chicken Tikka Masala</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/GOw8q6bRTRM">Mohammad Fahim</a> on Unsplash · Unsplash License · 20 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/cake.webp" alt="cake" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">cake</div>
+          <div class="lib-ex">Chocolate Brownie · Red Velvet Pastry</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/6iNHI8joSH0">Hybrid Storytellers</a> on Unsplash · Unsplash License · 26 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/chaat.webp" alt="chaat" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">chaat</div>
+          <div class="lib-ex">Papdi Chaat · Dahi Vada</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/1DLxX0S8xWM">Zoshua Colah</a> on Unsplash · Unsplash License · 34 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/chicken_curry.webp" alt="chicken curry" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">chicken_curry</div>
+          <div class="lib-ex">Kadai Chicken · Chicken Curry</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/tsQhEvzU6MQ">Rimsha Noor</a> on Unsplash · Unsplash License · 21 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/chicken_tikka.webp" alt="chicken tikka" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">chicken_tikka</div>
+          <div class="lib-ex">Chicken Malai Tikka</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/FOZbF67e-DE">Mihir Sabnis</a> on Unsplash · Unsplash License · 24 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/chilli_chicken.webp" alt="chilli chicken" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">chilli_chicken</div>
+          <div class="lib-ex">Chilli Chicken</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/7NEGLCTAMzg">Sxanghai Joe</a> on Unsplash · Unsplash License · 31 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/chilli_paneer.webp" alt="chilli paneer" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">chilli_paneer</div>
+          <div class="lib-ex">Chilli Paneer Dry</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/jmp5ztWNPnU">Pixelsnap Visualz</a> on Unsplash · Unsplash License · 22 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/chole.webp" alt="chole" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">chole</div>
+          <div class="lib-ex">Amritsari Chole</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/XCL-jHI4BTU">Nosh Caterers</a> on Unsplash · Unsplash License · 36 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/chole_bhature.webp" alt="chole bhature" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">chole_bhature</div>
+          <div class="lib-ex">Chole Bhature</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/Idh9dnG2v8w">Zoshua Colah</a> on Unsplash · Unsplash License · 33 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/coffee_cold.webp" alt="coffee cold" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">coffee_cold</div>
+          <div class="lib-ex">Cold Coffee · Iced Latte</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/vZOZJH_xkUk">Nathan Dumlao</a> on Unsplash · Unsplash License · 13 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/coffee_hot.webp" alt="coffee hot" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">coffee_hot</div>
+          <div class="lib-ex">Cappuccino</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/XOhI_kW_TaM">Nathan Dumlao</a> on Unsplash · Unsplash License · 38 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/dal_makhani.webp" alt="dal makhani" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">dal_makhani</div>
+          <div class="lib-ex">Dal Makhani</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/WR13Tw8gmsA">Chetanya Sharma</a> on Unsplash · Unsplash License · 18 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/dal_tadka.webp" alt="dal tadka" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">dal_tadka</div>
+          <div class="lib-ex">Dal Tadka · Yellow Dal Fry</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/O_MFjbig3hA">Anil Sharma</a> on Unsplash · Unsplash License · 29 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/dosa.webp" alt="dosa" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">dosa</div>
+          <div class="lib-ex">Masala Dosa</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/P-A89mA-6hs">Barney Goodman</a> on Unsplash · Unsplash License · 26 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/egg_curry.webp" alt="egg curry" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">egg_curry</div>
+          <div class="lib-ex">Egg Curry</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/h51fYRG2p30">Kalindu Waranga</a> on Unsplash · Unsplash License · 26 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/fried_chicken.webp" alt="fried chicken" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">fried_chicken</div>
+          <div class="lib-ex">Chicken Wings</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/Sj6oEgQGZBY">Barcello's fusion</a> on Unsplash · Unsplash License · 16 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/fried_rice.webp" alt="fried rice" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">fried_rice</div>
+          <div class="lib-ex">Egg Fried Rice</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/rQX9eVpSFz8">Christopher Alvarenga</a> on Unsplash · Unsplash License · 31 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/fries.webp" alt="fries" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">fries</div>
+          <div class="lib-ex">Peri Peri Fries</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/ChXHveqrb28">Mitchell Luo</a> on Unsplash · Unsplash License · 17 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/gulab_jamun.webp" alt="gulab jamun" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">gulab_jamun</div>
+          <div class="lib-ex">Gulab Jamun [2 pieces]</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/uwu2ZLDmX8k">jaikishan patel</a> on Unsplash · Unsplash License · 26 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/halwa.webp" alt="halwa" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">halwa</div>
+          <div class="lib-ex">Gajar Halwa · Moong Dal Halwa</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/Qmf-mOuJ7tA">Avni</a> on Unsplash · Unsplash License · 15 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/ice_cream.webp" alt="ice cream" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">ice_cream</div>
+          <div class="lib-ex">Kulfi · Vanilla Ice Cream</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/iT4qcNMhYTQ">Dovile Ramoskaite</a> on Unsplash · Unsplash License · 12 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/idli.webp" alt="idli" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">idli</div>
+          <div class="lib-ex">Idli Sambar (2 pcs)</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/gFB1IPmH6RE">Shreyak Singh</a> on Unsplash · Unsplash License · 16 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/jalebi.webp" alt="jalebi" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">jalebi</div>
+          <div class="lib-ex">Rabri Jalebi</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/W1qp7p_laj0">Sanju M Gurung</a> on Unsplash · Unsplash License · 9 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/juice.webp" alt="juice" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">juice</div>
+          <div class="lib-ex">Fresh Lime Soda · Watermelon Juice</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/kkrXVKK-jhg">ABHISHEK HAJARE</a> on Unsplash · Unsplash License · 14 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/kebab.webp" alt="kebab" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">kebab</div>
+          <div class="lib-ex">Mutton Seekh Kebab</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/-b6-5AfZn6M">Rimsha Noor</a> on Unsplash · Unsplash License · 34 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/kheer.webp" alt="kheer" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">kheer</div>
+          <div class="lib-ex">Rice Kheer</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/m-ecJgqqnBI">Rimsha Noor</a> on Unsplash · Unsplash License · 23 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/khichdi.webp" alt="khichdi" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">khichdi</div>
+          <div class="lib-ex">Moong Dal Khichdi</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/0ni63gRt4PE">Mario Raj</a> on Unsplash · Unsplash License · 39 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/lassi.webp" alt="lassi" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">lassi</div>
+          <div class="lib-ex">Sweet Lassi</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/CBwoyP69nAU">Jaspinder Singh</a> on Unsplash · Unsplash License · 10 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/manchurian.webp" alt="manchurian" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">manchurian</div>
+          <div class="lib-ex">Gobi Manchurian</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/csq-x3YSXoo">Kashish Lamba</a> on Unsplash · Unsplash License · 16 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/milkshake.webp" alt="milkshake" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">milkshake</div>
+          <div class="lib-ex">Chocolate Shake</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/uy9DJw9e_vs">Clarissa Carbungco</a> on Unsplash · Unsplash License · 15 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/momos.webp" alt="momos" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">momos</div>
+          <div class="lib-ex">Chicken Momos (Steamed)</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/90SXZzJpySc">kabita Darlami</a> on Unsplash · Unsplash License · 18 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/mutton_curry.webp" alt="mutton curry" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">mutton_curry</div>
+          <div class="lib-ex">Mutton Rogan Josh · Keema Matar</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/7-TOCB28rms">Daily Slowdown</a> on Unsplash · Unsplash License · 22 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/naan.webp" alt="naan" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">naan</div>
+          <div class="lib-ex">Butter Naan · Garlic Naan</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/z5xPf6ThY4w">DP Singh Bhullar</a> on Unsplash · Unsplash License · 26 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/noodles.webp" alt="noodles" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">noodles</div>
+          <div class="lib-ex">Veg Hakka Noodles</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/sD2InRYbjBw">Shree Iyer</a> on Unsplash · Unsplash License · 22 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/omelette.webp" alt="omelette" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">omelette</div>
+          <div class="lib-ex">Masala Omelette · Egg Bhurji</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/TpdD-DDOF6Q">Amin Zabardast</a> on Unsplash · Unsplash License · 20 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/pakora.webp" alt="pakora" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">pakora</div>
+          <div class="lib-ex">Onion Pakoda</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/inz8vyeEumY">Abhijit Biswas</a> on Unsplash · Unsplash License · 32 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/paneer_curry.webp" alt="paneer curry" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">paneer_curry</div>
+          <div class="lib-ex">Paneer Butter Masala · Kadai Paneer · Paneer Tikka Masala</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/vgTntT8PmIM">Kalyani Akella</a> on Unsplash · Unsplash License · 24 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/paneer_tikka.webp" alt="paneer tikka" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">paneer_tikka</div>
+          <div class="lib-ex">Paneer Tikka (8 pcs)</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/WmKXu-bzygo">Viktor Forgacs</a> on Unsplash · Unsplash License · 19 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/pani_puri.webp" alt="pani puri" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">pani_puri</div>
+          <div class="lib-ex">Pani Puri</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/ojbPCoo4I20">Rimsha Noor</a> on Unsplash · Unsplash License · 29 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/paratha.webp" alt="paratha" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">paratha</div>
+          <div class="lib-ex">Aloo Paratha</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/de8i6v3qsIw">Ananthan Chithiraikani</a> on Unsplash · Unsplash License · 23 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/pasta.webp" alt="pasta" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">pasta</div>
+          <div class="lib-ex">Penne Arrabbiata</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/flFd8L7_B3g">Ben Lei</a> on Unsplash · Unsplash License · 32 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/pav_bhaji.webp" alt="pav bhaji" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">pav_bhaji</div>
+          <div class="lib-ex">Pav Bhaji</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/73L6wSNLpSk">Shakti Rajpurohit</a> on Unsplash · Unsplash License · 19 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/pizza.webp" alt="pizza" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">pizza</div>
+          <div class="lib-ex">Margherita Pizza (Medium) · Paneer Tikka Pizza</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/MQUqbmszGGM">Ivan Torres</a> on Unsplash · Unsplash License · 34 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/poha.webp" alt="poha" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">poha</div>
+          <div class="lib-ex">Poha</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/_yxndM0wO8c">Zoshua Colah</a> on Unsplash · Unsplash License · 37 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/rajma.webp" alt="rajma" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">rajma</div>
+          <div class="lib-ex">Rajma Chawal</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/6mCyvI55hTY">P.O.sitive Negative</a> on Unsplash · Unsplash License · 15 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/rice.webp" alt="rice" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">rice</div>
+          <div class="lib-ex">Jeera Rice</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/2wuoVk8wTzI">Zoshua Colah</a> on Unsplash · Unsplash License · 21 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/roll.webp" alt="roll" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">roll</div>
+          <div class="lib-ex">Paneer Kathi Roll</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/Spp1G283dow">Max Griss</a> on Unsplash · Unsplash License · 25 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/roti.webp" alt="roti" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">roti</div>
+          <div class="lib-ex">Tandoori Roti</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/4GDW-Rt4BVQ">Usman Yousaf</a> on Unsplash · Unsplash License · 28 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/salad.webp" alt="salad" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">salad</div>
+          <div class="lib-ex">Greek Salad</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/xbwMkgORF5U">KODO Tenco</a> on Unsplash · Unsplash License · 35 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/samosa.webp" alt="samosa" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">samosa</div>
+          <div class="lib-ex">Punjabi Samosa (2 Pcs)</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/8T9AVksyt7s">kabir cheema</a> on Unsplash · Unsplash License · 12 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/sandwich.webp" alt="sandwich" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">sandwich</div>
+          <div class="lib-ex">Grilled Cheese Sandwich</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/BiWb1Y8wpZk">Pixzolo Photography</a> on Unsplash · Unsplash License · 30 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/seafood.webp" alt="seafood" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">seafood</div>
+          <div class="lib-ex">Fish Curry · Prawns Masala</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/Lsiv0oAIfFk">Abhik Paul</a> on Unsplash · Unsplash License · 38 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/shawarma.webp" alt="shawarma" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">shawarma</div>
+          <div class="lib-ex">Chicken Shawarma Roll</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/SNLfVYmL8os">Alexander Mils</a> on Unsplash · Unsplash License · 24 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/soft_drink.webp" alt="soft drink" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">soft_drink</div>
+          <div class="lib-ex">Coca-Cola (300 ml) · Iced Tea</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/i597Mg_WSPw">Qasim Malick</a> on Unsplash · Unsplash License · 19 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/soup.webp" alt="soup" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">soup</div>
+          <div class="lib-ex">Hot &amp; Sour Soup</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/6ucunWGcZxY">Customers 1st</a> on Unsplash · Unsplash License · 22 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/spring_roll.webp" alt="spring roll" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">spring_roll</div>
+          <div class="lib-ex">Veg Spring Roll</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/1ugpo9WYPXs">Budi Puspa Wijaya</a> on Unsplash · Unsplash License · 21 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/tandoori_chicken.webp" alt="tandoori chicken" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">tandoori_chicken</div>
+          <div class="lib-ex">Tandoori Chicken (Full)</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/R25pvpErlsI">Madhurima Basak</a> on Unsplash · Unsplash License · 21 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/tea.webp" alt="tea" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">tea</div>
+          <div class="lib-ex">Masala Chai</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/ynnYEs3NyaY">Shubham Dangi</a> on Unsplash · Unsplash License · 20 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/thali.webp" alt="thali" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">thali</div>
+          <div class="lib-ex">Veg Thali</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/ahAnlX43EYg">Suryagayathri C.K</a> on Unsplash · Unsplash License · 34 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/vada.webp" alt="vada" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">vada</div>
+          <div class="lib-ex">Medu Vada</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/jsTnzgTJGUk">Vinit Patel</a> on Unsplash · Unsplash License · 22 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/vada_pav.webp" alt="vada pav" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">vada_pav</div>
+          <div class="lib-ex">Vada Pav</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/nNIHe72pa60">Zoshua Colah</a> on Unsplash · Unsplash License · 24 KB</div>
+        </figcaption>
+      </figure>
+      <figure class="lib-card">
+        <div class="lib-ph"><img src="../../../app/assets/dishes/veg_curry.webp" alt="veg curry" loading="lazy" width="480" height="480"></div>
+        <figcaption>
+          <div class="lib-id">veg_curry</div>
+          <div class="lib-ex">Aloo Gobi · Mix Veg</div>
+          <div class="lib-cr">Photo: <a href="https://unsplash.com/photos/VhKL_ftnDTw">Anil Sharma</a> on Unsplash · Unsplash License · 24 KB</div>
+        </figcaption>
+      </figure>
+    </div>
+  </section>
+</div>
+</body>
+</html>

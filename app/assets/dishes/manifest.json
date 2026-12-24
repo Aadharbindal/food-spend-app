@@ -1,0 +1,450 @@
+[
+  {
+    "category": "biryani",
+    "file": "biryani.webp",
+    "source_url": "https://unsplash.com/photos/o5XB6XwTb1I",
+    "licence": "Unsplash License",
+    "photographer": "Omkar Jadhav"
+  },
+  {
+    "category": "burger",
+    "file": "burger.webp",
+    "source_url": "https://unsplash.com/photos/pu6b4yIlQF4",
+    "licence": "Unsplash License",
+    "photographer": "Eiliv Aceron"
+  },
+  {
+    "category": "butter_chicken",
+    "file": "butter_chicken.webp",
+    "source_url": "https://unsplash.com/photos/GOw8q6bRTRM",
+    "licence": "Unsplash License",
+    "photographer": "Mohammad Fahim"
+  },
+  {
+    "category": "cake",
+    "file": "cake.webp",
+    "source_url": "https://unsplash.com/photos/6iNHI8joSH0",
+    "licence": "Unsplash License",
+    "photographer": "Hybrid Storytellers"
+  },
+  {
+    "category": "chaat",
+    "file": "chaat.webp",
+    "source_url": "https://unsplash.com/photos/1DLxX0S8xWM",
+    "licence": "Unsplash License",
+    "photographer": "Zoshua Colah"
+  },
+  {
+    "category": "chicken_curry",
+    "file": "chicken_curry.webp",
+    "source_url": "https://unsplash.com/photos/tsQhEvzU6MQ",
+    "licence": "Unsplash License",
+    "photographer": "Rimsha Noor"
+  },
+  {
+    "category": "chicken_tikka",
+    "file": "chicken_tikka.webp",
+    "source_url": "https://unsplash.com/photos/FOZbF67e-DE",
+    "licence": "Unsplash License",
+    "photographer": "Mihir Sabnis"
+  },
+  {
+    "category": "chilli_chicken",
+    "file": "chilli_chicken.webp",
+    "source_url": "https://unsplash.com/photos/7NEGLCTAMzg",
+    "licence": "Unsplash License",
+    "photographer": "Sxanghai Joe"
+  },
+  {
+    "category": "chilli_paneer",
+    "file": "chilli_paneer.webp",
+    "source_url": "https://unsplash.com/photos/jmp5ztWNPnU",
+    "licence": "Unsplash License",
+    "photographer": "Pixelsnap Visualz"
+  },
+  {
+    "category": "chole",
+    "file": "chole.webp",
+    "source_url": "https://unsplash.com/photos/XCL-jHI4BTU",
+    "licence": "Unsplash License",
+    "photographer": "Nosh Caterers"
+  },
+  {
+    "category": "chole_bhature",
+    "file": "chole_bhature.webp",
+    "source_url": "https://unsplash.com/photos/Idh9dnG2v8w",
+    "licence": "Unsplash License",
+    "photographer": "Zoshua Colah"
+  },
+  {
+    "category": "coffee_cold",
+    "file": "coffee_cold.webp",
+    "source_url": "https://unsplash.com/photos/vZOZJH_xkUk",
+    "licence": "Unsplash License",
+    "photographer": "Nathan Dumlao"
+  },
+  {
+    "category": "coffee_hot",
+    "file": "coffee_hot.webp",
+    "source_url": "https://unsplash.com/photos/XOhI_kW_TaM",
+    "licence": "Unsplash License",
+    "photographer": "Nathan Dumlao"
+  },
+  {
+    "category": "dal_makhani",
+    "file": "dal_makhani.webp",
+    "source_url": "https://unsplash.com/photos/WR13Tw8gmsA",
+    "licence": "Unsplash License",
+    "photographer": "Chetanya Sharma"
+  },
+  {
+    "category": "dal_tadka",
+    "file": "dal_tadka.webp",
+    "source_url": "https://unsplash.com/photos/O_MFjbig3hA",
+    "licence": "Unsplash License",
+    "photographer": "Anil Sharma"
+  },
+  {
+    "category": "dosa",
+    "file": "dosa.webp",
+    "source_url": "https://unsplash.com/photos/P-A89mA-6hs",
+    "licence": "Unsplash License",
+    "photographer": "Barney Goodman"
+  },
+  {
+    "category": "egg_curry",
+    "file": "egg_curry.webp",
+    "source_url": "https://unsplash.com/photos/h51fYRG2p30",
+    "licence": "Unsplash License",
+    "photographer": "Kalindu Waranga"
+  },
+  {
+    "category": "fried_chicken",
+    "file": "fried_chicken.webp",
+    "source_url": "https://unsplash.com/photos/Sj6oEgQGZBY",
+    "licence": "Unsplash License",
+    "photographer": "Barcello's fusion"
+  },
+  {
+    "category": "fried_rice",
+    "file": "fried_rice.webp",
+    "source_url": "https://unsplash.com/photos/rQX9eVpSFz8",
+    "licence": "Unsplash License",
+    "photographer": "Christopher Alvarenga"
+  },
+  {
+    "category": "fries",
+    "file": "fries.webp",
+    "source_url": "https://unsplash.com/photos/ChXHveqrb28",
+    "licence": "Unsplash License",
+    "photographer": "Mitchell Luo"
+  },
+  {
+    "category": "gulab_jamun",
+    "file": "gulab_jamun.webp",
+    "source_url": "https://unsplash.com/photos/uwu2ZLDmX8k",
+    "licence": "Unsplash License",
+    "photographer": "jaikishan patel"
+  },
+  {
+    "category": "halwa",
+    "file": "halwa.webp",
+    "source_url": "https://unsplash.com/photos/Qmf-mOuJ7tA",
+    "licence": "Unsplash License",
+    "photographer": "Avni"
+  },
+  {
+    "category": "ice_cream",
+    "file": "ice_cream.webp",
+    "source_url": "https://unsplash.com/photos/iT4qcNMhYTQ",
+    "licence": "Unsplash License",
+    "photographer": "Dovile Ramoskaite"
+  },
+  {
+    "category": "idli",
+    "file": "idli.webp",
+    "source_url": "https://unsplash.com/photos/gFB1IPmH6RE",
+    "licence": "Unsplash License",
+    "photographer": "Shreyak Singh"
+  },
+  {
+    "category": "jalebi",
+    "file": "jalebi.webp",
+    "source_url": "https://unsplash.com/photos/W1qp7p_laj0",
+    "licence": "Unsplash License",
+    "photographer": "Sanju M Gurung"
+  },
+  {
+    "category": "juice",
+    "file": "juice.webp",
+    "source_url": "https://unsplash.com/photos/kkrXVKK-jhg",
+    "licence": "Unsplash License",
+    "photographer": "ABHISHEK HAJARE"
+  },
+  {
+    "category": "kebab",
+    "file": "kebab.webp",
+    "source_url": "https://unsplash.com/photos/-b6-5AfZn6M",
+    "licence": "Unsplash License",
+    "photographer": "Rimsha Noor"
+  },
+  {
+    "category": "kheer",
+    "file": "kheer.webp",
+    "source_url": "https://unsplash.com/photos/m-ecJgqqnBI",
+    "licence": "Unsplash License",
+    "photographer": "Rimsha Noor"
+  },
+  {
+    "category": "khichdi",
+    "file": "khichdi.webp",
+    "source_url": "https://unsplash.com/photos/0ni63gRt4PE",
+    "licence": "Unsplash License",
+    "photographer": "Mario Raj"
+  },
+  {
+    "category": "lassi",
+    "file": "lassi.webp",
+    "source_url": "https://unsplash.com/photos/CBwoyP69nAU",
+    "licence": "Unsplash License",
+    "photographer": "Jaspinder Singh"
+  },
+  {
+    "category": "manchurian",
+    "file": "manchurian.webp",
+    "source_url": "https://unsplash.com/photos/csq-x3YSXoo",
+    "licence": "Unsplash License",
+    "photographer": "Kashish Lamba"
+  },
+  {
+    "category": "milkshake",
+    "file": "milkshake.webp",
+    "source_url": "https://unsplash.com/photos/uy9DJw9e_vs",
+    "licence": "Unsplash License",
+    "photographer": "Clarissa Carbungco"
+  },
+  {
+    "category": "momos",
+    "file": "momos.webp",
+    "source_url": "https://unsplash.com/photos/90SXZzJpySc",
+    "licence": "Unsplash License",
+    "photographer": "kabita Darlami"
+  },
+  {
+    "category": "mutton_curry",
+    "file": "mutton_curry.webp",
+    "source_url": "https://unsplash.com/photos/7-TOCB28rms",
+    "licence": "Unsplash License",
+    "photographer": "Daily Slowdown"
+  },
+  {
+    "category": "naan",
+    "file": "naan.webp",
+    "source_url": "https://unsplash.com/photos/z5xPf6ThY4w",
+    "licence": "Unsplash License",
+    "photographer": "DP Singh Bhullar"
+  },
+  {
+    "category": "noodles",
+    "file": "noodles.webp",
+    "source_url": "https://unsplash.com/photos/sD2InRYbjBw",
+    "licence": "Unsplash License",
+    "photographer": "Shree Iyer"
+  },
+  {
+    "category": "omelette",
+    "file": "omelette.webp",
+    "source_url": "https://unsplash.com/photos/TpdD-DDOF6Q",
+    "licence": "Unsplash License",
+    "photographer": "Amin Zabardast"
+  },
+  {
+    "category": "pakora",
+    "file": "pakora.webp",
+    "source_url": "https://unsplash.com/photos/inz8vyeEumY",
+    "licence": "Unsplash License",
+    "photographer": "Abhijit Biswas"
+  },
+  {
+    "category": "paneer_curry",
+    "file": "paneer_curry.webp",
+    "source_url": "https://unsplash.com/photos/vgTntT8PmIM",
+    "licence": "Unsplash License",
+    "photographer": "Kalyani Akella"
+  },
+  {
+    "category": "paneer_tikka",
+    "file": "paneer_tikka.webp",
+    "source_url": "https://unsplash.com/photos/WmKXu-bzygo",
+    "licence": "Unsplash License",
+    "photographer": "Viktor Forgacs"
+  },
+  {
+    "category": "pani_puri",
+    "file": "pani_puri.webp",
+    "source_url": "https://unsplash.com/photos/ojbPCoo4I20",
+    "licence": "Unsplash License",
+    "photographer": "Rimsha Noor"
+  },
+  {
+    "category": "paratha",
+    "file": "paratha.webp",
+    "source_url": "https://unsplash.com/photos/de8i6v3qsIw",
+    "licence": "Unsplash License",
+    "photographer": "Ananthan Chithiraikani"
+  },
+  {
+    "category": "pasta",
+    "file": "pasta.webp",
+    "source_url": "https://unsplash.com/photos/flFd8L7_B3g",
+    "licence": "Unsplash License",
+    "photographer": "Ben Lei"
+  },
+  {
+    "category": "pav_bhaji",
+    "file": "pav_bhaji.webp",
+    "source_url": "https://unsplash.com/photos/73L6wSNLpSk",
+    "licence": "Unsplash License",
+    "photographer": "Shakti Rajpurohit"
+  },
+  {
+    "category": "pizza",
+    "file": "pizza.webp",
+    "source_url": "https://unsplash.com/photos/MQUqbmszGGM",
+    "licence": "Unsplash License",
+    "photographer": "Ivan Torres"
+  },
+  {
+    "category": "poha",
+    "file": "poha.webp",
+    "source_url": "https://unsplash.com/photos/_yxndM0wO8c",
+    "licence": "Unsplash License",
+    "photographer": "Zoshua Colah"
+  },
+  {
+    "category": "rajma",
+    "file": "rajma.webp",
+    "source_url": "https://unsplash.com/photos/6mCyvI55hTY",
+    "licence": "Unsplash License",
+    "photographer": "P.O.sitive Negative"
+  },
+  {
+    "category": "rice",
+    "file": "rice.webp",
+    "source_url": "https://unsplash.com/photos/2wuoVk8wTzI",
+    "licence": "Unsplash License",
+    "photographer": "Zoshua Colah"
+  },
+  {
+    "category": "roll",
+    "file": "roll.webp",
+    "source_url": "https://unsplash.com/photos/Spp1G283dow",
+    "licence": "Unsplash License",
+    "photographer": "Max Griss"
+  },
+  {
+    "category": "roti",
+    "file": "roti.webp",
+    "source_url": "https://unsplash.com/photos/4GDW-Rt4BVQ",
+    "licence": "Unsplash License",
+    "photographer": "Usman Yousaf"
+  },
+  {
+    "category": "salad",
+    "file": "salad.webp",
+    "source_url": "https://unsplash.com/photos/xbwMkgORF5U",
+    "licence": "Unsplash License",
+    "photographer": "KODO Tenco"
+  },
+  {
+    "category": "samosa",
+    "file": "samosa.webp",
+    "source_url": "https://unsplash.com/photos/8T9AVksyt7s",
+    "licence": "Unsplash License",
+    "photographer": "kabir cheema"
+  },
+  {
+    "category": "sandwich",
+    "file": "sandwich.webp",
+    "source_url": "https://unsplash.com/photos/BiWb1Y8wpZk",
+    "licence": "Unsplash License",
+    "photographer": "Pixzolo Photography"
+  },
+  {
+    "category": "seafood",
+    "file": "seafood.webp",
+    "source_url": "https://unsplash.com/photos/Lsiv0oAIfFk",
+    "licence": "Unsplash License",
+    "photographer": "Abhik Paul"
+  },
+  {
+    "category": "shawarma",
+    "file": "shawarma.webp",
+    "source_url": "https://unsplash.com/photos/SNLfVYmL8os",
+    "licence": "Unsplash License",
+    "photographer": "Alexander Mils"
+  },
+  {
+    "category": "soft_drink",
+    "file": "soft_drink.webp",
+    "source_url": "https://unsplash.com/photos/i597Mg_WSPw",
+    "licence": "Unsplash License",
+    "photographer": "Qasim Malick"
+  },
+  {
+    "category": "soup",
+    "file": "soup.webp",
+    "source_url": "https://unsplash.com/photos/6ucunWGcZxY",
+    "licence": "Unsplash License",
+    "photographer": "Customers 1st"
+  },
+  {
+    "category": "spring_roll",
+    "file": "spring_roll.webp",
+    "source_url": "https://unsplash.com/photos/1ugpo9WYPXs",
+    "licence": "Unsplash License",
+    "photographer": "Budi Puspa Wijaya"
+  },
+  {
+    "category": "tandoori_chicken",
+    "file": "tandoori_chicken.webp",
+    "source_url": "https://unsplash.com/photos/R25pvpErlsI",
+    "licence": "Unsplash License",
+    "photographer": "Madhurima Basak"
+  },
+  {
+    "category": "tea",
+    "file": "tea.webp",
+    "source_url": "https://unsplash.com/photos/ynnYEs3NyaY",
+    "licence": "Unsplash License",
+    "photographer": "Shubham Dangi"
+  },
+  {
+    "category": "thali",
+    "file": "thali.webp",
+    "source_url": "https://unsplash.com/photos/ahAnlX43EYg",
+    "licence": "Unsplash License",
+    "photographer": "Suryagayathri C.K"
+  },
+  {
+    "category": "vada",
+    "file": "vada.webp",
+    "source_url": "https://unsplash.com/photos/jsTnzgTJGUk",
+    "licence": "Unsplash License",
+    "photographer": "Vinit Patel"
+  },
+  {
+    "category": "vada_pav",
+    "file": "vada_pav.webp",
+    "source_url": "https://unsplash.com/photos/nNIHe72pa60",
+    "licence": "Unsplash License",
+    "photographer": "Zoshua Colah"
+  },
+  {
+    "category": "veg_curry",
+    "file": "veg_curry.webp",
+    "source_url": "https://unsplash.com/photos/VhKL_ftnDTw",
+    "licence": "Unsplash License",
+    "photographer": "Anil Sharma"
+  }
+]
