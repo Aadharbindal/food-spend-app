@@ -1,7 +1,10 @@
 import {
   DISH_CATEGORIES,
   DISH_RULE_PHRASES,
+  LOOK_ALIKE_PHRASES,
+  NON_VEG_CATEGORIES,
   NOT_A_DISH_PHRASES,
+  VEG_MARKER_PHRASES,
   dishCategory,
   dishImage,
   normaliseDishName,
@@ -59,7 +62,7 @@ const EXAMPLES: readonly [string, DishCategory][] = [
   ['Kadai Chicken', 'chicken_curry'],
   ['Chicken Curry', 'chicken_curry'],
   ['Mutton Rogan Josh', 'mutton_curry'],
-  ['Keema Matar', 'mutton_curry'],
+  ['Mutton Keema', 'mutton_curry'],
   ['Fish Curry', 'seafood'],
   ['Prawns Masala', 'seafood'],
   ['Egg Curry', 'egg_curry'],
@@ -179,6 +182,95 @@ describe('dishCategory', () => {
     expect(dishCategory('Chicken Momos')).toBe('momos');
   });
 
+  it('folds accented letters instead of deleting them', () => {
+    expect(normaliseDishName('Crème Brûlée')).toBe('creme brulee');
+    expect(dishCategory('Café Latte')).toBe('coffee_hot');
+  });
+
+  it('maps a combo to its highest-priority rule, not to the dish named first', () => {
+    expect(dishCategory('Butter Naan with Paneer Butter Masala')).toBe('paneer_curry');
+    expect(dishCategory('Dal Makhani with Butter Naan')).toBe('dal_makhani');
+  });
+
+  // Vegetarian names, each with the category it must get (null where no photo fits). None may
+  // land on a category whose photo shows meat, fish or egg.
+  const VEGETARIAN: readonly [string, DishCategory | null][] = [
+    ['Veg Tikka', null],
+    ['Mushroom Tikka', null],
+    ['Mushroom Tikka Masala', null],
+    ['Soya Chaap Tikka', null],
+    ['Soya Malai Tikka', null],
+    ['Mushroom Malai Tikka', null],
+    ['Paneer Tikka', 'paneer_tikka'],
+    ['Soya Keema', null],
+    ['Veg Nuggets', null],
+    ['Soya Nuggets', null],
+    ['Corn Nuggets', null],
+    ['Veg Lollipop', null],
+    ['Hara Bhara Kebab', null],
+    ['Veg Seekh Kebab', null],
+    ['Soya Seekh', null],
+    ['Dahi Kebab', null],
+    ['Paneer Kebab', 'paneer_tikka'],
+    ['Soya Bhurji', null],
+    ['Veg Omelette', null],
+    ['Veg Burger', 'burger'],
+    ['Aloo Tikki Burger', 'burger'],
+    ['Paneer Shawarma', 'shawarma'],
+    ['Veg Manchurian', 'manchurian'],
+    ['Chana Dal', 'dal_tadka'],
+    ['Chana Dal Fry', 'dal_tadka'],
+    ['Chana Masala', 'chole'],
+    ['Veg Biryani', 'biryani'],
+  ];
+
+  it.each(VEGETARIAN)('maps the vegetarian %s to %s', (name, category) => {
+    expect(dishCategory(name)).toBe(category);
+  });
+
+  it('never maps a vegetarian name to a meat, fish or egg category', () => {
+    const onNonVeg = VEGETARIAN.map(([name]) => [name, dishCategory(name)] as const).filter(
+      ([, category]) => category !== null && NON_VEG_CATEGORIES.has(category),
+    );
+    expect(onNonVeg).toEqual([]);
+  });
+
+  it('still maps a "non veg" name to its non-vegetarian category', () => {
+    expect(dishCategory('Non Veg Seekh Kebab')).toBe('kebab');
+  });
+
+  it.each([
+    ['Fish Tikka', 'seafood'],
+    ['Fish Malai Tikka', 'seafood'],
+    ['Prawn Tikka', 'seafood'],
+    ['Mutton Tikka', 'mutton_curry'],
+    ['Chicken Keema', 'chicken_curry'],
+    ['Keema Matar', null],
+    ['Chicken Manchurian', 'chilli_chicken'],
+    ['Chicken Pakora', 'fried_chicken'],
+    ['Fish Pakora', 'seafood'],
+    ['Murgh Dum Pukht', 'chicken_curry'],
+    ['Wings', null],
+    ['Fish Kebab', 'seafood'],
+  ] as const)('maps %s to the protein it names: %s', (name, category) => {
+    expect(dishCategory(name)).toBe(category);
+  });
+
+  it.each([
+    ['Coffee Ice Cream', 'ice_cream'],
+    ['Ice Cream Sandwich', 'ice_cream'],
+    ['Tea Cake', 'cake'],
+    ['Coffee Cake', 'cake'],
+    ['Chai Latte', 'tea'],
+    ['Swiss Roll', 'cake'],
+    ['Cinnamon Roll', null],
+    ['French Toast', null],
+    ['Coffee Brownie', 'cake'],
+    ['Coffee Mousse', null],
+  ] as const)('maps %s to its own dish form: %s', (name, category) => {
+    expect(dishCategory(name)).toBe(category);
+  });
+
   it('has at least one example for every category', () => {
     const covered = new Set(EXAMPLES.map(([, category]) => category));
     expect(DISH_CATEGORIES.filter((category) => !covered.has(category))).toEqual([]);
@@ -187,14 +279,22 @@ describe('dishCategory', () => {
 
 describe('the rules', () => {
   it('write every phrase in normalised form', () => {
-    for (const phrase of [...NOT_A_DISH_PHRASES, ...DISH_RULE_PHRASES.map((rule) => rule.phrase)]) {
+    for (const phrase of [
+      ...NOT_A_DISH_PHRASES,
+      ...LOOK_ALIKE_PHRASES,
+      ...VEG_MARKER_PHRASES,
+      ...DISH_RULE_PHRASES.map((rule) => rule.phrase),
+    ]) {
       expect(normaliseDishName(phrase)).toBe(phrase);
     }
   });
 
   it('never shadow a longer phrase with an earlier shorter one (first match wins)', () => {
     const ordered = [
-      ...NOT_A_DISH_PHRASES.map((phrase) => ({ phrase, category: null })),
+      ...[...NOT_A_DISH_PHRASES, ...LOOK_ALIKE_PHRASES].map((phrase) => ({
+        phrase,
+        category: null,
+      })),
       ...DISH_RULE_PHRASES,
     ];
     const shadowed: string[] = [];
