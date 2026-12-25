@@ -8,6 +8,11 @@ Offline tools behind the look approved on 2026-12-25 (spec 5.2). Not part of the
 - `serve.py`: the local server on port 8791.
 - `spin.py`: joins 120 kadhai frames into a seamless loop video.
 - `tiles.py`: joins the tile frames.
+- `pack_frames.py`: turns the rendered frames into the files the app plays,
+  `app/assets/visuals/*.frames` (the format is described at its top) and their stills. Its first
+  lines give the commands; both together take about 15 minutes.
+- `tile_motion.py`: how the tile moves between two frames, worked out from its shape for
+  `pack_frames.py`.
 - `sample2.src.html` + `parts.html`: the ten screens; `build3.py` and `pack2.py` pack them, the
   media and the photos into `all-screens-sample.html` (gitignored: 12 MB).
 

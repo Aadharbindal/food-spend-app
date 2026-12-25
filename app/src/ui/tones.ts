@@ -1,6 +1,6 @@
 /**
  * The three meanings a tinted surface can carry, and the colours each uses (v3 kit `.glass`,
- * `.glass-r`, `.glass-g`, `.chip`, `.tag`). Glass cards, chips and the orbiting tags all read
+ * `.glass-r`, `.glass-g`, `.chip`, `.tag`). Glass cards and chips both read
  * this one table, so a tint is decided once.
  *
  * - `neutral`: no money meaning.

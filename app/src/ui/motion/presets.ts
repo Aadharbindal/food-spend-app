@@ -59,41 +59,25 @@ export function useEntrance(
 }
 
 /**
- * Progress from 0 to 1 repeating forever, one cycle per loop token, starting after `delay` ms.
- * `mirror` runs it back from 1 to 0 on every other cycle, eased (a bob or a breath); otherwise it
- * is linear (a turn). With Reduce motion on, or when `enabled` is false, it holds at `still`.
+ * Progress from 0 to 1 repeating forever at an even pace, one cycle per loop token. With Reduce
+ * motion on it holds at `still`.
  */
 export function useLoop(
   loop: LoopToken,
-  {
-    delay = 0,
-    mirror = false,
-    still = 0,
-    enabled = true,
-  }: { delay?: number; mirror?: boolean; still?: number; enabled?: boolean } = {},
+  { still = 0 }: { still?: number } = {},
 ): SharedValue<number> {
   const { reduced } = useMotionPolicy();
-  const running = enabled && !reduced;
-  const progress = useSharedValue(running ? 0 : still);
+  const progress = useSharedValue(reduced ? still : 0);
   useEffect(() => {
     cancelAnimation(progress);
-    if (!running) {
+    if (reduced) {
       progress.value = still;
       return;
     }
     progress.value = 0;
-    progress.value = withDelay(
-      delay,
-      withRepeat(
-        withTiming(1, {
-          duration: tokens.motion.loop[loop],
-          easing: mirror ? Easing.inOut(Easing.sin) : Easing.linear,
-        }),
-        -1,
-        mirror,
-      ),
-    );
+    const cycle = { duration: tokens.motion.loop[loop], easing: Easing.linear };
+    progress.value = withRepeat(withTiming(1, cycle), -1);
     return () => cancelAnimation(progress);
-  }, [running, still, delay, loop, mirror, progress]);
+  }, [reduced, still, loop, progress]);
   return progress;
 }

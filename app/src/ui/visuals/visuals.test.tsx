@@ -1,0 +1,283 @@
+/** @jest-environment ./jest.skia-env.js */
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import type { ReactElement } from 'react';
+import { StyleSheet, type ViewStyle } from 'react-native';
+import { getAnimatedStyle, type SharedValue } from 'react-native-reanimated';
+
+import type { MotionPolicy } from '../motion/useMotionPolicy';
+import { tokens } from '../tokens';
+import { DishCard } from './DishCard';
+import { Heatmap } from './Heatmap';
+import { InvoicePaper } from './InvoicePaper';
+import { Kadhai3D } from './Kadhai3D';
+import { MoneyBar } from './MoneyBar';
+import { SpendChart } from './SpendChart';
+import { SuccessTile } from './SuccessTile';
+
+jest.mock('@shopify/react-native-skia', () =>
+  jest.requireActual<{ skiaMock: () => unknown }>('../testing/skiaMock').skiaMock(),
+);
+jest.mock('react-native-reanimated', () => ({
+  ...jest.requireActual<object>('react-native-reanimated'),
+  __esModule: true, // or its default export is lost
+  measure: () => null, // no native views to measure here
+}));
+jest.mock('expo-router', () => ({ useIsFocused: () => true }));
+// The packs and their decoding thread have their own tests (useFramePlayer.test.tsx).
+jest.mock('./bundledBytes', () => ({ bundledBytes: () => new Promise(() => undefined) }));
+
+const mockPolicy: MotionPolicy = { reduced: false, lowRam: false, gyro: false };
+jest.mock('../motion/useMotionPolicy', () => ({ useMotionPolicy: () => mockPolicy }));
+
+const PHOTO = { uri: 'test://dish.webp' };
+const MONTHS = [
+  { month: '2026-10', total: 650000 },
+  { month: '2026-11', total: 608800 },
+  { month: '2026-12', total: 718400 },
+];
+const HEAT = [
+  { day: 1, total: 24800 },
+  { day: 2, total: 0 },
+  { day: 3, total: 96000 },
+];
+
+beforeEach(() => {
+  Object.assign(mockPolicy, { reduced: false, lowRam: false, gyro: false });
+});
+
+type HostNode = { type: string; props: Record<string, unknown>; children: unknown[] | null };
+
+/** Every drawn (Skia) or native node of a type in what is rendered; Skia nodes have no IDs. */
+function nodes(type: string, tree: unknown = screen.toJSON()): HostNode[] {
+  if (tree === null || typeof tree !== 'object') return [];
+  if (Array.isArray(tree)) return tree.flatMap((child) => nodes(type, child));
+  const node = tree as HostNode;
+  return [...(node.type === type ? [node] : []), ...nodes(type, node.children ?? [])];
+}
+
+// Reanimated's Jest build takes the rendered element; its published type is the web stub's.
+const animatedStyleOf = getAnimatedStyle as unknown as (element: unknown) => ViewStyle;
+
+function byTestId(testID: string) {
+  return screen.getByTestId(testID, { includeHiddenElements: true });
+}
+function styleOf(testID: string): ViewStyle {
+  const element = byTestId(testID);
+  return { ...StyleSheet.flatten(element.props.style), ...animatedStyleOf(element) };
+}
+
+/** Renders a visual and gives the view that draws it a size, as the phone does. */
+async function show(element: ReactElement, testID: string, width = 360) {
+  const view = await render(element);
+  await lay(testID, width);
+  return view;
+}
+async function lay(testID: string, width = 360) {
+  // Called directly: fireEvent skips a view that does not claim a touch at its start.
+  const { onLayout } = byTestId(testID).props;
+  await act(async () => onLayout({ nativeEvent: { layout: { x: 0, y: 0, width, height: 300 } } }));
+}
+
+/** Touches a view at `x` as one finger, then lets go when `release` is called. */
+async function touch(testID: string, x: number) {
+  const finger = { identifier: 1, pageX: x, pageY: 0, locationX: x, locationY: 0, timestamp: 1 };
+  const event = (touches: object[]) => ({
+    nativeEvent: { ...finger, touches, changedTouches: [finger] },
+    touchHistory: {
+      touchBank: [
+        {
+          touchActive: touches.length > 0,
+          startPageX: x,
+          startPageY: 0,
+          startTimeStamp: 1,
+          currentPageX: x,
+          currentPageY: 0,
+          currentTimeStamp: 1,
+          previousPageX: x,
+          previousPageY: 0,
+          previousTimeStamp: 1,
+        },
+      ],
+      numberActiveTouches: touches.length,
+      indexOfSingleActiveTouch: 0,
+      mostRecentTimeStamp: 1,
+    },
+  });
+  const { props } = byTestId(testID);
+  await act(async () => {
+    props.onStartShouldSetResponder(event([finger]));
+    props.onResponderGrant(event([finger]));
+  });
+  return { release: () => act(async () => props.onResponderRelease(event([]))) };
+}
+
+describe('SpendChart', () => {
+  it('names every month and the average in whole rupees for screen readers', async () => {
+    await show(<SpendChart months={MONTHS} average={583133} />, 'spend-chart');
+    expect(byTestId('spend-chart').props.accessibilityLabel).toBe(
+      'Spending by month: Oct ₹6,500, Nov ₹6,088, Dec ₹7,184. Average ₹5,831.',
+    );
+    expect(screen.getByText('Average ₹5,831')).toBeOnTheScreen();
+  });
+
+  it('reports the month under the finger and returns to the newest one', async () => {
+    const onScrub = jest.fn();
+    await show(<SpendChart months={MONTHS} average={null} onScrub={onScrub} />, 'spend-chart');
+    const { release } = await touch('spend-chart', 35);
+    expect(onScrub).toHaveBeenLastCalledWith(0);
+    expect(byTestId('spend-chart').props.accessibilityValue.text).toBe('Oct, ₹6,500');
+    await release();
+    expect(onScrub).toHaveBeenLastCalledWith(null);
+    expect(byTestId('spend-chart').props.accessibilityValue.text).toBe('Dec, ₹7,184');
+  });
+
+  it('steps through the months with a screen reader, stopping at the ends', async () => {
+    const onScrub = jest.fn();
+    await show(<SpendChart months={MONTHS} average={null} onScrub={onScrub} />, 'spend-chart');
+    const step = (actionName: string) =>
+      fireEvent(byTestId('spend-chart'), 'accessibilityAction', { nativeEvent: { actionName } });
+    await step('decrement');
+    expect(onScrub).toHaveBeenLastCalledWith(1);
+    await step('increment');
+    await step('increment');
+    expect(onScrub).toHaveBeenLastCalledWith(2);
+  });
+
+  it('is fully drawn at once under Reduce motion, and glows only with enough RAM', async () => {
+    mockPolicy.reduced = true;
+    const chart = <SpendChart months={MONTHS} average={null} />;
+    const { unmount } = await show(chart, 'spend-chart');
+    const clip = nodes('skGroup').find(({ props }) => props.clip)?.props.clip;
+    expect((clip as SharedValue<object>).value).toMatchObject({ width: 360 });
+    expect(nodes('skBlurMaskFilter')).toHaveLength(1);
+    await unmount();
+    mockPolicy.lowRam = true;
+    await show(chart, 'spend-chart');
+    expect(nodes('skBlurMaskFilter')).toHaveLength(0);
+  });
+
+  it('draws nothing but its label without any months', async () => {
+    await show(<SpendChart months={[]} average={null} />, 'spend-chart');
+    expect(nodes('skPath')).toHaveLength(0);
+  });
+});
+
+describe('MoneyBar', () => {
+  const bill = { food: 43700, fees: 5360, tax: 3540, discount: 4000 };
+
+  it('lists every part as a button, fees picked first, and moves the pick on a tap', async () => {
+    const onSelect = jest.fn();
+    await show(<MoneyBar {...bill} onSelect={onSelect} />, 'money-bar');
+    const part = (name: string) => screen.getByRole('button', { name });
+    expect(part('Fees ₹53.60')).toBeSelected();
+    await fireEvent.press(part('Discount −₹40'));
+    expect(onSelect).toHaveBeenLastCalledWith('discount');
+    expect(part('Discount −₹40')).toBeSelected();
+    expect(part('Fees ₹53.60')).not.toBeSelected();
+  });
+
+  it('picks the part tapped on the bar itself', async () => {
+    const onSelect = jest.fn();
+    await show(<MoneyBar {...bill} onSelect={onSelect} />, 'money-bar');
+    await fireEvent.press(byTestId('money-bar'), { nativeEvent: { locationX: 40 } });
+    expect(onSelect).toHaveBeenLastCalledWith('food');
+  });
+
+  it('follows its parent when told what is picked, and leaves out an absent discount', async () => {
+    await render(<MoneyBar {...bill} discount={0} selected="tax" />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Food ₹437' }));
+    expect(screen.getByRole('button', { name: 'Tax ₹35.40' })).toBeSelected();
+    expect(screen.queryByText('Discount')).toBeNull();
+  });
+});
+
+describe('Heatmap', () => {
+  it('raises the days by what was spent, all in place at once under Reduce motion', async () => {
+    mockPolicy.reduced = true;
+    await render(<Heatmap heat={HEAT} heavyAbove={60000} month="2026-12" today={3} />);
+    const lift = (day: number) => {
+      const { opacity, transform } = styleOf(`heat-day-${day}`);
+      const [move, zoom] = transform as [{ translateY: number }, { scale: number }];
+      expect([opacity, zoom.scale]).toEqual([1, 1]);
+      return -move.translateY;
+    };
+    expect(lift(2)).toBeCloseTo(0);
+    expect(lift(1)).toBeGreaterThan(0);
+    expect(lift(3)).toBeGreaterThan(lift(1));
+    expect(styleOf('heat-day-3').outlineColor).toBe(tokens.color.bone);
+    expect(styleOf('heat-day-2').outlineColor).toBeUndefined();
+  });
+
+  it('sums the month up for screen readers', async () => {
+    const { rerender } = await render(<Heatmap heat={HEAT} heavyAbove={60000} />);
+    expect(
+      screen.getByLabelText('Order days: 2 days with orders, 1 heavy. Heaviest day the 3rd, ₹960.'),
+    ).toBeOnTheScreen();
+    await rerender(<Heatmap heat={[{ day: 1, total: 0 }]} heavyAbove={60000} />);
+    expect(screen.getByLabelText('Order days: no orders this month yet.')).toBeOnTheScreen();
+  });
+});
+
+describe('DishCard', () => {
+  it('says its rank, and shows a plain plate when no photo fits', async () => {
+    await render(
+      <DishCard name="Kitchen 42 Special" totalPaise={31200} rank={4} category={null} />,
+    );
+    expect(screen.getByLabelText('Number 4, Kitchen 42 Special, ₹312')).toBeOnTheScreen();
+    expect(byTestId('plain-plate')).toBeOnTheScreen();
+    expect(screen.queryByTestId('photo', { includeHiddenElements: true })).toBeNull();
+  });
+
+  it('caps its text at the tile font scale so it never clips', async () => {
+    await render(<DishCard name="Biryani" totalPaise={194000} rank={1} category={null} />);
+    for (const text of ['Biryani', '₹1,940']) {
+      expect(screen.getByText(text).props.maxFontSizeMultiplier).toBe(tokens.font.maxScale.tile);
+    }
+  });
+});
+
+describe('Kadhai3D', () => {
+  it('is one labelled picture and steams only with enough RAM', async () => {
+    const { unmount } = await show(<Kadhai3D />, 'kadhai-3d');
+    expect(byTestId('kadhai-3d').props.accessibilityLabel).toMatch(/kadhai of chole/);
+    expect(nodes('skRect')).toHaveLength(2);
+    await unmount();
+    mockPolicy.lowRam = true;
+    await show(<Kadhai3D />, 'kadhai-3d');
+    expect(nodes('skRect')).toHaveLength(1);
+  });
+});
+
+describe('SuccessTile', () => {
+  const images = [PHOTO, PHOTO, PHOTO, PHOTO];
+
+  it('shows three whole photos, in place at once under Reduce motion', async () => {
+    mockPolicy.reduced = true;
+    await render(<SuccessTile images={images} playKey={1} />);
+    const photos = screen.getAllByTestId('photo', { includeHiddenElements: true });
+    expect(photos).toHaveLength(3);
+    for (const { props } of photos) {
+      // Sized as 100% of the frame: `absoluteFill` alone drew the photo at its pixel size.
+      expect(StyleSheet.flatten(props.style)).toMatchObject({ width: '100%', height: '100%' });
+      expect(props.resizeMode).toBe('cover');
+    }
+    expect(styleOf('success-photo-0').opacity).toBe(1);
+  });
+
+  it('starts with the photos still hidden when motion is allowed', async () => {
+    await render(<SuccessTile images={images} playKey={1} />);
+    expect(styleOf('success-photo-0').opacity).toBe(0);
+  });
+});
+
+describe('InvoicePaper', () => {
+  it.each(['redact', 'stack', 'guide', 'drop'] as const)(
+    'the %s scene is a labelled sample, never the user’s invoice',
+    async (scene) => {
+      await show(<InvoicePaper scene={scene} />, `invoice-paper-${scene}`);
+      const { props } = byTestId(`invoice-paper-${scene}`);
+      expect(props.accessibilityLabel).toMatch(/sample invoice|list of orders/);
+      expect(StyleSheet.flatten(props.style).height).toBe(tokens.size.paper[scene].height);
+    },
+  );
+});

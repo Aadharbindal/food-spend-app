@@ -1,13 +1,13 @@
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { formatMoney } from '@/lib/format';
 import type { Summary } from '@/lib/summary';
 
 import { useEntrance } from '../motion/presets';
-import { Text } from '../primitives/Text';
+import { Text, type TextTone } from '../primitives/Text';
 import { alpha, tokens } from '../tokens';
-import { heatCell, leadingBlanks } from './geometry';
+import { heatCell, leadingBlanks, type HeatLevel } from './geometry';
 
 export type HeatmapProps = {
   /** Every day of the month, 1 to its last, as `Summary.heat`. */
@@ -22,6 +22,8 @@ export type HeatmapProps = {
 
 const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const DAYS_IN_WEEK = 7;
+/** Between days, both ways: room for today's outline and the shadows. */
+const GAP = tokens.space.xs;
 /** Days start this small and pop to full size. */
 const POP_FROM = 0.3;
 
@@ -66,12 +68,11 @@ function weeks(heat: Summary['heat'], month: string | undefined): Cell[][] {
 }
 
 /**
- * The month as a calendar (approved Home mockup): one cell per day, emerald for a day with
- * orders, red for a heavy day, stronger the more was spent; today outlined. Days pop in one
+ * The month as a calendar (approved Home sample): one key per day, flat without orders, standing
+ * higher and brighter the more was spent, red for a heavy day; today outlined. Days pop up one
  * after another.
  */
 export function Heatmap({ heat, heavyAbove, month, today }: HeatmapProps) {
-  const monthMax = Math.max(0, ...heat.map(({ total }) => total));
   return (
     <View
       testID="heatmap"
@@ -89,55 +90,99 @@ export function Heatmap({ heat, heavyAbove, month, today }: HeatmapProps) {
       </View>
       {weeks(heat, month).map((week) => (
         <View key={week[0]?.key} style={styles.week}>
-          {week.map((cell) => (
-            <Day
-              key={cell.key}
-              fill={cellFill(cell.total, heavyAbove, monthMax)}
-              blank={cell.day === null}
-              today={cell.day !== null && cell.day === today}
-              order={cell.day ?? 0}
-            />
-          ))}
+          {week.map(({ key, day, total }) =>
+            day === null ? (
+              <View key={key} style={styles.blank} />
+            ) : (
+              <Day
+                key={key}
+                day={day}
+                level={heatCell(total ?? 0, heavyAbove)}
+                today={day === today}
+              />
+            ),
+          )}
         </View>
       ))}
     </View>
   );
 }
 
-function cellFill(total: number | null, heavyAbove: number, monthMax: number): string {
-  const cell = total === null ? null : heatCell(total, heavyAbove, monthMax);
-  return cell === null ? tokens.color.graphite : alpha(tokens.color[cell.tone], cell.opacity);
-}
-
-function Day({
-  fill,
-  blank,
-  today,
-  order,
-}: {
-  fill: string;
-  blank: boolean;
-  today: boolean;
-  order: number;
-}) {
-  const shown = useEntrance('fast', { delay: order * tokens.motion.stagger.heatDay });
+function Day({ day, level, today }: { day: number; level: HeatLevel; today: boolean }) {
+  const shown = useEntrance('fast', { delay: day * tokens.motion.stagger.heatDay });
+  const rise = tokens.size.heatCell.lift[level] * 0.35;
   const pop = useAnimatedStyle(() => ({
     opacity: shown.value,
-    transform: [{ scale: POP_FROM + (1 - POP_FROM) * shown.value }],
+    transform: [
+      { translateY: -rise * shown.value },
+      { scale: POP_FROM + (1 - POP_FROM) * shown.value },
+    ],
   }));
-  if (blank) return <View style={styles.cell} />;
   return (
     <Animated.View
-      testID={`heat-day-${order}`}
-      style={[styles.cell, { backgroundColor: fill }, today && styles.today, pop]}
-    />
+      testID={`heat-day-${day}`}
+      style={[styles.cell, CELL[level], today && styles.today, pop]}
+    >
+      <Text
+        variant="small"
+        weight="semibold"
+        tone={DAY_TONE[level]}
+        tabular
+        maxFontSizeMultiplier={tokens.font.maxScale.cell}
+      >
+        {day}
+      </Text>
+    </Animated.View>
   );
 }
 
+const { black, white, heat, emerald, red } = tokens.color;
+
+/** A raised key: lit from above, darker towards its foot, with a shadow as deep as it is high. */
+function raised(backgroundColor: string, level: HeatLevel): ViewStyle {
+  const lift = tokens.size.heatCell.lift[level];
+  const light = `${alpha(white, 0.32)}, ${alpha(white, 0)} 45%, ${alpha(black, 0)} 45%, ${alpha(black, 0.34)}`;
+  return {
+    backgroundColor,
+    experimental_backgroundImage: `linear-gradient(160deg, ${light})`,
+    boxShadow: [
+      `inset 0 1px 0 ${alpha(white, 0.55)}`,
+      `inset 0 -3px 5px ${alpha(black, 0.25)}`,
+      `0 ${lift}px ${lift * 2}px ${alpha(black, 0.73)}`,
+    ].join(', '),
+  };
+}
+
+const CELL: Record<HeatLevel, ViewStyle> = {
+  0: { backgroundColor: heat.empty, boxShadow: `inset 0 2px 4px ${alpha(black, 0.55)}` },
+  1: raised(heat.low, 1),
+  2: raised(heat.middle, 2),
+  3: raised(emerald, 3),
+  4: raised(red, 4),
+};
+const DAY_TONE: Record<HeatLevel, TextTone> = {
+  0: 'muted',
+  1: 'bone',
+  2: 'onEmerald',
+  3: 'onEmerald',
+  4: 'onEmerald',
+};
+
 const styles = StyleSheet.create({
-  grid: { gap: tokens.space.xxs },
-  week: { flexDirection: 'row', gap: tokens.space.xxs },
+  grid: { gap: GAP },
+  week: { flexDirection: 'row', gap: GAP },
   weekday: { flex: 1, textAlign: 'center' },
-  cell: { flex: 1, height: tokens.size.heatCell, borderRadius: tokens.radius.xs },
-  today: { borderWidth: tokens.size.hairline * 1.5, borderColor: tokens.color.emerald },
+  blank: { flex: 1 },
+  cell: {
+    flex: 1,
+    height: tokens.size.heatCell.height,
+    borderRadius: tokens.radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  today: {
+    outlineWidth: tokens.size.hairline * 2,
+    outlineOffset: tokens.size.hairline * 2,
+    outlineColor: tokens.color.bone,
+  },
 });

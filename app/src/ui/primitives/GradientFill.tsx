@@ -12,8 +12,6 @@ export const VERTICAL: GradientDirection = { from: [0, 0], to: [0, 1] };
 export const HORIZONTAL: GradientDirection = { from: [0, 0], to: [1, 0] };
 /** CSS `linear-gradient(160deg, ...)`, the glass cards' angle: mostly downwards, a little right. */
 export const GLASS: GradientDirection = { from: [0.33, 0], to: [0.67, 1] };
-/** CSS `linear-gradient(145deg, ...)`, the reward tile's angle. */
-export const DIAGONAL: GradientDirection = { from: [0.2, 0], to: [0.8, 1] };
 
 export type GradientFillProps = {
   colors: string[];

@@ -38,11 +38,9 @@ describe('tokens', () => {
         'glassBorder',
         'emeraldLight',
         'emeraldDeep',
-        'emeraldShade',
         'onEmerald',
         'redLight',
         'redOnTint',
-        'slate',
         'sheetFrom',
         'sheetTo',
         'grabber',
@@ -51,6 +49,10 @@ describe('tokens', () => {
         'plate',
         'plateRim',
         'plateEdge',
+        'paper',
+        'chart',
+        'moneyBar',
+        'heat',
         'black',
         'white',
       ].sort(),
@@ -71,11 +73,9 @@ describe('tokens', () => {
       glassBorder: 'rgba(255,255,255,0.085)',
       emeraldLight: '#3BF0A8',
       emeraldDeep: '#1FC47F',
-      emeraldShade: '#12804F',
       onEmerald: '#04140C',
       redLight: '#FF6372',
       redOnTint: '#FF6B79',
-      slate: '#6B7079',
       sheetFrom: '#17181B',
       sheetTo: '#111214',
       grabber: '#3A3D43',
@@ -105,16 +105,24 @@ describe('tokens', () => {
     ['redOnTint', 'ink'],
     ['bone', 'sheetFrom'],
     ['muted', 'sheetTo'],
+    // The heaviest calendar days.
+    ['onEmerald', 'emerald'],
+    ['onEmerald', 'red'],
   ] as const)('text colour %s on %s meets WCAG AA (4.5:1)', (foreground, background) => {
     expect(contrast(tokens.color[foreground], tokens.color[background])).toBeGreaterThanOrEqual(
       4.5,
     );
   });
 
+  it('keeps the day numbers readable on every calendar colour', () => {
+    const { heat, muted, bone, onEmerald } = tokens.color;
+    expect(contrast(muted, heat.empty)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(bone, heat.low)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(onEmerald, heat.middle)).toBeGreaterThanOrEqual(4.5);
+  });
+
   it('builds a boxShadow value from a shadow token with shadow()', () => {
     expect(shadow('button', tokens.color.emerald)).toBe('0 10px 28px rgba(46,229,157,0.28)');
-    expect(shadow('dish', tokens.color.black)).toBe('0 30px 44px rgba(0,0,0,0.75)');
-    expect(shadow('burst', tokens.color.emerald)).toBe('0 20px 50px rgba(46,229,157,0.45)');
   });
 
   it('tints a token with alpha() and rejects anything but #rrggbb and 0-1', () => {

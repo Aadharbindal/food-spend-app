@@ -3,6 +3,8 @@
 // threshold entry once it holds source: Jest fails a threshold path that matches no files.
 const FLOOR = { statements: 85, branches: 85 };
 
+const { transform } = require('jest-expo/jest-preset');
+
 /** @type {import('jest').Config} */
 module.exports = {
   preset: 'jest-expo',
@@ -11,6 +13,11 @@ module.exports = {
   transformIgnorePatterns: [
     'node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg|standard-navigation|@shopify/react-native-skia)',
   ],
+  transform: {
+    ...transform,
+    // Our packed frame sequences are bundled files too (metro.config.js).
+    '\\.frames$': require.resolve('jest-expo/src/preset/assetFileTransformer.js'),
+  },
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',
     // Its "react-native" export is an .mjs file, which Jest does not transform: use the CommonJS build.

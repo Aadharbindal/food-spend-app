@@ -1,8 +1,8 @@
 import { Image, StyleSheet, type ImageSourcePropType } from 'react-native';
 
 /**
- * A photo that fills its parent and is cropped to cover it (dish photos in cards, the Welcome
- * plate and the upload-done burst). The size is set as 100% width and height: on the device an
+ * A photo that fills its parent and is cropped to cover it (dish photos in cards and under
+ * the upload-done tile). The size is set as 100% width and height: on the device an
  * Image sized only by `absoluteFill` drew at its own pixel size and showed a zoomed-in corner.
  * Decoration: the surrounding view carries the label.
  */

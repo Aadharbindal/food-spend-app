@@ -33,16 +33,12 @@ const color = {
   emeraldLight: '#3BF0A8',
   /** The deep end of emerald gradients (button bottom, chart fill, food bar start). */
   emeraldDeep: '#1FC47F',
-  /** The darkest emerald, the far end of the reward tile's gradient. */
-  emeraldShade: '#12804F',
   /** Text and icons on an emerald fill. */
   onEmerald: '#04140C',
   /** The top of the danger button's gradient. */
   redLight: '#FF6372',
   /** Red text on a red-tinted surface (warning chips, fee tags). */
   redOnTint: '#FF6B79',
-  /** Tax and other neutral money shapes (bar segments, swatches): shapes only, never text. */
-  slate: '#6B7079',
   /** Bottom sheet: gradient top and bottom. */
   sheetFrom: '#17181B',
   sheetTo: '#111214',
@@ -55,6 +51,41 @@ const color = {
   plate: '#1C1E22',
   plateRim: '#2C2F35',
   plateEdge: '#121316',
+  /**
+   * The sample invoices and the phone they come out of (visuals/paperAtlas.ts): drawings of
+   * printed things, not app surfaces.
+   */
+  paper: {
+    page: '#FFFDF8',
+    back: '#A9A6A2',
+    ink: '#1B1C1E',
+    quiet: '#6A6C70',
+    faint: '#8D8F92',
+    rule: '#D5D2CA',
+    ruleSoft: '#E6E3DC',
+    redaction: '#0B0B0C',
+    phoneRim: '#3B4047',
+    phoneBezel: '#08090A',
+    phoneScreen: '#17191C',
+    phoneRow: '#24272C',
+    phoneLine: '#4A4F57',
+  },
+  /** The spend chart: the bright thread inside the curve, and the marker's gloss and edge. */
+  chart: { core: '#C9FFE8', marker: '#7BFFCB', markerEdge: '#14A56B' },
+  /**
+   * The money bar. The first four are the material before the shader lights it; the swatches are
+   * what food and tax look like once lit (fees and discount use red and emerald).
+   */
+  moneyBar: {
+    food: '#E6DECC',
+    fees: '#FF2133',
+    tax: '#545E6E',
+    discount: '#0A9E5C',
+    foodSwatch: '#EDE8DC',
+    taxSwatch: '#7B838F',
+  },
+  /** Calendar days: an empty day, then more and more spent. A heavy day is `red`. */
+  heat: { empty: '#121315', low: '#12784D', middle: '#1FAF74' },
   /** Pure black and white: only ever used through `alpha()`, for scrims, shades and sheens. */
   black: '#000000',
   white: '#FFFFFF',
@@ -73,10 +104,10 @@ const font = {
   /** Every money value uses tabular figures so columns of amounts line up. */
   tabularNums: ['tabular-nums'],
   /**
-   * The largest system font scale a fixed-size surface follows. `tile`: the 124x158 dish card,
-   * whose two-line name and amount still fit at 1.5x.
+   * The largest system font scale a fixed-size surface follows. `tile`: the dish card, whose
+   * two-line name and amount still fit at 1.5x. `cell`: the day numbers in the calendar.
    */
-  maxScale: { tile: 1.5 },
+  maxScale: { tile: 1.5, cell: 1.3 },
 } as const;
 
 /** Type scale (dp): font size, line height and letter spacing per role, from v3-kit.css. */
@@ -96,30 +127,53 @@ const size = {
   icon: { small: 16, medium: 20, large: 24, hero: 54, stroke: 1.75 },
   /** Component dimensions from the v3 mockups (dp). */
   button: 54,
-  chart: { height: 132, line: 2.6, average: 1.4, dot: 5 },
-  dishCard: { width: 124, height: 158 },
-  heatCell: 22,
-  moneyBar: 36,
+  /**
+   * The spend chart: the stage, its side margins, where the values run (top to bottom) and the
+   * fill ends (base), the curve with its glow, and the marker with its halo (radii).
+   */
+  chart: {
+    height: 262,
+    padX: 30,
+    top: 40,
+    bottom: 216,
+    base: 232,
+    line: 3.5,
+    glow: 8,
+    dot: 7.5,
+    halo: 14,
+  },
+  /** A top dish, and how far its photo reaches past each edge (a share of the card). */
+  dishCard: { width: 176, height: 226, bleed: 0.07 },
+  /** A calendar day, and how far each level (0 to 4) stands off the page. */
+  heatCell: { height: 38, lift: [0, 3, 5, 7, 11] },
+  moneyBar: 78,
   /** Swatches in legends. */
   swatch: 10,
-  /** Welcome scene: the stage, the plate under the dish, the dish photo and its rim. */
-  plateScene: { height: 360, plate: 240, dish: 168, rim: 7 },
-  /** Where the orbiting chips run: the ellipse's horizontal and vertical radii. */
-  orbit: { x: 104, y: 150 },
-  /** Upload-done burst: the stage, the check tile and the floating dish photos. */
-  burst: { stage: 200, core: 100, photo: 44, ring: 2 },
+  /**
+   * The kadhai's stage (dp): its height, how far down the bowl's picture starts, that picture's
+   * width as a share of the stage's, and the height of the steam above it.
+   */
+  kadhai: { height: 410, top: 104, bowl: 1.08, steam: 330 },
+  /** Upload done: the water's height, a dish photo, and how far the photos rise over the water. */
+  successTile: { height: 430, photo: 84, overlap: 6 },
+  /**
+   * The paper scenes: the stage's height and how close the camera is, and the width (px) one page
+   * is drawn at in memory, about its largest size on a phone.
+   */
+  paper: {
+    page: 768,
+    redact: { height: 322, zoom: 1.24 },
+    stack: { height: 300, zoom: 1.5 },
+    guide: { height: 352, zoom: 1.27 },
+    drop: { height: 266, zoom: 1.42 },
+  },
   grabber: { width: 40, height: 4 },
-  /** Soft glow behind hero visuals: its diameter and blur (off under 3 GiB of RAM). */
-  glow: { size: 340, blur: 64 },
   /**
    * Drop shadows (v3 box-shadow): vertical offset and blur (dp) and the shadow colour's opacity.
-   * `button` and `burst` are coloured glows, off under 3 GiB of RAM; `dish` lifts the Welcome
-   * dish off its plate. Build the style value with `shadow()`.
+   * `button` is a coloured glow, off under 3 GiB of RAM. Build the style value with `shadow()`.
    */
   shadow: {
     button: { y: 10, blur: 28, opacity: 0.28 },
-    dish: { y: 30, blur: 44, opacity: 0.75 },
-    burst: { y: 20, blur: 50, opacity: 0.45 },
   },
   /** Hairline borders. */
   hairline: 1,
@@ -175,7 +229,7 @@ const motion = {
     /** Numbers counting up, bars growing. */
     count: 1300,
     /** Charts drawing themselves. */
-    draw: 2400,
+    draw: 1500,
   },
   easing: {
     /** v3 `--ease`: fast out, soft landing. */
@@ -186,8 +240,6 @@ const motion = {
   spring: {
     /** Sheets and cards: settles quickly with a hint of bounce. */
     gentle: { damping: 18, stiffness: 180, mass: 1 },
-    /** Reward moments: a livelier landing. */
-    bouncy: { damping: 12, stiffness: 220, mass: 1 },
   },
   /**
    * Gyroscope parallax: the largest tilt (degrees) and shift (dp) a hero element follows, and the
@@ -196,25 +248,38 @@ const motion = {
   parallax: { maxTiltDeg: 8, maxShift: 10, perspective: 900 },
   /** Ambient loops (ms per cycle); every one stops under Reduce motion. */
   loop: {
-    /** Chips orbiting the plate. */
-    orbit: 14000,
-    /** The plate's sheen going round. */
-    plateSpin: 16000,
-    /** The dish floating above the plate. */
-    bob: 4500,
-    /** Rings rippling out of the upload-done tile. */
-    ring: 2400,
-    /** Dish photos floating round the upload-done tile. */
-    float: 3000,
-    /** The pulsing dot on the newest month. */
-    pulse: 1800,
     /** Skeleton shimmer and the loading sweep. */
     shimmer: 1500,
-    /** Glow breathing. */
-    breathe: 6000,
+  },
+  /**
+   * The clock of the live visuals (ms): the least time between two drawings (every refresh up to
+   * 90 Hz, every other one above; about 30 a second under 3 GiB of RAM), how often it checks that
+   * the visual is on screen, and the longest step it takes after a stall.
+   */
+  clock: { frame: 11, frameLowRam: 30, look: 250, longestStep: 250 },
+  /**
+   * A turning object's new frame takes over from the last one over `dissolve` (ms), so its shine
+   * glides; not when the last one was up for less than `shortest`: a fast spin needs no help.
+   */
+  frames: { dissolve: 160, shortest: 60 },
+  /** The kadhai: one turn by itself (ms), and by a drag (dp). */
+  kadhai: { turn: 16000, turnDrag: 620 },
+  /**
+   * The upload-done tile (ms): its landing spin, and when the first photo pops in and each one
+   * after it; and one turn by a drag (dp).
+   */
+  tile: { spin: 1700, photos: { first: 750, between: 130 }, turnDrag: 520 },
+  /** The paper scenes (ms): their loops and the parts of them (poses in visuals/paperScenes.ts). */
+  paper: {
+    /** Consent: the loop, the pause before the bars are drawn, and the drawing. */
+    redact: { cycle: 9000, wait: 1000, draw: 1800 },
+    /** How to get invoices: the loop, one step, and when the last step fades out. */
+    guide: { cycle: 10600, step: 3400, fade: 10100 },
+    /** Upload: one sheet's turn, and the pause after the pile (in turns). */
+    drop: { sheet: 1750, pause: 2 },
   },
   /** Delays (ms) between items that enter one after another. */
-  stagger: { heatDay: 22, barSegment: 200, ring: 800, photo: 600 },
+  stagger: { heatDay: 22 },
 } as const;
 
 export const tokens = { color, font, size, space, radius, motion } as const;
@@ -233,7 +298,8 @@ export function alpha(hex: string, opacity: number): string {
 }
 
 export type Tokens = typeof tokens;
-export type ColorToken = keyof typeof color;
+/** The single colours: the drawings' groups are left out. */
+export type ColorToken = Exclude<keyof typeof color, 'paper' | 'chart' | 'moneyBar' | 'heat'>;
 
 /**
  * A `boxShadow` style value from a shadow token in the given token colour:

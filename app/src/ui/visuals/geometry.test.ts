@@ -1,123 +1,140 @@
 import {
+  curveY,
   heatCell,
   leadingBlanks,
   moneyBarGeometry,
-  orbitPoint,
+  nearestIndex,
+  partAt,
   spendChartGeometry,
   type ChartBox,
 } from './geometry';
 
-const BOX: ChartBox = { width: 320, height: 132, padTop: 16, padBottom: 8 };
+const BOX: ChartBox = { width: 360, height: 262, padX: 30, top: 40, bottom: 216, base: 232 };
+
+function chartOf(totals: number[], average: number | null = null) {
+  const chart = spendChartGeometry(totals, average, BOX);
+  if (chart === null) throw new Error('expected a chart');
+  return chart;
+}
 
 describe('spendChartGeometry', () => {
-  it('chart path spans the full width and maps the max to the top padding', () => {
-    const chart = spendChartGeometry([400, 900, 0, 300, 600, 450], 500, BOX);
-    if (chart.kind !== 'path') throw new Error(`expected a path, got ${chart.kind}`);
-
-    const xs = chart.points.map((point) => point.x);
-    expect(xs[0]).toBe(0);
-    expect(xs.at(-1)).toBe(BOX.width);
-    // The largest month sits on the top padding, a zero month on the bottom padding.
-    expect(chart.points[1]?.y).toBe(BOX.padTop);
-    expect(chart.points[2]?.y).toBe(BOX.height - BOX.padBottom);
-    // The line starts at the left edge and ends on the last point; the area closes along the
-    // bottom of the box.
-    expect(chart.line.startsWith('M0 ')).toBe(true);
-    expect(chart.line.endsWith(`${BOX.width} ${chart.last.y}`)).toBe(true);
-    expect(chart.area.endsWith(`L${BOX.width} ${BOX.height} L0 ${BOX.height} Z`)).toBe(true);
-    expect(chart.last).toEqual(chart.points.at(-1));
-    // The average is drawn on the same scale.
-    expect(chart.averageY).toBeCloseTo(BOX.padTop + (1 - 500 / 900) * (132 - 16 - 8));
+  it('spreads the months between the side margins, so the last dot is never cut off', () => {
+    const { points } = chartOf([5320, 4980, 6240, 5710, 6090, 7184]);
+    expect(points).toHaveLength(6);
+    expect(points[0]?.x).toBe(BOX.padX);
+    expect(points[5]?.x).toBe(BOX.width - BOX.padX);
+    const steps = points.slice(1).map(({ x }, index) => x - (points[index]?.x ?? 0));
+    expect(Math.max(...steps) - Math.min(...steps)).toBeLessThan(0.02);
   });
 
-  it('never draws the line above the top padding between two points (no overshoot)', () => {
-    const chart = spendChartGeometry([0, 900, 0], null, BOX);
-    if (chart.kind !== 'path') throw new Error('expected a path');
-    const ys = [...chart.line.matchAll(/-?\d+(\.\d+)?/g)]
-      .map((match) => Number(match[0]))
-      .filter((_, index) => index % 2 === 1);
-    expect(Math.min(...ys)).toBeGreaterThanOrEqual(BOX.padTop);
-    expect(chart.averageY).toBeNull();
+  it('draws more spending higher up, with room above the top month and below the lowest', () => {
+    const { points } = chartOf([5320, 4980, 6240, 5710, 6090, 7184]);
+    const ys = points.map(({ y }) => y);
+    expect(Math.min(...ys)).toBe(ys[5]);
+    expect(Math.max(...ys)).toBe(ys[1]);
+    expect(Math.min(...ys)).toBeGreaterThan(BOX.top);
+    expect(Math.max(...ys)).toBeLessThan(BOX.bottom);
   });
 
-  it('scales to an average above every month so its line stays inside the box', () => {
-    const chart = spendChartGeometry([100, 200], 400, BOX);
-    if (chart.kind !== 'path') throw new Error('expected a path');
-    expect(chart.averageY).toBe(BOX.padTop);
+  it('keeps the average and every point of the curve inside the box', () => {
+    for (const [totals, average] of [
+      [[0, 900, 0, 900, 0], 100],
+      [[100, 200], 5000],
+      [[0, 0, 0], 0],
+      [[700000, 1, 700000], null],
+    ] as [number[], number | null][]) {
+      const chart = chartOf(totals, average);
+      const steps = Array.from({ length: 101 }, (_, i) => (i / 100) * (totals.length - 1));
+      const ys = [...steps.map((at) => curveY(chart, at)), chart.averageY ?? BOX.top];
+      expect(Math.min(...ys)).toBeGreaterThanOrEqual(0);
+      expect(Math.max(...ys)).toBeLessThanOrEqual(BOX.base);
+    }
   });
 
-  it('a single month draws a point, not a path', () => {
-    const chart = spendChartGeometry([4200], 4200, BOX);
-    expect(chart.kind).toBe('point');
-    if (chart.kind !== 'point') return;
-    expect(chart.point).toEqual({ x: BOX.width / 2, y: BOX.padTop });
-    expect(chart.averageY).toBe(BOX.padTop);
+  it('draws a line that starts on the first month and an area closed along the base', () => {
+    const { points, line, area } = chartOf([100, 300, 200]);
+    expect(line.startsWith(`M${points[0]?.x} ${points[0]?.y} C`)).toBe(true);
+    expect(line.endsWith(`${points[2]?.x} ${points[2]?.y}`)).toBe(true);
+    expect(area).toBe(`${line} L330 232 L30 232 Z`);
   });
 
-  it('draws months that are all zero flat on the bottom padding', () => {
-    const chart = spendChartGeometry([0, 0, 0], null, BOX);
-    if (chart.kind !== 'path') throw new Error('expected a path');
-    expect(chart.points.every((point) => point.y === BOX.height - BOX.padBottom)).toBe(true);
+  it('puts equal months level, a single month in the middle, and nothing for no months', () => {
+    const level = chartOf([4200, 4200]).points;
+    expect(level[0]?.y).toBe(level[1]?.y);
+    const { points, line } = chartOf([4200], 4200);
+    expect(points[0]?.x).toBe(BOX.width / 2);
+    expect(line).toBe('');
+    expect(spendChartGeometry([], null, BOX)).toBeNull();
+  });
+});
+
+describe('scrubbing', () => {
+  it('follows the curve between months and stays on it at the ends', () => {
+    const chart = chartOf([100, 300, 200]);
+    expect(curveY(chart, 1)).toBeCloseTo(chart.points[1]?.y ?? NaN);
+    expect(curveY(chart, 0.5)).toBeLessThan(chart.points[0]?.y ?? NaN);
+    expect(curveY(chart, 0.5)).toBeGreaterThan(chart.points[1]?.y ?? NaN);
+    expect(curveY(chart, 7)).toBeCloseTo(chart.points[2]?.y ?? NaN);
+    expect(curveY(chart, -1)).toBeCloseTo(chart.points[0]?.y ?? NaN);
   });
 
-  it('has nothing to draw without months', () => {
-    expect(spendChartGeometry([], null, BOX)).toEqual({ kind: 'empty' });
+  it('picks the month nearest to the finger, even past the edges', () => {
+    expect(nearestIndex(0, 6, BOX)).toBe(0);
+    expect(nearestIndex(119, 6, BOX)).toBe(1);
+    expect(nearestIndex(500, 6, BOX)).toBe(5);
+    expect(nearestIndex(100, 1, BOX)).toBe(0);
   });
 });
 
 describe('moneyBarGeometry', () => {
-  it('money bar segments sum to 100% and discount is shown as a separate hatched segment', () => {
-    // The approved Order mockup: food ₹437, fees ₹53.60, tax ₹35.40, discount ₹40.
-    const bar = moneyBarGeometry({ food: 43700, fees: 5360, tax: 3540, discount: 4000 });
+  // The approved Order sample: food ₹437, fees ₹53.60, tax ₹35.40, discount ₹40.
+  const parts = { food: 43700, fees: 5360, tax: 3540, discount: 4000 };
 
-    expect(bar.segments.map((segment) => segment.key)).toEqual(['food', 'fees', 'tax']);
-    const sum = bar.segments.reduce((total, segment) => total + segment.share, 0);
-    expect(sum).toBeCloseTo(1, 10);
-    expect(bar.segments[0]?.share).toBeCloseTo(43700 / 52600);
-    // The discount is not one of the segments: it is laid over the end of the bar, hatched.
-    expect(bar.discount).toEqual({ share: 4000 / 52600, hatched: true });
+  it('gives the discount its own end of the bar and shares the rest by amount', () => {
+    const [food, fees, tax, discount] = moneyBarGeometry(parts);
+    expect(discount).toBe(1);
+    expect(1 - tax).toBeCloseTo(4000 / 52600);
+    expect(food / tax).toBeCloseTo(43700 / 52600);
+    expect((fees - food) / tax).toBeCloseTo(5360 / 52600);
   });
 
-  it('has no discount overlay when nothing was taken off', () => {
-    expect(moneyBarGeometry({ food: 100, fees: 0, tax: 0, discount: 0 }).discount).toBeNull();
+  it('fills the bar with the bill when there was no discount', () => {
+    expect(moneyBarGeometry({ food: 300, fees: 100, tax: 0, discount: 0 })).toEqual([
+      0.75, 1, 1, 1,
+    ]);
   });
 
-  it('caps the discount at the whole bar and reads negative parts as zero', () => {
-    const bar = moneyBarGeometry({ food: 1000, fees: -50, tax: 0, discount: 5000 });
-    expect(bar.segments.map((segment) => segment.share)).toEqual([1, 0, 0]);
-    expect(bar.discount?.share).toBe(1);
+  it('caps the discount at the whole bar, reads negative parts as zero and draws no empty bill', () => {
+    expect(moneyBarGeometry({ food: 1000, fees: -50, tax: 0, discount: 5000 })).toEqual([
+      0, 0, 0, 1,
+    ]);
+    expect(moneyBarGeometry({ food: 0, fees: 0, tax: 0, discount: 0 })).toEqual([0, 0, 0, 0]);
   });
 
-  it('draws an empty bar for an order with nothing in it', () => {
-    const bar = moneyBarGeometry({ food: 0, fees: 0, tax: 0, discount: 0 });
-    expect(bar.segments.every((segment) => segment.share === 0)).toBe(true);
-    expect(bar.discount).toBeNull();
+  it('finds the part under a tap', () => {
+    const ends = moneyBarGeometry(parts);
+    expect(partAt(ends, 0.1)).toBe('food');
+    expect(partAt(ends, 0.8)).toBe('fees');
+    expect(partAt(ends, 0.9)).toBe('tax');
+    expect(partAt(ends, 0.99)).toBe('discount');
+    expect(partAt(ends, 1.2)).toBe('discount');
+    expect(partAt(moneyBarGeometry({ food: 0, fees: 0, tax: 0, discount: 0 }), 0.5)).toBeNull();
+    // An empty part takes no space, so it cannot be tapped.
+    expect(partAt([0.75, 1, 1, 1], 1)).toBe('fees');
   });
 });
 
 describe('heatCell', () => {
-  it('heat colour is red above heavyAbove and emerald below, alpha grows with spend', () => {
-    const heavyAbove = 60000;
-    const monthMax = 96000;
+  it('leaves days without orders flat and raises the others, higher for more', () => {
+    expect(heatCell(0, 60000)).toBe(0);
+    expect(heatCell(15000, 60000)).toBe(1);
+    expect(heatCell(30000, 60000)).toBe(2);
+    expect(heatCell(60000, 60000)).toBe(3);
+    expect(heatCell(60001, 60000)).toBe(4);
+  });
 
-    expect(heatCell(0, heavyAbove, monthMax)).toBeNull();
-
-    const light = heatCell(18400, heavyAbove, monthMax);
-    const medium = heatCell(45000, heavyAbove, monthMax);
-    const exactlyHeavy = heatCell(60000, heavyAbove, monthMax);
-    const heavy = heatCell(64000, heavyAbove, monthMax);
-    const heaviest = heatCell(96000, heavyAbove, monthMax);
-
-    expect([light, medium, exactlyHeavy].map((cell) => cell?.tone)).toEqual([
-      'emerald',
-      'emerald',
-      'emerald',
-    ]);
-    expect([heavy, heaviest].map((cell) => cell?.tone)).toEqual(['red', 'red']);
-
-    expect(medium!.opacity).toBeGreaterThan(light!.opacity);
-    expect(heaviest!.opacity).toBeGreaterThan(heavy!.opacity);
-    expect(heaviest!.opacity).toBeLessThanOrEqual(1);
+  it('counts every order day as heavy when the limit is nothing', () => {
+    expect(heatCell(1, 0)).toBe(4);
   });
 });
 
@@ -131,20 +148,5 @@ describe('leadingBlanks', () => {
   it('rejects anything but YYYY-MM', () => {
     expect(() => leadingBlanks('2026-13')).toThrow(RangeError);
     expect(() => leadingBlanks('Dec')).toThrow(RangeError);
-  });
-});
-
-describe('orbitPoint', () => {
-  it('places a chip on an ellipse, starting at the top', () => {
-    const top = orbitPoint(0, 0, 4, 100, 150);
-    expect(top.x).toBeCloseTo(0);
-    expect(top.y).toBeCloseTo(-150);
-    const right = orbitPoint(0, 1, 4, 100, 150);
-    expect(right.x).toBeCloseTo(100);
-    expect(right.y).toBeCloseTo(0);
-    // A quarter turn moves the first chip to where the second was.
-    const turned = orbitPoint(Math.PI / 2, 0, 4, 100, 150);
-    expect(turned.x).toBeCloseTo(100);
-    expect(turned.y).toBeCloseTo(0);
   });
 });

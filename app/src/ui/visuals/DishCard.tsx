@@ -1,8 +1,11 @@
+import { useIsFocused } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { dishImage, type DishCategory } from '@/lib/dishes';
 import { formatMoney } from '@/lib/format';
 
+import { useGyroTilt } from '../motion/useGyroTilt';
 import { GradientFill } from '../primitives/GradientFill';
 import { Money } from '../primitives/Money';
 import { Photo } from '../primitives/Photo';
@@ -21,56 +24,60 @@ export type DishCardProps = {
 
 /** The shade over the photo's lower part, so the name and amount stay readable. */
 const SHADE = [alpha(tokens.color.black, 0), alpha(tokens.color.black, 0.88)];
-const SHADE_FROM = [0.32, 1];
+const SHADE_FROM = [0.42, 0.92];
+/** How far (dp) the photo slides to each side: less than it reaches past the card's edge. */
+const SHIFT = tokens.size.dishCard.width * tokens.size.dishCard.bleed * 0.95;
 /** The card has a fixed size, so its text follows the system font scale only up to the cap. */
 const MAX_SCALE = tokens.font.maxScale.tile;
 
-/** A top-dish tile (approved Home mockup): the dish photo, its rank, name and total. */
+/**
+ * A top-dish tile (approved Home sample): the dish photo with its name and total. The photo is
+ * larger than the card and slides a little as the phone tilts, as if seen through a window.
+ */
 export function DishCard({ name, totalPaise, rank, category }: DishCardProps) {
+  const { tiltY } = useGyroTilt(useIsFocused());
+  const slide = useAnimatedStyle(() => ({
+    transform: [{ translateX: (tiltY.value / tokens.motion.parallax.maxTiltDeg) * SHIFT }],
+  }));
   return (
     <View
       accessible
       accessibilityLabel={`Number ${rank}, ${name}, ${formatMoney(totalPaise)}`}
       style={styles.card}
     >
-      {category === null ? <PlainPlate /> : <Photo source={dishImage(category)} />}
+      {category === null ? (
+        <PlainPlate />
+      ) : (
+        <Animated.View testID="dish-photo" style={[styles.photo, slide]}>
+          <Photo source={dishImage(category)} />
+        </Animated.View>
+      )}
       <GradientFill colors={SHADE} positions={SHADE_FROM} />
-      <View style={styles.rank}>
-        <Text variant="caption" weight="extrabold" tabular maxFontSizeMultiplier={MAX_SCALE}>
-          #{rank}
-        </Text>
-      </View>
       <View style={styles.caption}>
-        <Text variant="small" weight="semibold" numberOfLines={2} maxFontSizeMultiplier={MAX_SCALE}>
+        <Text variant="body" weight="semibold" numberOfLines={2} maxFontSizeMultiplier={MAX_SCALE}>
           {name}
         </Text>
-        <Money paise={totalPaise} size="md" maxFontSizeMultiplier={MAX_SCALE} />
+        <Money paise={totalPaise} size="lg" maxFontSizeMultiplier={MAX_SCALE} />
       </View>
     </View>
   );
 }
 
+const BLEED = `${-tokens.size.dishCard.bleed * 100}%` as const;
+
 const styles = StyleSheet.create({
   card: {
     width: tokens.size.dishCard.width,
     height: tokens.size.dishCard.height,
-    borderRadius: tokens.radius.xl,
+    borderRadius: tokens.radius.xxl,
     overflow: 'hidden',
     backgroundColor: tokens.color.graphite,
   },
-  rank: {
-    position: 'absolute',
-    top: tokens.space.xs,
-    left: tokens.space.xs,
-    paddingHorizontal: tokens.space.xs,
-    paddingVertical: tokens.space.xxs / 2,
-    borderRadius: tokens.radius.xs,
-    backgroundColor: alpha(tokens.color.black, 0.62),
-  },
+  photo: { position: 'absolute', top: BLEED, bottom: BLEED, left: BLEED, right: BLEED },
   caption: {
     position: 'absolute',
-    left: tokens.space.sm,
-    right: tokens.space.sm,
-    bottom: tokens.space.sm,
+    left: tokens.space.md,
+    right: tokens.space.md,
+    bottom: tokens.space.md,
   },
 });

@@ -1,7 +1,7 @@
 /**
- * The pure maths behind the visuals: where the spend line runs, how the money bar splits, what
- * colour a heatmap day gets, where the orbiting chips sit. No React and no Skia here, so every
- * rule is unit-tested on its own (geometry.test.ts) and the components only draw the result.
+ * The pure maths behind the charts: where the spend curve runs, how the money bar splits, how
+ * high a calendar day stands. No React and no Skia here, so every rule is unit-tested on its own
+ * (geometry.test.ts) and the components only draw the result.
  *
  * Money arrives as integer paise; the maths only ever turns it into shares and coordinates.
  */
@@ -10,23 +10,34 @@ import { parseMonth } from '@/lib/format';
 
 export type Point = { x: number; y: number };
 
-/** The drawing area of the spend chart, in dp. Padding keeps the line and its dot inside. */
-export type ChartBox = { width: number; height: number; padTop: number; padBottom: number };
+/**
+ * The drawing area of the spend chart, in dp. The months run from `padX` to `width - padX`,
+ * the values between `top` and `bottom`, and the fill under the curve ends at `base`.
+ */
+export type ChartBox = {
+  width: number;
+  height: number;
+  padX: number;
+  top: number;
+  bottom: number;
+  base: number;
+};
 
-export type ChartGeometry =
-  | { kind: 'empty' }
-  /** One month: a dot, since one value makes no line. */
-  | { kind: 'point'; point: Point; averageY: number | null }
-  | {
-      kind: 'path';
-      points: Point[];
-      /** SVG path of the line, smooth and never above the highest point. */
-      line: string;
-      /** The line closed along the bottom of the box: the gradient fill under it. */
-      area: string;
-      last: Point;
-      averageY: number | null;
-    };
+export type ChartGeometry = {
+  points: Point[];
+  /** The curve's slope at each month: dp down per month. */
+  slopes: number[];
+  /** SVG path of the curve; empty for a single month, which is just a dot. */
+  line: string;
+  /** The curve closed along the base: the gradient fill under it. */
+  area: string;
+  averageY: number | null;
+};
+
+/** Room under the lowest value and over the highest, as shares of the range between them. */
+const ROOM = { below: 0.53, above: 0.19 };
+/** How round the curve is: 0 is straight lines to each month, 1 the full natural curve. */
+const ROUNDNESS = 0.8;
 
 /** Two decimals are plenty for dp and keep the path strings short and stable. */
 function round(value: number): number {
@@ -34,115 +45,125 @@ function round(value: number): number {
 }
 
 /**
- * The spend line for month totals (oldest first) and the average line, on one shared scale: the
- * largest of the months and the average touches the top padding, zero touches the bottom
- * padding. The first month sits on the left edge and the last on the right edge.
+ * The spend curve for month totals (oldest first) and the average, on one scale. The scale covers
+ * the range of the values rather than starting at zero, as approved, so that months can be told
+ * apart; the amounts are always given as text next to it. Null when there are no months.
  */
 export function spendChartGeometry(
   totals: readonly number[],
   average: number | null,
   box: ChartBox,
-): ChartGeometry {
-  if (totals.length === 0) return { kind: 'empty' };
-
-  const max = Math.max(...totals, average ?? 0);
-  const bottom = box.height - box.padBottom;
-  const span = bottom - box.padTop;
-  const y = (value: number) => (max === 0 ? bottom : round(box.padTop + (1 - value / max) * span));
+): ChartGeometry | null {
+  if (totals.length === 0) return null;
+  const values = average === null ? totals : [...totals, average];
+  const lowest = Math.min(...values);
+  const range = Math.max(...values) - lowest;
+  const span = range * (1 + ROOM.below + ROOM.above);
+  const y = (value: number) => {
+    const share = range === 0 ? 0.5 : (value - lowest + range * ROOM.below) / span;
+    return round(box.bottom - share * (box.bottom - box.top));
+  };
   const averageY = average === null ? null : y(average);
 
-  if (totals.length === 1) {
-    return { kind: 'point', point: { x: box.width / 2, y: y(totals[0] ?? 0) }, averageY };
-  }
+  const last = totals.length - 1;
+  const step = last === 0 ? 0 : (box.width - box.padX * 2) / last;
+  const points = totals.map((total, index) => ({
+    x: last === 0 ? box.width / 2 : round(box.padX + index * step),
+    y: y(total),
+  }));
+  const slopes = points.map((_, index) => {
+    const before = points[index - 1];
+    const after = points[index + 1];
+    return before && after ? ((after.y - before.y) / 2) * ROUNDNESS : 0;
+  });
 
-  const step = box.width / (totals.length - 1);
-  const points = totals.map((total, index) => ({ x: round(index * step), y: y(total) }));
-  const line = smoothLine(points);
-  return {
-    kind: 'path',
-    points,
-    line,
-    area: `${line} L${box.width} ${box.height} L0 ${box.height} Z`,
-    last: points[points.length - 1] as Point,
-    averageY,
-  };
+  if (last === 0) return { points, slopes, line: '', area: '', averageY };
+  const first = points[0] as Point;
+  const end = points[last] as Point;
+  let line = `M${first.x} ${first.y}`;
+  points.slice(1).forEach((point, index) => {
+    const from = points[index] as Point;
+    const third = (point.x - from.x) / 3;
+    const leave = from.y + (slopes[index] as number) / 3;
+    const arrive = point.y - (slopes[index + 1] as number) / 3;
+    line +=
+      ` C${round(from.x + third)} ${round(leave)}, ` +
+      `${round(point.x - third)} ${round(arrive)}, ${point.x} ${point.y}`;
+  });
+  const area = `${line} L${end.x} ${box.base} L${first.x} ${box.base} Z`;
+  return { points, slopes, line, area, averageY };
 }
 
-/**
- * A smooth line through the points: each segment is a cubic Bézier whose control points sit
- * halfway along it at the heights of its two ends. Tangents are flat at every point, so the
- * curve never overshoots above a peak or below a trough.
- */
-function smoothLine(points: readonly Point[]): string {
-  const [first, ...rest] = points as [Point, ...Point[]];
-  let previous = first;
-  let path = `M${first.x} ${first.y}`;
-  for (const point of rest) {
-    const midX = round((previous.x + point.x) / 2);
-    path += ` C${midX} ${previous.y}, ${midX} ${point.y}, ${point.x} ${point.y}`;
-    previous = point;
-  }
-  return path;
+/** The curve's height at a place between months (1.5: halfway from the second to the third). */
+export function curveY(
+  { points, slopes }: Pick<ChartGeometry, 'points' | 'slopes'>,
+  at: number,
+): number {
+  'worklet';
+  const last = points.length - 1;
+  const place = Math.max(0, Math.min(last, at));
+  const index = Math.min(Math.floor(place), Math.max(0, last - 1));
+  const from = points[index]?.y ?? 0;
+  const to = points[index + 1]?.y ?? from;
+  const u = place - index;
+  const u2 = u * u;
+  const u3 = u2 * u;
+  return (
+    (2 * u3 - 3 * u2 + 1) * from +
+    (u3 - 2 * u2 + u) * (slopes[index] ?? 0) +
+    (3 * u2 - 2 * u3) * to +
+    (u3 - u2) * (slopes[index + 1] ?? 0)
+  );
+}
+
+/** The month nearest to a finger at `x` (dp from the chart's left edge). */
+export function nearestIndex(x: number, count: number, box: ChartBox): number {
+  const share = (x - box.padX) / (box.width - box.padX * 2);
+  return Math.max(0, Math.min(count - 1, Math.round(share * (count - 1))));
 }
 
 /** The parts of a bill, in paise. `food` is the item lines before the discount. */
 export type MoneyParts = { food: number; fees: number; tax: number; discount: number };
+export type MoneyPart = keyof MoneyParts;
+export const MONEY_PARTS: readonly MoneyPart[] = ['food', 'fees', 'tax', 'discount'];
 
-export type MoneyBarGeometry = {
-  /** Food, fees and tax as shares of the bill before the discount: they sum to 1. */
-  segments: { key: 'food' | 'fees' | 'tax'; share: number }[];
-  /** The part the discount took off, laid hatched over the end of the bar; null when none. */
-  discount: { share: number; hatched: true } | null;
-};
+/** Where each part of the bar ends, 0 to 1, in the order of `MONEY_PARTS`. */
+export type MoneyBarEnds = [food: number, fees: number, tax: number, discount: number];
 
 /**
- * How the money bar splits (approved Order mockup): food, fees and tax fill the bar as shares of
- * the bill before the discount; the discount is not a fourth segment but a hatched overlay on the
- * right end, as wide as the share it took off. A negative part (a correction gone odd) counts as
- * zero; an empty bill gives an empty bar.
+ * How the money bar splits (approved Order sample). The whole bar is the bill before the
+ * discount. The discount takes its share at the right end; food, fees and tax fill the rest in
+ * proportion. A negative part (a correction gone odd) counts as zero; an empty bill gives an
+ * empty bar.
  */
-export function moneyBarGeometry(parts: MoneyParts): MoneyBarGeometry {
-  const food = Math.max(0, parts.food);
-  const fees = Math.max(0, parts.fees);
-  const tax = Math.max(0, parts.tax);
+export function moneyBarGeometry(parts: MoneyParts): MoneyBarEnds {
+  const [food, fees, tax, discount] = MONEY_PARTS.map((part) => Math.max(0, parts[part])) as [
+    number,
+    number,
+    number,
+    number,
+  ];
   const gross = food + fees + tax;
-  const share = (amount: number) => (gross === 0 ? 0 : amount / gross);
-  const discount = Math.max(0, parts.discount);
-  return {
-    segments: [
-      { key: 'food', share: share(food) },
-      { key: 'fees', share: share(fees) },
-      { key: 'tax', share: share(tax) },
-    ],
-    discount:
-      gross === 0 || discount === 0
-        ? null
-        : { share: Math.min(1, discount / gross), hatched: true },
-  };
+  if (gross === 0) return [0, 0, 0, 0];
+  const paid = 1 - Math.min(1, discount / gross);
+  return [(food / gross) * paid, ((food + fees) / gross) * paid, paid, 1];
 }
 
-export type HeatTone = 'red' | 'emerald';
+/** The part of the bar at `share` of its length; null on an empty bar. */
+export function partAt(ends: MoneyBarEnds, share: number): MoneyPart | null {
+  const place = Math.max(0, Math.min(1, share));
+  const index = ends.findIndex((end, part) => place <= end && end > (ends[part - 1] ?? 0));
+  return MONEY_PARTS[index] ?? null;
+}
 
-/** Fill opacity for a day: a floor so light days still show, growing with spend (v3 kit). */
-const HEAT_OPACITY: Record<HeatTone, { floor: number; range: number }> = {
-  emerald: { floor: 0.22, range: 0.62 },
-  red: { floor: 0.45, range: 0.5 },
-};
+/** How high a calendar day stands: 0 no orders, 1 to 3 more and more spent, 4 a heavy day. */
+export type HeatLevel = 0 | 1 | 2 | 3 | 4;
 
-/**
- * A heatmap day's fill: none for a day without orders, red for a heavy day (spend strictly above
- * `heavyAbove`), emerald otherwise. Opacity grows with the day's share of the month's biggest day.
- */
-export function heatCell(
-  total: number,
-  heavyAbove: number,
-  monthMax: number,
-): { tone: HeatTone; opacity: number } | null {
-  if (total <= 0) return null;
-  const tone: HeatTone = total > heavyAbove ? 'red' : 'emerald';
-  const strength = Math.min(1, total / Math.max(monthMax, total));
-  const { floor, range } = HEAT_OPACITY[tone];
-  return { tone, opacity: round(floor + strength * range) };
+/** A day is heavy when it spent more than `heavyAbove`; the others rise in thirds up to that. */
+export function heatCell(total: number, heavyAbove: number): HeatLevel {
+  if (total <= 0) return 0;
+  if (total > heavyAbove) return 4;
+  return Math.max(1, Math.ceil((total / heavyAbove) * 3)) as HeatLevel;
 }
 
 /** Empty cells before the 1st of a `YYYY-MM` month in a calendar whose weeks start on Monday. */
@@ -150,21 +171,4 @@ export function leadingBlanks(month: string): number {
   const { year, month: monthNumber } = parseMonth(month);
   const sundayFirst = new Date(Date.UTC(year, monthNumber - 1, 1)).getUTCDay();
   return (sundayFirst + 6) % 7;
-}
-
-/**
- * Where chip `index` of `count` sits on an ellipse (radii `radiusX`, `radiusY`) once the orbit
- * has turned by `angle` radians: chip 0 starts at the top, the rest spread evenly clockwise.
- * Runs on the UI thread inside animated styles, hence the worklet directive.
- */
-export function orbitPoint(
-  angle: number,
-  index: number,
-  count: number,
-  radiusX: number,
-  radiusY: number,
-): Point {
-  'worklet';
-  const theta = angle + (index / count) * 2 * Math.PI - Math.PI / 2;
-  return { x: radiusX * Math.cos(theta), y: radiusY * Math.sin(theta) };
 }

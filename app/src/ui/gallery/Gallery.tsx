@@ -1,7 +1,7 @@
 /**
  * Every design-system component with sample data, for checking on a phone (development builds
  * only: loaded by src/app/__gallery.tsx behind `__DEV__`). Sample figures are the ones in the
- * approved v3 mockups.
+ * approved samples.
  */
 import { AlertTriangle, Check, WifiOff } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
@@ -23,11 +23,11 @@ import { Text } from '../primitives/Text';
 import { tokens } from '../tokens';
 import { DishCard } from '../visuals/DishCard';
 import { Heatmap } from '../visuals/Heatmap';
+import { InvoicePaper } from '../visuals/InvoicePaper';
+import { Kadhai3D } from '../visuals/Kadhai3D';
 import { MoneyBar } from '../visuals/MoneyBar';
-import { OrbitChips } from '../visuals/OrbitChips';
-import { Plate3D } from '../visuals/Plate3D';
-import { RewardBurst } from '../visuals/RewardBurst';
 import { SpendChart } from '../visuals/SpendChart';
+import { SuccessTile } from '../visuals/SuccessTile';
 
 const MONTHS = [
   { month: '2026-07', total: 520000 },
@@ -43,13 +43,22 @@ const DECEMBER_RUPEES = [
 ];
 const HEAT = DECEMBER_RUPEES.map((rupees, index) => ({ day: index + 1, total: rupees * 100 }));
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+/** `wide`: the content runs edge to edge, as the full-width visuals do on their screens. */
+function Section({
+  title,
+  wide = false,
+  children,
+}: {
+  title: string;
+  wide?: boolean;
+  children: ReactNode;
+}) {
   return (
     <View style={styles.section}>
       <Text variant="overline" tone="muted">
         {title}
       </Text>
-      {children}
+      {wide ? <View style={styles.wide}>{children}</View> : children}
     </View>
   );
 }
@@ -59,6 +68,7 @@ export function Gallery() {
   const policy = useMotionPolicy();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [plays, setPlays] = useState(0);
   return (
     <ScrollView
       style={styles.screen}
@@ -70,18 +80,8 @@ export function Gallery() {
         gyroscope {policy.gyro ? 'on' : 'off'}
       </Text>
 
-      <Section title="Welcome: plate and orbit">
-        <View>
-          <Plate3D image={dishImage('biryani')} />
-          <OrbitChips
-            chips={[
-              { label: '₹18,420', caption: 'in 6 months' },
-              { label: '₹2,130 fees', tone: 'fee' },
-              { label: '62 orders' },
-              { label: 'Biryani ×14' },
-            ]}
-          />
-        </View>
+      <Section title="Welcome: kadhai" wide>
+        <Kadhai3D />
       </Section>
 
       <Section title="Money and text">
@@ -122,15 +122,25 @@ export function Gallery() {
         <MoneyBar food={43700} fees={5360} tax={3540} discount={4000} />
       </Section>
 
-      <Section title="Upload done">
-        <RewardBurst
-          images={[
-            dishImage('paneer_curry'),
-            dishImage('pizza'),
-            dishImage('samosa'),
-            dishImage('biryani'),
-          ]}
+      <Section title="Upload done" wide>
+        <SuccessTile
+          playKey={plays}
+          images={[dishImage('paneer_curry'), dishImage('naan'), dishImage('samosa')]}
         />
+      </Section>
+      <Button label="Play again" kind="secondary" onPress={() => setPlays(plays + 1)} />
+
+      <Section title="Invoice: your data" wide>
+        <InvoicePaper scene="redact" />
+      </Section>
+      <Section title="Invoice: sign in" wide>
+        <InvoicePaper scene="stack" />
+      </Section>
+      <Section title="Invoice: how to get it" wide>
+        <InvoicePaper scene="guide" />
+      </Section>
+      <Section title="Invoice: upload" wide>
+        <InvoicePaper scene="drop" />
       </Section>
 
       <Section title="Surfaces and states">
@@ -186,6 +196,7 @@ const styles = StyleSheet.create({
     gap: tokens.space.xs,
   },
   section: { gap: tokens.space.sm, marginTop: tokens.space.xl },
+  wide: { marginHorizontal: -tokens.space.lg },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: tokens.space.sm },
   card: { padding: tokens.space.md, gap: tokens.space.xs, flexDirection: 'row' },
   skeletons: { gap: tokens.space.sm },
