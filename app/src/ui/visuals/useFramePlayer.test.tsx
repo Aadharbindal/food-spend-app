@@ -19,12 +19,17 @@ jest.mock('./framePack', () => ({
 }));
 
 /** The worker, decoding only when the test says so. */
-const mockWorker: { asked: number[]; answer: FrameAnswer | null } = { asked: [], answer: null };
+const mockWorker = { asked: [] as number[], box: { answer: null as FrameAnswer | null } };
 jest.mock('./frameWorker', () => ({
   addPack: jest.fn(() => 7),
   removePack: jest.fn(),
   frameRuntime: jest.fn(() => ({})),
-  createAnswerBox: () => ({ getDirty: () => mockWorker.answer }),
+  createAnswerBox: () => {
+    // Every pack has a box of its own.
+    const box = { answer: null };
+    mockWorker.box = box;
+    return { getDirty: () => box.answer };
+  },
   askForFrame: jest.fn((_worker: unknown, _pack: number, frame: number) => {
     mockWorker.asked.push(frame);
   }),
@@ -47,7 +52,7 @@ function Probe({ running = true }: { running?: boolean }) {
 /** The worker finishes a frame. Returns the picture, to see when it is let go. */
 function decoded(frame: number) {
   const image = { frame, dispose: jest.fn() };
-  mockWorker.answer = { frame, image } as unknown as FrameAnswer;
+  mockWorker.box.answer = { frame, image } as unknown as FrameAnswer;
   return image;
 }
 
@@ -61,11 +66,12 @@ function show(frame: number) {
 }
 
 /** Lets Reanimated work out the values that follow from the ones just set. */
-const settled = () => act(async () => void (await new Promise((done) => setTimeout(done, 20))));
+const settled = (ms = 20) =>
+  act(async () => void (await new Promise((done) => setTimeout(done, ms))));
 
 beforeEach(() => {
   jest.clearAllMocks();
-  Object.assign(mockWorker, { asked: [], answer: null });
+  mockWorker.asked = [];
   jest.mocked(bundledBytes).mockResolvedValue(new Uint8Array(4));
   jest.mocked(parseFramePack).mockReturnValue({
     layout: LAYOUT,
@@ -162,7 +168,7 @@ describe('useFramePlayer', () => {
     const image = show(0);
     latest.position.set(0.1);
     frames.run();
-    mockWorker.answer = { frame: 1, image: null };
+    mockWorker.box.answer = { frame: 1, image: null };
     frames.run();
     await settled();
     expect(latest.player.sheet.get()).toBe(image);
@@ -172,11 +178,26 @@ describe('useFramePlayer', () => {
     ['broken', () => jest.mocked(parseFramePack).mockReturnValue(null)],
     ['missing', () => jest.mocked(bundledBytes).mockRejectedValue(new Error('gone'))],
   ])('stays on the still when the pack is %s', async (_, arrange) => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     arrange();
     await render(<Probe />);
     expect(frames.active).toBe(false);
     expect(addPack).not.toHaveBeenCalled();
     expect(latest.player.sheet.get()).toBe(mockStill);
+    expect(latest.player.pack).toBe('failed');
+    // Said in development, and nothing in it that could identify anyone.
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^The frames of a 3D visual/));
+  });
+
+  it('frees every picture with the visual, the one still being decoded too', async () => {
+    const { unmount } = await render(<Probe />);
+    const images = [show(0), show(1)];
+    latest.position.set(0.2);
+    frames.run();
+    await act(async () => unmount());
+    const late = decoded(2);
+    await settled(80);
+    expect([...images, late].map(({ dispose }) => dispose.mock.calls.length)).toEqual([1, 1, 1]);
   });
 
   it('decodes nothing while stopped and frees the pack', async () => {

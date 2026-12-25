@@ -6,7 +6,7 @@ import { useDerivedValue } from 'react-native-reanimated';
 import { formatMoney } from '@/lib/format';
 
 import { useEntrance } from '../motion/presets';
-import { Text, type TextTone } from '../primitives/Text';
+import { Text } from '../primitives/Text';
 import { tokens } from '../tokens';
 import { useLayoutSize } from '../useLayoutSize';
 import { MONEY_PARTS, moneyBarGeometry, partAt, type MoneyPart, type MoneyParts } from './geometry';
@@ -20,11 +20,11 @@ export type MoneyBarProps = MoneyParts & {
 };
 
 const colours = tokens.color.moneyBar;
-const PART: Record<MoneyPart, { label: string; swatch: string; tone: TextTone }> = {
-  food: { label: 'Food', swatch: colours.foodSwatch, tone: 'bone' },
-  fees: { label: 'Fees', swatch: tokens.color.red, tone: 'bone' },
-  tax: { label: 'Tax', swatch: colours.taxSwatch, tone: 'bone' },
-  discount: { label: 'Discount', swatch: tokens.color.emerald, tone: 'bone' },
+const PART: Record<MoneyPart, { label: string; swatch: string }> = {
+  food: { label: 'Food', swatch: colours.foodSwatch },
+  fees: { label: 'Fees', swatch: tokens.color.red },
+  tax: { label: 'Tax', swatch: colours.taxSwatch },
+  discount: { label: 'Discount', swatch: tokens.color.emerald },
 };
 /** One screen pixel in dp: how soft the shader makes its edges. */
 const PIXEL = 1 / PixelRatio.get();
@@ -89,7 +89,7 @@ export function MoneyBar({ food, fees, tax, discount, selected, onSelect }: Mone
       </Pressable>
       <View style={styles.legend}>
         {MONEY_PARTS.filter((part) => part !== 'discount' || discount > 0).map((part) => {
-          const { label, swatch, tone } = PART[part];
+          const { label, swatch } = PART[part];
           const amount = formatMoney(part === 'discount' ? -discount : amounts[part]);
           return (
             <Pressable
@@ -106,7 +106,7 @@ export function MoneyBar({ food, fees, tax, discount, selected, onSelect }: Mone
                   {label}
                 </Text>
               </View>
-              <Text variant="h3" tone={tone} tabular>
+              <Text variant="h3" tabular>
                 {amount}
               </Text>
             </Pressable>

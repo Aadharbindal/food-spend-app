@@ -46,9 +46,6 @@ const { emerald } = tokens.color;
 const colours = tokens.color.chart;
 /** The dashed average line: dash and gap (dp). */
 const DASH = [2, 5];
-/** The halo breathes this much (dp) round its size, this fast (radians a second). */
-const HALO = { swing: 3, pace: 2 };
-const LABEL_WIDTH = 60;
 
 function boxOf(width: number): ChartBox {
   const { height, padX, top, bottom, base } = chart;
@@ -163,7 +160,9 @@ export function SpendChart({ months, average, onScrub }: SpendChartProps) {
     { translateX: marker.value.x },
     { translateY: marker.value.y },
   ]);
-  const halo = useDerivedValue(() => chart.halo + HALO.swing * Math.sin(seconds.value * HALO.pace));
+  const halo = useDerivedValue(
+    () => chart.halo + chart.haloSwing * Math.sin(seconds.value * tokens.motion.halo.pace),
+  );
   const drop = useDerivedValue(() => Math.max(0, chart.base - marker.value.y));
 
   const month = months[selected];
@@ -208,7 +207,7 @@ export function SpendChart({ months, average, onScrub }: SpendChartProps) {
               <Circle cx={0} cy={0} r={halo}>
                 <RadialGradient
                   c={vec(0, 0)}
-                  r={chart.halo + HALO.swing}
+                  r={chart.halo + chart.haloSwing}
                   colors={[alpha(emerald, 0.53), alpha(emerald, 0)]}
                 />
               </Circle>
@@ -235,7 +234,7 @@ export function SpendChart({ months, average, onScrub }: SpendChartProps) {
               weight="medium"
               tone={index === selected ? 'bone' : 'muted'}
               numberOfLines={1}
-              style={[styles.month, { left: (points[index]?.x ?? 0) - LABEL_WIDTH / 2 }]}
+              style={[styles.month, { left: (points[index]?.x ?? 0) - chart.label / 2 }]}
             >
               {formatMonthShort(key)}
             </Text>
@@ -249,5 +248,5 @@ export function SpendChart({ months, average, onScrub }: SpendChartProps) {
 const styles = StyleSheet.create({
   chart: { height: chart.height },
   average: { position: 'absolute', left: chart.padX, top: tokens.space.xs },
-  month: { position: 'absolute', bottom: 0, width: LABEL_WIDTH, textAlign: 'center' },
+  month: { position: 'absolute', bottom: 0, width: chart.label, textAlign: 'center' },
 });

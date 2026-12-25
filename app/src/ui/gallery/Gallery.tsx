@@ -21,7 +21,7 @@ import { Sheet } from '../primitives/Sheet';
 import { Skeleton } from '../primitives/Skeleton';
 import { Text } from '../primitives/Text';
 import { tokens } from '../tokens';
-import { DishCard } from '../visuals/DishCard';
+import { DishRail } from '../visuals/DishRail';
 import { Heatmap } from '../visuals/Heatmap';
 import { InvoicePaper } from '../visuals/InvoicePaper';
 import { Kadhai3D } from '../visuals/Kadhai3D';
@@ -104,14 +104,14 @@ export function Gallery() {
       </Section>
 
       <Section title="Top dishes">
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          <View style={styles.row}>
-            <DishCard name="Biryani" totalPaise={194000} rank={1} category="biryani" />
-            <DishCard name="Paneer" totalPaise={112000} rank={2} category="paneer_curry" />
-            <DishCard name="Cold Coffee" totalPaise={68000} rank={3} category="coffee_cold" />
-            <DishCard name="Kitchen 42 Special" totalPaise={31200} rank={4} category={null} />
-          </View>
-        </ScrollView>
+        <DishRail
+          dishes={[
+            { name: 'Biryani', totalPaise: 194000, category: 'biryani' },
+            { name: 'Paneer', totalPaise: 112000, category: 'paneer_curry' },
+            { name: 'Cold Coffee', totalPaise: 68000, category: 'coffee_cold' },
+            { name: 'Kitchen 42 Special', totalPaise: 31200, category: null },
+          ]}
+        />
       </Section>
 
       <Section title="Order days">

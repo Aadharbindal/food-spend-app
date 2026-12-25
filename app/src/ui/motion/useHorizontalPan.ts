@@ -3,7 +3,12 @@
  * has moved clearly more sideways than up or down.
  */
 import { useMemo } from 'react';
-import { PanResponder, type GestureResponderHandlers } from 'react-native';
+import {
+  PanResponder,
+  type GestureResponderEvent,
+  type GestureResponderHandlers,
+  type ViewProps,
+} from 'react-native';
 import { useSharedValue, type SharedValue } from 'react-native-reanimated';
 
 /** How far (dp) a finger moves before its direction is judged. */
@@ -13,20 +18,19 @@ export type PanCallbacks = {
   /** `x`: the finger inside the view. `moved`: how far it has come in this drag. In dp. */
   onMove: (x: number, moved: number) => void;
   onEnd: () => void;
-  /** Take the gesture on touch, before any movement (a chart shows a value where it is touched). */
+  /** The finger lands (a chart shows the value there). `onEnd` follows, even if it scrolls away. */
   onTouch?: (x: number) => void;
 };
 
+export type PanHandlers = GestureResponderHandlers &
+  Pick<ViewProps, 'onTouchStart' | 'onTouchEnd' | 'onTouchCancel'>;
+
 /** The touch handlers for a view. Pass callbacks that keep their identity between renders. */
 export function useHorizontalPan({ onMove, onEnd, onTouch }: PanCallbacks) {
-  return useMemo<GestureResponderHandlers>(() => {
-    return PanResponder.create({
-      onStartShouldSetPanResponder: () => onTouch !== undefined,
+  return useMemo<PanHandlers>(() => {
+    const { panHandlers } = PanResponder.create({
       onMoveShouldSetPanResponder: (_, { dx, dy }) =>
         Math.abs(dx) > SLOP && Math.abs(dx) > Math.abs(dy),
-      onPanResponderGrant: ({ nativeEvent }) => {
-        onTouch?.(nativeEvent.locationX);
-      },
       onPanResponderMove: ({ nativeEvent }, { dx }) => {
         onMove(nativeEvent.locationX, dx);
       },
@@ -34,12 +38,20 @@ export function useHorizontalPan({ onMove, onEnd, onTouch }: PanCallbacks) {
       onPanResponderTerminationRequest: (_, { dx, dy }) => Math.abs(dy) > Math.abs(dx),
       onPanResponderRelease: onEnd,
       onPanResponderTerminate: onEnd,
-    }).panHandlers;
+    });
+    if (!onTouch) return panHandlers;
+    // Watched, not claimed: claiming a touch as it lands stops the screen from scrolling.
+    return {
+      ...panHandlers,
+      onTouchStart: ({ nativeEvent }: GestureResponderEvent) => onTouch(nativeEvent.locationX),
+      onTouchEnd: onEnd,
+      onTouchCancel: onEnd,
+    };
   }, [onMove, onEnd, onTouch]);
 }
 
 export type HorizontalDrag = {
-  handlers: GestureResponderHandlers;
+  handlers: PanHandlers;
   /** How far (dp) the view has been dragged altogether, over every drag so far. */
   dragged: SharedValue<number>;
   held: SharedValue<boolean>;

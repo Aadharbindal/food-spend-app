@@ -9,16 +9,9 @@ const { tile } = tokens.motion;
 
 /** The turn at which the tile faces the viewer best. */
 export const TILE_REST = 5.2 / 72;
-/** How far the resting tile sways to each side (turns). */
-const SWAY = 2.4 / 72;
-/** Per 1/60 s: the speed a flick keeps, the pull back to rest, and the speed that counts as none. */
-const COAST = 0.93;
-const PULL = 0.045;
-const SLOW = 0.06 / 72;
 /** The tile's height and size over the water, as shares of the stage's width. */
-const PLACE = { y: 0.43, drop: 0.34, half: 0.37, bob: 0.008 };
-/** Seconds after the start: the touch, and how long the ring is worth drawing. */
-const TOUCH = 0.3;
+const PLACE = { y: 0.43, drop: 0.34, half: 0.37 };
+/** Long enough (s) after the touch that its ring has died away. */
 const RING_OVER = 9;
 
 /** A springy 0 to 1 that shoots a little past and settles. */
@@ -34,43 +27,84 @@ export function landing(seconds: number): number {
   return TILE_REST - left ** 4;
 }
 
-export type TileTurn = { turn: number; speed: number };
+export type TileState = {
+  turn: number;
+  /** Turns per 1/60 s. */
+  speed: number;
+  /** The clock (s) and the drag (dp) this state is for. */
+  now: number;
+  drag: number;
+  /** How far the finger has turned the tile since the clock last moved on. */
+  pulled: number;
+};
 
-/** One step of the resting tile, `frames` sixtieths of a second long, at clock time `now` (s). */
-export function settle({ turn, speed }: TileTurn, frames: number, now: number): TileTurn {
+export type TileInput = {
+  now: number;
+  drag: number;
+  held: boolean;
+  /** Seconds since the landing began. */
+  since: number;
+  /** Whether the landing spins; without its frames the tile lands facing the viewer. */
+  spins: boolean;
+};
+
+/**
+ * The tile's next state. The finger and the clock report separately, in any order: a drag turns
+ * the tile at once, and its speed is worked out only when the clock moves on.
+ */
+export function moveTile(state: TileState, input: TileInput): TileState {
   'worklet';
-  const slower = speed * COAST ** frames;
-  const coasted = turn + speed * frames;
-  if (Math.abs(slower) >= SLOW) return { turn: coasted, speed: slower };
-  const away = coasted - TILE_REST;
+  const { now, drag, held, since, spins } = input;
+  if (spins && since * 1000 < tile.spin) {
+    return { turn: landing(since), speed: 0, now, drag, pulled: 0 };
+  }
+  // The film turns the front to the left, so a drag to the right plays it back.
+  const moved = (state.drag - drag) / tile.turnDrag;
+  const pulled = state.pulled + moved;
+  const turn = state.turn + moved;
+  const frames = Math.max(0, now - state.now) * 60;
+  if (frames === 0) return { turn, speed: state.speed, now, drag, pulled };
+
+  const { grip, coast, pull, slow } = tile.flick;
+  if (held) {
+    // Eased, so one late report does not count as a stop, and a finger that rests does.
+    const speed = state.speed + (pulled / frames - state.speed) * (1 - (1 - grip) ** frames);
+    return { turn, speed, now, drag, pulled: 0 };
+  }
+  const speed = state.speed * coast ** frames;
+  const next = { turn: turn + state.speed * frames, speed, now, drag, pulled: 0 };
+  if (Math.abs(speed) >= slow) return next;
+  const away = next.turn - TILE_REST;
   const nearest = away - Math.round(away);
-  const target = Math.sin(now / 1.7) * SWAY;
-  return { turn: coasted + (target - nearest) * Math.min(1, PULL * frames), speed: slower };
+  const target = Math.sin((now * 1000) / tile.sway.pace) * tile.sway.by;
+  return { ...next, turn: next.turn + (target - nearest) * Math.min(1, pull * frames) };
 }
 
 /** The water shader's moving uniforms, `since` seconds after the landing began. */
 export function tileScene(since: number, now: number, width: number, moving: boolean) {
   'worklet';
   const drop = PLACE.drop * (1 - bounce(since * 0.9));
-  const bob = moving ? Math.sin(now / 0.9) * PLACE.bob : 0;
+  const { fade, touch, bob, sheen } = tile;
+  const float = moving ? Math.sin((now * 1000) / bob.pace) * bob.by : 0;
+  const ms = since * 1000;
   return {
-    box: [width / 2, width * (PLACE.y - drop - bob), width * PLACE.half],
+    box: [width / 2, width * (PLACE.y - drop - float), width * PLACE.half],
     t: now,
-    land: since < TOUCH ? RING_OVER : since - TOUCH,
-    al: Math.min(1, since / 0.62),
-    sheen: moving ? ((since - 1.1) % 5.5) / 1.3 : -1,
+    land: ms < touch ? RING_OVER : (ms - touch) / 1000,
+    al: Math.min(1, ms / fade),
+    sheen: moving ? ((ms - sheen.first) % sheen.every) / sheen.takes : -1,
   };
 }
 
 /** Where dish photo `index` is, `since` seconds after the landing began. */
 export function photoPop(since: number, index: number) {
   'worklet';
-  const { first, between } = tile.photos;
+  const { first, between, rise, from, lean } = tile.photos;
   const shown = bounce(since - (first + index * between) / 1000);
   return {
     opacity: Math.min(1, Math.max(0, shown * 1.6)),
-    lift: (1 - shown) * 46,
-    tilt: (index - 1) * 5 * shown,
-    scale: 0.7 + 0.3 * shown,
+    lift: (1 - shown) * rise,
+    tilt: (index - 1) * lean * shown,
+    scale: from + (1 - from) * shown,
   };
 }

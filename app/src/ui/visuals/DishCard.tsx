@@ -1,11 +1,9 @@
-import { useIsFocused } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
 import { dishImage, type DishCategory } from '@/lib/dishes';
 import { formatMoney } from '@/lib/format';
 
-import { useGyroTilt } from '../motion/useGyroTilt';
 import { GradientFill } from '../primitives/GradientFill';
 import { Money } from '../primitives/Money';
 import { Photo } from '../primitives/Photo';
@@ -20,6 +18,8 @@ export type DishCardProps = {
   rank: number;
   /** From `dishCategory`; null when no photo fits, which shows the plain plate. */
   category: DishCategory | null;
+  /** The phone's tilt in degrees, read once for all the cards on show (`DishRail`). */
+  tilt: SharedValue<number>;
 };
 
 /** The shade over the photo's lower part, so the name and amount stay readable. */
@@ -34,10 +34,9 @@ const MAX_SCALE = tokens.font.maxScale.tile;
  * A top-dish tile (approved Home sample): the dish photo with its name and total. The photo is
  * larger than the card and slides a little as the phone tilts, as if seen through a window.
  */
-export function DishCard({ name, totalPaise, rank, category }: DishCardProps) {
-  const { tiltY } = useGyroTilt(useIsFocused());
+export function DishCard({ name, totalPaise, rank, category, tilt }: DishCardProps) {
   const slide = useAnimatedStyle(() => ({
-    transform: [{ translateX: (tiltY.value / tokens.motion.parallax.maxTiltDeg) * SHIFT }],
+    transform: [{ translateX: (tilt.value / tokens.motion.parallax.maxTiltDeg) * SHIFT }],
   }));
   return (
     <View

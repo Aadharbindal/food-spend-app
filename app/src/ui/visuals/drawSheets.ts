@@ -28,17 +28,17 @@ export function drawSheets(canvas: SkCanvas, sheets: Sheet[], view: View, pictur
     mesh.indices,
   );
   const paint = Skia.Paint();
-  paint.setShader(
-    picture.image.makeShaderOptions(
-      TileMode.Clamp,
-      TileMode.Clamp,
-      FilterMode.Linear,
-      MipmapMode.Linear,
-    ),
+  const shader = picture.image.makeShaderOptions(
+    TileMode.Clamp,
+    TileMode.Clamp,
+    FilterMode.Linear,
+    MipmapMode.Linear,
   );
+  paint.setShader(shader);
   canvas.drawVertices(vertices, BlendMode.Modulate, paint);
   vertices.dispose();
   paint.dispose();
+  shader.dispose();
 }
 
 /** One moment of a paper scene as a picture the size of the canvas (dp). */

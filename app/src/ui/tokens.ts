@@ -129,7 +129,8 @@ const size = {
   button: 54,
   /**
    * The spend chart: the stage, its side margins, where the values run (top to bottom) and the
-   * fill ends (base), the curve with its glow, and the marker with its halo (radii).
+   * fill ends (base), the curve with its glow, the marker with its halo (radii) and how far the halo
+   * breathes, and the width of a month's label.
    */
   chart: {
     height: 262,
@@ -141,11 +142,16 @@ const size = {
     glow: 8,
     dot: 7.5,
     halo: 14,
+    haloSwing: 3,
+    label: 60,
   },
   /** A top dish, and how far its photo reaches past each edge (a share of the card). */
   dishCard: { width: 176, height: 226, bleed: 0.07 },
-  /** A calendar day, and how far each level (0 to 4) stands off the page. */
-  heatCell: { height: 38, lift: [0, 3, 5, 7, 11] },
+  /**
+   * A calendar day, how far each level (0 to 4) stands off the page, and the share of that by
+   * which its key is also moved up.
+   */
+  heatCell: { height: 38, lift: [0, 3, 5, 7, 11], rise: 0.35 },
   moneyBar: 78,
   /** Swatches in legends. */
   swatch: 10,
@@ -264,11 +270,34 @@ const motion = {
   frames: { dissolve: 160, shortest: 60 },
   /** The kadhai: one turn by itself (ms), and by a drag (dp). */
   kadhai: { turn: 16000, turnDrag: 620 },
-  /**
-   * The upload-done tile (ms): its landing spin, and when the first photo pops in and each one
-   * after it; and one turn by a drag (dp).
-   */
-  tile: { spin: 1700, photos: { first: 750, between: 130 }, turnDrag: 520 },
+  /** The chart marker's halo breathes this fast (radians a second). */
+  halo: { pace: 2 },
+  /** The upload-done tile. Times in ms; turns are whole turns of the tile. */
+  tile: {
+    /** How long the landing waits for the frames before it lands without a spin. */
+    patience: 1500,
+    /** The landing: its spin, its fade in, and when it touches the water. */
+    spin: 1700,
+    fade: 620,
+    touch: 300,
+    /** One turn by a drag (dp). */
+    turnDrag: 520,
+    /**
+     * A flick, per 1/60 s: how fast the tile takes on the finger's speed, the speed it keeps when
+     * let go, the pull back to rest, and the speed (turns) that counts as none.
+     */
+    flick: { grip: 0.4, coast: 0.93, pull: 0.045, slow: 0.06 / 72 },
+    /** The resting tile sways (turns) and bobs (a share of the stage's width), over `pace`. */
+    sway: { by: 2.4 / 72, pace: 1700 },
+    bob: { by: 0.008, pace: 900 },
+    /** A sheen crosses the tile: the first one, the time between them and how long one takes. */
+    sheen: { first: 1100, every: 5500, takes: 1300 },
+    /**
+     * The dish photos: when the first pops in and each one after it, how far (dp) and how small
+     * they start, and how far (degrees) the outer ones lean.
+     */
+    photos: { first: 750, between: 130, rise: 46, from: 0.7, lean: 5 },
+  },
   /** The paper scenes (ms): their loops and the parts of them (poses in visuals/paperScenes.ts). */
   paper: {
     /** Consent: the loop, the pause before the bars are drawn, and the drawing. */

@@ -3,12 +3,15 @@ import { useSharedValue, type SharedValue } from 'react-native-reanimated';
 import type { SkPicture } from '@shopify/react-native-skia';
 
 import type { PaperPicture } from './paperAtlas';
-import type { PaperMoment } from './paperScenes';
+import type { PaperMoment, PaperScene } from './paperScenes';
 import { addPaper, removePaper, type PaperAnswer } from './paperWorker';
 import { usePaperPlayer } from './usePaperPlayer';
 
 /** The worker, drawing only when the test says so. */
-const mockWorker: { asked: { ask: number; at: number }[]; answer: PaperAnswer | null } = {
+const mockWorker: {
+  asked: { ask: number; at: number; scene: string }[];
+  answer: PaperAnswer | null;
+} = {
   asked: [],
   answer: null,
 };
@@ -16,17 +19,23 @@ jest.mock('./paperWorker', () => ({
   newPaper: () => ({ id: 1, answer: { getDirty: () => mockWorker.answer } }),
   addPaper: jest.fn(),
   removePaper: jest.fn(),
-  askForPaper: (_paper: unknown, ask: number, _scene: string, moment: PaperMoment) =>
-    void mockWorker.asked.push({ ask, at: moment.at }),
+  askForPaper: (_paper: unknown, ask: number, scene: string, moment: PaperMoment) =>
+    void mockWorker.asked.push({ ask, at: moment.at, scene }),
 }));
 
 const PICTURE = {} as PaperPicture;
 const VIEW = { width: 300, height: 200, zoom: 1 };
 const latest = {} as { shown: SharedValue<SkPicture | null>; moment: SharedValue<PaperMoment> };
 
-function Probe({ picture = PICTURE }: { picture?: PaperPicture | null }) {
+function Probe({
+  picture = PICTURE,
+  scene = 'drop',
+}: {
+  picture?: PaperPicture | null;
+  scene?: PaperScene;
+}) {
   const moment = useSharedValue<PaperMoment>({ at: 0, seconds: 0, total: 5 });
-  const shown = usePaperPlayer('drop', picture, VIEW, moment);
+  const shown = usePaperPlayer(scene, picture, VIEW, moment);
   Object.assign(latest, { shown, moment });
   return null;
 }
@@ -91,6 +100,19 @@ it('keeps the last picture when a scene could not be drawn, and lets old ones go
   mockWorker.answer = { ask: mockWorker.asked.at(-1)?.ask ?? 0, picture: null };
   await settled();
   expect(latest.shown.get()).toBe(pictures[3]);
+});
+
+it('goes over to a new scene, even with the old one still being drawn', async () => {
+  const view = await render(<Probe />);
+  await settled();
+  await view.rerender(<Probe scene="stack" picture={{ ...PICTURE }} />);
+  await moveTo(1);
+  expect(mockWorker.asked.map(({ scene }) => scene)).toEqual(['drop']);
+  await drawn();
+  await drawn();
+  await moveTo(2);
+  expect(mockWorker.asked.slice(1).every(({ scene }) => scene === 'stack')).toBe(true);
+  expect(mockWorker.asked.at(-1)?.at).toBe(2);
 });
 
 it('takes the atlas off the worker with the visual, and waits for one to exist', async () => {

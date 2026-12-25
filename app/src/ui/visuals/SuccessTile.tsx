@@ -1,5 +1,5 @@
 import { Canvas, Fill, ImageShader, Shader } from '@shopify/react-native-skia';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { StyleSheet, View, type ImageSourcePropType } from 'react-native';
 import Animated, {
   useAnimatedReaction,
@@ -16,7 +16,7 @@ import { Photo } from '../primitives/Photo';
 import { alpha, tokens } from '../tokens';
 import { useLayoutSize } from '../useLayoutSize';
 import { unitRgba, waterEffect } from './shaders';
-import { landing, photoPop, settle, TILE_REST, tileScene, type TileTurn } from './tileMotion';
+import { landing, moveTile, photoPop, TILE_REST, tileScene, type TileState } from './tileMotion';
 import { useFramePlayer, type FrameSource } from './useFramePlayer';
 
 export type SuccessTileProps = {
@@ -75,33 +75,54 @@ export function SuccessTile({ images, playKey }: SuccessTileProps) {
   const { ref, seconds, running } = useVisualClock(STILL.clock);
   const { handlers, dragged, held } = useHorizontalDrag();
 
-  // The clock's reading when the landing on show began.
-  const start = useSharedValue(0);
-  const state = useSharedValue<TileTurn>({ turn: reduced ? TILE_REST : landing(0), speed: 0 });
-  useEffect(() => {
-    start.value = seconds.value;
-  }, [playKey, start, seconds]);
-  const since = useDerivedValue(() => (reduced ? STILL.since : seconds.value - start.value));
-
+  // The clock's reading when the landing on show began; null while it waits for its frames.
+  const start = useSharedValue<number | null>(null);
+  const spins = useSharedValue(true);
+  const since = useDerivedValue(() => {
+    if (reduced) return STILL.since;
+    return start.value === null ? 0 : seconds.value - start.value;
+  });
+  const state = useSharedValue<TileState>({
+    turn: reduced ? TILE_REST : landing(0),
+    speed: 0,
+    now: 0,
+    drag: 0,
+    pulled: 0,
+  });
   useAnimatedReaction(
-    () => ({ now: seconds.value, drag: dragged.value }),
-    (current, previous) => {
-      if (reduced) return;
-      const frames = previous ? Math.max(0, current.now - previous.now) * 60 : 0;
-      // The film turns the front to the left, so a drag to the right plays it back.
-      const pulled = previous ? (previous.drag - current.drag) / motion.turnDrag : 0;
-      if (since.value * 1000 < motion.spin) {
-        state.value = { turn: landing(since.value), speed: 0 };
-      } else if (held.value) {
-        const speed = frames > 0 ? pulled / frames : state.value.speed;
-        state.value = { turn: state.value.turn + pulled, speed };
-      } else {
-        state.value = settle(state.value, frames, current.now);
-      }
+    () => ({
+      now: seconds.value,
+      drag: dragged.value,
+      held: held.value,
+      since: since.value,
+      spins: spins.value,
+    }),
+    (input) => {
+      if (!reduced) state.value = moveTile(state.value, input);
     },
   );
   const position = useDerivedValue(() => state.value.turn);
-  const { sheet, last, uniforms } = useFramePlayer(SOURCE, position, running);
+  const { sheet, last, uniforms, pack } = useFramePlayer(SOURCE, position, running);
+
+  /** The `playKey` whose landing has begun. */
+  const begun = useRef<string | number | null>(null);
+  useEffect(() => {
+    if (!running || begun.current === playKey) return;
+    const begin = () => {
+      begun.current = playKey;
+      spins.set(pack === 'ready');
+      start.set(seconds.get());
+    };
+    if (pack !== 'loading') {
+      begin();
+      return;
+    }
+    // A tile that falls first and starts to spin halfway would jump: it waits for its frames,
+    // but not for long.
+    start.set(null);
+    const timer = setTimeout(begin, motion.patience);
+    return () => clearTimeout(timer);
+  }, [running, playKey, pack, spins, start, seconds]);
 
   const water = useDerivedValue(() => ({
     ...uniforms.value,

@@ -5,7 +5,7 @@ import { useAnimatedReaction, useSharedValue, type SharedValue } from 'react-nat
 import type { PaperPicture } from './paperAtlas';
 import type { View } from './paperMesh';
 import type { PaperMoment, PaperScene } from './paperScenes';
-import { addPaper, askForPaper, newPaper, removePaper } from './paperWorker';
+import { addPaper, askForPaper, newPaper, removePaper, type Paper } from './paperWorker';
 import { retire } from './retire';
 
 /**
@@ -32,22 +32,25 @@ export function usePaperPlayer(
   const wanted = useSharedValue(0);
   /** The request under way, or 0. */
   const asked = useSharedValue(0);
+  /** What to draw from now on, read afresh by every request: the scene may have changed. */
+  const job = useSharedValue<{ paper: Paper; scene: PaperScene; view: View } | null>(null);
 
   useAnimatedReaction(
     () => moment.value,
     () => {
-      if (paper === null || width === 0) return;
-      const view = { width, height, zoom };
+      job.set(paper && width > 0 ? { paper, scene, view: { width, height, zoom } } : null);
       wanted.set(wanted.get() + 1);
       const ask = () => {
+        const now = job.get();
+        if (now === null) return;
         asked.set(wanted.get());
-        askForPaper(paper, asked.get(), scene, moment.get(), view);
-        requestAnimationFrame(collect);
+        askForPaper(now.paper, asked.get(), now.scene, moment.get(), now.view);
+        requestAnimationFrame(() => collect(now.paper));
       };
-      const collect = () => {
-        const answer = paper.answer.getDirty();
+      const collect = (from: Paper) => {
+        const answer = from.answer.getDirty();
         if (answer?.ask !== asked.get()) {
-          requestAnimationFrame(collect);
+          requestAnimationFrame(() => collect(from));
           return;
         }
         asked.set(0);

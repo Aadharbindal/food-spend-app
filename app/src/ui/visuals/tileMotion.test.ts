@@ -1,4 +1,12 @@
-import { landing, photoPop, settle, TILE_REST, tileScene } from './tileMotion';
+import {
+  landing,
+  moveTile,
+  photoPop,
+  TILE_REST,
+  tileScene,
+  type TileInput,
+  type TileState,
+} from './tileMotion';
 
 const W = 360;
 
@@ -28,20 +36,53 @@ describe('the landing', () => {
   });
 });
 
-describe('settle', () => {
-  it('coasts after a flick, then comes back to rest', () => {
-    let state = { turn: TILE_REST + 0.2, speed: 0.01 };
-    const first = settle(state, 1, 0);
-    expect(first.turn).toBeGreaterThan(state.turn);
-    expect(first.speed).toBeLessThan(state.speed);
-    for (let frame = 0; frame < 600; frame++) state = settle(state, 1, 0);
-    expect(state.turn).toBeCloseTo(TILE_REST, 2);
+describe('moveTile', () => {
+  const resting: TileState = { turn: TILE_REST, speed: 0, now: 10, drag: 0, pulled: 0 };
+  /** Runs the clock for a number of 1/60 s frames. */
+  function wait(state: TileState, frames: number, input: Partial<TileInput> = {}): TileState {
+    let next = state;
+    for (let frame = 0; frame < frames; frame++) {
+      const now = next.now + 1 / 60;
+      next = moveTile(next, { now, drag: next.drag, held: false, since: 9, spins: true, ...input });
+    }
+    return next;
+  }
+  /** A drag of `steps` moves of `by` dp, its reports and the clock's taking turns. */
+  function pull(state: TileState, steps: number, by: number): TileState {
+    let next = state;
+    for (let step = 0; step < steps; step++) {
+      const drag = next.drag + by;
+      next = moveTile(next, { now: next.now, drag, held: true, since: 9, spins: true });
+      next = wait(next, 1, { held: true });
+    }
+    return next;
+  }
+
+  it('follows the finger at once, against the way the film runs', () => {
+    const touched = { now: 10, drag: 52, held: true, since: 9, spins: true };
+    expect(moveTile(resting, touched).turn).toBeCloseTo(TILE_REST - 0.1);
   });
 
-  it('returns the short way to the nearest whole turn', () => {
-    let state = { turn: TILE_REST + 2.9, speed: 0 };
-    for (let frame = 0; frame < 600; frame++) state = settle(state, 1, 0);
-    expect(state.turn).toBeCloseTo(TILE_REST + 3, 2);
+  it('coasts after a flick, then comes back to rest', () => {
+    const released = pull(resting, 6, 20);
+    expect(released.speed).toBeLessThan(-0.03);
+    const after = wait(released, 5);
+    expect(after.turn).toBeLessThan(released.turn - 0.1);
+    expect(Math.abs(after.speed)).toBeLessThan(Math.abs(released.speed));
+    const { turn } = wait(after, 900);
+    const away = turn - TILE_REST;
+    expect(Math.abs(away - Math.round(away))).toBeLessThan(0.05);
+  });
+
+  it('does not fly off when the finger stops before letting go', () => {
+    const stopped = wait(pull(resting, 6, 20), 20, { held: true });
+    expect(Math.abs(stopped.speed)).toBeLessThan(0.001);
+  });
+
+  it('spins while landing, or lands facing the viewer when it has no frames', () => {
+    const early = { now: 10.2, drag: 0, held: false, since: 0.2 };
+    expect(moveTile(resting, { ...early, spins: true }).turn).toBeCloseTo(landing(0.2));
+    expect(moveTile(resting, { ...early, spins: false }).turn).toBeCloseTo(TILE_REST, 1);
   });
 });
 

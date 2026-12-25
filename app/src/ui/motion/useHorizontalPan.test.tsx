@@ -1,6 +1,7 @@
 import { act, render } from '@testing-library/react-native';
 import {
   PanResponder,
+  type GestureResponderEvent,
   type PanResponderCallbacks,
   type PanResponderGestureState,
 } from 'react-native';
@@ -12,7 +13,7 @@ let finger: PanResponderCallbacks;
 beforeEach(() => {
   jest.spyOn(PanResponder, 'create').mockImplementation((callbacks) => {
     finger = callbacks;
-    return {} as ReturnType<typeof PanResponder.create>; // the handlers themselves are React Native's
+    return { panHandlers: {} } as ReturnType<typeof PanResponder.create>; // the handlers themselves are React Native's
   });
 });
 afterEach(() => jest.restoreAllMocks());
@@ -31,7 +32,7 @@ describe('useHorizontalDrag', () => {
   it('takes over sideways drags only, and leaves taps and scrolling alone', async () => {
     await render(<Dragged />);
     const takes = (dx: number, dy: number) => finger.onMoveShouldSetPanResponder?.(...at(dx, dy));
-    expect(finger.onStartShouldSetPanResponder?.(...at(0))).toBe(false);
+    expect(finger.onStartShouldSetPanResponder).toBeUndefined();
     expect([takes(3, 0), takes(10, 20), takes(-20, 10)]).toEqual([false, false, true]);
     // Once it is a sideways drag, the scroll view cannot take it back.
     expect(finger.onPanResponderTerminationRequest?.(...at(20, 5))).toBe(false);
@@ -53,14 +54,32 @@ describe('useHorizontalDrag', () => {
   });
 });
 
-it('reports a touch where it lands when asked to', async () => {
+describe('useHorizontalPan with onTouch', () => {
   const callbacks = { onMove: jest.fn(), onEnd: jest.fn(), onTouch: jest.fn() };
+  const latestPan = {} as { handlers: ReturnType<typeof useHorizontalPan> };
   function Touched() {
-    useHorizontalPan(callbacks);
+    Object.assign(latestPan, { handlers: useHorizontalPan(callbacks) });
     return null;
   }
-  await render(<Touched />);
-  expect(finger.onStartShouldSetPanResponder?.(...at(0))).toBe(true);
-  finger.onPanResponderGrant?.(...at(0, 0, 42));
-  expect(callbacks.onTouch).toHaveBeenCalledWith(42);
+  const touchAt = (locationX: number) =>
+    ({ nativeEvent: { locationX } }) as unknown as GestureResponderEvent;
+  beforeEach(() => jest.clearAllMocks());
+
+  it('leaves a vertical swipe to the scroll view and takes over only a sideways one', async () => {
+    await render(<Touched />);
+    // A view that claims the touch as it lands stops the scroll view around it from scrolling.
+    expect(finger.onStartShouldSetPanResponder?.(...at(0)) ?? false).toBe(false);
+    expect(finger.onMoveShouldSetPanResponder?.(...at(3, 30))).toBe(false);
+    expect(finger.onMoveShouldSetPanResponder?.(...at(30, 3))).toBe(true);
+  });
+
+  it('reports a touch where it lands, and its end when it is lifted or becomes a scroll', async () => {
+    await render(<Touched />);
+    const { onTouchStart, onTouchEnd, onTouchCancel } = latestPan.handlers;
+    onTouchStart?.(touchAt(42));
+    expect(callbacks.onTouch).toHaveBeenCalledWith(42);
+    onTouchEnd?.(touchAt(42));
+    onTouchCancel?.(touchAt(42));
+    expect(callbacks.onEnd).toHaveBeenCalledTimes(2);
+  });
 });

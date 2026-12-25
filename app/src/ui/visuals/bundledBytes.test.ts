@@ -59,6 +59,25 @@ describe('bundledBytes', () => {
     );
   });
 
+  it('serves two loads of the same file at once without one deleting the other’s copy', async () => {
+    bundledAt('assets_visuals_kadhai');
+    let finishSecond: () => void = () => undefined;
+    const slowly = new Promise<void>((resolve) => (finishSecond = resolve));
+    jest
+      .mocked(copyAsync)
+      .mockImplementationOnce(async ({ to }) => void mockFiles.set(to, new Uint8Array([2])))
+      .mockImplementationOnce(async ({ to }) => {
+        mockFiles.set(to, new Uint8Array([2]));
+        await slowly;
+      });
+    const first = bundledBytes(5);
+    const second = bundledBytes(5);
+    await first;
+    finishSecond();
+    expect((await second)[0]).toBe(2);
+    expect(mockFiles.size).toBe(0);
+  });
+
   it('reads a plain file where it is', async () => {
     mockFiles.set('file:///data/kadhai.frames', new Uint8Array([3]));
     bundledAt('file:///data/kadhai.frames');

@@ -110,7 +110,8 @@ export function Heatmap({ heat, heavyAbove, month, today }: HeatmapProps) {
 
 function Day({ day, level, today }: { day: number; level: HeatLevel; today: boolean }) {
   const shown = useEntrance('fast', { delay: day * tokens.motion.stagger.heatDay });
-  const rise = tokens.size.heatCell.lift[level] * 0.35;
+  const { lift, rise: share } = tokens.size.heatCell;
+  const rise = lift[level] * share;
   const pop = useAnimatedStyle(() => ({
     opacity: shown.value,
     transform: [

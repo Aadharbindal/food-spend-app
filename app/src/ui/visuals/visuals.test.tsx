@@ -1,12 +1,13 @@
 /** @jest-environment ./jest.skia-env.js */
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { Gyroscope } from 'expo-sensors';
 import type { ReactElement } from 'react';
 import { StyleSheet, type ViewStyle } from 'react-native';
 import { getAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
 import type { MotionPolicy } from '../motion/useMotionPolicy';
 import { tokens } from '../tokens';
-import { DishCard } from './DishCard';
+import { DishRail } from './DishRail';
 import { Heatmap } from './Heatmap';
 import { InvoicePaper } from './InvoicePaper';
 import { Kadhai3D } from './Kadhai3D';
@@ -78,37 +79,11 @@ async function lay(testID: string, width = 360) {
   await act(async () => onLayout({ nativeEvent: { layout: { x: 0, y: 0, width, height: 300 } } }));
 }
 
-/** Touches a view at `x` as one finger, then lets go when `release` is called. */
+/** Lays a finger on a view at `x`; `release` lifts it. */
 async function touch(testID: string, x: number) {
-  const finger = { identifier: 1, pageX: x, pageY: 0, locationX: x, locationY: 0, timestamp: 1 };
-  const event = (touches: object[]) => ({
-    nativeEvent: { ...finger, touches, changedTouches: [finger] },
-    touchHistory: {
-      touchBank: [
-        {
-          touchActive: touches.length > 0,
-          startPageX: x,
-          startPageY: 0,
-          startTimeStamp: 1,
-          currentPageX: x,
-          currentPageY: 0,
-          currentTimeStamp: 1,
-          previousPageX: x,
-          previousPageY: 0,
-          previousTimeStamp: 1,
-        },
-      ],
-      numberActiveTouches: touches.length,
-      indexOfSingleActiveTouch: 0,
-      mostRecentTimeStamp: 1,
-    },
-  });
   const { props } = byTestId(testID);
-  await act(async () => {
-    props.onStartShouldSetResponder(event([finger]));
-    props.onResponderGrant(event([finger]));
-  });
-  return { release: () => act(async () => props.onResponderRelease(event([]))) };
+  await act(async () => props.onTouchStart({ nativeEvent: { locationX: x } }));
+  return { release: () => act(async () => props.onTouchEnd()) };
 }
 
 describe('SpendChart', () => {
@@ -135,7 +110,9 @@ describe('SpendChart', () => {
     const onScrub = jest.fn();
     await show(<SpendChart months={MONTHS} average={null} onScrub={onScrub} />, 'spend-chart');
     const step = (actionName: string) =>
-      fireEvent(byTestId('spend-chart'), 'accessibilityAction', { nativeEvent: { actionName } });
+      act(async () =>
+        byTestId('spend-chart').props.onAccessibilityAction({ nativeEvent: { actionName } }),
+      );
     await step('decrement');
     expect(onScrub).toHaveBeenLastCalledWith(1);
     await step('increment');
@@ -218,18 +195,32 @@ describe('Heatmap', () => {
   });
 });
 
-describe('DishCard', () => {
-  it('says its rank, and shows a plain plate when no photo fits', async () => {
+describe('DishRail', () => {
+  const dish = (name: string, totalPaise: number) => ({ name, totalPaise, category: null });
+
+  it('ranks its cards, and shows a plain plate when no photo fits', async () => {
     await render(
-      <DishCard name="Kitchen 42 Special" totalPaise={31200} rank={4} category={null} />,
+      <DishRail dishes={[dish('Biryani', 194000), dish('Kitchen 42 Special', 31200)]} />,
     );
-    expect(screen.getByLabelText('Number 4, Kitchen 42 Special, ₹312')).toBeOnTheScreen();
-    expect(byTestId('plain-plate')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Number 1, Biryani, ₹1,940')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Number 2, Kitchen 42 Special, ₹312')).toBeOnTheScreen();
+    expect(screen.getAllByTestId('plain-plate', { includeHiddenElements: true })).toHaveLength(2);
     expect(screen.queryByTestId('photo', { includeHiddenElements: true })).toBeNull();
   });
 
+  it('listens to the gyroscope once, however many cards there are', async () => {
+    mockPolicy.gyro = true;
+    const listen = jest
+      .spyOn(Gyroscope, 'addListener')
+      .mockReturnValue({ remove: jest.fn() } as unknown as ReturnType<
+        typeof Gyroscope.addListener
+      >);
+    await render(<DishRail dishes={[1, 2, 3].map((n) => dish(`Dish ${n}`, n * 100))} />);
+    expect(listen).toHaveBeenCalledTimes(1);
+  });
+
   it('caps its text at the tile font scale so it never clips', async () => {
-    await render(<DishCard name="Biryani" totalPaise={194000} rank={1} category={null} />);
+    await render(<DishRail dishes={[dish('Biryani', 194000)]} />);
     for (const text of ['Biryani', '₹1,940']) {
       expect(screen.getByText(text).props.maxFontSizeMultiplier).toBe(tokens.font.maxScale.tile);
     }

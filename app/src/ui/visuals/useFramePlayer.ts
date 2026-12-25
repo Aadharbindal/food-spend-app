@@ -11,6 +11,7 @@ import { useImage, type SkImage } from '@shopify/react-native-skia';
 import { useEffect, useState } from 'react';
 import { useDerivedValue, useFrameCallback, useSharedValue } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
+import { scheduleOnUI } from 'react-native-worklets';
 
 import { tokens } from '../tokens';
 import { bundledBytes } from './bundledBytes';
@@ -44,30 +45,54 @@ type LoadedPack = {
   answer: AnswerBox;
 };
 
-/** Loads a pack for as long as the component lives; null until then, or if it is unreadable. */
-function useLoadedPack(module: number, wanted: boolean): LoadedPack | null {
+/** `failed`: the still is all there will be. */
+export type PackState = 'loading' | 'ready' | 'failed';
+
+/** Loads a pack for as long as it is wanted; `loaded` is null until then, or if it is unreadable. */
+function useLoadedPack(
+  module: number,
+  wanted: boolean,
+): { loaded: LoadedPack | null; pack: PackState } {
   const [loaded, setLoaded] = useState<LoadedPack | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (!wanted) return;
     let id: number | null = null;
     let gone = false;
     bundledBytes(module)
       .then((bytes) => {
+        if (gone) return;
         const pack = parseFramePack(bytes);
-        if (gone || pack === null) return;
+        if (pack === null) throw new Error('unreadable pack');
         id = addPack(bytes, pack.offsets);
         const count = pack.offsets.length - 1;
         setLoaded({ id, count, layout: pack.layout, answer: createAnswerBox() });
       })
       // The still stays up: the picture is right, it only does not turn.
-      .catch(() => undefined);
+      .catch(() => {
+        if (gone) return;
+        if (__DEV__) console.warn('The frames of a 3D visual did not load; it shows its still.');
+        setFailed(true);
+      });
     return () => {
       gone = true;
       if (id !== null) removePack(id);
       setLoaded(null);
+      setFailed(false);
     };
   }, [module, wanted]);
-  return loaded;
+  return { loaded, pack: loaded ? 'ready' : failed ? 'failed' : 'loading' };
+}
+
+/** Frees the picture a pack still owes when nobody will collect it. */
+function dropAnswer(answer: AnswerBox, frame: number): void {
+  'worklet';
+  const look = () => {
+    const late = answer.getDirty();
+    if (late?.frame === frame) late.image?.dispose();
+    else requestAnimationFrame(look);
+  };
+  look();
 }
 
 const { dissolve, shortest } = tokens.motion.frames;
@@ -89,6 +114,8 @@ export type FramePlayer = {
     aheadLast: number;
     fresh: number;
   }>;
+  /** Whether the frames are there yet. */
+  pack: PackState;
 };
 
 /**
@@ -101,7 +128,7 @@ export function useFramePlayer(
   running: boolean,
 ): FramePlayer {
   const still = useImage(source.still);
-  const loaded = useLoadedPack(source.pack, running);
+  const { loaded, pack } = useLoadedPack(source.pack, running);
   const picture = useSharedValue<SkImage | null>(null);
   const shown = useSharedValue(source.stillFrame);
   const asked = useSharedValue(-1);
@@ -140,11 +167,35 @@ export function useFramePlayer(
   }, false);
 
   useEffect(() => {
-    // Nothing asked of an earlier pack will be answered now.
-    asked.set(-1);
-    callback.setActive(running && loaded !== null);
-    return () => callback.setActive(false);
+    if (!running || !loaded) return;
+    callback.setActive(true);
+    return () => {
+      callback.setActive(false);
+      scheduleOnUI(() => {
+        'worklet';
+        // The next pack is asked afresh.
+        if (asked.get() >= 0) dropAnswer(loaded.answer, asked.get());
+        asked.set(-1);
+      });
+    };
   }, [callback, running, loaded, asked]);
+
+  // Decoded frames are megabytes each: freed with the visual, not whenever memory is next tidied.
+  useEffect(
+    () => () =>
+      scheduleOnUI(() => {
+        'worklet';
+        const old = [...replaced.get(), picture.get()];
+        before.set(null);
+        picture.set(null);
+        replaced.set([]);
+        // The screen may still be drawing its last picture.
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => old.forEach((image) => image?.dispose()));
+        });
+      }),
+    [picture, replaced, before],
+  );
 
   const sheet = useDerivedValue(() => picture.value ?? still);
   const last = useDerivedValue(() => before.value?.picture ?? sheet.value);
@@ -166,5 +217,5 @@ export function useFramePlayer(
       fresh: before.value ? Math.min(1, age.value / before.value.fade) : 1,
     };
   });
-  return { sheet, last, uniforms };
+  return { sheet, last, uniforms, pack };
 }
