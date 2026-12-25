@@ -32,6 +32,7 @@ describe('tokens', () => {
         'red',
         'bone',
         'muted',
+        'reading',
         'dim',
         'glassFrom',
         'glassTo',
@@ -53,6 +54,8 @@ describe('tokens', () => {
         'chart',
         'moneyBar',
         'heat',
+        'google',
+        'disabled',
         'black',
         'white',
       ].sort(),
@@ -92,6 +95,7 @@ describe('tokens', () => {
   it.each([
     ['bone', 'ink'],
     ['muted', 'ink'],
+    ['reading', 'ink'],
     ['emerald', 'ink'],
     ['red', 'ink'],
     ['bone', 'graphite'],
@@ -103,6 +107,7 @@ describe('tokens', () => {
     ['ink', 'red'],
     // Red text on a red-tinted chip, which sits on the app background.
     ['redOnTint', 'ink'],
+    ['muted', 'disabled'],
     ['bone', 'sheetFrom'],
     ['muted', 'sheetTo'],
     // The heaviest calendar days.
@@ -130,6 +135,44 @@ describe('tokens', () => {
     expect(alpha(tokens.color.black, 1)).toBe('rgba(0,0,0,1)');
     expect(() => alpha(tokens.color.glassFrom, 0.5)).toThrow(RangeError);
     expect(() => alpha(tokens.color.red, 1.5)).toThrow(RangeError);
+  });
+
+  it('has the type roles of spec 5.3 (size/line height)', () => {
+    const roles = {
+      hero: [40, 44],
+      display: [34, 40],
+      h1: [30, 36],
+      h2: [22, 28],
+      readingTitle: [20, 26],
+      h3: [16, 22],
+      body: [16, 24],
+      reading: [16, 26],
+      small: [14, 20],
+      caption: [12, 16],
+      overline: [12, 16],
+    } as const;
+    for (const [role, [fontSize, lineHeight]] of Object.entries(roles)) {
+      expect(tokens.size[role as keyof typeof roles]).toMatchObject({ fontSize, lineHeight });
+    }
+  });
+
+  it('has no text under 12 and none of a fractional size', () => {
+    const sizes: number[] = [];
+    const collect = (value: unknown) => {
+      if (typeof value !== 'object' || value === null) return;
+      for (const [key, inner] of Object.entries(value)) {
+        if (key === 'fontSize' || key === 'lineHeight') sizes.push(inner as number);
+        else collect(inner);
+      }
+    };
+    collect(tokens.size);
+    expect(sizes.length).toBeGreaterThan(20);
+    expect(sizes.filter((size) => size < 12 || !Number.isInteger(size))).toEqual([]);
+  });
+
+  it('draws the edge of a field at 3:1 or more', () => {
+    expect(contrast(tokens.color.dim, tokens.color.sheetTo)).toBeGreaterThanOrEqual(3);
+    expect(contrast(tokens.color.muted, tokens.color.ink)).toBeGreaterThanOrEqual(3);
   });
 
   it('names Geist as the only font family, with every bundled weight', () => {

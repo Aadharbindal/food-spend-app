@@ -1,0 +1,92 @@
+/**
+ * A stand-in for `@/lib/supabase` in tests of the auth gate and the sign-in screens: an auth
+ * client that emits the events the real one does, and the one profile read the gate makes. Use it
+ * from a test file's own factory:
+ * `jest.mock('@/lib/supabase', () => jest.requireActual('.../fakeSupabase').supabaseModule)`.
+ */
+import { secureItems } from './fakeSecureStore';
+
+type FakeSession = { access_token: string; user: { id: string } };
+type Listener = (event: string, session: FakeSession | null) => void;
+type ProfileResult = { data: unknown; error: unknown; status: number };
+
+const listeners = new Set<Listener>();
+
+export const fake = {
+  session: null as FakeSession | null,
+  /** The user of a stored session that could not be refreshed (a start without a connection). */
+  storedUserId: null as string | null,
+  profile: { data: null, error: null, status: 200 } as ProfileResult,
+  profileReads: 0,
+  signInWithOtp: jest.fn(),
+  verifyOtp: jest.fn(),
+  signInWithIdToken: jest.fn(),
+  signOut: jest.fn(),
+
+  /** A new phone: nobody signed in, nothing kept in secure storage. */
+  reset(): void {
+    secureItems.clear();
+    listeners.clear();
+    fake.session = null;
+    fake.storedUserId = null;
+    fake.profile = { data: null, error: null, status: 200 };
+    fake.profileReads = 0;
+    fake.signInWithOtp.mockReset().mockResolvedValue({ data: {}, error: null });
+    fake.verifyOtp.mockReset().mockResolvedValue({ data: {}, error: null });
+    fake.signInWithIdToken.mockReset().mockResolvedValue({ data: {}, error: null });
+    fake.signOut.mockReset().mockImplementation(() => {
+      fake.endSession();
+      return Promise.resolve({ error: null });
+    });
+  },
+  /** A session as the client holds it, without an event: the state before a cold start. */
+  restoreSession(userId: string): void {
+    fake.session = { access_token: `token-${userId}`, user: { id: userId } };
+  },
+  signIn(userId: string): void {
+    fake.restoreSession(userId);
+    listeners.forEach((listener) => listener('SIGNED_IN', fake.session));
+  },
+  endSession(): void {
+    fake.session = null;
+    listeners.forEach((listener) => listener('SIGNED_OUT', null));
+  },
+  acceptedVersion(version: string): void {
+    fake.profile = { data: { consent_version: version }, error: null, status: 200 };
+  },
+};
+
+const session = () => Promise.resolve({ data: { session: fake.session }, error: null });
+
+export const supabaseModule = {
+  storedUserId: () => Promise.resolve(fake.storedUserId),
+  supabase: {
+    auth: {
+      getSession: session,
+      refreshSession: session,
+      signInWithOtp: (...args: unknown[]): unknown => fake.signInWithOtp(...args),
+      verifyOtp: (...args: unknown[]): unknown => fake.verifyOtp(...args),
+      signInWithIdToken: (...args: unknown[]): unknown => fake.signInWithIdToken(...args),
+      signOut: (...args: unknown[]): unknown => fake.signOut(...args),
+      onAuthStateChange: (listener: Listener) => {
+        listeners.add(listener);
+        void Promise.resolve().then(() => listener('INITIAL_SESSION', fake.session));
+        return { data: { subscription: { unsubscribe: () => listeners.delete(listener) } } };
+      },
+    },
+    from: (table: string) => {
+      if (table !== 'profiles') throw new Error(`unexpected read of ${table}`);
+      const read = () => {
+        fake.profileReads += 1;
+        return Promise.resolve(fake.profile);
+      };
+      const builder = {
+        select: () => builder,
+        eq: () => builder,
+        abortSignal: () => builder,
+        maybeSingle: read,
+      };
+      return builder;
+    },
+  },
+};

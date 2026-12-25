@@ -1,0 +1,384 @@
+import './testing/appMocks';
+
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js';
+import { act, fireEvent, screen, within } from '@testing-library/react-native';
+import { router } from 'expo-router';
+import * as SecureStore from 'expo-secure-store';
+import { BackHandler, Keyboard } from 'react-native';
+
+import { appGate } from '@/lib/appGate';
+import { NOTICE } from '@/lib/notice';
+import { PENDING_CONSENT_KEY } from '@/features/consent/pendingConsent';
+
+import { secureItems } from './testing/fakeSecureStore';
+import { fake } from './testing/fakeSupabase';
+import { agree, press, renderApp, settle } from './testing/renderApp';
+
+const CODE = '6-digit code';
+const isDisabled = (name: string) =>
+  screen.getByRole('button', { name }).props.accessibilityState.disabled;
+
+beforeEach(async () => {
+  fake.reset();
+  appGate.reset();
+  await AsyncStorage.clear();
+});
+
+async function openSignIn(): Promise<void> {
+  await renderApp();
+  await press('Get started');
+  await agree();
+}
+
+async function openCodeStep(): Promise<void> {
+  await openSignIn();
+  await fireEvent.changeText(screen.getByLabelText('Email'), ' user@example.com ');
+  await press('Email me a code');
+}
+
+async function enterCode(code: string): Promise<void> {
+  await fireEvent.changeText(screen.getByLabelText(CODE), code);
+  await settle();
+}
+
+describe('the email step', () => {
+  it('asks for a code only for a whole address, without the spaces around it', async () => {
+    await openSignIn();
+    expect(isDisabled('Email me a code')).toBe(true);
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'user@');
+    expect(isDisabled('Email me a code')).toBe(true);
+    await fireEvent.changeText(screen.getByLabelText('Email'), ' user@example.com ');
+    await press('Email me a code');
+    expect(fake.signInWithOtp).toHaveBeenCalledWith({ email: 'user@example.com' });
+    expect(screen.getByText('Check your email')).toBeTruthy();
+  });
+
+  it('shows no Google button without a client id', async () => {
+    await openSignIn();
+    expect(screen.queryByText('Continue with Google')).toBeNull();
+  });
+
+  it('says it cannot reach the service and keeps what was typed', async () => {
+    fake.signInWithOtp.mockResolvedValue({ error: new AuthRetryableFetchError('failed', 0) });
+    await openCodeStep();
+    expect(screen.getByText('Offline. Connect to sign in.')).toBeTruthy();
+    expect(screen.getByLabelText('Email').props.value).toBe(' user@example.com ');
+  });
+
+  it.each([
+    ['email_address_invalid', 400, /^That email address doesn’t look right/],
+    ['over_request_rate_limit', 429, /^Too many tries for now/],
+    ['unexpected_failure', 500, /^Something went wrong/],
+  ])('explains %s and can send again', async (code, status, words) => {
+    fake.signInWithOtp.mockResolvedValue({ error: new AuthApiError('no', status, code) });
+    await openCodeStep();
+    expect(screen.getByText(words)).toBeTruthy();
+    expect(isDisabled('Email me a code')).toBe(false);
+  });
+});
+
+it('a double tap opens the next screen once', async () => {
+  await renderApp();
+  const button = screen.getByRole('button', { name: 'Get started' });
+  await act(() => {
+    button.props.onClick();
+    button.props.onClick();
+  });
+  await settle();
+  expect(screen).toHavePathname('/consent');
+  await act(() => router.back());
+  expect(screen).toHavePathname('/welcome');
+});
+
+describe('the code step', () => {
+  it('sign-in disables Verify until 6 digits', async () => {
+    fake.verifyOtp.mockReturnValue(new Promise(() => undefined));
+    await openCodeStep();
+    expect(isDisabled('Verify')).toBe(true);
+    await enterCode('12345');
+    expect(isDisabled('Verify')).toBe(true);
+    expect(fake.verifyOtp).not.toHaveBeenCalled();
+    await enterCode('123456');
+    expect(fake.verifyOtp).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the code and the keyboard while the code is checked', async () => {
+    fake.verifyOtp.mockReturnValue(new Promise(() => undefined));
+    await openCodeStep();
+    await enterCode('123456');
+    await enterCode('12345');
+    const field = screen.getByLabelText(CODE);
+    expect(field.props.value).toBe('123456');
+    expect(field.props.editable).not.toBe(false);
+  });
+
+  it('takes a pasted code with spaces or words around it', async () => {
+    const dismiss = jest.spyOn(Keyboard, 'dismiss');
+    await openCodeStep();
+    await enterCode('Your code: 123 456');
+    expect(fake.verifyOtp).toHaveBeenCalledWith({
+      email: 'user@example.com',
+      token: '123456',
+      type: 'email',
+    });
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    dismiss.mockRestore();
+  });
+
+  it('resend unlocks after 60 seconds', async () => {
+    await openCodeStep();
+    expect(screen.queryByRole('button', { name: 'Send a new code' })).toBeNull();
+    expect(screen.getByText(/^New code in \d:\d\d$/)).toBeTruthy();
+    await act(() => jest.advanceTimersByTimeAsync(58_000));
+    expect(screen.queryByRole('button', { name: 'Send a new code' })).toBeNull();
+    await act(() => jest.advanceTimersByTimeAsync(2_000));
+    await press('Send a new code');
+    expect(fake.signInWithOtp).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(/^New code in/)).toBeTruthy();
+  });
+
+  it('shows a wrong code and starts afresh with the next digit', async () => {
+    fake.verifyOtp.mockResolvedValue({ error: new AuthApiError('no', 403, 'otp_expired') });
+    await openCodeStep();
+    await enterCode('482916');
+    expect(screen.getByText('That code didn’t work. Check it, or get a new one.')).toBeTruthy();
+    expect(screen.getByLabelText(CODE).props.value).toBe('');
+    expect(isDisabled('Verify')).toBe(true);
+    await enterCode('5');
+    expect(screen.queryByText(/didn’t work/)).toBeNull();
+    expect(screen.getByLabelText(CODE).props.value).toBe('5');
+  });
+
+  it('says a code has expired once its hour is over', async () => {
+    fake.verifyOtp.mockResolvedValue({ error: new AuthApiError('no', 403, 'otp_expired') });
+    await openCodeStep();
+    await act(() => jest.advanceTimersByTimeAsync(3_600_000));
+    await enterCode('482916');
+    expect(screen.getByText('That code has expired. Get a new one.')).toBeTruthy();
+  });
+
+  it('keeps the code after a lost connection, so Verify can be pressed again', async () => {
+    fake.verifyOtp.mockResolvedValueOnce({ error: new AuthRetryableFetchError('failed', 0) });
+    await openCodeStep();
+    await enterCode('123456');
+    expect(screen.getByText('Offline. Connect to sign in.')).toBeTruthy();
+    await press('Verify');
+    expect(fake.verifyOtp).toHaveBeenCalledTimes(2);
+  });
+
+  it('says so when no new code can be sent, and lets the user try again', async () => {
+    await openCodeStep();
+    await act(() => jest.advanceTimersByTimeAsync(60_000));
+    fake.signInWithOtp.mockResolvedValue({
+      error: new AuthApiError('no', 429, 'over_email_send_rate_limit'),
+    });
+    await press('Send a new code');
+    expect(screen.getByText(/^Too many tries for now/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Send a new code' })).toBeTruthy();
+  });
+
+  it('goes back to the email step', async () => {
+    await openCodeStep();
+    await press('Change email');
+    expect(screen.getByLabelText('Email').props.value).toBe(' user@example.com ');
+  });
+
+  it('the back button leads to the email step, not out of the sign-in', async () => {
+    const listen = jest.spyOn(BackHandler, 'addEventListener');
+    await openCodeStep();
+    const onBack = listen.mock.calls.at(-1)?.[1];
+    await act(() => {
+      expect((onBack as (() => boolean) | undefined)?.()).toBe(true);
+    });
+    expect(screen.getByText('Sign in')).toBeTruthy();
+    expect(screen).toHavePathname('/sign-in');
+    listen.mockRestore();
+  });
+});
+
+describe('the pinned action', () => {
+  const footer = () => within(screen.getByTestId('screen-footer'));
+
+  it('is the only thing in the footer on both steps, so it does not move between them', async () => {
+    await openSignIn();
+    expect(footer().getAllByRole('button')).toHaveLength(1);
+    expect(footer().getByRole('button', { name: 'Email me a code' })).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'user@example.com');
+    await press('Email me a code');
+    expect(footer().getAllByRole('button')).toHaveLength(1);
+    expect(footer().getByRole('button', { name: 'Verify' })).toBeTruthy();
+  });
+});
+
+describe('the email field', () => {
+  it('has a visible label, and its error is read out with it', async () => {
+    fake.signInWithOtp.mockResolvedValue({
+      error: new AuthApiError('no', 400, 'email_address_invalid'),
+    });
+    await openSignIn();
+    expect(screen.getByText('Email')).toBeTruthy();
+    expect(screen.getByLabelText('Email').props.accessibilityHint).toBeUndefined();
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'user@example.com');
+    await press('Email me a code');
+    const words = 'That email address doesn’t look right. Check it and try again.';
+    expect(screen.getByText(words)).toBeTruthy();
+    expect(screen.getByLabelText('Email').props.accessibilityHint).toBe(words);
+    // A new address is a new try: the old error no longer describes it.
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'other@example.com');
+    expect(screen.queryByText(words)).toBeNull();
+  });
+});
+
+describe('leaving the app at the code step', () => {
+  /** The app is killed and opened again: only what is on the phone is left. */
+  async function reopen(): Promise<void> {
+    await screen.unmount();
+    await renderApp();
+  }
+  const stored = () => [...secureItems.values()].join();
+
+  it('opens on the code step again, with the time that is left', async () => {
+    await openCodeStep();
+    await act(() => jest.advanceTimersByTimeAsync(20_000));
+    await reopen();
+    expect(screen).toHavePathname('/sign-in');
+    expect(screen.getByText('user@example.com')).toBeTruthy();
+    expect(screen.getByText(/^New code in 0:(39|40)$/)).toBeTruthy();
+    await enterCode('482916');
+    expect(fake.verifyOtp).toHaveBeenCalledWith({
+      email: 'user@example.com',
+      token: '482916',
+      type: 'email',
+    });
+  });
+
+  it('keeps the consent given before it', async () => {
+    await openCodeStep();
+    await reopen();
+    expect(await AsyncStorage.getItem(PENDING_CONSENT_KEY)).not.toBeNull();
+  });
+
+  it('counts from the newest code', async () => {
+    await openCodeStep();
+    await act(() => jest.advanceTimersByTimeAsync(60_000));
+    await press('Send a new code');
+    await reopen();
+    expect(screen.getByText(/^New code in 0:5\d$|^New code in 1:00$/)).toBeTruthy();
+  });
+
+  it('forgets the address on a change of address, but keeps it in the field', async () => {
+    await openCodeStep();
+    expect(stored()).toContain('user@example.com');
+    await reopen();
+    await press('Change email');
+    expect(screen.getByLabelText('Email').props.value).toBe('user@example.com');
+    expect(stored()).toBe('');
+    await reopen();
+    expect(screen).toHavePathname('/welcome');
+  });
+
+  it('forgets the address on sign-in, and does not show it to whoever signs in next', async () => {
+    fake.acceptedVersion(NOTICE.version);
+    await openCodeStep();
+    await act(() => fake.signIn('user-a'));
+    await settle();
+    expect(stored()).toBe('');
+    await act(() => fake.endSession());
+    await settle();
+    expect(screen.getByLabelText('Email').props.value).toBe('');
+  });
+
+  it('forgets the address after the code’s hour, open or closed', async () => {
+    await openCodeStep();
+    await act(() => jest.advanceTimersByTimeAsync(3_600_000));
+    expect(stored()).toBe('');
+
+    await press('Send a new code');
+    expect(stored()).not.toBe('');
+    await screen.unmount();
+    await act(() => jest.advanceTimersByTimeAsync(3_600_000));
+    await renderApp();
+    expect(screen).toHavePathname('/welcome');
+    expect(stored()).toBe('');
+  });
+
+  it('goes on without secure storage', async () => {
+    const broken = () => Promise.reject(new Error('keystore'));
+    const mocks = [
+      jest.spyOn(SecureStore, 'getItemAsync').mockImplementation(broken),
+      jest.spyOn(SecureStore, 'setItemAsync').mockImplementation(broken),
+      jest.spyOn(SecureStore, 'deleteItemAsync').mockImplementation(broken),
+    ];
+    await openCodeStep();
+    expect(screen.getByText('Check your email')).toBeTruthy();
+    await press('Change email');
+    expect(screen.getByText('Sign in')).toBeTruthy();
+    mocks.forEach((mock) => mock.mockRestore());
+  });
+
+  it('starts as usual when what it kept cannot be read', async () => {
+    secureItems.set('sent-code', 'not json');
+    await renderApp();
+    expect(screen).toHavePathname('/welcome');
+    expect(stored()).toBe('');
+  });
+});
+
+describe('an answer that comes after the user moved on', () => {
+  it('a code sent after leaving the screen does not bring them back', async () => {
+    let sent = (_: unknown) => undefined as void;
+    fake.signInWithOtp.mockReturnValue(new Promise((resolve) => (sent = resolve)));
+    await openCodeStep();
+    await act(() => router.back());
+    expect(screen).toHavePathname('/consent');
+    sent({ error: null });
+    await settle();
+    expect(screen).toHavePathname('/consent');
+    expect(secureItems.size).toBe(0);
+  });
+
+  it('a refused code says nothing on the email step', async () => {
+    const listen = jest.spyOn(BackHandler, 'addEventListener');
+    let answer = (_: unknown) => undefined as void;
+    fake.verifyOtp.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await openCodeStep();
+    const onBack = listen.mock.calls.at(-1)?.[1];
+    await enterCode('482916');
+    await act(() => void (onBack as (() => boolean) | undefined)?.());
+    answer({ error: new AuthRetryableFetchError('failed', 0) });
+    await settle();
+    expect(screen.getByText('Sign in')).toBeTruthy();
+    expect(screen.queryByText('Offline. Connect to sign in.')).toBeNull();
+    listen.mockRestore();
+  });
+});
+
+describe('the session', () => {
+  it('signing out ends the session on this phone and leads to the start', async () => {
+    fake.restoreSession('user-a');
+    fake.acceptedVersion(NOTICE.version);
+    await renderApp();
+    expect(screen).toHavePathname('/');
+    await press('Sign out');
+    expect(fake.signOut).toHaveBeenCalledWith({ scope: 'local' });
+    expect(screen).toHavePathname('/welcome');
+  });
+
+  it('a session that ends by itself leads to sign-in and says why', async () => {
+    fake.restoreSession('user-a');
+    fake.acceptedVersion(NOTICE.version);
+    await renderApp();
+    await act(() => fake.endSession());
+    await settle();
+    expect(screen).toHavePathname('/sign-in');
+    expect(screen.getByText('You’ve been signed out. Sign in again to continue.')).toBeTruthy();
+  });
+
+  it('stays signed in when the app starts without a connection and the token is old', async () => {
+    fake.storedUserId = 'user-a';
+    fake.profile = { data: null, error: { message: 'failed' }, status: 0 };
+    await renderApp();
+    expect(screen).toHavePathname('/');
+  });
+});

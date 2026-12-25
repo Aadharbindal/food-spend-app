@@ -90,7 +90,8 @@ function usePaperPicture(scene: PaperScene): PaperPicture | null {
 
 /**
  * A lit, bending 3D paper invoice (spec 5.2), drawn live from one picture and a mesh. It shows
- * invented sample data only, never the user's.
+ * invented sample data only, never the user's. In less space than its height the paper is smaller,
+ * not cut off.
  */
 export function InvoicePaper({ scene, step, progress, sheets = SAMPLE_PILE }: InvoicePaperProps) {
   const { reduced } = useMotionPolicy();
@@ -137,7 +138,7 @@ export function InvoicePaper({ scene, step, progress, sheets = SAMPLE_PILE }: In
       accessible
       accessibilityRole="image"
       accessibilityLabel={LABEL[scene]}
-      style={{ height: tokens.size.paper[scene].height }}
+      style={[styles.stage, { height: tokens.size.paper[scene].height }]}
       onLayout={onLayout}
     >
       <Canvas style={StyleSheet.absoluteFill}>
@@ -146,3 +147,7 @@ export function InvoicePaper({ scene, step, progress, sheets = SAMPLE_PILE }: In
     </Animated.View>
   );
 }
+
+const styles = StyleSheet.create({
+  stage: { flexShrink: 1 },
+});

@@ -1,10 +1,15 @@
 import { createClient, processLock } from '@supabase/supabase-js';
 import { AppState } from 'react-native';
+import { z } from 'zod';
 
 import type { Database } from '@/types/database';
 
 import { config } from './config';
 import { LargeSecureStore } from './sessionStore';
+import { signalOrTimeout } from './timeout';
+
+const SESSION_KEY = 'thaali-session';
+const sessionStorage = new LargeSecureStore();
 
 /**
  * The app's one Supabase client. Reads go straight to Postgres under RLS with the user's
@@ -12,17 +17,39 @@ import { LargeSecureStore } from './sessionStore';
  *
  * The session is kept encrypted by `LargeSecureStore`. `processLock` serialises auth work
  * inside this JS process (React Native has no Web Locks API). There is no URL to read a
- * session from: sign-in is OTP and Google ID token.
+ * session from: sign-in is OTP and Google ID token. Every request gives up after a while, so a
+ * dead connection ends in an error a screen can show.
  */
 export const supabase = createClient<Database>(config.supabaseUrl, config.supabaseAnonKey, {
   auth: {
-    storage: new LargeSecureStore(),
+    storage: sessionStorage,
+    storageKey: SESSION_KEY,
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: false,
     lock: processLock,
   },
+  global: {
+    fetch: (input, init) => fetch(input, { ...init, signal: signalOrTimeout(init?.signal) }),
+  },
 });
+
+const storedSession = z.object({ user: z.object({ id: z.string().min(1) }) });
+
+/**
+ * The user of the session kept on this phone, or null. For a start without a connection: when the
+ * access token has run out and cannot be refreshed, the client reports no session but keeps it
+ * stored and refreshes it later, so the user is still signed in.
+ */
+export async function storedUserId(): Promise<string | null> {
+  const stored = await sessionStorage.getItem(SESSION_KEY);
+  if (stored === null) return null;
+  try {
+    return storedSession.parse(JSON.parse(stored)).user.id;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Token refresh runs only while the app is in the foreground, as the Supabase React Native

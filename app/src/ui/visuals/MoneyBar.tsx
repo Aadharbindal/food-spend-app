@@ -124,9 +124,10 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     justifyContent: 'space-between',
     columnGap: tokens.space.sm,
+    rowGap: tokens.space.xs,
     marginTop: tokens.space.xs,
   },
-  part: { minHeight: tokens.size.touchTarget },
+  part: { minHeight: tokens.size.touchTarget, minWidth: tokens.size.touchTarget },
   /** Quieter than the picked part, and still over 4.5:1 for the muted label. */
   quiet: { opacity: 0.86 },
   name: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.xxs * 1.5 },

@@ -222,7 +222,14 @@ export function SpendChart({ months, average, onScrub }: SpendChartProps) {
             </Group>
           </Canvas>
           {average !== null && (
-            <Text variant="small" tone="muted" weight="medium" tabular style={styles.average}>
+            <Text
+              variant="small"
+              tone="muted"
+              weight="medium"
+              tabular
+              maxFontSizeMultiplier={tokens.font.maxScale.tile}
+              style={styles.average}
+            >
               Average {wholeRupees(average)}
             </Text>
           )}
@@ -234,6 +241,7 @@ export function SpendChart({ months, average, onScrub }: SpendChartProps) {
               weight="medium"
               tone={index === selected ? 'bone' : 'muted'}
               numberOfLines={1}
+              maxFontSizeMultiplier={tokens.font.maxScale.tile}
               style={[styles.month, { left: (points[index]?.x ?? 0) - chart.label / 2 }]}
             >
               {formatMonthShort(key)}

@@ -1,4 +1,4 @@
-import { Canvas, ImageShader, Rect, Shader } from '@shopify/react-native-skia';
+import { Canvas, Group, ImageShader, Rect, Shader } from '@shopify/react-native-skia';
 import { StyleSheet } from 'react-native';
 import Animated, {
   useAnimatedReaction,
@@ -29,11 +29,12 @@ const STILL = 3;
 
 /**
  * The Welcome scene (spec 5.2): a path-traced copper kadhai of chole that keeps turning, turns
- * by a sideways drag, and steams. Under 3 GiB of RAM there is no steam.
+ * by a sideways drag, and steams. Under 3 GiB of RAM there is no steam. In less space than its
+ * height the whole scene is smaller, not cut off.
  */
 export function Kadhai3D() {
   const { lowRam } = useMotionPolicy();
-  const [{ width }, onLayout] = useLayoutSize();
+  const [{ width, height }, onLayout] = useLayoutSize();
   const { ref, seconds, running } = useVisualClock(STILL);
   const { handlers, dragged, held } = useHorizontalDrag();
 
@@ -75,16 +76,18 @@ export function Kadhai3D() {
     >
       {width > 0 && (
         <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-          <Rect {...box}>
-            <Shader source={bowlEffect} uniforms={bowl}>
-              <ImageShader image={sheet} />
-            </Shader>
-          </Rect>
-          {!lowRam && (
-            <Rect x={0} y={0} width={width} height={kadhai.steam}>
-              <Shader source={steamEffect} uniforms={steam} />
+          <Group origin={{ x: width / 2, y: 0 }} transform={[{ scale: height / kadhai.height }]}>
+            <Rect {...box}>
+              <Shader source={bowlEffect} uniforms={bowl}>
+                <ImageShader image={sheet} />
+              </Shader>
             </Rect>
-          )}
+            {!lowRam && (
+              <Rect x={0} y={0} width={width} height={kadhai.steam}>
+                <Shader source={steamEffect} uniforms={steam} />
+              </Rect>
+            )}
+          </Group>
         </Canvas>
       )}
     </Animated.View>
@@ -92,5 +95,5 @@ export function Kadhai3D() {
 }
 
 const styles = StyleSheet.create({
-  stage: { height: kadhai.height, backgroundColor: tokens.color.ink },
+  stage: { height: kadhai.height, flexShrink: 1, backgroundColor: tokens.color.ink },
 });

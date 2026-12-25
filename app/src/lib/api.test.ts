@@ -1,8 +1,10 @@
 import { z } from 'zod';
 
-import { apiFetch, DEFAULT_TIMEOUT_MS } from './api';
+import { apiFetch } from './api';
+import { appGate } from './appGate';
 import { config } from './config';
 import { ApiError } from './errors';
+import { DEFAULT_TIMEOUT_MS } from './timeout';
 
 // The Supabase client is replaced by its two auth calls apiFetch uses.
 const mockGetSession = jest.fn();
@@ -53,6 +55,7 @@ async function caught(promise: Promise<unknown>): Promise<ApiError> {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  appGate.reset();
   mockGetSession.mockResolvedValue(sessionWith('token-1'));
   mockRefreshSession.mockResolvedValue(sessionWith('token-2'));
 });
@@ -130,12 +133,12 @@ describe('apiFetch', () => {
   });
 
   it('throws ApiError with code and request_id from the error body', async () => {
-    fetchMock.mockResolvedValue(json(403, errorBody('consent_required', 'req-403')));
+    fetchMock.mockResolvedValue(json(404, errorBody('not_found', 'req-404')));
 
     const error = await caught(apiFetch('/v1/me/export', { schema: ok }));
 
     expect(error).toBeInstanceOf(ApiError);
-    expect(error).toMatchObject({ code: 'consent_required', status: 403, requestId: 'req-403' });
+    expect(error).toMatchObject({ code: 'not_found', status: 404, requestId: 'req-404' });
     expect(error.retryAfterSeconds).toBeUndefined();
     expect(mockRefreshSession).not.toHaveBeenCalled();
   });

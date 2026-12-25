@@ -1,0 +1,32 @@
+/**
+ * Renders the app's real routes (src/app) in a router test. The test file mocks the Supabase
+ * client with `fakeSupabase` and the drawn visuals with nothing.
+ */
+import { act, fireEvent, screen } from '@testing-library/react-native';
+import { renderRouter } from 'expo-router/testing-library';
+
+export async function renderApp(initialUrl = '/') {
+  const app = await renderRouter('./src/app', { initialUrl });
+  await settle();
+  return app;
+}
+
+/** Lets pending promises (storage, the fake session, fetch) run and React catch up. */
+export async function settle(): Promise<void> {
+  await act(async () => {
+    for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+    await jest.advanceTimersByTimeAsync(50);
+  });
+}
+
+export async function press(name: string, role: 'button' | 'checkbox' | 'link' = 'button') {
+  await fireEvent.press(screen.getByRole(role, { name }));
+  await settle();
+}
+
+/** Ticks both boxes and agrees: the consent form in either place it appears. */
+export async function agree(): Promise<void> {
+  await press('I am 18 or older', 'checkbox');
+  await press('I have read the notice and I agree', 'checkbox');
+  await press('Agree and continue');
+}

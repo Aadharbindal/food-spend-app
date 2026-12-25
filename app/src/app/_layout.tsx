@@ -1,19 +1,88 @@
-import { Stack } from 'expo-router';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { router, SplashScreen, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useEffect, useState } from 'react';
 
-import { tokens } from '@/ui/tokens';
+import { AuthGateProvider, useAuthGate, type GatePhase } from '@/features/auth/AuthGate';
+import { createQueryClient } from '@/lib/queryClient';
+import { SCREEN_OPTIONS } from '@/ui/screenOptions';
 
-/** Root navigator. Geist is embedded at build time (app.config.ts), so nothing loads here. */
+// The splash stays until the app knows which screen to open (Geist is embedded at build time, so
+// nothing else has to load).
+void SplashScreen.preventAutoHideAsync();
+
 export default function RootLayout() {
+  const [queryClient] = useState(createQueryClient);
   return (
-    <>
-      <StatusBar style="light" />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: tokens.color.ink },
-        }}
-      />
-    </>
+    <QueryClientProvider client={queryClient}>
+      <AuthGateProvider>
+        <StatusBar style="light" />
+        <RootNavigator />
+      </AuthGateProvider>
+    </QueryClientProvider>
+  );
+}
+
+/** The route each phase opens on. `starting` never shows: the splash is still up. */
+const HOME = {
+  starting: '(onboarding)',
+  signedOut: '(onboarding)',
+  checking: '(onboarding)',
+  consent: 'review-consent',
+  consentFailed: 'review-consent',
+  ready: '(main)',
+  update: 'update-required',
+} as const satisfies Record<GatePhase, string>;
+
+/**
+ * Which routes exist follows the auth gate, so no screen decides by itself where to go. A guard
+ * that closes takes its screens off the stack and puts the phase's own route in their place.
+ */
+function RootNavigator() {
+  const { phase, mainOpen, sessionEnded, sentCode } = useAuthGate();
+  const [started, setStarted] = useState(false);
+  if (!started && phase !== 'starting' && phase !== 'checking') setStarted(true);
+
+  useEffect(() => {
+    if (started) SplashScreen.hide();
+  }, [started]);
+
+  const reviewing = HOME[phase] === 'review-consent';
+  // Over the app's own screens the consent is opened on top, so they are still there after it.
+  useEffect(() => {
+    if (reviewing && mainOpen) router.navigate('/review-consent');
+  }, [reviewing, mainOpen]);
+  // No welcome for whoever was signed in, or left the app to read the code in their email.
+  const toSignIn = sessionEnded || (phase === 'signedOut' && sentCode !== null);
+  useEffect(() => {
+    if (toSignIn) router.navigate('/sign-in');
+  }, [toSignIn]);
+
+  if (!started) return null;
+  const home = { name: HOME[phase] };
+  return (
+    <Stack screenOptions={SCREEN_OPTIONS}>
+      <Stack.Protected guard={mainOpen} redirectTo={home}>
+        <Stack.Screen name="(main)" />
+      </Stack.Protected>
+      {/* Also while a new sign-in is being checked: its screen shows that it is busy. */}
+      <Stack.Protected guard={HOME[phase] === '(onboarding)'} redirectTo={home}>
+        <Stack.Screen name="(onboarding)" />
+      </Stack.Protected>
+      {/* Accepted over the app's own screens, it only goes away. */}
+      <Stack.Protected guard={reviewing} redirectTo={mainOpen ? undefined : home}>
+        <Stack.Screen name="review-consent" options={{ gestureEnabled: false }} />
+      </Stack.Protected>
+      <Stack.Protected guard={phase === 'update'} redirectTo={home}>
+        <Stack.Screen name="update-required" />
+      </Stack.Protected>
+      <Stack.Protected guard={phase !== 'update'} redirectTo={home}>
+        <Stack.Screen name="notice" />
+      </Stack.Protected>
+      {/* Out of release builds. */}
+      <Stack.Protected guard={__DEV__}>
+        <Stack.Screen name="__gallery" />
+      </Stack.Protected>
+    </Stack>
   );
 }

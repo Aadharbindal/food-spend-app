@@ -24,6 +24,15 @@ describe('parseConfig', () => {
     expect(config.supabaseUrl).toBe('https://example.supabase.co');
   });
 
+  it('takes a Google web client id, and treats an empty one as not set', () => {
+    const id = '123-abc.apps.googleusercontent.com';
+    const parse = (value: string) =>
+      parseConfig({ ...VALID_ENV, EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: value }, '0.1.0');
+    expect(parse(id).googleWebClientId).toBe(id);
+    expect(parse('')).not.toHaveProperty('googleWebClientId');
+    expect(() => parse('my-client')).toThrow(/EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID/);
+  });
+
   it.each([
     ['a missing Supabase URL', { ...VALID_ENV, EXPO_PUBLIC_SUPABASE_URL: undefined }],
     ['a Supabase URL that is not http(s)', { ...VALID_ENV, EXPO_PUBLIC_SUPABASE_URL: 'ftp://x' }],

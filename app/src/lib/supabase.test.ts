@@ -3,7 +3,7 @@ import { AppState } from 'react-native';
 
 import { config } from './config';
 import { LargeSecureStore } from './sessionStore';
-import { supabase } from './supabase';
+import { storedUserId, supabase } from './supabase';
 
 // supabase.ts runs at import time, so each mock keeps its own state inside its factory and the
 // test reads it back through the mocked modules.
@@ -13,7 +13,12 @@ jest.mock('@supabase/supabase-js', () => ({
     auth: { startAutoRefresh: jest.fn(), stopAutoRefresh: jest.fn() },
   })),
 }));
-jest.mock('./sessionStore', () => ({ LargeSecureStore: jest.fn() }));
+const mockGetItem = jest.fn();
+jest.mock('./sessionStore', () => ({
+  LargeSecureStore: jest.fn(function (this: Record<string, unknown>) {
+    this.getItem = (key: string) => mockGetItem(key);
+  }),
+}));
 // supabase.ts uses only AppState from React Native.
 jest.mock('react-native', () => ({
   AppState: { addEventListener: jest.fn(() => ({ remove: jest.fn() })) },
@@ -31,11 +36,13 @@ describe('supabase', () => {
     expect(createClient).toHaveBeenCalledWith(config.supabaseUrl, config.supabaseAnonKey, {
       auth: {
         storage: expect.any(LargeSecureStore),
+        storageKey: 'thaali-session',
         autoRefreshToken: true,
         persistSession: true,
         detectSessionInUrl: false,
         lock: 'process-lock',
       },
+      global: { fetch: expect.any(Function) },
     });
   });
 
@@ -48,5 +55,30 @@ describe('supabase', () => {
     appStateBecomes('inactive');
     expect(supabase.auth.stopAutoRefresh).toHaveBeenCalledTimes(2);
     expect(supabase.auth.startAutoRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives every request a time limit, unless the caller brings its own signal', async () => {
+    const fetchMock = jest.fn().mockResolvedValue(new Response());
+    globalThis.fetch = fetchMock;
+    const limited = jest.mocked(createClient).mock.calls[0]?.[2]?.global?.fetch;
+    await limited?.('http://127.0.0.1/auth', { method: 'POST' });
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+      method: 'POST',
+      signal: expect.any(AbortSignal),
+    });
+    const own = new AbortController().signal;
+    await limited?.('http://127.0.0.1/auth', { signal: own });
+    expect(fetchMock.mock.calls[1]?.[1].signal).toBe(own);
+  });
+
+  it.each([
+    [JSON.stringify({ access_token: 'x', user: { id: 'user-a' } }), 'user-a'],
+    [null, null],
+    ['not json', null],
+    [JSON.stringify({ user: null }), null],
+  ])('reads the stored session’s user from %p', async (stored, userId) => {
+    mockGetItem.mockResolvedValue(stored);
+    await expect(storedUserId()).resolves.toBe(userId);
+    expect(mockGetItem).toHaveBeenCalledWith('thaali-session');
   });
 });

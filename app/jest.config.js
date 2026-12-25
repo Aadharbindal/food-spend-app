@@ -27,7 +27,12 @@ module.exports = {
   // Reanimated's documented Jest resolver: loads its web build of the native-only modules.
   resolver: 'react-native-reanimated/jest/resolver',
   testPathIgnorePatterns: ['/node_modules/', '/android/', '/ios/'],
-  collectCoverageFrom: ['src/**/*.{ts,tsx}', '!src/types/**', '!src/**/*.test.{ts,tsx}'],
+  collectCoverageFrom: [
+    'src/**/*.{ts,tsx}',
+    '!src/types/**',
+    '!src/**/*.test.{ts,tsx}',
+    '!src/**/testing/**',
+  ],
   coverageReporters: ['text', 'text-summary'],
   coverageThreshold: {
     './src/lib/': FLOOR,

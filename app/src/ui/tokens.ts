@@ -21,6 +21,8 @@ const color = {
   bone: '#F4F4F2',
   /** Secondary text. */
   muted: '#8B8F96',
+  /** Body of a long text: calmer than bone over many lines. */
+  reading: '#C9CCD1',
   /** Shapes only (tracks, dividers, empty bars): fails text contrast on purpose. */
   dim: '#5E636B',
   /** Glass card: top-left gradient stop. */
@@ -39,6 +41,8 @@ const color = {
   redLight: '#FF6372',
   /** Red text on a red-tinted surface (warning chips, fee tags). */
   redOnTint: '#FF6B79',
+  /** The fill of a button that cannot be pressed yet. */
+  disabled: '#1C1E21',
   /** Bottom sheet: gradient top and bottom. */
   sheetFrom: '#17181B',
   sheetTo: '#111214',
@@ -86,6 +90,15 @@ const color = {
   },
   /** Calendar days: an empty day, then more and more spent. A heavy day is `red`. */
   heat: { empty: '#121315', low: '#12784D', middle: '#1FAF74' },
+  /** Google's sign-in button, in the colours its branding rules fix. */
+  google: {
+    fill: '#FFFFFF',
+    text: '#1F1F1F',
+    red: '#EA4335',
+    blue: '#4285F4',
+    yellow: '#FBBC05',
+    green: '#34A853',
+  },
   /** Pure black and white: only ever used through `alpha()`, for scrims, shades and sheens. */
   black: '#000000',
   white: '#FFFFFF',
@@ -105,28 +118,55 @@ const font = {
   tabularNums: ['tabular-nums'],
   /**
    * The largest system font scale a fixed-size surface follows. `tile`: the dish card, whose
-   * two-line name and amount still fit at 1.5x. `cell`: the day numbers in the calendar.
+   * two-line name and amount still fit at 1.5x, and the labels of the spend chart. `cell`: the day numbers in the calendar.
    */
   maxScale: { tile: 1.5, cell: 1.3 },
 } as const;
 
-/** Type scale (dp): font size, line height and letter spacing per role, from v3-kit.css. */
+/**
+ * Type scale (dp): font size, line height and letter spacing per role (spec 5.3). No text is under
+ * 12, and none has a fractional size.
+ */
 const size = {
-  hero: { fontSize: 40, lineHeight: 40, letterSpacing: -1.8 },
-  h1: { fontSize: 30, lineHeight: 32, letterSpacing: -1.2 },
-  h2: { fontSize: 22, lineHeight: 25, letterSpacing: -0.7 },
-  h3: { fontSize: 16, lineHeight: 21, letterSpacing: -0.25 },
-  body: { fontSize: 14, lineHeight: 20, letterSpacing: 0 },
-  small: { fontSize: 12.5, lineHeight: 18, letterSpacing: 0 },
-  caption: { fontSize: 11.5, lineHeight: 16, letterSpacing: 0 },
+  /** The one big number of a screen. */
+  hero: { fontSize: 40, lineHeight: 44, letterSpacing: -1.8 },
+  /** The Welcome headline. */
+  display: { fontSize: 34, lineHeight: 40, letterSpacing: -1.2 },
+  /** A screen's title. */
+  h1: { fontSize: 30, lineHeight: 36, letterSpacing: -1.2 },
+  /** Sums, section titles. */
+  h2: { fontSize: 22, lineHeight: 28, letterSpacing: -0.7 },
+  /** Row titles, buttons. */
+  h3: { fontSize: 16, lineHeight: 22, letterSpacing: -0.25 },
+  /** Long text to read through: the privacy notice. */
+  readingTitle: { fontSize: 20, lineHeight: 26, letterSpacing: -0.4 },
+  reading: { fontSize: 16, lineHeight: 26, letterSpacing: 0 },
+  /** Anything meant to be read, and what is typed into fields. */
+  body: { fontSize: 16, lineHeight: 24, letterSpacing: 0 },
+  /** Supporting text, labels under numbers, field errors. */
+  small: { fontSize: 14, lineHeight: 20, letterSpacing: 0 },
+  /** Dates, chart labels: never needed to complete a task. */
+  caption: { fontSize: 12, lineHeight: 16, letterSpacing: 0 },
   /** Uppercase section labels. */
-  overline: { fontSize: 11, lineHeight: 14, letterSpacing: 1.4 },
+  overline: { fontSize: 12, lineHeight: 16, letterSpacing: 1.4 },
   /** Minimum touch target (WCAG 2.5.8 and Android guidance). */
   touchTarget: 48,
   /** Icon sizes: thin line icons, stroke 1.75. */
   icon: { small: 16, medium: 20, large: 24, hero: 54, stroke: 1.75 },
   /** Component dimensions from the v3 mockups (dp). */
   button: 54,
+  field: 56,
+  checkbox: 26,
+  /** One digit of the sign-in code, and how far a complete code's boxes rise. */
+  codeBox: {
+    height: 62,
+    rise: 4,
+    digit: { fontSize: 26, lineHeight: 30, letterSpacing: 0 },
+  },
+  /** The line that shows how far the privacy notice has been read. */
+  readingLine: 4,
+  /** The large tile of a full-screen message, and the badge on its corner. */
+  stateTile: { tile: 132, badge: 40 },
   /**
    * The spend chart: the stage, its side margins, where the values run (top to bottom) and the
    * fill ends (base), the curve with its glow, the marker with its halo (radii) and how far the halo
@@ -156,20 +196,21 @@ const size = {
   /** Swatches in legends. */
   swatch: 10,
   /**
-   * The kadhai's stage (dp): its height, how far down the bowl's picture starts, that picture's
+   * The kadhai's stage (dp): its height, the least it shrinks to on a short screen (the scene
+   * shrinks with it), how far down the bowl's picture starts, that picture's
    * width as a share of the stage's, and the height of the steam above it.
    */
-  kadhai: { height: 410, top: 104, bowl: 1.08, steam: 330 },
+  kadhai: { height: 410, least: 180, top: 104, bowl: 1.08, steam: 330 },
   /** Upload done: the water's height, a dish photo, and how far the photos rise over the water. */
   successTile: { height: 430, photo: 84, overlap: 6 },
   /**
-   * The paper scenes: the stage's height and how close the camera is, and the width (px) one page
+   * The paper scenes: the stage's height (and the least it shrinks to on a short screen) and how close the camera is, and the width (px) one page
    * is drawn at in memory, about its largest size on a phone.
    */
   paper: {
     page: 768,
-    redact: { height: 322, zoom: 1.24 },
-    stack: { height: 300, zoom: 1.5 },
+    redact: { height: 322, least: 160, zoom: 1.24 },
+    stack: { height: 300, least: 160, zoom: 1.5 },
     guide: { height: 352, zoom: 1.27 },
     drop: { height: 266, zoom: 1.42 },
   },
@@ -243,6 +284,8 @@ const motion = {
     /** v3 `--spring` as a curve: a small overshoot, for things that land. */
     overshoot: [0.2, 1.4, 0.4, 1],
   },
+  /** A wrong code shakes its boxes once: how far (dp), and how long one beat takes (ms). */
+  shake: { by: 8, beat: 60 },
   spring: {
     /** Sheets and cards: settles quickly with a hint of bounce. */
     gentle: { damping: 18, stiffness: 180, mass: 1 },
@@ -328,7 +371,10 @@ export function alpha(hex: string, opacity: number): string {
 
 export type Tokens = typeof tokens;
 /** The single colours: the drawings' groups are left out. */
-export type ColorToken = Exclude<keyof typeof color, 'paper' | 'chart' | 'moneyBar' | 'heat'>;
+export type ColorToken = Exclude<
+  keyof typeof color,
+  'paper' | 'chart' | 'moneyBar' | 'heat' | 'google'
+>;
 
 /**
  * A `boxShadow` style value from a shadow token in the given token colour:

@@ -15,6 +15,8 @@ export type ButtonProps = {
   kind: ButtonKind;
   /** While true the button shows a sweep, ignores presses and tells screen readers it is busy. */
   loading?: boolean;
+  /** Greyed out until it can be pressed, e.g. while a form is incomplete. */
+  disabled?: boolean;
 };
 
 const { color } = tokens;
@@ -40,29 +42,39 @@ const LOOK: Record<ButtonKind, Look> = {
   },
 };
 
+const DISABLED: Look = { gradient: null, text: 'muted', glow: null };
+
 /** Scale while pressed: a small push, skipped under Reduce motion. */
 const PRESSED_SCALE = 0.98;
 
 /** A full-width action button (v3 `.btn`, `.btn-2`, `.btn-red`). */
-export function Button({ label, onPress, kind, loading = false }: ButtonProps) {
+export function Button({ label, onPress, kind, loading = false, disabled = false }: ButtonProps) {
   const { reduced, lowRam } = useMotionPolicy();
-  const look = LOOK[kind];
+  // A busy button keeps its own look: only one that cannot be pressed yet goes grey.
+  const look = disabled && !loading ? DISABLED : LOOK[kind];
+  const blocked = disabled || loading;
   return (
     <Pressable
       onPress={onPress}
-      disabled={loading}
+      disabled={blocked}
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled: loading, busy: loading }}
+      accessibilityState={{ disabled: blocked, busy: loading }}
       style={({ pressed }) => [
         styles.button,
-        look.gradient === null && styles.outline,
+        look === LOOK.secondary && styles.outline,
+        look === DISABLED && styles.disabled,
         look.glow !== null && !lowRam && { boxShadow: look.glow },
         pressed && !reduced && { transform: [{ scale: PRESSED_SCALE }] },
       ]}
     >
       {look.gradient && <GradientFill colors={look.gradient} radius={tokens.radius.lg} />}
-      <Text variant="h3" weight="bold" tone={look.text} style={loading && styles.waiting}>
+      <Text
+        variant="h3"
+        weight="bold"
+        tone={look.text}
+        style={[styles.label, loading && styles.waiting]}
+      >
         {label}
       </Text>
       {loading && (
@@ -76,7 +88,9 @@ export function Button({ label, onPress, kind, loading = false }: ButtonProps) {
 
 const styles = StyleSheet.create({
   button: {
-    height: tokens.size.button,
+    // Grows when large text wraps.
+    minHeight: tokens.size.button,
+    paddingVertical: tokens.space.xs,
     borderRadius: tokens.radius.lg,
     alignItems: 'center',
     justifyContent: 'center',
@@ -90,6 +104,8 @@ const styles = StyleSheet.create({
     borderColor: alpha(color.white, 0.16),
     backgroundColor: alpha(color.white, 0.03),
   },
+  disabled: { backgroundColor: color.disabled },
+  label: { textAlign: 'center' },
   waiting: { opacity: 0.7 },
   /** The loading sweep runs along the bottom edge, inside the button. */
   track: {

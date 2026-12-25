@@ -232,6 +232,14 @@ describe('Kadhai3D', () => {
     const { unmount } = await show(<Kadhai3D />, 'kadhai-3d');
     expect(byTestId('kadhai-3d').props.accessibilityLabel).toMatch(/kadhai of chole/);
     expect(nodes('skRect')).toHaveLength(2);
+    // On a short screen the whole scene is smaller, not cut off (`show` lays it out 300 dp high).
+    expect(styleOf('kadhai-3d')).toMatchObject({
+      height: tokens.size.kadhai.height,
+      flexShrink: 1,
+    });
+    expect(nodes('skGroup')[0]?.props.transform).toEqual([
+      { scale: 300 / tokens.size.kadhai.height },
+    ]);
     await unmount();
     mockPolicy.lowRam = true;
     await show(<Kadhai3D />, 'kadhai-3d');
@@ -268,7 +276,11 @@ describe('InvoicePaper', () => {
       await show(<InvoicePaper scene={scene} />, `invoice-paper-${scene}`);
       const { props } = byTestId(`invoice-paper-${scene}`);
       expect(props.accessibilityLabel).toMatch(/sample invoice|list of orders/);
-      expect(StyleSheet.flatten(props.style).height).toBe(tokens.size.paper[scene].height);
+      // Its full height, or what a short screen leaves it.
+      expect(StyleSheet.flatten(props.style)).toMatchObject({
+        height: tokens.size.paper[scene].height,
+        flexShrink: 1,
+      });
     },
   );
 });

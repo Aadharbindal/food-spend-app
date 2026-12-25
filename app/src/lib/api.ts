@@ -2,9 +2,11 @@ import { z } from 'zod';
 
 import type { components } from '@/types/api';
 
+import { appGate } from './appGate';
 import { config } from './config';
 import { ApiError, isApiErrorCode, type ApiErrorCode } from './errors';
 import { supabase } from './supabase';
+import { signalOrTimeout } from './timeout';
 
 /**
  * The typed client for the app's FastAPI backend: every write goes through it (spec 7.3).
@@ -13,13 +15,14 @@ import { supabase } from './supabase';
  * `app_update_required` to an old or missing version). A 401 refreshes the session once and
  * retries. Every failure is an `ApiError`; a success is checked against the caller's zod schema,
  * so a screen never renders a body the API did not promise.
+ *
+ * This is also the one place that answers 403 `consent_required` and 426 `app_update_required`,
+ * for queries, mutations and anything else: the first waits for the user's consent and sends the
+ * request once more, the second shows the update screen.
  */
 export type ApiInit<T> = RequestInit & { schema: z.ZodType<T> };
 
 const REQUEST_ID_HEADER = 'X-Request-ID';
-
-/** How long one request may take when the caller passes no `signal` of its own. */
-export const DEFAULT_TIMEOUT_MS = 30_000;
 
 /** The API's error body (`errors.py`), checked against the generated type. */
 const errorBodySchema: z.ZodType<components['schemas']['ErrorResponse']> = z.object({
@@ -31,6 +34,16 @@ const errorBodySchema: z.ZodType<components['schemas']['ErrorResponse']> = z.obj
 });
 
 export async function apiFetch<T>(path: string, init: ApiInit<T>): Promise<T> {
+  try {
+    return await attempt(path, init);
+  } catch (error) {
+    const needsConsent = error instanceof ApiError && error.code === 'consent_required';
+    if (!needsConsent || !(await appGate.requireConsent())) throw error;
+    return attempt(path, init);
+  }
+}
+
+async function attempt<T>(path: string, init: ApiInit<T>): Promise<T> {
   const { schema, ...request } = init;
 
   let response = await send(path, request, await accessToken());
@@ -41,7 +54,11 @@ export async function apiFetch<T>(path: string, init: ApiInit<T>): Promise<T> {
     if (refreshed !== null) response = await send(path, request, refreshed);
   }
 
-  if (!response.ok) throw await errorFrom(response);
+  if (!response.ok) {
+    const error = await errorFrom(response);
+    if (error.code === 'app_update_required') appGate.requireUpdate();
+    throw error;
+  }
   return parseSuccess(response, schema);
 }
 
@@ -63,7 +80,7 @@ async function send(path: string, request: RequestInit, token: string | null): P
   if (token !== null) headers.set('Authorization', `Bearer ${token}`);
   try {
     // Each attempt gets its own timeout, unless the caller manages cancellation itself.
-    const signal = request.signal ?? AbortSignal.timeout(DEFAULT_TIMEOUT_MS);
+    const signal = signalOrTimeout(request.signal);
     return await fetch(`${config.apiUrl}${path}`, { ...request, headers, signal });
   } catch (error) {
     // A caller that aborts gets its own abort back, not an error to show. Anything else,

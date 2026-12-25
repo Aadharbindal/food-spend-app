@@ -1,0 +1,93 @@
+import Constants from 'expo-constants';
+import { useState } from 'react';
+import { Linking, StyleSheet, View } from 'react-native';
+
+import { config } from '@/lib/config';
+import { Button } from '@/ui/primitives/Button';
+import { GlassCard } from '@/ui/primitives/GlassCard';
+import { ProblemText } from '@/ui/primitives/ProblemText';
+import { Text } from '@/ui/primitives/Text';
+import { StateScreen } from '@/ui/StateScreen';
+import { tokens } from '@/ui/tokens';
+
+const PACKAGE = Constants.expoConfig?.android?.package ?? '';
+
+/** The Play Store app, or its website on a phone without it. */
+async function openStore(): Promise<void> {
+  try {
+    await Linking.openURL(`market://details?id=${PACKAGE}`);
+  } catch {
+    await Linking.openURL(`https://play.google.com/store/apps/details?id=${PACKAGE}`);
+  }
+}
+
+/** The API no longer serves this version of the app, or serves a notice it does not hold. */
+export function UpdateRequiredScreen() {
+  const [failed, setFailed] = useState(false);
+  const update = () => {
+    setFailed(false);
+    openStore().catch(() => setFailed(true));
+  };
+  return (
+    <StateScreen
+      art={<Versions />}
+      title="Time to update"
+      body="This version can’t upload or sync any more. Update to keep going. Your data is safe."
+      footer={
+        <>
+          {failed && (
+            <ProblemText>
+              Google Play couldn’t be opened. Open it and search for Thaali.
+            </ProblemText>
+          )}
+          <Button kind="primary" label="Update on Google Play" onPress={update} />
+          <Text variant="caption" tone="muted" style={styles.version}>
+            You have version {config.appVersion}
+          </Text>
+        </>
+      }
+    />
+  );
+}
+
+/** The old version, struck out, with the new one in front of it. */
+function Versions() {
+  return (
+    <View
+      style={styles.versions}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <GlassCard style={[styles.tile, styles.old]}>
+        <Text variant="h2" tone="muted" tabular maxFontSizeMultiplier={1} style={styles.struck}>
+          {config.appVersion}
+        </Text>
+      </GlassCard>
+      <View style={[styles.tile, styles.new]}>
+        <Text variant="h2" tone="ink" maxFontSizeMultiplier={1}>
+          New
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+const { tile } = tokens.size.stateTile;
+const styles = StyleSheet.create({
+  versions: { flexDirection: 'row', marginBottom: tokens.space.xl },
+  tile: {
+    width: tile,
+    height: tile,
+    borderRadius: tokens.radius.sheet,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  old: { transform: [{ rotate: '-8deg' }], marginRight: -tokens.space.lg },
+  new: {
+    marginTop: tokens.space.xxl,
+    transform: [{ rotate: '6deg' }],
+    backgroundColor: tokens.color.bone,
+  },
+  struck: { textDecorationLine: 'line-through' },
+  version: { textAlign: 'center' },
+});

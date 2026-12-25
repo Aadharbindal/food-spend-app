@@ -2,10 +2,22 @@ import { Text as NativeText, type TextProps as NativeTextProps } from 'react-nat
 
 import { tokens } from '../tokens';
 
-export type TextVariant = 'hero' | 'h1' | 'h2' | 'h3' | 'body' | 'small' | 'caption' | 'overline';
+export type TextVariant =
+  | 'display'
+  | 'hero'
+  | 'h1'
+  | 'h2'
+  | 'h3'
+  | 'readingTitle'
+  | 'reading'
+  | 'body'
+  | 'small'
+  | 'caption'
+  | 'overline';
 
 /** Colours text may use: the ones that pass WCAG AA on the app's surfaces (tokens.test.ts). */
-export type TextTone = 'bone' | 'muted' | 'emerald' | 'red' | 'redOnTint' | 'onEmerald' | 'ink';
+export type TextTone =
+  'bone' | 'reading' | 'muted' | 'emerald' | 'red' | 'redOnTint' | 'onEmerald' | 'ink';
 
 export type TextWeight = keyof typeof tokens.font.weight;
 
@@ -18,10 +30,13 @@ export type TextProps = NativeTextProps & {
 };
 
 const DEFAULT_WEIGHT: Record<TextVariant, TextWeight> = {
+  display: 'bold',
   hero: 'extrabold',
   h1: 'extrabold',
   h2: 'extrabold',
   h3: 'bold',
+  readingTitle: 'bold',
+  reading: 'regular',
   body: 'regular',
   small: 'regular',
   caption: 'regular',
