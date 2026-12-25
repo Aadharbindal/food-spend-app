@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Starts the part of the local Supabase stack the gate needs. CI and scripts/check both use it, so
+# they test against the same services; it also fits a laptop with little free memory, where the
+# full stack fails its health check. For the full stack (Studio, the mail inbox with the sign-in
+# codes) run `npm run db:start` instead.
+#
+# The database plus the services the gate's tests use: pgTAP needs gotrue (auth.users, auth.uid())
+# and storage-api (storage.buckets/objects). The db-marked API tests reach the stack through the
+# HTTP gateway (kong, :54321) for the JWKS, the Auth admin API, the Storage API and PostgREST, so
+# kong and postgrest run too. api/tests/repo/test_ci_workflow.py pins this list.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+npx --no-install supabase start --agent no \
+  -x realtime,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor

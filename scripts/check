@@ -29,10 +29,9 @@ if ! docker info >/dev/null 2>&1; then
   echo "ERROR: Docker is not running. Start Docker Desktop and retry." >&2
   exit 1
 fi
-# CI starts the stack itself (the database, auth, storage, the HTTP gateway and PostgREST; see
-# .github/workflows/ci.yml). Locally, start the full stack if it is down.
+# A stack that is up is used as it is. If it is down, the services this gate needs are started.
 if ! npx --no-install supabase status >/dev/null 2>&1; then
-  npx --no-install supabase start
+  bash scripts/start-supabase
 fi
 npm run db:reset
 npm run db:test

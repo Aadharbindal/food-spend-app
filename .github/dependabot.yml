@@ -9,6 +9,15 @@ updates:
     commit-message:
       prefix: "chore(deps)"
       prefix-development: "chore(deps-dev)"
+  # Expo pins the versions of React Native and its own packages (`npx expo install --check`): an
+  # update of one of them waits for the next Expo SDK.
+  - package-ecosystem: npm
+    directory: /app
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore(deps)"
+      prefix-development: "chore(deps-dev)"
   - package-ecosystem: uv
     directory: /api
     schedule:
