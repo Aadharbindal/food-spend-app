@@ -53,7 +53,7 @@ export function DishCard({ name, totalPaise, rank, category, tilt }: DishCardPro
       )}
       <GradientFill colors={SHADE} positions={SHADE_FROM} />
       <View style={styles.caption}>
-        <Text variant="body" weight="semibold" numberOfLines={2} maxFontSizeMultiplier={MAX_SCALE}>
+        <Text variant="body" weight="semibold" numberOfLines={1} maxFontSizeMultiplier={MAX_SCALE}>
           {name}
         </Text>
         <Money paise={totalPaise} size="lg" maxFontSizeMultiplier={MAX_SCALE} />

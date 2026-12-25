@@ -1,7 +1,7 @@
 /**
  * A stand-in for `@/lib/supabase` in tests of the auth gate and the sign-in screens: an auth
- * client that emits the events the real one does, and the one profile read the gate makes. Use it
- * from a test file's own factory:
+ * client that emits the events the real one does, the one profile read the gate makes, and no rows
+ * for what Home reads. Use it from a test file's own factory:
  * `jest.mock('@/lib/supabase', () => jest.requireActual('.../fakeSupabase').supabaseModule)`.
  */
 import { secureItems } from './fakeSecureStore';
@@ -9,6 +9,9 @@ import { secureItems } from './fakeSecureStore';
 type FakeSession = { access_token: string; user: { id: string } };
 type Listener = (event: string, session: FakeSession | null) => void;
 type ProfileResult = { data: unknown; error: unknown; status: number };
+
+/** What Home reads: nobody in these tests has orders. */
+const EMPTY_TABLES = ['orders', 'order_items'];
 
 const listeners = new Set<Listener>();
 /** The client's own start: a session read and `INITIAL_SESSION` wait for it, as in the real one. */
@@ -71,6 +74,18 @@ export const fake = {
   },
 };
 
+/** A list query that finds nothing. Like every read, it waits for the client's start (its token). */
+function emptyRead() {
+  const builder = {
+    select: () => builder,
+    gte: () => builder,
+    order: () => builder,
+    limit: () => builder,
+    range: () => started.then(() => ({ data: [], error: null, status: 200 })),
+  };
+  return builder;
+}
+
 const session = () => started.then(() => ({ data: { session: fake.session }, error: null }));
 
 export const supabaseModule = {
@@ -95,6 +110,7 @@ export const supabaseModule = {
       },
     },
     from: (table: string) => {
+      if (EMPTY_TABLES.includes(table)) return emptyRead();
       if (table !== 'profiles') throw new Error(`unexpected read of ${table}`);
       const read = () => {
         fake.profileReads += 1;

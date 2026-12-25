@@ -22,6 +22,8 @@ jest.mock('@shopify/react-native-skia', () =>
   jest.requireActual<{ skiaMock: () => unknown }>('../testing/skiaMock').skiaMock(),
 );
 
+jest.mock('expo-router', () => ({ useIsFocused: () => true }));
+
 const mockPolicy: MotionPolicy = { reduced: false, lowRam: false, gyro: false };
 jest.mock('../motion/useMotionPolicy', () => ({ useMotionPolicy: () => mockPolicy }));
 

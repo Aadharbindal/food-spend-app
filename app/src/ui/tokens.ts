@@ -118,7 +118,7 @@ const font = {
   tabularNums: ['tabular-nums'],
   /**
    * The largest system font scale a fixed-size surface follows. `tile`: the dish card, whose
-   * two-line name and amount still fit at 1.5x, and the labels of the spend chart. `cell`: the day numbers in the calendar.
+   * name and amount still fit at 1.5x, and the labels of the spend chart. `cell`: the day numbers in the calendar.
    */
   maxScale: { tile: 1.5, cell: 1.3 },
 } as const;
@@ -185,6 +185,9 @@ const size = {
     haloSwing: 3,
     label: 60,
   },
+  /** An order's photo on Home and a dish's on its order, and the photo an order opens with. */
+  thumb: 58,
+  orderPhoto: 300,
   /** A top dish, and how far its photo reaches past each edge (a share of the card). */
   dishCard: { width: 176, height: 226, bleed: 0.07 },
   /**

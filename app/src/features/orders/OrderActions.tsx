@@ -1,0 +1,102 @@
+import { Flag, PencilLine, Trash2 } from 'lucide-react-native';
+import { StyleSheet, View } from 'react-native';
+
+import { IconButton } from '@/ui/primitives/IconButton';
+import { Text } from '@/ui/primitives/Text';
+import { tokens } from '@/ui/tokens';
+
+import { ActionRow } from './ActionRow';
+import { editableLines } from './corrections';
+import type { OpenSheet } from './OrderSheets';
+import { copyStatus, dateOf } from './orderText';
+import { OriginalPdfRow } from './OriginalPdfRow';
+import type { InvoiceState, OrderDetail } from './queries';
+import { SectionTitle } from './SectionTitle';
+import { sourceInvoiceOf } from './sourceInvoiceOf';
+
+export type OrderActionsProps = {
+  detail: OrderDetail;
+  /** When the order was read: days left are counted from then. */
+  asOf: Date;
+  /** What was just changed, in words. */
+  done: string | null;
+  onOpen: (sheet: OpenSheet) => void;
+};
+
+/** What can be done about the order, as plain rows; deleting it comes last. */
+export function OrderActions({ detail, asOf, done, onOpen }: OrderActionsProps) {
+  const source = sourceInvoiceOf(detail);
+  const copies = detail.invoices.filter(({ id }) => id !== source?.id);
+  return (
+    <>
+      {copies.length > 0 && (
+        <View>
+          <SectionTitle>Other copies</SectionTitle>
+          {copies.map((copy) => (
+            <CopyRow
+              key={copy.id}
+              copy={copy}
+              asOf={asOf}
+              onDelete={() => onOpen({ kind: 'deleteCopy', invoiceId: copy.id })}
+            />
+          ))}
+        </View>
+      )}
+      <View>
+        {done !== null && (
+          <Text tone="emerald" accessibilityLiveRegion="polite">
+            {done}
+          </Text>
+        )}
+        {source && <OriginalPdfRow invoice={source} asOf={asOf} />}
+        {editableLines(detail).length > 0 && (
+          <ActionRow
+            icon={PencilLine}
+            label="Correct a value"
+            onPress={() => onOpen({ kind: 'correct' })}
+          />
+        )}
+        {source && (
+          <ActionRow
+            icon={Flag}
+            label="Something’s wrong"
+            onPress={() => onOpen({ kind: 'report' })}
+          />
+        )}
+        <ActionRow
+          icon={Trash2}
+          label="Delete this order"
+          danger
+          onPress={() => onOpen({ kind: 'deleteOrder' })}
+        />
+      </View>
+    </>
+  );
+}
+
+type CopyRowProps = { copy: InvoiceState; asOf: Date; onDelete: () => void };
+
+function CopyRow({ copy, asOf, onDelete }: CopyRowProps) {
+  const uploaded = dateOf(copy.uploaded_at);
+  return (
+    <View style={styles.copy}>
+      <View accessible style={styles.text}>
+        <Text weight="medium">Uploaded {uploaded}</Text>
+        <Text variant="small" tone="muted" tabular>
+          {copyStatus(copy, asOf)}
+        </Text>
+      </View>
+      <IconButton icon={Trash2} label={`Delete the copy uploaded ${uploaded}`} onPress={onDelete} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  copy: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.space.md,
+    paddingVertical: tokens.space.sm,
+  },
+  text: { flex: 1 },
+});

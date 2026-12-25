@@ -459,11 +459,13 @@ describe('the session', () => {
     await renderApp();
     await act(() => jest.advanceTimersByTimeAsync(1_900));
     expect(screen).toHavePathname('/');
-    expect(screen.getByText('Your plate is empty')).toBeTruthy();
+    // Home is open, and its reads wait for the client like any other.
+    expect(screen.getByLabelText('Loading your orders')).toBeTruthy();
     // The client gives up without a session: the user it keeps stored is still signed in.
     finish();
     await settle();
     expect(screen).toHavePathname('/');
+    expect(screen.getByText('Your plate is empty')).toBeTruthy();
   });
 
   it('stays signed in when the app starts without a connection and the token is old', async () => {

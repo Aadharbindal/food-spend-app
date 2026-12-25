@@ -176,6 +176,17 @@ export function isApiErrorCode(value: string): value is ApiErrorCode {
   );
 }
 
+/** Any thrown value as an `ApiError`: what is not one is `unexpected`, and its text is dropped. */
+export function toApiError(error: unknown): ApiError {
+  return error instanceof ApiError ? error : new ApiError('unexpected', 0);
+}
+
+/** What happened and what to do about it, in one text: for a message next to a control. */
+export function describeError(error: unknown): string {
+  const { title, body } = errorCopy(toApiError(error));
+  return `${title}. ${body}`;
+}
+
 /** The copy a screen shows for `error`. `now` (epoch ms) is the clock for `Retry-After` times. */
 export function errorCopy(error: ApiError, now: number = Date.now()): ErrorCopy {
   const copy = COPY[error.code];

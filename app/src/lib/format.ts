@@ -13,11 +13,28 @@ const MINUS = '−';
 const PAISE_PER_RUPEE = 100;
 
 const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+/** Every month's short name is its first three letters. */
+const SHORT_NAME = 3;
 /** An ISO 8601 timestamp that names its time zone (`Z` or `±hh:mm`), as Postgres timestamptz does. */
 const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 
 export type DatePrecision = 'date' | 'minute';
+/** `with-year`: a page about one order; `no-year`: rows that stand near their month. */
+export type DateStyle = 'no-year' | 'with-year';
 
 /**
  * The instant shifted to India wall time: read it with the `getUTC*` methods (year, month, day,
@@ -48,6 +65,19 @@ export function formatMoney(paise: number): string {
   return `${negative ? MINUS : ''}${RUPEE}${groupIndian(String(rupees))}${fraction}`;
 }
 
+const TYPED_AMOUNT = /^(\d+)(?:\.(\d{1,2}))?$/;
+
+/**
+ * What someone typed as rupees (`1,24,500` or `98.5`) in integer paise, or null when it is not an
+ * amount. Read digit by digit, never through a float.
+ */
+export function parseMoney(text: string): number | null {
+  const match = TYPED_AMOUNT.exec(text.replace(/[\s,₹]/g, ''));
+  if (!match) return null;
+  const paise = Number(match[1]) * PAISE_PER_RUPEE + Number((match[2] ?? '').padEnd(2, '0'));
+  return Number.isSafeInteger(paise) ? paise : null;
+}
+
 /** `12345678` -> `1,23,45,678`: the last three digits, then groups of two. */
 function groupIndian(digits: string): string {
   if (digits.length <= 3) return digits;
@@ -62,21 +92,32 @@ function groupIndian(digits: string): string {
 
 /**
  * Formats a timestamp in India time: `18 Dec` (precision `date`) or `18 Dec · 9:12 PM`
- * (precision `minute`). The input must carry its time zone, so it is never read as device time.
+ * (precision `minute`), with the year after the month if asked for. The input must carry its time
+ * zone, so it is never read as device time.
  */
-export function formatDate(iso: string, precision: DatePrecision): string {
+export function formatDate(
+  iso: string,
+  precision: DatePrecision,
+  style: DateStyle = 'no-year',
+): string {
   const instant = ISO_WITH_ZONE.test(iso) ? Date.parse(iso) : Number.NaN;
   if (Number.isNaN(instant)) {
     throw new RangeError('formatDate expects an ISO timestamp with a time zone');
   }
   const india = toIndiaClock(instant);
-  const day = `${india.getUTCDate()} ${MONTHS[india.getUTCMonth()]}`;
+  const year = style === 'with-year' ? ` ${india.getUTCFullYear()}` : '';
+  const day = `${india.getUTCDate()} ${monthName(india.getUTCMonth()).slice(0, SHORT_NAME)}${year}`;
   if (precision === 'date') return day;
 
   const hours24 = india.getUTCHours();
   const hours12 = hours24 % 12 === 0 ? 12 : hours24 % 12;
   const minutes = String(india.getUTCMinutes()).padStart(2, '0');
   return `${day} · ${hours12}:${minutes} ${hours24 < 12 ? 'AM' : 'PM'}`;
+}
+
+/** `month` is 0-11, as `Date` counts months. */
+function monthName(month: number): string {
+  return MONTHS[month] as string;
 }
 
 const MONTH_KEY = /^(\d{4})-(0[1-9]|1[0-2])$/;
@@ -90,7 +131,12 @@ export function parseMonth(key: string): { year: number; month: number } {
 
 /** The short name of a `YYYY-MM` month, as the chart labels it: `2026-12` -> `Dec`. */
 export function formatMonthShort(key: string): string {
-  return MONTHS[parseMonth(key).month - 1] as string;
+  return formatMonthLong(key).slice(0, SHORT_NAME);
+}
+
+/** The full name of a `YYYY-MM` month: `2026-12` -> `December`. */
+export function formatMonthLong(key: string): string {
+  return monthName(parseMonth(key).month - 1);
 }
 
 /** Formats a ratio as a whole percent: `0.111` -> `11%`, `-0.25` -> `−25%`. */

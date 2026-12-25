@@ -13,6 +13,8 @@ export function Photo({ source }: { source: ImageSourcePropType }) {
       source={source}
       style={styles.fill}
       resizeMode="cover"
+      // Android fades a photo in by default, which shows as a blank frame first.
+      fadeDuration={0}
       accessibilityElementsHidden
       importantForAccessibility="no"
     />

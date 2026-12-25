@@ -1,0 +1,146 @@
+import { useState } from 'react';
+import { Pressable, StyleSheet, Switch, View } from 'react-native';
+
+import { describeError } from '@/lib/errors';
+import { Button } from '@/ui/primitives/Button';
+import { ProblemText } from '@/ui/primitives/ProblemText';
+import { Text } from '@/ui/primitives/Text';
+import { TextField } from '@/ui/primitives/TextField';
+import { alpha, tokens } from '@/ui/tokens';
+
+import type { OrderWrite, Report } from './mutations';
+import type { InvoiceState } from './queries';
+import { SectionTitle } from './SectionTitle';
+
+/** What can be read wrong, and the name it is reported under; null has to be put into words. */
+const SUBJECTS = [
+  { label: 'Dish name', field: 'items.raw_name' },
+  { label: 'A price', field: 'items.line_total' },
+  { label: 'Fees', field: 'fees' },
+  { label: 'Total', field: 'grand_total' },
+  { label: 'Date', field: 'ordered_at' },
+  { label: 'Restaurant', field: 'merchant_name' },
+  { label: 'Something else', field: null },
+] as const;
+type Subject = (typeof SUBJECTS)[number];
+/** `note` in the API's FeedbackIn. */
+const NOTE_LIMIT = 2000;
+
+export type ReportFormProps = {
+  invoice: InvoiceState;
+  write: OrderWrite<Report>;
+  onSent: () => void;
+};
+
+/** "Something's wrong": what we read wrong, a note, and whether we may keep the PDF to check. */
+export function ReportForm({ invoice, write, onSent }: ReportFormProps) {
+  const [subject, setSubject] = useState<Subject | null>(null);
+  const [note, setNote] = useState('');
+  const hasPdf = invoice.held_until !== null;
+  const [keepPdf, setKeepPdf] = useState(hasPdf);
+  const words = note.trim();
+  const needsWords = subject?.field === null;
+  const send = () =>
+    write.run(
+      {
+        invoice_id: invoice.id,
+        field_path: subject?.field ?? null,
+        note: words === '' ? null : words,
+        pin_pdf: hasPdf && keepPdf,
+      },
+      onSent,
+    );
+  return (
+    <View style={styles.form}>
+      <SectionTitle>What’s wrong?</SectionTitle>
+      <View style={styles.subjects} accessibilityRole="radiogroup">
+        {SUBJECTS.map((each) => (
+          <SubjectChip
+            key={each.label}
+            label={each.label}
+            picked={each === subject}
+            disabled={write.busy}
+            onPress={() => setSubject(each)}
+          />
+        ))}
+      </View>
+      <TextField
+        label={needsWords ? 'What did we get wrong?' : 'Add a note (optional)'}
+        value={note}
+        onChangeText={setNote}
+        maxLength={NOTE_LIMIT}
+        multiline
+        editable={!write.busy}
+      />
+      {hasPdf && (
+        <View style={styles.keep}>
+          <View style={styles.fill}>
+            <Text>Keep the PDF for checking</Text>
+            <Text variant="small" tone="muted">
+              Until we’ve checked it, at most 60 days.
+            </Text>
+          </View>
+          <Switch
+            value={keepPdf}
+            onValueChange={setKeepPdf}
+            disabled={write.busy}
+            accessibilityLabel="Keep the PDF for checking"
+            trackColor={{ false: tokens.color.dim, true: tokens.color.emeraldDeep }}
+            thumbColor={tokens.color.bone}
+          />
+        </View>
+      )}
+      {write.error && <ProblemText>{describeError(write.error)}</ProblemText>}
+      <Button
+        kind="primary"
+        label="Send report"
+        disabled={subject === null || (needsWords && words === '')}
+        loading={write.busy}
+        onPress={send}
+      />
+    </View>
+  );
+}
+
+type SubjectChipProps = {
+  label: string;
+  picked: boolean;
+  disabled: boolean;
+  onPress: () => void;
+};
+
+function SubjectChip({ label, picked, disabled, onPress }: SubjectChipProps) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="radio"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: picked, disabled }}
+      style={[styles.subject, picked && styles.picked]}
+    >
+      <Text variant="small" weight="medium" tone={picked ? 'emerald' : 'bone'}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  form: { gap: tokens.space.md },
+  fill: { flex: 1 },
+  subjects: { flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space.xs },
+  subject: {
+    minHeight: tokens.size.touchTarget,
+    justifyContent: 'center',
+    paddingHorizontal: tokens.space.md,
+    borderRadius: tokens.radius.pill,
+    borderWidth: tokens.size.hairline,
+    borderColor: tokens.color.dim,
+  },
+  picked: {
+    borderColor: tokens.color.emerald,
+    backgroundColor: alpha(tokens.color.emerald, 0.13),
+  },
+  keep: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.md },
+});

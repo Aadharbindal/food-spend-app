@@ -25,6 +25,11 @@ jest.mock('@react-native-google-signin/google-signin', () => ({
 }));
 jest.mock('@/ui/visuals/Kadhai3D', () => ({ Kadhai3D: () => null }));
 jest.mock('@/ui/visuals/InvoicePaper', () => ({ InvoicePaper: () => null }));
+jest.mock('@/ui/visuals/SpendChart', () => ({ SpendChart: () => null }));
+jest.mock('@/ui/visuals/Heatmap', () => ({ Heatmap: () => null }));
+jest.mock('@/ui/visuals/DishRail', () => ({ DishRail: () => null }));
+jest.mock('@/ui/visuals/MoneyBar', () => ({ MoneyBar: () => null }));
+jest.mock('@/ui/visuals/PlainPlate', () => ({ PlainPlate: () => null }));
 jest.mock('@/ui/primitives/GradientFill', () => ({ GradientFill: () => null }));
 
 // The first test of a file loads every route.

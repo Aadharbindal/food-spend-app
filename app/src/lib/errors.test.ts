@@ -1,6 +1,6 @@
 import openapi from '../../../api/openapi.json';
 
-import { ApiError, errorCopy, isApiErrorCode, type ApiErrorCode } from './errors';
+import { ApiError, errorCopy, isApiErrorCode, type ApiErrorCode, describeError } from './errors';
 
 /**
  * The ApiErrorCode enum that src/types/api.ts is generated from. api.ts holds it as a type
@@ -80,5 +80,19 @@ describe('ApiError', () => {
   it('rejects strings that are not API error codes', () => {
     expect(isApiErrorCode('network')).toBe(false);
     expect(isApiErrorCode('toString')).toBe(false);
+  });
+});
+
+describe('describeError', () => {
+  it('says what happened and what to do in one text', () => {
+    expect(describeError(new ApiError('network', 0))).toBe(
+      'Can’t reach Thaali. Check your connection and try again.',
+    );
+  });
+
+  it('shows nothing of an error that is not ours', () => {
+    expect(describeError(new Error('secret detail'))).toBe(
+      'Something went wrong. Try again in a moment.',
+    );
   });
 });

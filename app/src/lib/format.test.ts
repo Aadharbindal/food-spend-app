@@ -6,6 +6,8 @@ import {
   parseMonth,
   fromIndiaClock,
   toIndiaClock,
+  formatMonthLong,
+  parseMoney,
 } from './format';
 
 describe('formatMoney', () => {
@@ -138,4 +140,45 @@ describe('formatPercent', () => {
   it.each([NaN, Infinity, -Infinity])('refuses %p', (value) => {
     expect(() => formatPercent(value)).toThrow(RangeError);
   });
+});
+
+describe('formatDate with the year', () => {
+  it('adds the year after the month, for both precisions', () => {
+    expect(formatDate('2026-12-18T15:42:00+00:00', 'minute', 'with-year')).toBe(
+      '18 Dec 2026 · 9:12 PM',
+    );
+    expect(formatDate('2026-12-18T15:42:00+00:00', 'date', 'with-year')).toBe('18 Dec 2026');
+  });
+
+  it('takes the year from India time, not UTC', () => {
+    expect(formatDate('2026-12-31T19:00:00Z', 'date', 'with-year')).toBe('1 Jan 2027');
+  });
+});
+
+describe('formatMonthLong', () => {
+  it('names a YYYY-MM month in full', () => {
+    expect(formatMonthLong('2026-12')).toBe('December');
+    expect(formatMonthLong('2027-05')).toBe('May');
+  });
+});
+
+describe('parseMoney', () => {
+  it.each([
+    ['98', 9800],
+    ['98.5', 9850],
+    ['98.05', 9805],
+    [' ₹1,24,500 ', 12450000],
+    ['0', 0],
+    // 0.07 * 100 is 7.000000000000001 as a float.
+    ['0.07', 7],
+  ])('reads %p as %p paise', (text, paise) => {
+    expect(parseMoney(text)).toBe(paise);
+  });
+
+  it.each(['', '.', '12.', '1.234', '-5', 'abc', '1e3', '99999999999999999999'])(
+    'refuses %p',
+    (text) => {
+      expect(parseMoney(text)).toBeNull();
+    },
+  );
 });

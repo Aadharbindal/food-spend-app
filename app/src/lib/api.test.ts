@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { apiFetch } from './api';
+import { apiFetch, apiFetchBytes } from './api';
 import { appGate } from './appGate';
 import { config } from './config';
 import { ApiError } from './errors';
@@ -252,9 +252,21 @@ describe('apiFetch', () => {
     expect(error).toMatchObject({ code: 'network', status: 0 });
     timeout.mockRestore();
   });
+
+  it('is sent again for a user whose session was refreshed only after it started', async () => {
+    mockGetSession.mockResolvedValueOnce(sessionWith(null));
+    fetchMock
+      .mockResolvedValueOnce(json(401, errorBody('unauthorized')))
+      .mockResolvedValueOnce(json(200, { ok: true }));
+    await expect(apiFetch('/v1/orders/1', { schema: ok })).resolves.toEqual({ ok: true });
+    expect(headersOf(1).get('Authorization')).toBe('Bearer token-2');
+  });
 });
 
-describe('a request belongs to the user who made it', () => {
+describe.each<[string, () => Promise<unknown>]>([
+  ['apiFetch', () => apiFetch('/v1/orders/1', { schema: ok })],
+  ['apiFetchBytes', () => apiFetchBytes('/v1/invoices/1/pdf')],
+])('%s: a request belongs to the user who made it', (_name, request) => {
   const gone: [string, string | null][] = [
     ['another user signed in', 'user-b'],
     ['the user signed out', null],
@@ -270,14 +282,14 @@ describe('a request belongs to the user who made it', () => {
 
   it.each(gone)('a 401 that comes after %s is not sent again', async (_, next) => {
     refusedAfter(next, 401, 'unauthorized');
-    const error = await caught(apiFetch('/v1/orders/1', { schema: ok }));
+    const error = await caught(request());
     expect(error).toMatchObject({ code: 'unauthorized', status: 401 });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it.each(gone)('a 403 that comes after %s asks nobody and is not sent again', async (_, next) => {
     refusedAfter(next, 403, 'consent_required');
-    const outcome = caught(apiFetch('/v1/orders/1', { schema: ok }));
+    const outcome = caught(request());
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     expect(appGate.read().consentRequired).toBe(false);
     appGate.consentGiven();
@@ -287,13 +299,13 @@ describe('a request belongs to the user who made it', () => {
 
   it.each(gone)('a 426 that comes after %s opens no update screen', async (_, next) => {
     refusedAfter(next, 426, 'app_update_required');
-    await caught(apiFetch('/v1/orders/1', { schema: ok }));
+    await caught(request());
     expect(appGate.read().updateRequired).toBe(false);
   });
 
   it.each(gone)('a consent given after %s does not send it again', async (_, next) => {
     fetchMock.mockResolvedValue(json(403, errorBody('consent_required')));
-    const outcome = caught(apiFetch('/v1/orders/1', { schema: ok }));
+    const outcome = caught(request());
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     expect(appGate.read().consentRequired).toBe(true);
     signedInAs(next);
@@ -308,17 +320,51 @@ describe('a request belongs to the user who made it', () => {
       return mockGetSession();
     });
     fetchMock.mockResolvedValue(json(200, { ok: true }));
-    const error = await caught(apiFetch('/v1/orders/1', { schema: ok }));
+    const error = await caught(request());
     expect(error.code).toBe('unauthorized');
     expect(fetchMock).not.toHaveBeenCalled();
   });
+});
 
-  it('is sent again for a user whose session was refreshed only after it started', async () => {
-    mockGetSession.mockResolvedValueOnce(sessionWith(null));
+describe('apiFetchBytes', () => {
+  const PDF = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
+  const pdf = () => new Response(PDF, { status: 200 });
+
+  it('returns the bytes of the body, with the headers every request has', async () => {
+    fetchMock.mockResolvedValue(pdf());
+    await expect(apiFetchBytes('/v1/invoices/1/pdf')).resolves.toEqual(PDF);
+    expect(headersOf(0).get('Authorization')).toBe('Bearer token-1');
+    expect(headersOf(0).get('X-App-Version')).toBe(config.appVersion);
+  });
+
+  it('refreshes once on 401, as apiFetch does', async () => {
     fetchMock
       .mockResolvedValueOnce(json(401, errorBody('unauthorized')))
-      .mockResolvedValueOnce(json(200, { ok: true }));
-    await expect(apiFetch('/v1/orders/1', { schema: ok })).resolves.toEqual({ ok: true });
+      .mockResolvedValueOnce(pdf());
+    await expect(apiFetchBytes('/v1/invoices/1/pdf')).resolves.toEqual(PDF);
     expect(headersOf(1).get('Authorization')).toBe('Bearer token-2');
+  });
+
+  it('waits for a consent and asks again, as apiFetch does', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json(403, errorBody('consent_required')))
+      .mockResolvedValueOnce(pdf());
+    const bytes = apiFetchBytes('/v1/invoices/1/pdf');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(appGate.read().consentRequired).toBe(true);
+    appGate.consentGiven();
+    await expect(bytes).resolves.toEqual(PDF);
+  });
+
+  it('throws the API error, and network when the connection drops halfway', async () => {
+    fetchMock.mockResolvedValueOnce(json(404, errorBody('not_found', 'req-9')));
+    expect(await caught(apiFetchBytes('/v1/invoices/1/pdf'))).toMatchObject({
+      code: 'not_found',
+      requestId: 'req-9',
+    });
+    const cut = pdf();
+    jest.spyOn(cut, 'arrayBuffer').mockRejectedValue(new TypeError('connection lost'));
+    fetchMock.mockResolvedValueOnce(cut);
+    expect(await caught(apiFetchBytes('/v1/invoices/1/pdf'))).toMatchObject({ code: 'network' });
   });
 });

@@ -8,10 +8,15 @@ const { transform } = require('jest-expo/jest-preset');
 /** @type {import('jest').Config} */
 module.exports = {
   preset: 'jest-expo',
-  setupFiles: ['<rootDir>/jest.setup-env.js'],
+  // The suites that load every route or Skia take several hundred MB each: with one worker per core
+  // an 8 GB laptop runs out of memory, and tests time out at random.
+  maxWorkers: 2,
+  // FlashList's own setup gives its rows a size, so a long list draws only what fits.
+  setupFiles: ['<rootDir>/jest.setup-env.js', '@shopify/flash-list/jestSetup'],
   // jest-expo's documented pattern: transpile React Native and Expo packages, nothing else.
+  // FlashList is added: it ships ES modules only.
   transformIgnorePatterns: [
-    'node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg|standard-navigation|@shopify/react-native-skia)',
+    'node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg|standard-navigation|@shopify/react-native-skia|@shopify/flash-list)',
   ],
   transform: {
     ...transform,

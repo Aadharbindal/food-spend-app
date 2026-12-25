@@ -30,19 +30,48 @@ const FEEDBACK_PIN_CAP_MS = FEEDBACK_PIN_CAP_DAYS * 24 * 60 * 60 * 1000;
 type Feedback = Pick<Tables<'parse_feedback'>, 'status' | 'pinned_at'>;
 type SourceRef = Pick<Tables<'order_items'>, 'source_invoice_id'>;
 /** The invoice columns the list and the detail read. */
-type InvoiceColumns = Pick<Tables<'invoices'>, 'id' | 'status' | 'pdf_expires_at'>;
-type InvoiceState = InvoiceColumns & { pinned_for_feedback: boolean };
+type InvoiceColumns = Pick<
+  Tables<'invoices'>,
+  'id' | 'status' | 'review_reasons' | 'uploaded_at' | 'pdf_expires_at' | 'pdf_deleted_at'
+>;
+export type InvoiceState = Omit<InvoiceColumns, 'pdf_expires_at' | 'pdf_deleted_at'> & {
+  pinned_for_feedback: boolean;
+  /** Until when the original PDF can be opened; null when it is no longer (or was never) kept. */
+  held_until: string | null;
+};
 
 /**
  * Whether open feedback pins the invoice (so its PDF is kept for the report): some open feedback
  * was pinned less than the cap ago. Mirrors `public.active_pin_started_at` being non-null.
  */
 export function isPinnedForFeedback(feedback: readonly Feedback[], now: Date): boolean {
+  return activePins(feedback, now).length > 0;
+}
+
+/** When each pin that still holds the invoice started (epoch ms). */
+function activePins(feedback: readonly Feedback[], now: Date): number[] {
   const capStart = now.getTime() - FEEDBACK_PIN_CAP_MS;
-  return feedback.some(
-    ({ status, pinned_at }) =>
-      status === 'open' && pinned_at !== null && Date.parse(pinned_at) > capStart,
-  );
+  return feedback.flatMap(({ status, pinned_at }) => {
+    const start = status === 'open' && pinned_at !== null ? Date.parse(pinned_at) : -Infinity;
+    return start > capStart ? [start] : [];
+  });
+}
+
+/**
+ * Until when the invoice's PDF is held: the later of its 30 days and its earliest active pin's
+ * end; null when it is not held. Mirrors `public.pdf_held_until` (the migration above), whose
+ * answer the API does not send with the PDF. An invoice without an expiry never had a PDF stored.
+ */
+export function pdfHeldUntil(
+  invoice: Pick<InvoiceColumns, 'pdf_expires_at' | 'pdf_deleted_at'>,
+  feedback: readonly Feedback[],
+  now: Date,
+): string | null {
+  if (invoice.pdf_expires_at === null || invoice.pdf_deleted_at !== null) return null;
+  const pins = activePins(feedback, now);
+  const pinEnd = pins.length === 0 ? -Infinity : Math.min(...pins) + FEEDBACK_PIN_CAP_MS;
+  const until = Math.max(Date.parse(invoice.pdf_expires_at), pinEnd);
+  return until > now.getTime() ? new Date(until).toISOString() : null;
 }
 
 /**
@@ -73,8 +102,10 @@ function invoiceState(
   return {
     id: invoice.id,
     status: invoice.status,
-    pdf_expires_at: invoice.pdf_expires_at,
+    review_reasons: invoice.review_reasons,
+    uploaded_at: invoice.uploaded_at,
     pinned_for_feedback: isPinnedForFeedback(invoice.parse_feedback, now),
+    held_until: pdfHeldUntil(invoice, invoice.parse_feedback, now),
   };
 }
 
@@ -117,15 +148,24 @@ async function readAllPages<Row>(
 
 /** The invoices embed shared by the list and the detail: state plus feedback for the pin. */
 const INVOICES_EMBED =
-  'invoices!invoices_order_fk(id, status, pdf_expires_at, parse_feedback(status, pinned_at))';
+  'invoices!invoices_order_fk(id, status, review_reasons, uploaded_at, pdf_expires_at, pdf_deleted_at, parse_feedback(status, pinned_at))';
 
-const ORDER_LIST_COLUMNS = `id, ordered_at, ordered_at_precision, grand_total, fee_total, discount_total, merchant_name_raw, merchants(name_raw), order_items(source_invoice_id), order_charges(source_invoice_id), ${INVOICES_EMBED}`;
+const ORDER_LIST_COLUMNS = `id, platform, ordered_at, ordered_at_precision, grand_total, fee_total, discount_total, corrected_at, merchant_name_raw, merchants(name_raw), order_items(raw_name, source_invoice_id), order_charges(source_invoice_id), ${INVOICES_EMBED}`;
 
 export type OrderListRow = Pick<
   Tables<'orders'>,
-  'id' | 'ordered_at' | 'ordered_at_precision' | 'grand_total' | 'fee_total' | 'discount_total'
+  | 'id'
+  | 'platform'
+  | 'ordered_at'
+  | 'ordered_at_precision'
+  | 'grand_total'
+  | 'fee_total'
+  | 'discount_total'
+  | 'corrected_at'
 > & {
   merchant_name: string | null;
+  /** The first dish on the invoice: its photo stands for the order. */
+  first_item: string | null;
   /** The source invoice's state; null only if nothing points at one. */
   source_invoice: InvoiceState | null;
 };
@@ -138,7 +178,8 @@ export async function fetchOrders(now: Date): Promise<OrderListRow[]> {
       .select(ORDER_LIST_COLUMNS)
       .order('ordered_at', { ascending: false })
       .order('id')
-      // One source reference per order is enough (see sourceInvoice).
+      // One line per order is enough: the first names the dish and the source (see sourceInvoice).
+      .order('line_no', { referencedTable: 'order_items' })
       .limit(1, { referencedTable: 'order_items' })
       .limit(1, { referencedTable: 'order_charges' })
       .range(from, to),
@@ -147,12 +188,15 @@ export async function fetchOrders(now: Date): Promise<OrderListRow[]> {
     const source = sourceInvoice(row, row.invoices);
     return {
       id: row.id,
+      platform: row.platform,
       merchant_name: merchantName(row),
       ordered_at: row.ordered_at,
       ordered_at_precision: row.ordered_at_precision,
       grand_total: row.grand_total,
       fee_total: row.fee_total,
       discount_total: row.discount_total,
+      corrected_at: row.corrected_at,
+      first_item: row.order_items[0]?.raw_name ?? null,
       source_invoice: source === null ? null : invoiceState(source, now),
     };
   });

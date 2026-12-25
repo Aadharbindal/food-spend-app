@@ -70,113 +70,113 @@ export function Gallery() {
   const [loading, setLoading] = useState(false);
   const [plays, setPlays] = useState(0);
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={[styles.content, { paddingTop: insets.top + tokens.space.md }]}
-    >
-      <Text variant="h1">Design system</Text>
-      <Text variant="small" tone="muted">
-        Reduce motion {policy.reduced ? 'on' : 'off'} · low RAM {policy.lowRam ? 'yes' : 'no'} ·
-        gyroscope {policy.gyro ? 'on' : 'off'}
-      </Text>
+    <View style={styles.screen}>
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + tokens.space.md }]}
+      >
+        <Text variant="h1">Design system</Text>
+        <Text variant="small" tone="muted">
+          Reduce motion {policy.reduced ? 'on' : 'off'} · low RAM {policy.lowRam ? 'yes' : 'no'} ·
+          gyroscope {policy.gyro ? 'on' : 'off'}
+        </Text>
 
-      <Section title="Welcome: kadhai" wide>
-        <Kadhai3D />
-      </Section>
+        <Section title="Welcome: kadhai" wide>
+          <Kadhai3D />
+        </Section>
 
-      <Section title="Money and text">
-        <Money paise={718400} size="hero" />
-        <View style={styles.row}>
-          <Money paise={48650} size="lg" />
-          <Money paise={5360} size="md" tone="fee" />
-          <Money paise={-4000} size="sm" tone="saving" />
-        </View>
-        <View style={styles.row}>
-          <Chip label="+18% vs Nov" tone="fee" tabular />
-          <Chip label="₹864 in fees" tabular />
-          <Chip label="Saved" tone="saving" icon={Check} />
-          <Chip label="Check" tone="fee" icon={AlertTriangle} />
-        </View>
-      </Section>
+        <Section title="Money and text">
+          <Money paise={718400} size="hero" />
+          <View style={styles.row}>
+            <Money paise={48650} size="lg" />
+            <Money paise={5360} size="md" tone="fee" />
+            <Money paise={-4000} size="sm" tone="saving" />
+          </View>
+          <View style={styles.row}>
+            <Chip label="+18% vs Nov" tone="fee" tabular />
+            <Chip label="₹864 in fees" tabular />
+            <Chip label="Saved" tone="saving" icon={Check} />
+            <Chip label="Check" tone="fee" icon={AlertTriangle} />
+          </View>
+        </Section>
 
-      <Section title="Spend chart">
-        <SpendChart months={MONTHS} average={583133} />
-      </Section>
+        <Section title="Spend chart">
+          <SpendChart months={MONTHS} average={583133} />
+        </Section>
 
-      <Section title="Top dishes">
-        <DishRail
-          dishes={[
-            { name: 'Biryani', totalPaise: 194000, category: 'biryani' },
-            { name: 'Paneer', totalPaise: 112000, category: 'paneer_curry' },
-            { name: 'Cold Coffee', totalPaise: 68000, category: 'coffee_cold' },
-            { name: 'Kitchen 42 Special', totalPaise: 31200, category: null },
-          ]}
-        />
-      </Section>
+        <Section title="Top dishes">
+          <DishRail
+            dishes={[
+              { name: 'Biryani', totalPaise: 194000, category: 'biryani' },
+              { name: 'Paneer', totalPaise: 112000, category: 'paneer_curry' },
+              { name: 'Cold Coffee', totalPaise: 68000, category: 'coffee_cold' },
+              { name: 'Kitchen 42 Special', totalPaise: 31200, category: null },
+            ]}
+          />
+        </Section>
 
-      <Section title="Order days">
-        <Heatmap heat={HEAT} heavyAbove={60000} month="2026-12" today={23} />
-      </Section>
+        <Section title="Order days">
+          <Heatmap heat={HEAT} heavyAbove={60000} month="2026-12" today={23} />
+        </Section>
 
-      <Section title="Money bar">
-        <MoneyBar food={43700} fees={5360} tax={3540} discount={4000} />
-      </Section>
+        <Section title="Money bar">
+          <MoneyBar food={43700} fees={5360} tax={3540} discount={4000} />
+        </Section>
 
-      <Section title="Upload done" wide>
-        <SuccessTile
-          playKey={plays}
-          images={[dishImage('paneer_curry'), dishImage('naan'), dishImage('samosa')]}
-        />
-      </Section>
-      <Button label="Play again" kind="secondary" onPress={() => setPlays(plays + 1)} />
+        <Section title="Upload done" wide>
+          <SuccessTile
+            playKey={plays}
+            images={[dishImage('paneer_curry'), dishImage('naan'), dishImage('samosa')]}
+          />
+        </Section>
+        <Button label="Play again" kind="secondary" onPress={() => setPlays(plays + 1)} />
 
-      <Section title="Invoice: your data" wide>
-        <InvoicePaper scene="redact" />
-      </Section>
-      <Section title="Invoice: sign in" wide>
-        <InvoicePaper scene="stack" />
-      </Section>
-      <Section title="Invoice: how to get it" wide>
-        <InvoicePaper scene="guide" />
-      </Section>
-      <Section title="Invoice: upload" wide>
-        <InvoicePaper scene="drop" />
-      </Section>
+        <Section title="Invoice: your data" wide>
+          <InvoicePaper scene="redact" />
+        </Section>
+        <Section title="Invoice: sign in" wide>
+          <InvoicePaper scene="stack" />
+        </Section>
+        <Section title="Invoice: how to get it" wide>
+          <InvoicePaper scene="guide" />
+        </Section>
+        <Section title="Invoice: upload" wide>
+          <InvoicePaper scene="drop" />
+        </Section>
 
-      <Section title="Surfaces and states">
-        <Banner message="You're offline. Showing what was saved." icon={WifiOff} />
-        <Banner
-          message="The numbers on this invoice don't add up."
-          tone="fee"
-          icon={AlertTriangle}
-        />
-        <GlassCard style={styles.card}>
-          <Icon icon={Check} color="emerald" label="Encrypted" />
-          <Text variant="small" tone="muted">
-            PDFs are encrypted and deleted after 30 days.
-          </Text>
-        </GlassCard>
-        <GlassCard tone="saving" tilt style={styles.card}>
-          <Text variant="h3">Kept for your report</Text>
-        </GlassCard>
-        <View style={styles.skeletons}>
-          <Skeleton width="60%" height={18} />
-          <Skeleton width={160} height={40} radius="md" />
-          <Skeleton width="100%" height={tokens.size.moneyBar} />
-        </View>
-      </Section>
+        <Section title="Surfaces and states">
+          <Banner message="You're offline. Showing what was saved." icon={WifiOff} />
+          <Banner
+            message="The numbers on this invoice don't add up."
+            tone="fee"
+            icon={AlertTriangle}
+          />
+          <GlassCard style={styles.card}>
+            <Icon icon={Check} color="emerald" label="Encrypted" />
+            <Text variant="small" tone="muted">
+              PDFs are encrypted and deleted after 30 days.
+            </Text>
+          </GlassCard>
+          <GlassCard tone="saving" tilt style={styles.card}>
+            <Text variant="h3">Kept for your report</Text>
+          </GlassCard>
+          <View style={styles.skeletons}>
+            <Skeleton width="60%" height={18} />
+            <Skeleton width={160} height={40} radius="md" />
+            <Skeleton width="100%" height={tokens.size.moneyBar} />
+          </View>
+        </Section>
 
-      <Section title="Buttons and sheet">
-        <Button label="Open the sheet" kind="primary" onPress={() => setSheetOpen(true)} />
-        <Button
-          label={loading ? 'Uploading' : 'Show loading'}
-          kind="secondary"
-          loading={loading}
-          onPress={() => setLoading(true)}
-        />
-        <Button label="Delete account" kind="danger" onPress={() => setLoading(false)} />
-      </Section>
-
+        <Section title="Buttons and sheet">
+          <Button label="Open the sheet" kind="primary" onPress={() => setSheetOpen(true)} />
+          <Button
+            label={loading ? 'Uploading' : 'Show loading'}
+            kind="secondary"
+            loading={loading}
+            onPress={() => setLoading(true)}
+          />
+          <Button label="Delete account" kind="danger" onPress={() => setLoading(false)} />
+        </Section>
+      </ScrollView>
       <Sheet open={sheetOpen} onClose={() => setSheetOpen(false)}>
         <Text variant="h2">Something&apos;s wrong?</Text>
         <Text variant="body" tone="muted" style={styles.sheetBody}>
@@ -184,7 +184,7 @@ export function Gallery() {
         </Text>
         <Button label="Close" kind="secondary" onPress={() => setSheetOpen(false)} />
       </Sheet>
-    </ScrollView>
+    </View>
   );
 }
 

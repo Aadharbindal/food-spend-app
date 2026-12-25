@@ -1,0 +1,272 @@
+/** @jest-environment ./jest.skia-env.js */
+import { act, fireEvent, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
+
+import { ApiError } from '@/lib/errors';
+import { refetchOnForeground } from '@/lib/foreground';
+import { mockAppState } from '@/lib/testing/appState';
+
+import { HomeScreen } from './HomeScreen';
+import { ORDERS_QUERY_KEY } from './queries';
+import { invoice, listRow } from './testing/orderRows';
+import {
+  clearClient,
+  navigation,
+  press,
+  reads,
+  renderScreen,
+  resetScreen,
+  settle,
+} from './testing/renderScreen';
+
+jest.mock('@shopify/react-native-skia', () =>
+  jest.requireActual<{ skiaMock: () => unknown }>('@/ui/testing/skiaMock').skiaMock(),
+);
+jest.mock('react-native-reanimated', () => ({
+  ...jest.requireActual<object>('react-native-reanimated'),
+  __esModule: true, // or its default export is lost
+  measure: () => null, // no native views to measure here
+}));
+jest.mock('@/ui/motion/useMotionPolicy', () => ({
+  useMotionPolicy: () => ({ reduced: true, lowRam: true, gyro: false }),
+}));
+jest.mock('@/lib/supabase', () => ({ supabase: {} }));
+jest.mock('./queries', () =>
+  jest
+    .requireActual<typeof import('./testing/renderScreen')>('./testing/renderScreen')
+    .queriesModule(),
+);
+jest.mock('expo-router', () =>
+  jest
+    .requireActual<typeof import('./testing/renderScreen')>('./testing/renderScreen')
+    .routerModule(),
+);
+const mockSignOut = jest.fn(() => Promise.resolve());
+jest.mock('@/features/auth/AuthGate', () => ({ useAuthGate: () => ({ signOut: mockSignOut }) }));
+
+/** Home shows the numbers as of its last read, so the clock of the reads is set. */
+const NOW = new Date('2026-12-23T06:30:00Z');
+
+const LATEST = listRow({ id: 'a', ordered_at: '2026-12-22T11:10:00+00:00', fee_total: 3100 });
+const ORDERS = [
+  LATEST,
+  listRow({
+    id: 'b',
+    merchant_name: null,
+    first_item: 'Kitchen 42 Special',
+    source_invoice: invoice({ status: 'needs_review' }),
+  }),
+  listRow({ id: 'c', ordered_at: '2026-11-10T15:42:00+00:00', grand_total: 20000 }),
+];
+const LINE = { order_id: 'a', raw_name: 'Paneer Butter Masala', line_kind: 'item' } as const;
+
+beforeEach(() => {
+  jest.spyOn(Date, 'now').mockReturnValue(NOW.getTime());
+  resetScreen();
+  mockSignOut.mockClear();
+  reads.orders.mockResolvedValue(ORDERS);
+  reads.dishItems.mockResolvedValue([{ ...LINE, line_total: 33900 }]);
+});
+afterEach(() => {
+  clearClient();
+  jest.restoreAllMocks();
+});
+
+const header = (name: string) => screen.getByRole('header', { name });
+
+async function comeBack(app: ReturnType<typeof mockAppState>, at: string) {
+  await act(async () => app.change('background'));
+  jest.mocked(Date.now).mockReturnValue(Date.parse(at));
+  await act(async () => app.change('active'));
+  await settle();
+}
+
+async function pullEmpty() {
+  const { refreshControl } = screen.getByTestId('screen-scroll').props;
+  await act(async () => refreshControl.props.onRefresh());
+  await settle();
+}
+
+describe('Home', () => {
+  it('Home shows the empty state with the upload call to action for zero orders', async () => {
+    reads.orders.mockResolvedValue([]);
+    await renderScreen(<HomeScreen />);
+    expect(header('Your plate is empty')).toBeOnTheScreen();
+    await press('Upload invoices');
+    expect(navigation.router.navigate).toHaveBeenCalledWith('/upload');
+    await press('Sign out');
+    expect(mockSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the month, what changed, the fees, the dishes and the order days', async () => {
+    await renderScreen(<HomeScreen />);
+    expect(header('December')).toBeOnTheScreen();
+    expect(screen.getByText('₹972')).toBeOnTheScreen();
+    expect(screen.getByText('₹772 more than November')).toBeOnTheScreen();
+    expect(screen.getByText('₹84.60 fees this month')).toBeOnTheScreen();
+    expect(screen.getByText('2 orders this month')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Number 1, Paneer Butter Masala, ₹339')).toBeOnTheScreen();
+    expect(screen.getByTestId('heatmap')).toBeOnTheScreen();
+    expect(screen.getByTestId('spend-chart')).toBeOnTheScreen();
+  });
+
+  it('shows the month under the finger while the chart is scrubbed', async () => {
+    await renderScreen(<HomeScreen />);
+    const { onAccessibilityAction } = screen.getByTestId('spend-chart').props;
+    await act(async () => onAccessibilityAction({ nativeEvent: { actionName: 'decrement' } }));
+    expect(header('November')).toBeOnTheScreen();
+    expect(screen.getByText('First month with orders')).toBeOnTheScreen();
+    // The chips are still about December, and say so.
+    expect(screen.getByText('₹84.60 fees in December')).toBeOnTheScreen();
+    expect(screen.getByText('2 orders in December')).toBeOnTheScreen();
+    expect(screen.queryByText(/this month/)).toBeNull();
+  });
+
+  it('is on the new month and has read again when the user comes back days later', async () => {
+    const app = mockAppState();
+    const stop = refetchOnForeground();
+    await renderScreen(<HomeScreen />);
+    await comeBack(app, '2027-01-02T06:30:00Z');
+    expect(header('January')).toBeOnTheScreen();
+    expect(screen.getByText('₹972 less than December so far')).toBeOnTheScreen();
+    expect(reads.orders).toHaveBeenCalledTimes(2);
+    expect(reads.dishItems).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('is on the new month also when the user comes back offline', async () => {
+    const app = mockAppState();
+    const stop = refetchOnForeground();
+    await renderScreen(<HomeScreen />);
+    reads.orders.mockRejectedValue(new ApiError('network', 0));
+    reads.dishItems.mockRejectedValue(new ApiError('network', 0));
+    await comeBack(app, '2027-01-02T06:30:00Z');
+    expect(header('January')).toBeOnTheScreen();
+    expect(screen.getByText('0 orders this month')).toBeOnTheScreen();
+    expect(screen.getByText(/^Offline\. Showing what was saved 23 Dec/)).toBeOnTheScreen();
+    stop();
+  });
+
+  it('asks no more for a look at a bill the user corrected', async () => {
+    reads.orders.mockResolvedValue([
+      listRow({
+        source_invoice: invoice({ status: 'needs_review' }),
+        corrected_at: '2026-12-20T10:00:00+00:00',
+      }),
+    ]);
+    await renderScreen(<HomeScreen />);
+    expect(screen.queryByText('Check this bill')).toBeNull();
+    expect(screen.getByText('₹53.60 fees')).toBeOnTheScreen();
+  });
+
+  it('reads the empty plate again when pulled down, and says when it is offline', async () => {
+    reads.orders.mockResolvedValue([]);
+    await renderScreen(<HomeScreen />);
+    reads.orders.mockRejectedValue(new ApiError('network', 0));
+    await pullEmpty();
+    expect(screen.getByText(/^Offline\. Showing what was saved/)).toBeOnTheScreen();
+    reads.orders.mockResolvedValue(ORDERS);
+    await pullEmpty();
+    expect(header('December')).toBeOnTheScreen();
+  });
+
+  it('tells a user whose session ended to sign in, not that we failed', async () => {
+    reads.orders.mockRejectedValue(new ApiError('unauthorized', 401));
+    await renderScreen(<HomeScreen />);
+    expect(screen.getByText('Sign in again to continue. Your data is safe.')).toBeOnTheScreen();
+  });
+
+  it('lists the orders by month, flags a bill to check, and opens one', async () => {
+    await renderScreen(<HomeScreen />);
+    expect(header('December 2026')).toBeOnTheScreen();
+    expect(header('November 2026')).toBeOnTheScreen();
+    expect(screen.getByText('₹31 fees')).toBeOnTheScreen();
+    expect(screen.getByText('Check this bill')).toBeOnTheScreen();
+    await press('Unknown restaurant, 18 Dec · 9:12 PM, ₹486, Check this bill');
+    expect(navigation.router.navigate).toHaveBeenCalledWith({
+      pathname: '/order/[id]',
+      params: { id: 'b' },
+    });
+    await press('Add invoices');
+    expect(navigation.router.navigate).toHaveBeenLastCalledWith('/upload');
+  });
+
+  it('DishCard and OrderRow truncate long names to one line', async () => {
+    const long = 'The Extraordinarily Long Restaurant Name of Old Jaipur and Sons, Vaishali Nagar';
+    const dish = 'Paneer Butter Masala with Extra Butter Garlic Naan and Jeera Rice Combo';
+    reads.orders.mockResolvedValue([{ ...LATEST, merchant_name: long }]);
+    reads.dishItems.mockResolvedValue([{ ...LINE, raw_name: dish, line_total: 100 }]);
+    await renderScreen(<HomeScreen />);
+    expect(screen.getByText(long).props.numberOfLines).toBe(1);
+    expect(screen.getByText(dish).props.numberOfLines).toBe(1);
+  });
+
+  it('shows the shape of the page while loading, never a zero', async () => {
+    reads.orders.mockReturnValue(new Promise(() => undefined));
+    await renderScreen(<HomeScreen />);
+    expect(screen.getByLabelText('Loading your orders')).toBeOnTheScreen();
+    expect(screen.queryByText('₹0')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add invoices' })).toBeOnTheScreen();
+    await press('Sign out');
+    expect(mockSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so when the orders cannot be loaded, and tries again', async () => {
+    reads.orders.mockRejectedValue(new ApiError('unexpected', 400));
+    await renderScreen(<HomeScreen />);
+    expect(header('Couldn’t load your orders')).toBeOnTheScreen();
+    reads.orders.mockResolvedValue(ORDERS);
+    await press('Try again');
+    expect(header('December')).toBeOnTheScreen();
+  });
+
+  it('keeps saved orders readable offline, and says how old they are', async () => {
+    reads.orders.mockRejectedValue(new ApiError('network', 0));
+    reads.dishItems.mockRejectedValue(new ApiError('network', 0));
+    await renderScreen(<HomeScreen />, (client) =>
+      client.setQueryData(ORDERS_QUERY_KEY, ORDERS, {
+        updatedAt: Date.parse('2026-12-22T15:42:00Z'),
+      }),
+    );
+    expect(screen.getByText('Offline. Showing what was saved 22 Dec · 9:12 PM.')).toBeOnTheScreen();
+    expect(screen.getByText('₹972')).toBeOnTheScreen();
+    // The dishes were never read: only they are missing.
+    expect(screen.getByText('Your top dishes couldn’t be loaded.')).toBeOnTheScreen();
+  });
+
+  it('handles a month without orders and an order that cost nothing', async () => {
+    reads.orders.mockResolvedValue([
+      listRow({ ordered_at: '2026-11-10T15:42:00+00:00', grand_total: 0, fee_total: 0 }),
+    ]);
+    reads.dishItems.mockResolvedValue([]);
+    await renderScreen(<HomeScreen />);
+    expect(header('December')).toBeOnTheScreen();
+    expect(screen.getByText('Same as November')).toBeOnTheScreen();
+    expect(screen.queryByText('Top dishes')).toBeNull();
+    expect(header('November 2026')).toBeOnTheScreen();
+  });
+
+  it('draws only some of hundreds of orders', async () => {
+    reads.orders.mockResolvedValue(
+      Array.from({ length: 400 }, (_, index) => listRow({ id: `order-${index}` })),
+    );
+    await renderScreen(<HomeScreen />);
+    const rows = screen.getAllByRole('button', { name: /^Dum Pukht House/ });
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.length).toBeLessThan(60);
+  });
+
+  it('reads everything again when pulled down', async () => {
+    await renderScreen(<HomeScreen />);
+    await fireEvent(screen.getByTestId('home-list'), 'refresh');
+    await settle();
+    expect(reads.orders).toHaveBeenCalledTimes(2);
+    expect(reads.dishItems).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives every row a target of at least 48 dp', async () => {
+    await renderScreen(<HomeScreen />);
+    const [row] = screen.getAllByRole('button', { name: /^Dum Pukht House/ });
+    expect(StyleSheet.flatten(row?.props.style).minHeight).toBeGreaterThanOrEqual(48);
+  });
+});

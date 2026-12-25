@@ -12,6 +12,7 @@ import { Heatmap } from './Heatmap';
 import { InvoicePaper } from './InvoicePaper';
 import { Kadhai3D } from './Kadhai3D';
 import { MoneyBar } from './MoneyBar';
+import { PlainPlate } from './PlainPlate';
 import { SpendChart } from './SpendChart';
 import { SuccessTile } from './SuccessTile';
 
@@ -206,6 +207,16 @@ describe('DishRail', () => {
     expect(screen.getByLabelText('Number 2, Kitchen 42 Special, ₹312')).toBeOnTheScreen();
     expect(screen.getAllByTestId('plain-plate', { includeHiddenElements: true })).toHaveLength(2);
     expect(screen.queryByTestId('photo', { includeHiddenElements: true })).toBeNull();
+  });
+
+  it('draws the plain plate as round views, once it knows its size', async () => {
+    await render(<PlainPlate />);
+    const plate = screen.getByTestId('plain-plate');
+    expect(plate.children).toHaveLength(0);
+    await fireEvent(plate, 'layout', { nativeEvent: { layout: { width: 58, height: 80 } } });
+    const [disc] = screen.getByTestId('plain-plate').children;
+    if (disc === undefined || typeof disc === 'string') throw new Error('no plate');
+    expect(StyleSheet.flatten(disc.props.style)).toMatchObject({ width: 58, height: 58 });
   });
 
   it('listens to the gyroscope once, however many cards there are', async () => {

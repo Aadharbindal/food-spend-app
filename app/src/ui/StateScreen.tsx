@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import type { ReactElement, ReactNode } from 'react';
+import { ScrollView, StyleSheet, View, type RefreshControlProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Text } from './primitives/Text';
@@ -15,15 +15,25 @@ export type StateScreenProps = {
   footer: ReactNode;
   /** More about it, under the message. */
   children?: ReactNode;
+  /** Pull to refresh, where there is something to read again. */
+  refreshControl?: ReactElement<RefreshControlProps>;
 };
 
 /** A screen that is one message: something failed, or something has to be done first. */
-export function StateScreen({ art, title, body, footer, children }: StateScreenProps) {
+export function StateScreen({
+  art,
+  title,
+  body,
+  footer,
+  children,
+  refreshControl,
+}: StateScreenProps) {
   const insets = useSafeAreaInsets();
   return (
     <View style={styles.screen}>
       <ScrollView
         testID="screen-scroll"
+        refreshControl={refreshControl}
         contentContainerStyle={[styles.content, { paddingTop: insets.top + tokens.space.xl }]}
       >
         <View style={styles.message}>

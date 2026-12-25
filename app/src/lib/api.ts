@@ -36,7 +36,30 @@ const errorBodySchema: z.ZodType<components['schemas']['ErrorResponse']> = z.obj
   }),
 });
 
-export async function apiFetch<T>(path: string, init: ApiInit<T>): Promise<T> {
+export function apiFetch<T>(path: string, init: ApiInit<T>): Promise<T> {
+  const { schema, ...request } = init;
+  return exchange(path, request, (response) => parseSuccess(response, schema));
+}
+
+/** The bytes of a file the API serves, with everything `apiFetch` does around a request. */
+export function apiFetchBytes(path: string): Promise<Uint8Array> {
+  return exchange(path, {}, async (response) => {
+    try {
+      return new Uint8Array(await response.arrayBuffer());
+    } catch {
+      // The connection dropped, or the time ran out, before the whole file was here.
+      throw new ApiError('network', 0);
+    }
+  });
+}
+
+/** What a successful response is turned into. */
+type Read<T> = (response: Response) => Promise<T>;
+
+/** The user a request belongs to; null when nobody was signed in. */
+type Sender = string | null;
+
+async function exchange<T>(path: string, request: RequestInit, read: Read<T>): Promise<T> {
   // From the phone's storage, not the client: at a start without a connection the client has no
   // session for a while, but the user is known.
   const sender = await storedUserId();
@@ -44,26 +67,22 @@ export async function apiFetch<T>(path: string, init: ApiInit<T>): Promise<T> {
   const same = session === null ? await isStillHere(sender) : session.user.id === sender;
   if (!same) throw new ApiError('unauthorized', 401);
   try {
-    return await attempt(path, init, sender, session?.access_token ?? null);
+    return await attempt(path, request, read, sender, session?.access_token ?? null);
   } catch (error) {
     if (!(await consentGivenFor(sender, error))) throw error;
     const token = await tokenOf(sender);
     if (token === null) throw error;
-    return attempt(path, init, sender, token);
+    return attempt(path, request, read, sender, token);
   }
 }
 
-/** The user a request belongs to; null when nobody was signed in. */
-type Sender = string | null;
-
 async function attempt<T>(
   path: string,
-  init: ApiInit<T>,
+  request: RequestInit,
+  read: Read<T>,
   sender: Sender,
   token: string | null,
 ): Promise<T> {
-  const { schema, ...request } = init;
-
   let response = await send(path, request, token);
   if (response.status === 401) {
     const refreshed = await refreshedToken(sender);
@@ -79,7 +98,7 @@ async function attempt<T>(
     }
     throw error;
   }
-  return parseSuccess(response, schema);
+  return read(response);
 }
 
 /** Whether the request failed for want of a consent and its user has given it since. */

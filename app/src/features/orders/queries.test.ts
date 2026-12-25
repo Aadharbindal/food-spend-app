@@ -14,6 +14,7 @@ import {
   isPinnedForFeedback,
   ORDERS_QUERY_KEY,
   PAGE_SIZE,
+  pdfHeldUntil,
   orderQueryKey,
   sourceInvoice,
   useDishItems,
@@ -138,30 +139,60 @@ describe('isPinnedForFeedback', () => {
   });
 });
 
+describe('pdfHeldUntil mirrors public.pdf_held_until', () => {
+  const kept = { pdf_expires_at: '2026-12-31T10:00:00+00:00', pdf_deleted_at: null };
+  const at = (iso: string) => new Date(iso).toISOString();
+
+  it('is the end of the 30 days, or of the earliest active pin when that is later', () => {
+    expect(pdfHeldUntil(kept, [], NOW)).toBe(at(kept.pdf_expires_at));
+    const pins = [
+      { status: 'open' as const, pinned_at: daysBefore(2) },
+      { status: 'open' as const, pinned_at: daysBefore(5) },
+      { status: 'resolved' as const, pinned_at: daysBefore(20) },
+    ];
+    expect(pdfHeldUntil(kept, pins, NOW)).toBe(daysBefore(5 - FEEDBACK_PIN_CAP_DAYS));
+  });
+
+  it('is null once the PDF is deleted, expired, or was never stored', () => {
+    expect(pdfHeldUntil({ ...kept, pdf_deleted_at: daysBefore(1) }, [], NOW)).toBeNull();
+    expect(pdfHeldUntil({ ...kept, pdf_expires_at: daysBefore(1) }, [], NOW)).toBeNull();
+    const pin = [{ status: 'open' as const, pinned_at: daysBefore(1) }];
+    expect(pdfHeldUntil({ pdf_expires_at: null, pdf_deleted_at: null }, pin, NOW)).toBeNull();
+  });
+});
+
 /** An orders row as the list query returns it. */
 function listRow(overrides: Record<string, unknown> = {}) {
   return {
     id: 'order-1',
+    platform: 'zomato',
     ordered_at: '2026-12-18T15:42:00+00:00',
     ordered_at_precision: 'minute',
     grand_total: 48650,
     fee_total: 5400,
     discount_total: 4000,
+    corrected_at: '2026-12-21T10:00:00+00:00',
     merchant_name_raw: 'Printed Name',
     merchants: { name_raw: 'Published Name' },
-    order_items: [{ source_invoice_id: 'inv-old' }],
+    order_items: [{ raw_name: 'Masala Dosa', source_invoice_id: 'inv-old' }],
     order_charges: [{ source_invoice_id: 'inv-old' }],
     invoices: [
       {
         id: 'inv-new',
         status: 'needs_review',
+        review_reasons: ['arithmetic_mismatch'],
+        uploaded_at: '2026-12-20T10:00:00+00:00',
         pdf_expires_at: '2027-01-19T10:00:00+00:00',
+        pdf_deleted_at: null,
         parse_feedback: [],
       },
       {
         id: 'inv-old',
         status: 'parsed',
+        review_reasons: [],
+        uploaded_at: '2026-12-01T10:00:00+00:00',
         pdf_expires_at: '2026-12-31T10:00:00+00:00',
+        pdf_deleted_at: null,
         parse_feedback: [{ status: 'open', pinned_at: daysBefore(5) }],
       },
     ],
@@ -175,17 +206,22 @@ describe('fetchOrders', () => {
     await expect(fetchOrders(NOW)).resolves.toEqual([
       {
         id: 'order-1',
+        platform: 'zomato',
         merchant_name: 'Published Name',
         ordered_at: '2026-12-18T15:42:00+00:00',
         ordered_at_precision: 'minute',
         grand_total: 48650,
         fee_total: 5400,
         discount_total: 4000,
+        corrected_at: '2026-12-21T10:00:00+00:00',
+        first_item: 'Masala Dosa',
         source_invoice: {
           id: 'inv-old',
           status: 'parsed',
-          pdf_expires_at: '2026-12-31T10:00:00+00:00',
+          review_reasons: [],
+          uploaded_at: '2026-12-01T10:00:00+00:00',
           pinned_for_feedback: true,
+          held_until: new Date(NOW.getTime() + 55 * 24 * 60 * 60 * 1000).toISOString(),
         },
       },
     ]);
@@ -196,6 +232,12 @@ describe('fetchOrders', () => {
     expect(mockCalls[0]?.calls).toContainEqual(['range', 0, PAGE_SIZE - 1]);
     // One source reference per order is enough: every item and charge points at the same one.
     expect(mockCalls[0]?.calls).toContainEqual(['limit', 1, { referencedTable: 'order_items' }]);
+    // And that item is the first on the invoice: its photo stands for the order.
+    expect(mockCalls[0]?.calls).toContainEqual([
+      'order',
+      'line_no',
+      { referencedTable: 'order_items' },
+    ]);
     expect(mockCalls[0]?.calls).toContainEqual(['limit', 1, { referencedTable: 'order_charges' }]);
   });
 
@@ -268,6 +310,16 @@ describe('fetchOrders', () => {
   });
 });
 
+/** An invoice row without a stored PDF. */
+const INVOICE = {
+  status: 'parsed',
+  review_reasons: [],
+  uploaded_at: '2026-12-19T10:00:00+00:00',
+  pdf_expires_at: null,
+  pdf_deleted_at: null,
+  parse_feedback: [],
+};
+
 /** An orders row as the detail query returns it. */
 function detailRow() {
   return {
@@ -287,11 +339,12 @@ function detailRow() {
     order_items: [{ id: 'item-1', source_invoice_id: 'inv-old', raw_name: 'Dosa' }],
     order_charges: [{ id: 'charge-1', source_invoice_id: 'inv-old', kind: 'delivery' }],
     invoices: [
-      { id: 'inv-old', status: 'parsed', pdf_expires_at: null, parse_feedback: [] },
+      { ...INVOICE, id: 'inv-old' },
       {
+        ...INVOICE,
         id: 'inv-new',
         status: 'needs_review',
-        pdf_expires_at: null,
+        review_reasons: ['new_fingerprint'],
         parse_feedback: [{ status: 'open', pinned_at: daysBefore(1) }],
       },
     ],
@@ -314,8 +367,23 @@ describe('fetchOrder', () => {
       { id: 'charge-1', source_invoice_id: 'inv-old', kind: 'delivery' },
     ]);
     expect(detail?.invoices).toEqual([
-      { id: 'inv-old', status: 'parsed', pdf_expires_at: null, pinned_for_feedback: false },
-      { id: 'inv-new', status: 'needs_review', pdf_expires_at: null, pinned_for_feedback: true },
+      {
+        id: 'inv-old',
+        status: 'parsed',
+        review_reasons: [],
+        uploaded_at: INVOICE.uploaded_at,
+        pinned_for_feedback: false,
+        held_until: null,
+      },
+      {
+        id: 'inv-new',
+        status: 'needs_review',
+        review_reasons: ['new_fingerprint'],
+        uploaded_at: INVOICE.uploaded_at,
+        pinned_for_feedback: true,
+        // No PDF was ever stored, so the pin holds nothing.
+        held_until: null,
+      },
     ]);
     expect(mockCalls[0]?.calls).toContainEqual(['eq', 'id', 'order-1']);
     expect(mockCalls[0]?.calls).toContainEqual([
