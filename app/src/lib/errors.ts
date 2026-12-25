@@ -5,8 +5,14 @@ import { formatDate } from './format';
 /** Every code the API returns (generated from api/openapi.json). */
 export type ApiErrorCode = components['schemas']['ApiErrorCode'];
 
-/** An API code, or one the client adds: `network` (no response) and `unexpected` (bad response). */
-export type ErrorCode = ApiErrorCode | 'network' | 'unexpected';
+/**
+ * The codes the client adds: `network` (no response), `unexpected` (bad response), and what can go
+ * wrong with a file before it is sent.
+ */
+const CLIENT_CODES = ['network', 'unexpected', 'file_unavailable', 'storage_full'] as const;
+type ClientErrorCode = (typeof CLIENT_CODES)[number];
+
+export type ErrorCode = ApiErrorCode | ClientErrorCode;
 
 /** What the screen offers next. */
 export type ErrorAction = 'retry' | 'choose_another' | 'sign_in' | 'update' | 'wait' | 'none';
@@ -97,6 +103,16 @@ const COPY: Record<ErrorCode, CopyFor> = {
     body: 'Choose the invoice’s PDF file.',
     action: 'choose_another',
   },
+  file_unavailable: {
+    title: 'This file couldn’t be opened',
+    body: 'It may have been moved or deleted. Choose it again.',
+    action: 'choose_another',
+  },
+  storage_full: {
+    title: 'Your phone is out of space',
+    body: 'Free up some space, then choose this file again.',
+    action: 'choose_another',
+  },
   // Session, consent and version.
   unauthorized: {
     title: 'You’ve been signed out',
@@ -167,13 +183,14 @@ const COPY: Record<ErrorCode, CopyFor> = {
   unexpected: somethingWentWrong,
 };
 
+/** True when `value` is an error code this version of the app has copy for. */
+export function isErrorCode(value: string): value is ErrorCode {
+  return Object.prototype.hasOwnProperty.call(COPY, value);
+}
+
 /** True when `value` is one of the API's error codes. */
 export function isApiErrorCode(value: string): value is ApiErrorCode {
-  return (
-    value !== 'network' &&
-    value !== 'unexpected' &&
-    Object.prototype.hasOwnProperty.call(COPY, value)
-  );
+  return isErrorCode(value) && !(CLIENT_CODES as readonly string[]).includes(value);
 }
 
 /** Any thrown value as an `ApiError`: what is not one is `unexpected`, and its text is dropped. */

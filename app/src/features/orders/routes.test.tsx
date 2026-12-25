@@ -41,7 +41,7 @@ it('Home leads to the upload screen and back', async () => {
   expect(screen.getByRole('header', { name: 'Your plate is empty' })).toBeTruthy();
   await press('Upload invoices');
   expect(screen).toHavePathname('/upload');
-  await press('Back to your orders');
+  await press('Close');
   expect(screen).toHavePathname('/');
 });
 

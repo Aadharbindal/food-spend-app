@@ -1,3 +1,1 @@
-import { UploadPlaceholder } from '@/features/orders/UploadPlaceholder';
-
-export default UploadPlaceholder;
+export { UploadScreen as default } from '@/features/upload/UploadScreen';

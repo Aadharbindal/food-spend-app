@@ -117,7 +117,7 @@ function invoiceState(
  * the signed-in role lacks a grant: signing in again cannot fix that, so it stays `unexpected`.
  * The response text is never kept: it may quote the query, and errors can reach logs.
  */
-async function readFailed(status: number): Promise<ApiError> {
+export async function readFailed(status: number): Promise<ApiError> {
   if (status === 0) return new ApiError('network', 0);
   if (status !== 401) return new ApiError('unexpected', status);
   const user = await storedUserId().catch(() => null);

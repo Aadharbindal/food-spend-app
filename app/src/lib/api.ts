@@ -23,7 +23,11 @@ import { signalOrTimeout } from './timeout';
  * A request belongs to the user who made it. It is only ever sent with that user's token, and the
  * answer to a user who has left since opens no screen and is not followed by another try.
  */
-export type ApiInit<T> = RequestInit & { schema: z.ZodType<T> };
+export type ApiInit<T> = RequestInit & {
+  schema: z.ZodType<T>;
+  /** Whose request it is, when that was settled earlier; otherwise whoever is signed in now. */
+  sender?: string;
+};
 
 const REQUEST_ID_HEADER = 'X-Request-ID';
 
@@ -37,8 +41,8 @@ const errorBodySchema: z.ZodType<components['schemas']['ErrorResponse']> = z.obj
 });
 
 export function apiFetch<T>(path: string, init: ApiInit<T>): Promise<T> {
-  const { schema, ...request } = init;
-  return exchange(path, request, (response) => parseSuccess(response, schema));
+  const { schema, sender, ...request } = init;
+  return exchange(path, request, (response) => parseSuccess(response, schema), sender);
 }
 
 /** The bytes of a file the API serves, with everything `apiFetch` does around a request. */
@@ -59,10 +63,15 @@ type Read<T> = (response: Response) => Promise<T>;
 /** The user a request belongs to; null when nobody was signed in. */
 type Sender = string | null;
 
-async function exchange<T>(path: string, request: RequestInit, read: Read<T>): Promise<T> {
+async function exchange<T>(
+  path: string,
+  request: RequestInit,
+  read: Read<T>,
+  owner?: string,
+): Promise<T> {
   // From the phone's storage, not the client: at a start without a connection the client has no
   // session for a while, but the user is known.
-  const sender = await storedUserId();
+  const sender = owner ?? (await storedUserId());
   const session = await currentSession();
   const same = session === null ? await isStillHere(sender) : session.user.id === sender;
   if (!same) throw new ApiError('unauthorized', 401);

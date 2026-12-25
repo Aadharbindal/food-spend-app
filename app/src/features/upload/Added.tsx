@@ -1,0 +1,93 @@
+import { impactAsync, ImpactFeedbackStyle } from 'expo-haptics';
+import { useEffect, useMemo, type ReactNode } from 'react';
+import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { dishImage } from '@/lib/dishes';
+import { formatMoney } from '@/lib/format';
+import { GlassCard } from '@/ui/primitives/GlassCard';
+import { Text } from '@/ui/primitives/Text';
+import { ScreenFooter } from '@/ui/ScreenFooter';
+import type { Tone } from '@/ui/tones';
+import { tokens } from '@/ui/tokens';
+import { SuccessTile } from '@/ui/visuals/SuccessTile';
+
+import type { BatchResult } from './batchResult';
+
+export type AddedProps = { result: BatchResult; footer: ReactNode; children: ReactNode };
+
+/** The reward: the tile lands, and what the batch added stands under it. */
+export function Added({ result, footer, children }: AddedProps) {
+  const { orders, spent, dishes, fees, photos } = result;
+  const insets = useSafeAreaInsets();
+  const { height: window } = useWindowDimensions();
+  const { height, least, share } = tokens.size.successTile;
+  const images = useMemo(() => photos.map(dishImage), [photos]);
+  useEffect(() => {
+    // A phone without a vibrator has nothing to say about it.
+    impactAsync(ImpactFeedbackStyle.Light).catch(() => undefined);
+  }, []);
+  return (
+    <View style={styles.screen}>
+      <ScrollView testID="screen-scroll" contentContainerStyle={{ paddingTop: insets.top }}>
+        <SuccessTile
+          images={images}
+          playKey="added"
+          height={Math.min(height, Math.max(least, window * share))}
+        />
+        <View style={styles.body}>
+          <View
+            accessible
+            accessibilityRole="header"
+            accessibilityLabel={`${orders} ${orders === 1 ? 'order' : 'orders'} added`}
+            style={styles.count}
+          >
+            <Text variant="hero" tabular>{`+${orders}`}</Text>
+            <Text variant="h3">{orders === 1 ? 'order added' : 'orders added'}</Text>
+          </View>
+          <View style={styles.facts}>
+            <Fact value={formatMoney(spent)} label="spent" />
+            <Fact value={String(dishes)} label={dishes === 1 ? 'dish' : 'dishes'} />
+            <Fact value={formatMoney(fees)} label="in fees" tone={fees > 0 ? 'fee' : 'neutral'} />
+          </View>
+          {children}
+          <Text variant="small" tone="muted" style={styles.centred}>
+            Your PDFs are encrypted, and deleted after 30 days.
+          </Text>
+        </View>
+      </ScrollView>
+      <ScreenFooter>{footer}</ScreenFooter>
+    </View>
+  );
+}
+
+function Fact({ value, label, tone = 'neutral' }: { value: string; label: string; tone?: Tone }) {
+  return (
+    <GlassCard tone={tone} style={styles.fact}>
+      <View accessible accessibilityLabel={`${value} ${label}`} style={styles.factText}>
+        <Text variant="h3" tone={tone === 'fee' ? 'red' : 'bone'} tabular>
+          {value}
+        </Text>
+        <Text variant="small" tone="muted">
+          {label}
+        </Text>
+      </View>
+    </GlassCard>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: tokens.color.ink },
+  body: {
+    gap: tokens.space.xl,
+    paddingHorizontal: tokens.space.lg,
+    paddingTop: tokens.space.lg,
+    paddingBottom: tokens.space.lg,
+  },
+  count: { alignItems: 'center' },
+  centred: { textAlign: 'center' },
+  /** Three side by side; with large text they go under each other. */
+  facts: { flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space.xs },
+  fact: { flexGrow: 1 },
+  factText: { alignItems: 'center', padding: tokens.space.sm },
+});

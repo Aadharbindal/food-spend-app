@@ -105,6 +105,15 @@ describe('apiFetch', () => {
     expect(headersOf(0).get('Content-Type')).toBe('application/json');
   });
 
+  it('sends nothing for a sender who is not the one signed in', async () => {
+    signedInAs('user-b');
+    const error = await caught(apiFetch('/v1/health', { schema: ok, sender: 'user-a' }));
+    expect(error.code).toBe('unauthorized');
+    signedInAs(null);
+    await caught(apiFetch('/v1/health', { schema: ok, sender: 'user-a' }));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('sends no Authorization when signed out', async () => {
     signedInAs(null);
     fetchMock.mockResolvedValue(json(200, { ok: true }));

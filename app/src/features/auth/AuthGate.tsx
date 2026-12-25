@@ -10,6 +10,7 @@ import {
 
 import { clearPendingConsent, savePendingConsent } from '@/features/consent/pendingConsent';
 import { useConsentStatus, type ConsentStatus } from '@/features/consent/useConsentStatus';
+import { useQueueOwner } from '@/features/upload/useQueueOwner';
 import { appGate, type Blocks } from '@/lib/appGate';
 
 import { signOutOfGoogle } from './google';
@@ -99,6 +100,7 @@ export function AuthGateProvider({ children }: { children: ReactNode }) {
     }
   });
   useRereadOnRefresh(queryClient);
+  useQueueOwner(session);
   const userId = session.status === 'signedIn' ? session.userId : null;
   // Requests waiting for a consent belong to whoever sent them. Also on sign-in: one that was still
   // on its way at the sign-out may have been refused since.

@@ -1,6 +1,13 @@
 import openapi from '../../../api/openapi.json';
 
-import { ApiError, errorCopy, isApiErrorCode, type ApiErrorCode, describeError } from './errors';
+import {
+  ApiError,
+  describeError,
+  errorCopy,
+  isApiErrorCode,
+  isErrorCode,
+  type ApiErrorCode,
+} from './errors';
 
 /**
  * The ApiErrorCode enum that src/types/api.ts is generated from. api.ts holds it as a type
@@ -26,6 +33,14 @@ describe('errorCopy', () => {
       expect(copy.body.trim()).not.toBe('');
       expect(ACTIONS).toContain(copy.action);
     }
+  });
+
+  it('has copy for the codes the app adds, which are not the API’s', () => {
+    for (const code of ['network', 'unexpected', 'file_unavailable', 'storage_full'] as const) {
+      expect(isErrorCode(code)).toBe(true);
+      expect(isApiErrorCode(code)).toBe(false);
+    }
+    expect(isErrorCode('toString')).toBe(false);
   });
 
   it('says when to try again on rate_limited, in India time, for any endpoint', () => {

@@ -24,6 +24,8 @@ export type SuccessTileProps = {
   images: ImageSourcePropType[];
   /** Change it to play the landing again. */
   playKey: string | number;
+  /** The water's height (dp), for a short screen: the tile keeps its size, the water gives way. */
+  height?: number;
 };
 
 const SOURCE: FrameSource = {
@@ -69,7 +71,7 @@ function DishPhoto({
  * the added dishes pop in below. A drag spins the tile. Under 3 GiB of RAM the water has no
  * glints. The screen's own text says what was added.
  */
-export function SuccessTile({ images, playKey }: SuccessTileProps) {
+export function SuccessTile({ images, playKey, height = size.height }: SuccessTileProps) {
   const { reduced, lowRam } = useMotionPolicy();
   const [{ width }, onLayout] = useLayoutSize();
   const { ref, seconds, running } = useVisualClock(STILL.clock);
@@ -127,7 +129,7 @@ export function SuccessTile({ images, playKey }: SuccessTileProps) {
   const water = useDerivedValue(() => ({
     ...uniforms.value,
     ...tileScene(since.value, seconds.value, width, !reduced),
-    R: [width, size.height],
+    R: [width, height],
     bg: BACKGROUND,
     rich: lowRam ? 0 : 1,
   }));
@@ -139,7 +141,7 @@ export function SuccessTile({ images, playKey }: SuccessTileProps) {
         accessible
         accessibilityRole="image"
         accessibilityLabel="An emerald tile with a check mark floating over rippling water"
-        style={styles.stage}
+        style={[styles.stage, { height }]}
         onLayout={onLayout}
         {...handlers}
       >
@@ -168,7 +170,7 @@ export function SuccessTile({ images, playKey }: SuccessTileProps) {
 }
 
 const styles = StyleSheet.create({
-  stage: { height: size.height, backgroundColor: tokens.color.ink },
+  stage: { backgroundColor: tokens.color.ink },
   photos: {
     flexDirection: 'row',
     justifyContent: 'center',
