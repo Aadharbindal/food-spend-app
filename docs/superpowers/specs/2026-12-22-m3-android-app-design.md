@@ -111,6 +111,41 @@ reference for content, copy and every state the sample does not show, drawn in t
   a glossy money bar.
 - Everything is sharp: no soft or blurred renders.
 
+### 5.3 Layout and type standard *(call, owner asked for best-app standards 2026-12-25)*
+
+Binds every screen. Based on Material 3, Android's accessibility guidance and WCAG 2.2 AA. It
+overrides the sizes in the v3 mockups; the look of 5.2 stays.
+
+**Type** (size/line height, dp). No text is under 12, and none has a fractional size.
+
+| Role | Value | Used for |
+|---|---|---|
+| hero | 40/44 | the one big number of a screen |
+| display | 34/40 | the Welcome headline |
+| h1 | 30/36 | a screen's title, one per screen |
+| h2 | 22/28 | sums, section titles |
+| readingTitle | 20/26 | headings inside long text |
+| h3 | 16/22 bold | row titles, buttons |
+| body, reading | 16/24, 16/26 | anything meant to be read; what is typed into fields |
+| small | 14/20 | supporting text, labels under numbers, field errors |
+| caption, overline | 12/16 | dates, chart labels, section labels; never needed to complete a task |
+
+**Placement**
+- Screen margin 24 for onboarding and messages, 20 for Home, lists and detail; the same on every
+  section of a screen.
+- Spacing comes from the scale and shows grouping: 4 to 8 inside a group, 12 to 16 between
+  related groups, 32 between sections. A label sits closer to its own content than to the next.
+- One primary action per screen, in the thumb zone, pinned above the navigation bar: it is visible
+  without scrolling on every phone, and the content scrolls behind it. Two steps of one flow keep
+  it at the same height. Links come above it, not under it, unless they are the way out.
+- What a person must see before deciding comes before the control that decides.
+- On a short screen the visual gives up height first, never the text or the action.
+- Every field has a visible label, not only a placeholder; its error sits directly under it.
+- Touch targets at least 48 by 48, with 8 between neighbours.
+
+**Checks for every screen task**: 360 by 640, 360 by 800 and 411 by 891 dp; font scale 1.0, 1.3
+and 2.0; no clipped text, no action hidden, contrast 4.5:1 for text and 3:1 for controls.
+
 ## 6. Approaches considered (for the UI)
 
 - **A. Own design system on Skia and Reanimated** *(owner, chosen)*: typed design tokens and
