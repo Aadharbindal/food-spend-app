@@ -3,6 +3,8 @@ import { focusManager } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 
+import { nextIndiaMidnight } from './format';
+
 /** Runs `listener` on every return to the foreground. Returns how to stop. */
 export function onForeground(listener: () => void): () => void {
   const subscription = AppState.addEventListener('change', (state) => {
@@ -25,9 +27,32 @@ export function refetchOnForeground(): () => void {
   };
 }
 
-/** The time (epoch ms) the screen opened, or the user last came back to the app. */
+/**
+ * The time (epoch ms), good enough to tell the day: as of when the screen opened, the user last
+ * came back to the app, or the day in India last changed. No timer runs in the background.
+ */
 export function useNow(): number {
   const [now, setNow] = useState(() => Date.now());
-  useEffect(() => onForeground(() => setNow(Date.now())), []);
+  useEffect(() => {
+    let midnight: ReturnType<typeof setTimeout> | undefined;
+    const awaitMidnight = () => {
+      const at = Date.now();
+      midnight = setTimeout(update, nextIndiaMidnight(at) - at);
+    };
+    const update = () => {
+      clearTimeout(midnight);
+      setNow(Date.now());
+      awaitMidnight();
+    };
+    if (AppState.currentState !== 'background') awaitMidnight();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') update();
+      else clearTimeout(midnight);
+    });
+    return () => {
+      clearTimeout(midnight);
+      subscription.remove();
+    };
+  }, []);
   return now;
 }

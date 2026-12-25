@@ -35,7 +35,9 @@ type Result = { data: unknown; error: unknown; status: number };
  */
 const mockCalls: { table: string; calls: Call[] }[] = [];
 const mockResults: Result[] = [];
+const mockStoredUserId = jest.fn<Promise<string | null>, []>();
 jest.mock('@/lib/supabase', () => ({
+  storedUserId: () => mockStoredUserId(),
   supabase: {
     from: (table: string) => {
       const entry: { table: string; calls: Call[] } = { table, calls: [] };
@@ -90,6 +92,7 @@ const NEW_INVOICE = {
 beforeEach(() => {
   mockCalls.length = 0;
   mockResults.length = 0;
+  mockStoredUserId.mockReset().mockResolvedValue(null);
 });
 
 describe('sourceInvoice', () => {
@@ -297,7 +300,21 @@ describe('fetchOrders', () => {
     await expect(fetchOrders(NOW)).rejects.toMatchObject({ code: 'unexpected', status: 500 });
   });
 
-  it('throws unauthorized on a 401, so the screen offers sign-in', async () => {
+  it('takes a 401 for a lost connection while the phone still holds the session', async () => {
+    mockStoredUserId.mockResolvedValue('user-a');
+    queue(null, { message: 'permission denied' }, 401);
+    await expect(fetchOrders(NOW)).rejects.toMatchObject({ code: 'network' });
+    queue(null, { message: 'permission denied' }, 401);
+    await expect(fetchOrder('order-1', NOW)).rejects.toMatchObject({ code: 'network' });
+  });
+
+  it('throws unauthorized on a 401 once the session cannot be read either', async () => {
+    mockStoredUserId.mockRejectedValue(new Error('storage'));
+    queue(null, { message: 'JWT expired' }, 401);
+    await expect(fetchOrders(NOW)).rejects.toMatchObject({ code: 'unauthorized' });
+  });
+
+  it('throws unauthorized on a 401 without a session, so the screen offers sign-in', async () => {
     queue(null, { message: 'JWT expired' }, 401);
     await expect(fetchOrders(NOW)).rejects.toMatchObject({ code: 'unauthorized', status: 401 });
   });
@@ -390,6 +407,16 @@ describe('fetchOrder', () => {
       'order',
       'line_no',
       { referencedTable: 'order_items' },
+    ]);
+    // The same order every time, also after a correction.
+    const chargesBy = (mockCalls[0]?.calls ?? []).filter(
+      (call) => JSON.stringify(call[2]) === JSON.stringify({ referencedTable: 'order_charges' }),
+    );
+    expect(chargesBy.map(([, column]) => column)).toEqual([
+      'kind',
+      'taxed_charge_kind',
+      'tax_component',
+      'id',
     ]);
     expect(selected()).not.toContain('*');
   });

@@ -49,6 +49,14 @@ export function fromIndiaClock(wallClock: number): Date {
   return new Date(wallClock - IST_OFFSET_MS);
 }
 
+/** When the next day starts in India (epoch ms). */
+export function nextIndiaMidnight(now: number): number {
+  const india = toIndiaClock(now);
+  return fromIndiaClock(
+    Date.UTC(india.getUTCFullYear(), india.getUTCMonth(), india.getUTCDate() + 1),
+  ).getTime();
+}
+
 /**
  * Formats integer paise as rupees with Indian digit grouping: `₹1,24,500`, `₹486.50`, `−₹40`.
  * Paise are shown only when they are not zero.

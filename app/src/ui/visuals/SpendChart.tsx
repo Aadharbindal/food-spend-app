@@ -11,7 +11,7 @@ import {
   vec,
 } from '@shopify/react-native-skia';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, View, type AccessibilityActionEvent } from 'react-native';
+import { StyleSheet, View, type AccessibilityActionEvent, type TextStyle } from 'react-native';
 import Animated, { useDerivedValue, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { formatMoney, formatMonthShort } from '@/lib/format';
@@ -64,6 +64,15 @@ export function describeSpendChart(months: Summary['months'], average: number | 
   );
   const averageText = average === null ? '' : ` Average ${wholeRupees(average)}.`;
   return `Spending by month: ${parts.join(', ')}.${averageText}`;
+}
+
+/** Under its point, except the first and last of several: those keep to the screen margins. */
+function monthPlace(index: number, points: ChartGeometry['points']): TextStyle {
+  if (points.length > 1 && index === 0) return { left: tokens.space.lg, textAlign: 'left' };
+  if (points.length > 1 && index === points.length - 1) {
+    return { right: tokens.space.lg, textAlign: 'right' };
+  }
+  return { left: (points[index]?.x ?? 0) - chart.label / 2 };
 }
 
 /** The glowing curve and the fill under it, drawn from left to right. */
@@ -242,7 +251,7 @@ export function SpendChart({ months, average, onScrub }: SpendChartProps) {
               tone={index === selected ? 'bone' : 'muted'}
               numberOfLines={1}
               maxFontSizeMultiplier={tokens.font.maxScale.tile}
-              style={[styles.month, { left: (points[index]?.x ?? 0) - chart.label / 2 }]}
+              style={[styles.month, monthPlace(index, points)]}
             >
               {formatMonthShort(key)}
             </Text>
@@ -255,6 +264,6 @@ export function SpendChart({ months, average, onScrub }: SpendChartProps) {
 
 const styles = StyleSheet.create({
   chart: { height: chart.height },
-  average: { position: 'absolute', left: chart.padX, top: tokens.space.xs },
+  average: { position: 'absolute', left: tokens.space.lg, top: tokens.space.xs },
   month: { position: 'absolute', bottom: 0, width: chart.label, textAlign: 'center' },
 });

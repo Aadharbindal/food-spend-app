@@ -203,7 +203,13 @@ half4 main(float2 xy) {
   // The reflection in the dark surface below.
   float sy = cy - H * 1.16, ry = (sy - p.y) / (R.y * .32), ra = 0.;
   float3 rf = float3(0);
-  if (p.y < sy && p.x > x0 && p.x < x0 + ends.w * L) { ra = exp(-ry * 3.6) * .30; rf = c; }
+  if (p.y < sy && p.x > x0 && p.x < x0 + ends.w * L) {
+    // No edge anywhere: it comes in under the bar, is gone before the canvas ends, and thins out
+    // to both sides.
+    float side = smoothstep(0., H, min(p.x - x0, x0 + ends.w * L - p.x));
+    ra = smoothstep(0., .3, ry) * pow(max(0., 1. - ry / .9), 2.) * side * .22;
+    rf = c;
+  }
   float A = max(m, ra * .6);
   float3 o = mix(rf * ra, col, m);
   return half4(half3(min(o, float3(A))), A);

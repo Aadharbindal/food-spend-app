@@ -120,7 +120,8 @@ export function Sheet({ open, onClose, children }: SheetProps) {
         <ScrollView
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
-          style={styles.content}
+          style={styles.scroll}
+          contentContainerStyle={styles.content}
         >
           {children}
         </ScrollView>
@@ -133,7 +134,9 @@ const styles = StyleSheet.create({
   scrim: { backgroundColor: alpha(tokens.color.black, 0.62) },
   window: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end' },
   /** As tall as its content, up to the room there is. */
-  content: { flexGrow: 0, flexShrink: 1 },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  /** The margin is in here, so that scrolling does not cut a button's glow off at the sides. */
+  content: { paddingHorizontal: tokens.space.lg },
   sheet: {
     flexShrink: 1,
     overflow: 'hidden',
@@ -142,7 +145,6 @@ const styles = StyleSheet.create({
     borderTopWidth: tokens.size.hairline,
     borderColor: alpha(tokens.color.white, 0.1),
     paddingTop: tokens.space.sm,
-    paddingHorizontal: tokens.space.lg,
   },
   grabber: {
     alignSelf: 'center',

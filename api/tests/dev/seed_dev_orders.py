@@ -44,10 +44,11 @@ TIMEOUT_SECONDS = 60
 SKEW_EVERY = 13
 SKEW_PAISE = 5000
 
+# No word of the generator's customer ("Demo Person"): the parser withholds such a name.
 MERCHANTS = (
     SynthMerchant(name="Test Dum House", gstin="08DEVAA0001A1Z5", fssai="10000000000001"),
     SynthMerchant(name="Sample Dosa Corner", gstin="08DEVAA0002A1Z5", fssai="10000000000002"),
-    SynthMerchant(name="Demo Pizza Oven", gstin="08DEVAA0003A1Z5", fssai="10000000000003"),
+    SynthMerchant(name="Sample Pizza Oven", gstin="08DEVAA0003A1Z5", fssai="10000000000003"),
     SynthMerchant(
         name="The Very Long Named Sample Kitchen of Test Nagar",
         gstin=None,

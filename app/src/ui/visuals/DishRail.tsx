@@ -10,7 +10,10 @@ export type DishRailProps = {
   dishes: Omit<DishCardProps, 'rank' | 'tilt'>[];
 };
 
-/** The top dishes side by side, scrolling sideways (approved Home sample). */
+/**
+ * The top dishes side by side, scrolling sideways (approved Home sample). Give it the full width of
+ * the screen: it keeps the screen margin itself, so the cards run off the edge.
+ */
 export function DishRail({ dishes }: DishRailProps) {
   // One listener for the whole rail: every card slides with the same tilt.
   const { tiltY } = useGyroTilt(useIsFocused());
@@ -27,4 +30,6 @@ export function DishRail({ dishes }: DishRailProps) {
   );
 }
 
-const styles = StyleSheet.create({ rail: { gap: tokens.space.sm } });
+const styles = StyleSheet.create({
+  rail: { gap: tokens.space.sm, paddingHorizontal: tokens.space.lg },
+});

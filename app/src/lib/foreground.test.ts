@@ -5,7 +5,10 @@ import { onForeground, refetchOnForeground, useNow } from './foreground';
 import { createQueryClient } from './queryClient';
 import { mockAppState } from './testing/appState';
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
 
 it('onForeground runs on every return, until stopped', () => {
   const app = mockAppState();
@@ -55,4 +58,28 @@ it('useNow moves on when the user comes back', async () => {
   expect(result.current).toBe(2000);
   await unmount();
   expect(app.listeners.size).toBe(0);
+});
+
+it('useNow takes the new day at midnight in India, with the app in the foreground only', async () => {
+  const app = mockAppState();
+  const at = (iso: string) => Date.parse(iso);
+  jest.useFakeTimers({ now: at('2026-12-31T18:00:00Z') }); // 11:30 PM in India
+  const pass = (minutes: number) => act(async () => jest.advanceTimersByTime(minutes * 60_000));
+  const { result, unmount } = await renderHook(() => useNow());
+  await pass(29);
+  expect(result.current).toBe(at('2026-12-31T18:00:00Z'));
+  await pass(1);
+  expect(result.current).toBe(at('2026-12-31T18:30:00Z'));
+  // And the next one.
+  await pass(24 * 60);
+  expect(result.current).toBe(at('2027-01-01T18:30:00Z'));
+
+  await act(async () => app.change('background'));
+  await pass(48 * 60);
+  expect(result.current).toBe(at('2027-01-01T18:30:00Z'));
+  await act(async () => app.change('active'));
+  expect(result.current).toBe(at('2027-01-03T18:30:00Z'));
+  await pass(24 * 60);
+  expect(result.current).toBe(at('2027-01-04T18:30:00Z'));
+  await unmount();
 });

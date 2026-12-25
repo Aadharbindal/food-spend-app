@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { tokens } from '@/ui/tokens';
@@ -55,7 +55,7 @@ export function OrderScreen({ id }: { id: string }) {
       >
         <ScrollView
           contentContainerStyle={{ paddingBottom: insets.bottom + tokens.space.xxl }}
-          refreshControl={<RefreshControl {...pull} progressViewOffset={insets.top} />}
+          refreshControl={pull}
         >
           <OrderHeader heading={detail ? headingOf(detail) : known} />
           <View style={styles.body}>

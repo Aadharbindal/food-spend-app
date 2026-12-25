@@ -96,6 +96,15 @@ describe('SpendChart', () => {
     expect(screen.getByText('Average ₹5,831')).toBeOnTheScreen();
   });
 
+  it('keeps the first and last month and the average on the screen margins', async () => {
+    await show(<SpendChart months={MONTHS} average={583133} />, 'spend-chart');
+    const styleOf = (text: string) => StyleSheet.flatten(screen.getByText(text).props.style);
+    const margin = tokens.space.lg;
+    expect(styleOf('Oct')).toMatchObject({ left: margin, textAlign: 'left' });
+    expect(styleOf('Dec')).toMatchObject({ right: margin, textAlign: 'right' });
+    expect(styleOf('Average ₹5,831')).toMatchObject({ left: margin });
+  });
+
   it('reports the month under the finger and returns to the newest one', async () => {
     const onScrub = jest.fn();
     await show(<SpendChart months={MONTHS} average={null} onScrub={onScrub} />, 'spend-chart');

@@ -1,6 +1,7 @@
 /** @jest-environment ./jest.skia-env.js */
-import { act, fireEvent, screen } from '@testing-library/react-native';
-import { StyleSheet } from 'react-native';
+import { act, screen } from '@testing-library/react-native';
+import { Dimensions, StyleSheet, type ViewStyle } from 'react-native';
+import { getAnimatedStyle } from 'react-native-reanimated';
 
 import { ApiError } from '@/lib/errors';
 import { refetchOnForeground } from '@/lib/foreground';
@@ -60,7 +61,11 @@ const ORDERS = [
 ];
 const LINE = { order_id: 'a', raw_name: 'Paneer Butter Masala', line_kind: 'item' } as const;
 
+const setFontScale = (fontScale: number) =>
+  Dimensions.set({ window: { ...Dimensions.get('window'), fontScale } });
+
 beforeEach(() => {
+  setFontScale(1);
   jest.spyOn(Date, 'now').mockReturnValue(NOW.getTime());
   resetScreen();
   mockSignOut.mockClear();
@@ -72,6 +77,7 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+const animatedStyleOf = getAnimatedStyle as unknown as (element: unknown) => ViewStyle;
 const header = (name: string) => screen.getByRole('header', { name });
 
 async function comeBack(app: ReturnType<typeof mockAppState>, at: string) {
@@ -79,6 +85,13 @@ async function comeBack(app: ReturnType<typeof mockAppState>, at: string) {
   jest.mocked(Date.now).mockReturnValue(Date.parse(at));
   await act(async () => app.change('active'));
   await settle();
+}
+
+/** Whether it, or anything it is in, is laid over the rest of the page. */
+function floats(element: ReturnType<typeof screen.getByRole> | null): boolean {
+  if (element === null) return false;
+  const { position } = StyleSheet.flatten(element.props.style) ?? {};
+  return position === 'absolute' || floats(element.parent);
 }
 
 async function pullEmpty() {
@@ -117,8 +130,8 @@ describe('Home', () => {
     expect(header('November')).toBeOnTheScreen();
     expect(screen.getByText('First month with orders')).toBeOnTheScreen();
     // The chips are still about December, and say so.
-    expect(screen.getByText('₹84.60 fees in December')).toBeOnTheScreen();
-    expect(screen.getByText('2 orders in December')).toBeOnTheScreen();
+    expect(screen.getByText('₹84.60 fees in Dec')).toBeOnTheScreen();
+    expect(screen.getByText('2 orders in Dec')).toBeOnTheScreen();
     expect(screen.queryByText(/this month/)).toBeNull();
   });
 
@@ -182,7 +195,7 @@ describe('Home', () => {
     expect(header('November 2026')).toBeOnTheScreen();
     expect(screen.getByText('₹31 fees')).toBeOnTheScreen();
     expect(screen.getByText('Check this bill')).toBeOnTheScreen();
-    await press('Unknown restaurant, 18 Dec · 9:12 PM, ₹486, Check this bill');
+    await press('Unknown place, 18 Dec · 9:12 PM, ₹486, Check this bill');
     expect(navigation.router.navigate).toHaveBeenCalledWith({
       pathname: '/order/[id]',
       params: { id: 'b' },
@@ -206,7 +219,8 @@ describe('Home', () => {
     await renderScreen(<HomeScreen />);
     expect(screen.getByLabelText('Loading your orders')).toBeOnTheScreen();
     expect(screen.queryByText('₹0')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Add invoices' })).toBeOnTheScreen();
+    // In the flow of the page, not floating: large text must not push it over "Sign out".
+    expect(floats(screen.getByRole('button', { name: 'Add invoices' }))).toBe(false);
     await press('Sign out');
     expect(mockSignOut).toHaveBeenCalledTimes(1);
   });
@@ -258,10 +272,34 @@ describe('Home', () => {
 
   it('reads everything again when pulled down', async () => {
     await renderScreen(<HomeScreen />);
-    await fireEvent(screen.getByTestId('home-list'), 'refresh');
+    const { refreshControl } = screen.getByTestId('home-list').props;
+    // On a phone it stops the spinner while the read still runs.
+    expect(refreshControl.props).not.toHaveProperty('progressViewOffset');
+    await act(async () => refreshControl.props.onRefresh());
     await settle();
     expect(reads.orders).toHaveBeenCalledTimes(2);
     expect(reads.dishItems).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the upload button in reach over the list', async () => {
+    await renderScreen(<HomeScreen />);
+    expect(floats(screen.getByRole('button', { name: 'Add invoices' }))).toBe(true);
+  });
+
+  it('moves the upload button out of the way while scrolling down', async () => {
+    await renderScreen(<HomeScreen />);
+    const moved = () =>
+      animatedStyleOf(screen.getByTestId('upload-button')).transform as { translateY: number }[];
+    expect(moved()).toEqual([{ translateY: 0 }]);
+    const nativeEvent = { contentOffset: { x: 0, y: 400 } };
+    await act(async () => screen.getByTestId('home-list').props.onScroll({ nativeEvent }));
+    expect(moved()[0]?.translateY).toBeGreaterThan(0);
+  });
+
+  it('puts the amount under the name in large text, so the name keeps its room', async () => {
+    setFontScale(2);
+    await renderScreen(<HomeScreen />);
+    expect(screen.getAllByText('Dum Pukht House')[0]?.props.numberOfLines).toBe(2);
   });
 
   it('gives every row a target of at least 48 dp', async () => {

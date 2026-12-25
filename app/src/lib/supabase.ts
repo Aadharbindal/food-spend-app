@@ -29,6 +29,9 @@ export const supabase = createClient<Database>(config.supabaseUrl, config.supaba
     detectSessionInUrl: false,
     lock: processLock,
   },
+  // The query client decides what is tried again. Both together kept an offline start waiting for
+  // most of a minute.
+  db: { retry: false },
   global: {
     fetch: (input, init) => fetch(input, { ...init, signal: signalOrTimeout(init?.signal) }),
   },

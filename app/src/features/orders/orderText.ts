@@ -10,7 +10,7 @@ type ReviewReason = InvoiceState['review_reasons'][number];
 
 export const PLATFORM_NAMES: Record<OrderListRow['platform'], string> = { zomato: 'Zomato' };
 
-export const restaurantName = (name: string | null): string => name ?? 'Unknown restaurant';
+export const restaurantName = (name: string | null): string => name ?? 'Unknown place';
 
 /** The photo that stands for an order: its first dish's, on the list and on its own page alike. */
 export function orderPhoto(firstItem: string | null): DishCategory | null {

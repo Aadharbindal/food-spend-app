@@ -55,7 +55,7 @@ beforeEach(() => {
   jest.spyOn(Date, 'now').mockReturnValue(NOW.getTime());
   resetScreen();
   api.mockReset().mockResolvedValue(undefined);
-  openPdf.mockReset().mockResolvedValue(undefined);
+  openPdf.mockReset().mockResolvedValue(true);
   reads.order.mockResolvedValue(orderDetail());
 });
 afterEach(() => {
@@ -151,8 +151,23 @@ describe('the original PDF', () => {
     expect(screen.getByText('Kept until 13 Feb 2027')).toBeOnTheScreen();
   });
 
+  it('does not say it was opened when it was not', async () => {
+    openPdf.mockResolvedValue(false); // The app was in the background when the file arrived.
+    reads.order.mockResolvedValue(orderDetail({}, [invoice({ pinned_for_feedback: true })]));
+    await renderScreen(ORDER);
+    await press(/^Original PDF/);
+    expect(screen.getByText('Kept for your report')).toBeOnTheScreen();
+    expect(screen.queryByText(/^Kept until/)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    // Nor does a later try that comes to nothing take back that it was.
+    openPdf.mockResolvedValueOnce(true);
+    await press(/^Original PDF/);
+    await press(/^Original PDF/);
+    expect(screen.getByText(/^Kept until/)).toBeOnTheScreen();
+  });
+
   it('counts the days it is still kept, and opens it once for two taps', async () => {
-    let close: () => void = () => undefined;
+    let close: (opened: boolean) => void = () => undefined;
     openPdf.mockReturnValue(new Promise((resolve) => (close = resolve)));
     await renderScreen(ORDER);
     expect(screen.getByText('26 days left')).toBeOnTheScreen();
@@ -168,7 +183,7 @@ describe('the original PDF', () => {
     expect(stillWanted?.()).toBe(true);
     navigation.focused = false; // The user went back before it arrived.
     expect(stillWanted?.()).toBe(false);
-    await act(async () => close());
+    await act(async () => close(true));
     expect(screen.queryByText('Opening…')).toBeNull();
     expect(screen.getByText('26 days left')).toBeOnTheScreen();
   });

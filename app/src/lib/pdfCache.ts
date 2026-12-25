@@ -23,16 +23,17 @@ export class NoPdfViewer extends Error {
 const cacheFolder = () => new Directory(Paths.cache, 'original-pdf');
 
 /**
- * Opens an invoice's original PDF, and resolves when the viewer is closed. `stillWanted` is asked
- * once the file has arrived: the user may have left the screen meanwhile, or signed out.
+ * Opens an invoice's original PDF, and resolves when the viewer is closed: to true, or to false
+ * when it was not opened after all. `stillWanted` is asked once the file has arrived: the user may
+ * have left the screen meanwhile, or signed out.
  */
 export async function openOriginalPdf(
   invoiceId: string,
   stillWanted: () => boolean = () => true,
-): Promise<void> {
+): Promise<boolean> {
   const bytes = await apiFetchBytes(`/v1/invoices/${invoiceId}/pdf`);
   // Android starts no activity for an app in the background, so the copy would only lie around.
-  if (!stillWanted() || AppState.currentState !== 'active') return;
+  if (!stillWanted() || AppState.currentState !== 'active') return false;
 
   // A folder of its own per opening, so that the viewer's title is a plain name.
   const folder = new Directory(cacheFolder(), randomUUID());
@@ -45,6 +46,7 @@ export async function openOriginalPdf(
       type: 'application/pdf',
       flags: GRANT_READ,
     });
+    return true;
   } catch (error) {
     // Only this copy, whole or in part: a viewer may still be reading another.
     dropFolder(folder);

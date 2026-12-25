@@ -465,6 +465,13 @@ describe('the session', () => {
     finish();
     await settle();
     expect(screen).toHavePathname('/');
+    // Reads sent without a token are refused. That is a lost connection, not a lost session.
+    await act(() => jest.advanceTimersByTimeAsync(3_500));
+    expect(screen.getByText('Couldn’t load your orders')).toBeTruthy();
+    expect(screen.queryByText(/Sign in again/)).toBeNull();
+    // And they are sent again as soon as there is one.
+    await act(() => fake.refreshToken('user-a'));
+    await settle();
     expect(screen.getByText('Your plate is empty')).toBeTruthy();
   });
 

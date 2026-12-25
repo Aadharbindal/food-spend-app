@@ -23,6 +23,7 @@ export const fake = {
   storedUserId: null as string | null,
   profile: { data: null, error: null, status: 200 } as ProfileResult,
   profileReads: 0,
+  orderReads: 0,
   signInWithOtp: jest.fn(),
   verifyOtp: jest.fn(),
   signInWithIdToken: jest.fn(),
@@ -37,6 +38,7 @@ export const fake = {
     fake.storedUserId = null;
     fake.profile = { data: null, error: null, status: 200 };
     fake.profileReads = 0;
+    fake.orderReads = 0;
     fake.signInWithOtp.mockReset().mockResolvedValue({ data: {}, error: null });
     fake.verifyOtp.mockReset().mockResolvedValue({ data: {}, error: null });
     fake.signInWithIdToken.mockReset().mockResolvedValue({ data: {}, error: null });
@@ -74,14 +76,27 @@ export const fake = {
   },
 };
 
-/** A list query that finds nothing. Like every read, it waits for the client's start (its token). */
-function emptyRead() {
+/**
+ * What a read of a table gives. As in supabase-js it first waits for the client's token; without
+ * one it is sent all the same, and the API refuses it.
+ */
+async function answer(result: ProfileResult): Promise<ProfileResult> {
+  await started;
+  if (fake.session !== null || result.status === 0) return result;
+  return { data: null, error: { message: 'permission denied' }, status: 401 };
+}
+
+/** A list query that finds nothing. */
+function emptyRead(table: string) {
   const builder = {
     select: () => builder,
     gte: () => builder,
     order: () => builder,
     limit: () => builder,
-    range: () => started.then(() => ({ data: [], error: null, status: 200 })),
+    range: () => {
+      if (table === 'orders') fake.orderReads += 1;
+      return answer({ data: [], error: null, status: 200 });
+    },
   };
   return builder;
 }
@@ -110,12 +125,11 @@ export const supabaseModule = {
       },
     },
     from: (table: string) => {
-      if (EMPTY_TABLES.includes(table)) return emptyRead();
+      if (EMPTY_TABLES.includes(table)) return emptyRead(table);
       if (table !== 'profiles') throw new Error(`unexpected read of ${table}`);
       const read = () => {
         fake.profileReads += 1;
-        // supabase-js reads the session before it sends anything.
-        return started.then(() => fake.profile);
+        return started.then(() => answer(fake.profile));
       };
       const builder = {
         select: () => builder,

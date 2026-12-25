@@ -21,7 +21,12 @@ export function useOriginalPdf(invoiceId: string, isFocused: () => boolean) {
     setState((before) => ({ ...before, opening: true, error: null }));
     openOriginalPdf(invoiceId, () => mounted.current && isFocused())
       .then(
-        () => setState({ opening: false, opened: true, error: null }),
+        (opened) =>
+          setState((before) => ({
+            opening: false,
+            opened: before.opened || opened,
+            error: null,
+          })),
         (error: unknown) => setState((before) => ({ ...before, opening: false, error })),
       )
       .finally(() => {

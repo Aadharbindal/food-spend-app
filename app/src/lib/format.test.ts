@@ -5,10 +5,17 @@ import {
   formatPercent,
   parseMonth,
   fromIndiaClock,
+  nextIndiaMidnight,
   toIndiaClock,
   formatMonthLong,
   parseMoney,
 } from './format';
+
+it('nextIndiaMidnight is the start of the next day in India', () => {
+  const next = (iso: string) => new Date(nextIndiaMidnight(Date.parse(iso))).toISOString();
+  expect(next('2026-12-31T18:29:59Z')).toBe('2026-12-31T18:30:00.000Z');
+  expect(next('2026-12-31T18:30:00Z')).toBe('2027-01-01T18:30:00.000Z');
+});
 
 describe('formatMoney', () => {
   it('formats paise with Indian grouping', () => {

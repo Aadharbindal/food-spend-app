@@ -11,7 +11,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { ApiError } from '@/lib/errors';
 import { summaryWindowStart, type ItemRow } from '@/lib/summary';
-import { supabase } from '@/lib/supabase';
+import { storedUserId, supabase } from '@/lib/supabase';
 import type { Tables } from '@/types/database';
 
 /** The order list. Invalidating it also refreshes everything else keyed under `'orders'`. */
@@ -110,14 +110,18 @@ function invoiceState(
 }
 
 /**
- * The error a failed read throws. Status 0 means no response arrived; 401 means PostgREST refused
- * the session's JWT (expired or invalid), which `unauthorized` answers with sign-in. A 403 means
+ * The error a failed read throws. Status 0 means no response arrived. 401 means the read had no
+ * valid token. While the phone still holds a session, that is a token not refreshed yet, for want
+ * of a connection: the same to the user, and read again once it is (`useRereadOnRefresh`). Only
+ * without a session does `unauthorized` ask them to sign in. A 403 means
  * the signed-in role lacks a grant: signing in again cannot fix that, so it stays `unexpected`.
  * The response text is never kept: it may quote the query, and errors can reach logs.
  */
-function readFailed(status: number): ApiError {
+async function readFailed(status: number): Promise<ApiError> {
   if (status === 0) return new ApiError('network', 0);
-  return new ApiError(status === 401 ? 'unauthorized' : 'unexpected', status);
+  if (status !== 401) return new ApiError('unexpected', status);
+  const user = await storedUserId().catch(() => null);
+  return user === null ? new ApiError('unauthorized', status) : new ApiError('network', status);
 }
 
 /**
@@ -140,7 +144,7 @@ async function readAllPages<Row>(
   const rows: Row[] = [];
   for (let from = 0; ; from += PAGE_SIZE) {
     const { data, error, status } = await page(from, from + PAGE_SIZE - 1);
-    if (error !== null || data === null) throw readFailed(status);
+    if (error !== null || data === null) throw await readFailed(status);
     rows.push(...data);
     if (data.length < PAGE_SIZE) return rows;
   }
@@ -218,18 +222,25 @@ export type OrderDetail = {
 };
 
 function detailQuery(id: string) {
-  return supabase
-    .from('orders')
-    .select(ORDER_DETAIL_COLUMNS)
-    .eq('id', id)
-    .order('line_no', { referencedTable: 'order_items' })
-    .maybeSingle();
+  return (
+    supabase
+      .from('orders')
+      .select(ORDER_DETAIL_COLUMNS)
+      .eq('id', id)
+      .order('line_no', { referencedTable: 'order_items' })
+      // Charges have no line number. Without an order, a corrected one would move to the end.
+      .order('kind', { referencedTable: 'order_charges' })
+      .order('taxed_charge_kind', { referencedTable: 'order_charges' })
+      .order('tax_component', { referencedTable: 'order_charges' })
+      .order('id', { referencedTable: 'order_charges' })
+      .maybeSingle()
+  );
 }
 
 /** One order with its lines and invoices; null when it does not exist (or is not the user's). */
 export async function fetchOrder(id: string, now: Date): Promise<OrderDetail | null> {
   const { data, error, status } = await detailQuery(id);
-  if (error) throw readFailed(status);
+  if (error) throw await readFailed(status);
   if (data === null) return null;
   const { merchants, order_items, order_charges, invoices, ...order } = data;
   return {

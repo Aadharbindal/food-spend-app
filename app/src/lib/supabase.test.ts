@@ -44,6 +44,7 @@ describe('supabase', () => {
         detectSessionInUrl: false,
         lock: 'process-lock',
       },
+      db: { retry: false },
       global: { fetch: expect.any(Function) },
     });
   });

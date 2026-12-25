@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { dishCategory } from '@/lib/dishes';
-import { formatMoney, formatMonthLong, toIndiaClock } from '@/lib/format';
+import { formatMoney, formatMonthLong, formatMonthShort, toIndiaClock } from '@/lib/format';
 import { busiestWeekday, heaviestDay, heavyDayAbove } from '@/lib/orderDays';
 import { summarise, type Summary } from '@/lib/summary';
 import { Chip } from '@/ui/primitives/Chip';
@@ -50,10 +50,11 @@ function Spending({ summary, first }: { summary: Summary; first: string | null }
   const month = months[index];
   if (month === undefined) return null;
   const change = monthChange(months, index, first);
-  // The chips stay with the running month, so they name it while the heading is another one.
+  // The chips stay with the running month, so they name it while the heading is another one:
+  // in short, as a longer text would wrap and move the page under the finger.
   const current = months.at(-1)?.month;
   const when =
-    scrubbed === null || current === undefined ? 'this month' : `in ${formatMonthLong(current)}`;
+    scrubbed === null || current === undefined ? 'this month' : `in ${formatMonthShort(current)}`;
   return (
     <View>
       <View style={styles.padded}>
@@ -84,8 +85,10 @@ type TopDishesProps = {
 function TopDishes({ dishes, state }: TopDishesProps) {
   if (state === 'ready' && dishes.length === 0) return null;
   return (
-    <View style={styles.section}>
-      <SectionTitle>Top dishes</SectionTitle>
+    <View style={styles.sectionGap}>
+      <View style={styles.padded}>
+        <SectionTitle>Top dishes</SectionTitle>
+      </View>
       {state === 'ready' && (
         <DishRail
           dishes={dishes.map(({ name, total }) => ({
@@ -101,7 +104,11 @@ function TopDishes({ dishes, state }: TopDishesProps) {
           <Skeleton {...tokens.size.dishCard} radius="xxl" />
         </View>
       )}
-      {state === 'failed' && <ProblemText>Your top dishes couldn’t be loaded.</ProblemText>}
+      {state === 'failed' && (
+        <View style={styles.padded}>
+          <ProblemText>Your top dishes couldn’t be loaded.</ProblemText>
+        </View>
+      )}
     </View>
   );
 }
@@ -155,13 +162,19 @@ const styles = StyleSheet.create({
   sections: { gap: tokens.space.xxl },
   padded: { paddingHorizontal: tokens.space.lg },
   section: { paddingHorizontal: tokens.space.lg, gap: tokens.space.sm },
+  sectionGap: { gap: tokens.space.sm },
   chips: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: tokens.space.xs,
     marginTop: tokens.space.sm,
   },
-  rail: { flexDirection: 'row', gap: tokens.space.sm, overflow: 'hidden' },
+  rail: {
+    flexDirection: 'row',
+    gap: tokens.space.sm,
+    paddingHorizontal: tokens.space.lg,
+    overflow: 'hidden',
+  },
   facts: { flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space.xl },
   fact: { flexGrow: 1 },
 });

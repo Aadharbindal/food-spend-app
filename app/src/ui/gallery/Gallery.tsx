@@ -103,7 +103,7 @@ export function Gallery() {
           <SpendChart months={MONTHS} average={583133} />
         </Section>
 
-        <Section title="Top dishes">
+        <Section title="Top dishes" wide>
           <DishRail
             dishes={[
               { name: 'Biryani', totalPaise: 194000, category: 'biryani' },

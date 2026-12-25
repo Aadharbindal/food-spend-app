@@ -68,7 +68,7 @@ beforeEach(() => {
 
 describe('openOriginalPdf', () => {
   it('writes the PDF to cache, opens it through a content URI, and clearPdfCache deletes it', async () => {
-    await openOriginalPdf(INVOICE);
+    await expect(openOriginalPdf(INVOICE)).resolves.toBe(true);
 
     expect(fetchBytes).toHaveBeenCalledWith(`/v1/invoices/${INVOICE}/pdf`);
     expect([...mockFiles.values()]).toEqual([PDF]);
@@ -119,9 +119,9 @@ describe('openOriginalPdf', () => {
   });
 
   it('writes and opens nothing once the screen is gone or the app is in the background', async () => {
-    await openOriginalPdf(INVOICE, () => false);
+    await expect(openOriginalPdf(INVOICE, () => false)).resolves.toBe(false);
     appIs('background');
-    await openOriginalPdf(INVOICE);
+    await expect(openOriginalPdf(INVOICE)).resolves.toBe(false);
     expect(mockFiles.size).toBe(0);
     expect(startActivity).not.toHaveBeenCalled();
   });

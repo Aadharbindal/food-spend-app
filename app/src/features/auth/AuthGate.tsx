@@ -14,6 +14,7 @@ import { appGate, type Blocks } from '@/lib/appGate';
 
 import { signOutOfGoogle } from './google';
 import { forgetStoredCode, useSentCode, type SentCode } from './useSentCode';
+import { useRereadOnRefresh } from './useRereadOnRefresh';
 import { useSession, type SessionState } from './useSession';
 
 /**
@@ -97,6 +98,7 @@ export function AuthGateProvider({ children }: { children: ReactNode }) {
       void queryClient.resetQueries();
     }
   });
+  useRereadOnRefresh(queryClient);
   const userId = session.status === 'signedIn' ? session.userId : null;
   // Requests waiting for a consent belong to whoever sent them. Also on sign-in: one that was still
   // on its way at the sign-out may have been refused since.
