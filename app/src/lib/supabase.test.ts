@@ -3,7 +3,7 @@ import { AppState } from 'react-native';
 
 import { config } from './config';
 import { LargeSecureStore } from './sessionStore';
-import { storedUserId, supabase } from './supabase';
+import { forgetStoredSession, storedUserId, supabase } from './supabase';
 
 // supabase.ts runs at import time, so each mock keeps its own state inside its factory and the
 // test reads it back through the mocked modules.
@@ -14,9 +14,11 @@ jest.mock('@supabase/supabase-js', () => ({
   })),
 }));
 const mockGetItem = jest.fn();
+const mockRemoveItem = jest.fn();
 jest.mock('./sessionStore', () => ({
   LargeSecureStore: jest.fn(function (this: Record<string, unknown>) {
     this.getItem = (key: string) => mockGetItem(key);
+    this.removeItem = (key: string) => mockRemoveItem(key);
   }),
 }));
 // supabase.ts uses only AppState from React Native.
@@ -69,6 +71,11 @@ describe('supabase', () => {
     const own = new AbortController().signal;
     await limited?.('http://127.0.0.1/auth', { signal: own });
     expect(fetchMock.mock.calls[1]?.[1].signal).toBe(own);
+  });
+
+  it('takes the stored session off the phone', async () => {
+    await forgetStoredSession();
+    expect(mockRemoveItem).toHaveBeenCalledWith('thaali-session');
   });
 
   it.each([

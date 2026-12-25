@@ -11,6 +11,8 @@ type Listener = (event: string, session: FakeSession | null) => void;
 type ProfileResult = { data: unknown; error: unknown; status: number };
 
 const listeners = new Set<Listener>();
+/** The client's own start: a session read and `INITIAL_SESSION` wait for it, as in the real one. */
+let started = Promise.resolve();
 
 export const fake = {
   session: null as FakeSession | null,
@@ -27,6 +29,7 @@ export const fake = {
   reset(): void {
     secureItems.clear();
     listeners.clear();
+    started = Promise.resolve();
     fake.session = null;
     fake.storedUserId = null;
     fake.profile = { data: null, error: null, status: 200 };
@@ -43,23 +46,40 @@ export const fake = {
   restoreSession(userId: string): void {
     fake.session = { access_token: `token-${userId}`, user: { id: userId } };
   },
+  /** The client is still trying to refresh an old token. The returned function ends that. */
+  slowStart(): () => void {
+    let finish = () => undefined as void;
+    started = new Promise((resolve) => (finish = resolve));
+    return finish;
+  },
   signIn(userId: string): void {
     fake.restoreSession(userId);
     listeners.forEach((listener) => listener('SIGNED_IN', fake.session));
   },
   endSession(): void {
     fake.session = null;
+    fake.storedUserId = null;
     listeners.forEach((listener) => listener('SIGNED_OUT', null));
+  },
+  /** The client renews a token it was still working on. */
+  refreshToken(userId: string): void {
+    fake.restoreSession(userId);
+    listeners.forEach((listener) => listener('TOKEN_REFRESHED', fake.session));
   },
   acceptedVersion(version: string): void {
     fake.profile = { data: { consent_version: version }, error: null, status: 200 };
   },
 };
 
-const session = () => Promise.resolve({ data: { session: fake.session }, error: null });
+const session = () => started.then(() => ({ data: { session: fake.session }, error: null }));
 
 export const supabaseModule = {
-  storedUserId: () => Promise.resolve(fake.storedUserId),
+  storedUserId: () => Promise.resolve(fake.storedUserId ?? fake.session?.user.id ?? null),
+  forgetStoredSession: () => {
+    fake.session = null;
+    fake.storedUserId = null;
+    return Promise.resolve();
+  },
   supabase: {
     auth: {
       getSession: session,
@@ -70,7 +90,7 @@ export const supabaseModule = {
       signOut: (...args: unknown[]): unknown => fake.signOut(...args),
       onAuthStateChange: (listener: Listener) => {
         listeners.add(listener);
-        void Promise.resolve().then(() => listener('INITIAL_SESSION', fake.session));
+        void started.then(() => listener('INITIAL_SESSION', fake.session));
         return { data: { subscription: { unsubscribe: () => listeners.delete(listener) } } };
       },
     },
@@ -78,12 +98,12 @@ export const supabaseModule = {
       if (table !== 'profiles') throw new Error(`unexpected read of ${table}`);
       const read = () => {
         fake.profileReads += 1;
-        return Promise.resolve(fake.profile);
+        // supabase-js reads the session before it sends anything.
+        return started.then(() => fake.profile);
       };
       const builder = {
         select: () => builder,
         eq: () => builder,
-        abortSignal: () => builder,
         maybeSingle: read,
       };
       return builder;

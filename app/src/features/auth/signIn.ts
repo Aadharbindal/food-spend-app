@@ -27,7 +27,10 @@ export class SignInError extends Error {
   /** The problem behind anything a sign-in step threw. */
   static from(error: unknown): SignInError {
     if (error instanceof SignInError) return error;
-    if (isAuthRetryableFetchError(error)) return new SignInError('network');
+    // The library uses this class for every 5xx too; only without an answer is the status 0.
+    if (isAuthRetryableFetchError(error)) {
+      return new SignInError(error.status === 0 ? 'network' : 'unexpected');
+    }
     const code = isAuthError(error) ? error.code : undefined;
     return new SignInError((code !== undefined && PROBLEM_BY_CODE[code]) || 'unexpected');
   }

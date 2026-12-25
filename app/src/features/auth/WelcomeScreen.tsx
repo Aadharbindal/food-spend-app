@@ -16,7 +16,7 @@ export function WelcomeScreen() {
   return (
     <StageScreen
       stage={<Kadhai3D />}
-      stageHeight={tokens.size.kadhai}
+      stageLeast={tokens.size.kadhai.least}
       footer={
         <Button kind="primary" label="Get started" onPress={() => router.navigate('/consent')} />
       }
@@ -50,7 +50,7 @@ export function WelcomeScreen() {
         See where your food money goes
       </Text>
       <Text tone="muted" style={styles.note}>
-        Yours stay private.
+        Your numbers stay private.
       </Text>
     </StageScreen>
   );

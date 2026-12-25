@@ -21,13 +21,21 @@ import { useSession, type SessionState } from './useSession';
  * - `starting`: what the phone keeps (the session, a code under way) is being read.
  * - `signedOut`: onboarding.
  * - `checking`: signed in; their consent is being sent or looked up.
+ * - `sending`: as `checking`, for a user the app was opened with whose consent is on its way.
  * - `consent`: they have to accept the notice before going on.
  * - `consentFailed`: they accepted it, but the API could not record it.
  * - `ready`: the app is open.
  * - `update`: this version of the app is no longer served.
  */
 export type GatePhase =
-  'starting' | 'signedOut' | 'checking' | 'consent' | 'consentFailed' | 'ready' | 'update';
+  | 'starting'
+  | 'signedOut'
+  | 'checking'
+  | 'sending'
+  | 'consent'
+  | 'consentFailed'
+  | 'ready'
+  | 'update';
 
 export function gatePhase(
   session: SessionState,
@@ -38,6 +46,8 @@ export function gatePhase(
   if (session.status === 'loading') return 'starting';
   if (session.status === 'signedOut') return 'signedOut';
   if (consent === 'failed') return 'consentFailed';
+  // After a sign-in that screen is still open and shows that it is busy.
+  if (consent === 'sending') return session.restored ? 'sending' : 'checking';
   if (consent === 'checking') return 'checking';
   return consent === 'accepted' && !blocks.consentRequired ? 'ready' : 'consent';
 }
@@ -78,6 +88,7 @@ export function AuthGateProvider({ children }: { children: ReactNode }) {
     // (below) requests.
     void clearPendingConsent().catch(() => undefined);
     setSentCode(null);
+    void signOutOfGoogle();
     if (next === 'nobody') {
       queryClient.clear();
     } else {
@@ -116,14 +127,9 @@ export function AuthGateProvider({ children }: { children: ReactNode }) {
         await sync();
       },
       retryConsent: sync,
-      signOut: async () => {
-        await signOut();
-        await signOutOfGoogle();
-      },
+      signOut,
     }),
-    // `signOut` is new on every render and only reads refs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [phase, blocks, session, sentCode, setSentCode, consent, sync],
+    [phase, blocks, session, sentCode, setSentCode, consent, sync, signOut],
   );
   return <AuthGateContext value={gate}>{children}</AuthGateContext>;
 }

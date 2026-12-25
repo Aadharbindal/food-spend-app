@@ -7,7 +7,7 @@ import { errorCopy, ApiError } from '@/lib/errors';
 import { TextLink } from '@/ui/primitives/TextLink';
 
 import { ConsentForm } from './ConsentForm';
-import { ConsentNotSaved } from './ConsentNotSaved';
+import { ConsentNotSaved, SavingConsent } from './ConsentNotSaved';
 
 /**
  * Consent for a signed-in user: none on file, a changed notice, or one the API asks for in the
@@ -27,6 +27,7 @@ export function ReviewConsentScreen() {
     }, []),
   );
 
+  if (consent.outcome === 'sending') return <SavingConsent />;
   if (consent.outcome === 'failed' && consent.error !== null) {
     return (
       <ConsentNotSaved

@@ -23,7 +23,7 @@ export function ConsentNotSaved({ error, busy, onRetry, onSignOut }: ConsentNotS
   const { body, action } = errorCopy(error);
   return (
     <StateScreen
-      art={<ShieldArt />}
+      art={<ShieldArt failed />}
       title="Couldn’t save your consent"
       body="You’re signed in, but we couldn’t record that you agreed. Nothing uploads until we do."
       footer={
@@ -43,15 +43,29 @@ export function ConsentNotSaved({ error, busy, onRetry, onSignOut }: ConsentNotS
   );
 }
 
-function ShieldArt() {
+/** The consent given before the app was closed is on its way. The same screen says if it fails. */
+export function SavingConsent() {
+  return (
+    <StateScreen
+      art={<ShieldArt failed={false} />}
+      title="Saving your consent"
+      body="This takes a moment on a slow connection."
+      footer={<Button kind="primary" label="Saving" loading onPress={() => undefined} />}
+    />
+  );
+}
+
+function ShieldArt({ failed }: { failed: boolean }) {
   return (
     <View>
       <GlassCard style={styles.tile}>
         <Icon icon={ShieldCheck} size="hero" color="muted" />
       </GlassCard>
-      <View style={styles.badge}>
-        <Icon icon={X} color="ink" />
-      </View>
+      {failed && (
+        <View style={styles.badge}>
+          <Icon icon={X} color="ink" />
+        </View>
+      )}
     </View>
   );
 }

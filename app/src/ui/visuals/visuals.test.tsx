@@ -237,8 +237,12 @@ describe('Kadhai3D', () => {
       height: tokens.size.kadhai.height,
       flexShrink: 1,
     });
+    const { height, width } = tokens.size.kadhai;
+    const scale = 300 / height;
     expect(nodes('skGroup')[0]?.props.transform).toEqual([
-      { scale: 300 / tokens.size.kadhai.height },
+      { translateX: (360 - width * scale) / 2 },
+      { translateY: 0 },
+      { scale },
     ]);
     await unmount();
     mockPolicy.lowRam = true;
@@ -280,6 +284,7 @@ describe('InvoicePaper', () => {
       expect(StyleSheet.flatten(props.style)).toMatchObject({
         height: tokens.size.paper[scene].height,
         flexShrink: 1,
+        flexGrow: 1,
       });
     },
   );

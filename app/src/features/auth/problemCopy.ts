@@ -14,6 +14,9 @@ export const EXPIRED_CODE = 'That code has expired. Get a new one.';
 /** How long a code works: `otp_expiry` in supabase/config.jsonc, and Supabase's own default. */
 export const CODE_LIFETIME_MS = 60 * 60 * 1000;
 
+/** Supabase sends one address at most one code a minute. */
+export const RESEND_AFTER_MS = 60_000;
+
 /** The service answers a wrong and an expired code alike, so the age of the code tells them apart. */
 export function codeProblemCopy(problem: SignInProblem, codeAgeMs: number): string {
   return problem === 'bad_code' && codeAgeMs >= CODE_LIFETIME_MS

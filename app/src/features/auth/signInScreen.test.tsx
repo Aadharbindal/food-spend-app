@@ -54,6 +54,15 @@ describe('the email step', () => {
     expect(screen.getByText('Check your email')).toBeTruthy();
   });
 
+  it('keeps the address and the keyboard while the code is sent', async () => {
+    fake.signInWithOtp.mockReturnValue(new Promise(() => undefined));
+    await openCodeStep();
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'other@example.com');
+    const field = screen.getByLabelText('Email');
+    expect(field.props.value).toBe(' user@example.com ');
+    expect(field.props.editable).not.toBe(false);
+  });
+
   it('shows no Google button without a client id', async () => {
     await openSignIn();
     expect(screen.queryByText('Continue with Google')).toBeNull();
@@ -67,11 +76,14 @@ describe('the email step', () => {
   });
 
   it.each([
-    ['email_address_invalid', 400, /^That email address doesn’t look right/],
-    ['over_request_rate_limit', 429, /^Too many tries for now/],
-    ['unexpected_failure', 500, /^Something went wrong/],
-  ])('explains %s and can send again', async (code, status, words) => {
-    fake.signInWithOtp.mockResolvedValue({ error: new AuthApiError('no', status, code) });
+    [
+      new AuthApiError('no', 400, 'email_address_invalid'),
+      /^That email address doesn’t look right/,
+    ],
+    [new AuthApiError('no', 429, 'over_request_rate_limit'), /^Too many tries for now/],
+    [new AuthRetryableFetchError('no', 500), /^Something went wrong/],
+  ])('explains %p and can send again', async (error, words) => {
+    fake.signInWithOtp.mockResolvedValue({ error });
     await openCodeStep();
     expect(screen.getByText(words)).toBeTruthy();
     expect(isDisabled('Email me a code')).toBe(false);
@@ -135,7 +147,22 @@ describe('the code step', () => {
     await act(() => jest.advanceTimersByTimeAsync(2_000));
     await press('Send a new code');
     expect(fake.signInWithOtp).toHaveBeenCalledTimes(2);
-    expect(screen.getByText(/^New code in/)).toBeTruthy();
+    expect(screen.getByText(/^New code in (1:00|0:59)$/)).toBeTruthy();
+  });
+
+  it('counts a new code from its own minute, however late it was asked for', async () => {
+    await openCodeStep();
+    await act(() => jest.advanceTimersByTimeAsync(300_000));
+    await fireEvent.press(screen.getByRole('button', { name: 'Send a new code' }));
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    expect(screen.getByText(/^New code in (1:00|0:59)$/)).toBeTruthy();
+  });
+
+  it('does not wait for a clock that was set back', async () => {
+    await openCodeStep();
+    jest.setSystemTime(Date.now() - 3_600_000);
+    await act(() => jest.advanceTimersByTimeAsync(1_000));
+    expect(screen.getByRole('button', { name: 'Send a new code' })).toBeTruthy();
   });
 
   it('shows a wrong code and starts afresh with the next digit', async () => {
@@ -182,6 +209,28 @@ describe('the code step', () => {
     await openCodeStep();
     await press('Change email');
     expect(screen.getByLabelText('Email').props.value).toBe(' user@example.com ');
+  });
+
+  it('opens again for the same address within the minute, without asking for a code', async () => {
+    await openCodeStep();
+    await act(() => jest.advanceTimersByTimeAsync(20_000));
+    await press('Change email');
+    await press('Email me a code');
+    expect(fake.signInWithOtp).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Check your email')).toBeTruthy();
+    expect(screen.getByText(/^New code in 0:(39|40)$/)).toBeTruthy();
+  });
+
+  it('asks for a new code for another address, or once the minute is over', async () => {
+    await openCodeStep();
+    await press('Change email');
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'other@example.com');
+    await press('Email me a code');
+    expect(fake.signInWithOtp).toHaveBeenLastCalledWith({ email: 'other@example.com' });
+    await press('Change email');
+    await act(() => jest.advanceTimersByTimeAsync(60_000));
+    await press('Email me a code');
+    expect(fake.signInWithOtp).toHaveBeenCalledTimes(3);
   });
 
   it('the back button leads to the email step, not out of the sign-in', async () => {
@@ -373,6 +422,48 @@ describe('the session', () => {
     await settle();
     expect(screen).toHavePathname('/sign-in');
     expect(screen.getByText('You’ve been signed out. Sign in again to continue.')).toBeTruthy();
+  });
+
+  it('signs out at once, also while the client is still busy with an old token', async () => {
+    fake.storedUserId = 'user-a';
+    fake.slowStart();
+    fake.signOut.mockReturnValue(new Promise(() => undefined));
+    await renderApp();
+    await act(() => jest.advanceTimersByTimeAsync(2_000));
+    await press('Sign out');
+    expect(screen).toHavePathname('/welcome');
+    // A refresh that was on its way does not bring the user back.
+    await act(() => fake.refreshToken('user-a'));
+    await settle();
+    expect(screen).toHavePathname('/welcome');
+    // Nor does the next start: the session is off the phone.
+    await act(() => jest.advanceTimersByTimeAsync(2_000));
+    expect(fake.session).toBeNull();
+    expect(fake.storedUserId).toBeNull();
+  });
+
+  it('a session found revoked at the start leads to sign-in and says why', async () => {
+    fake.storedUserId = 'user-a';
+    const finish = fake.slowStart();
+    await renderApp();
+    await act(() => fake.endSession());
+    finish();
+    await settle();
+    expect(screen).toHavePathname('/sign-in');
+    expect(screen.getByText('You’ve been signed out. Sign in again to continue.')).toBeTruthy();
+  });
+
+  it('opens within two seconds while an old token cannot be refreshed', async () => {
+    fake.storedUserId = 'user-a';
+    const finish = fake.slowStart();
+    await renderApp();
+    await act(() => jest.advanceTimersByTimeAsync(1_900));
+    expect(screen).toHavePathname('/');
+    expect(screen.getByText('Your plate is empty')).toBeTruthy();
+    // The client gives up without a session: the user it keeps stored is still signed in.
+    finish();
+    await settle();
+    expect(screen).toHavePathname('/');
   });
 
   it('stays signed in when the app starts without a connection and the token is old', async () => {

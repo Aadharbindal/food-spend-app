@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
+import { dimmed } from '@/ui/primitives/pressed';
 import { Text } from '@/ui/primitives/Text';
 import { tokens } from '@/ui/tokens';
 
@@ -37,7 +38,7 @@ export function GoogleButton({ label, disabled, onPress }: GoogleButtonProps) {
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled }}
-      style={[styles.button, disabled && styles.paused]}
+      style={(state) => [styles.button, dimmed(state), disabled && styles.paused]}
     >
       <Svg width={tokens.size.icon.medium} height={tokens.size.icon.medium} viewBox="0 0 48 48">
         {MARK.map((stroke) => (

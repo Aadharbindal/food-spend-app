@@ -64,6 +64,8 @@ export function Button({ label, onPress, kind, loading = false, disabled = false
         styles.button,
         look === LOOK.secondary && styles.outline,
         look === DISABLED && styles.disabled,
+        // Under the gradient, which Android can leave undrawn after a font size change.
+        look.gradient && { backgroundColor: look.gradient[1] },
         look.glow !== null && !lowRam && { boxShadow: look.glow },
         pressed && !reduced && { transform: [{ scale: PRESSED_SCALE }] },
       ]}

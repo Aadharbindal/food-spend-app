@@ -51,6 +51,11 @@ export async function storedUserId(): Promise<string | null> {
   }
 }
 
+/** Takes the session off this phone without the client, which may be waiting for the network. */
+export function forgetStoredSession(): Promise<void> {
+  return sessionStorage.removeItem(SESSION_KEY);
+}
+
 /**
  * Token refresh runs only while the app is in the foreground, as the Supabase React Native
  * guide asks: a background app gets no timers, and a refresh due meanwhile runs on return.

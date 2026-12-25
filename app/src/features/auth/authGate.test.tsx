@@ -3,25 +3,26 @@ import './testing/appMocks';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render } from '@testing-library/react-native';
+import type { ReactNode } from 'react';
 
 import { PENDING_CONSENT_KEY } from '@/features/consent/pendingConsent';
 import { appGate } from '@/lib/appGate';
 import { NOTICE } from '@/lib/notice';
 
-import { AuthGateProvider } from './AuthGate';
+import { AuthGateProvider, useAuthGate, type AuthGate } from './AuthGate';
 import { fake } from './testing/fakeSupabase';
 
 const ORDERS = ['orders'];
 const flush = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
 
 /** The gate around an app that already shows the rows of `user-a`. */
-async function openWithRows(): Promise<QueryClient> {
+async function openWithRows(inside: ReactNode = null): Promise<QueryClient> {
   const client = new QueryClient();
   fake.restoreSession('user-a');
   fake.acceptedVersion(NOTICE.version);
   await render(
     <QueryClientProvider client={client}>
-      <AuthGateProvider>{null}</AuthGateProvider>
+      <AuthGateProvider>{inside}</AuthGateProvider>
     </QueryClientProvider>,
   );
   await flush();
@@ -61,4 +62,36 @@ describe('nothing of the last user stays on the phone', () => {
     expect(client.getQueryData(ORDERS)).toEqual(['a row of user-a']);
     client.clear();
   });
+});
+
+it('the app’s screens stay open through every render of a consent that goes through late', async () => {
+  const answers = [
+    () => Promise.reject(new TypeError('Network request failed')),
+    () =>
+      Promise.resolve(
+        Response.json({ consent_version: NOTICE.version, consented_at: '2026-12-25T10:00:00Z' }),
+      ),
+  ];
+  globalThis.fetch = jest.fn(() => answers.shift()?.()) as unknown as typeof fetch;
+  const seen: AuthGate[] = [];
+  function Probe() {
+    seen.push(useAuthGate());
+    return null;
+  }
+  const client = await openWithRows(<Probe />);
+  await act(() => void appGate.requireConsent());
+  await act(() => seen.at(-1)?.agree());
+  expect(seen.at(-1)?.phase).toBe('consentFailed');
+
+  // Without `act`, which would join renders that are separate on a phone.
+  const before = seen.length;
+  const environment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  environment.IS_REACT_ACT_ENVIRONMENT = false;
+  await seen.at(-1)?.retryConsent();
+  await new Promise<void>((resolve) => setTimeout(resolve, 50));
+  environment.IS_REACT_ACT_ENVIRONMENT = true;
+
+  expect(seen.at(-1)?.phase).toBe('ready');
+  expect(seen.slice(before).map(({ mainOpen }) => mainOpen)).not.toContain(false);
+  client.clear();
 });

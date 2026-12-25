@@ -4,7 +4,7 @@
 export const NOTICE = {
   version: 'v1-draft',
   /** SHA-256 of the notice's exact text. */
-  sha256: 'f5a43511e32aa9257c18175860dc3814bd19cb92e0e58dbd97d481807285ffea',
+  sha256: '2c8842582ea2fcf1ad990e02c978ba843c0e8b2121a88a5022562ee79380207b',
   text: `# Privacy notice (draft)
 
 Version: v1-draft
@@ -76,7 +76,7 @@ or phone number printed on an invoice in your order history (section 3).
 | Last-activity time | To find inactive accounts | With your account |
 | Security events (\`security_events\`, see below) | To detect and investigate misuse and breaches | 1 year, then deleted |
 | API access logs kept by our API host (one line per request: time, method, path (which can hold a record id), status, duration and a request id; no email, token, file name or invoice content) | To run the service and investigate errors and misuse | 1 year, then deleted |
-| On your phone: your acceptance of this notice, until you sign in, and temporary copies of PDFs you are uploading | To send your consent once you sign in, and to upload the file | The consent copy is cleared once it is sent to us after sign-in; temporary PDFs are cleared when the app starts |
+| On your phone: your acceptance of this notice; while you sign in with an email code, your email address and the time the code was sent (encrypted); while you are signed in, your sign-in session (encrypted: your account id, your email address, sign-in details from Supabase and Google, and the tokens that keep you signed in); if you use Sign in with Google, which Google account you chose (kept by Google's own software on the phone); and temporary copies of PDFs you are uploading | To send your consent once you sign in, to let you leave the app to read the code, to keep you signed in, and to upload the file | The acceptance is cleared once it is sent to us after sign-in, or when you sign out. The email address and time are cleared when you sign in or change the address, and otherwise an hour after the code was sent (if the app is closed then, when you next open it). The session and the Google choice are cleared when you sign out or your session ends. Temporary PDFs are cleared when the app starts |
 | The deletion record (\`deletion-ledger\`, see below) | To make sure a deleted account stays deleted after a backup restore | The backup window plus 30 days after the deletion |
 | Backups made by our database provider | To recover from failures | The provider's backup window (see "Backups") |
 

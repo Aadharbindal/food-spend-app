@@ -65,6 +65,20 @@ describe('Google sign-in', () => {
     });
   });
 
+  it('forgets the last account before it opens the sheet, so the chooser always shows', async () => {
+    const order: string[] = [];
+    google.signOut.mockImplementationOnce(() => {
+      order.push('forget');
+      return Promise.reject(new Error('no play services'));
+    });
+    google.signIn.mockImplementationOnce(() => {
+      order.push('sheet');
+      return Promise.resolve({ type: 'cancelled', data: null });
+    });
+    await expect(signInWithGoogle()).resolves.toBe('cancelled');
+    expect(order).toEqual(['forget', 'sheet']);
+  });
+
   it('a closed Google sheet is not an error and signs nobody in', async () => {
     google.signIn.mockResolvedValue({ type: 'cancelled', data: null });
     await expect(signInWithGoogle()).resolves.toBe('cancelled');
@@ -118,7 +132,9 @@ describe('the email code', () => {
     [new AuthApiError('slow down', 429, 'over_request_rate_limit'), 'rate_limited'],
     [new AuthApiError('bad address', 400, 'email_address_invalid'), 'bad_email'],
     [new AuthApiError('bad address', 400, 'validation_failed'), 'bad_email'],
-    [new AuthApiError('server', 500, 'unexpected_failure'), 'unexpected'],
+    // What auth-js makes of a 5xx: the same class as a lost connection, told apart by the status.
+    [new AuthRetryableFetchError('server', 500), 'unexpected'],
+    [new AuthRetryableFetchError('HTTP 503', 503), 'unexpected'],
   ])('names the problem of %p as %s', async (error, problem) => {
     fake.verifyOtp.mockResolvedValue({ error });
     expect(await problemOf(verifyOtp('user@example.com', '123456'))).toBe(problem);

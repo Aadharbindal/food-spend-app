@@ -56,7 +56,6 @@ export function EmailStep({ step, finishing }: EmailStepProps) {
         value={email}
         onChangeText={step.change}
         onSubmitEditing={step.sendCode}
-        editable={busy === null && !finishing}
         placeholder="you@example.com"
         inputMode="email"
         autoComplete="email"

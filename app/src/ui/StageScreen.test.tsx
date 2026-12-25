@@ -11,7 +11,7 @@ const METRICS = {
   frame: { x: 0, y: 0, width: 360, height: 792 },
   insets: { top: 0, left: 0, right: 0, bottom: NAVIGATION_BAR },
 };
-const HEIGHT = { height: 400, least: 200 };
+const LEAST = 200;
 
 const keyboard = (up: boolean) =>
   act(() =>
@@ -23,7 +23,7 @@ const keyboard = (up: boolean) =>
 async function renderStage(): Promise<void> {
   await render(
     <SafeAreaProvider initialMetrics={METRICS}>
-      <StageScreen stage={<Text>visual</Text>} stageHeight={HEIGHT} footer={<Text>action</Text>}>
+      <StageScreen stage={<Text>visual</Text>} stageLeast={LEAST} footer={<Text>action</Text>}>
         <Text>words</Text>
       </StageScreen>
     </SafeAreaProvider>,
@@ -42,13 +42,14 @@ it('moves the visual off the screen while the keyboard is up, without unmounting
   expect(screen.getByTestId('stage')).not.toHaveStyle({ position: 'absolute' });
 });
 
-it('lets the visual give up height, down to its least, before anything scrolls', async () => {
+it('gives the visual all the room the words leave, and never less than its least', async () => {
   await renderStage();
   expect(screen.getByTestId('stage')).toHaveStyle({
-    flexBasis: HEIGHT.least,
+    minHeight: LEAST,
     flexGrow: 1,
-    maxHeight: HEIGHT.height,
   });
+  // Out of the layout, or its full height would count.
+  expect(screen.getByTestId('stage').children[0]).toHaveStyle({ position: 'absolute', bottom: 0 });
 });
 
 it('pins the action under what scrolls, above the navigation bar or the keyboard', async () => {

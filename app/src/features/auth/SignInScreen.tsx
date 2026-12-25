@@ -1,5 +1,5 @@
 import { WifiOff } from 'lucide-react-native';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import { ApiError, errorCopy } from '@/lib/errors';
 import { Banner } from '@/ui/primitives/Banner';
@@ -10,9 +10,10 @@ import { InvoicePaper } from '@/ui/visuals/InvoicePaper';
 import { useAuthGate } from './AuthGate';
 import { CodeAction, CodeStep } from './CodeStep';
 import { EmailAction, EmailStep } from './EmailStep';
-import { EMAIL_PROBLEM } from './problemCopy';
+import { EMAIL_PROBLEM, RESEND_AFTER_MS } from './problemCopy';
 import { useCodeStep } from './useCodeStep';
 import { useEmailStep } from './useEmailStep';
+import type { SentCode } from './useSentCode';
 
 const ENDED = errorCopy(new ApiError('unauthorized', 401));
 
@@ -24,20 +25,30 @@ export function SignInScreen() {
 
   const onCodeSent = (to: string) => setSentCode({ to, at: Date.now() });
   const steps = { onCodeSent, onOffline: setOffline };
-  const emailStep = useEmailStep({ initial: sentCode?.to ?? '', ...steps });
+  // The code step was left, maybe by accident. Its code still works, and within the minute the
+  // service would refuse to send another.
+  const leftCode = useRef<SentCode | null>(null);
+  const reopenCode = (to: string) => {
+    const code = leftCode.current;
+    if (code?.to !== to || Date.now() - code.at >= RESEND_AFTER_MS) return false;
+    setSentCode(code);
+    return true;
+  };
+  const emailStep = useEmailStep({ initial: sentCode?.to ?? '', reopenCode, ...steps });
   const codeStep = useCodeStep({ sent: sentCode, finishing, ...steps });
 
   const { reset } = codeStep;
   const changeEmail = useCallback(() => {
     reset();
+    leftCode.current = sentCode;
     setSentCode(null);
     setOffline(false);
-  }, [reset, setSentCode]);
+  }, [reset, sentCode, setSentCode]);
 
   return (
     <StageScreen
       stage={<InvoicePaper scene="stack" />}
-      stageHeight={tokens.size.paper.stack}
+      stageLeast={tokens.size.paper.stack.least}
       banner={
         offline ? (
           <Banner message={EMAIL_PROBLEM.network} icon={WifiOff} />

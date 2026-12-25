@@ -21,7 +21,7 @@ export async function signInWithGoogle(): Promise<'signed_in' | 'cancelled'> {
   const { googleWebClientId: webClientId } = config;
   if (webClientId === undefined) throw new SignInError('unexpected');
   try {
-    GoogleSignin.configure({ webClientId });
+    await signOutOfGoogle();
     await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
     const response = await GoogleSignin.signIn();
     if (response.type === 'cancelled') return 'cancelled';
@@ -37,12 +37,17 @@ export async function signInWithGoogle(): Promise<'signed_in' | 'cancelled'> {
   }
 }
 
-/** Forgets the chosen Google account, so the next person on this phone picks their own. */
+/**
+ * Forgets the chosen Google account, so the next person on this phone picks their own. It never
+ * fails: at worst the account is forgotten before the next sheet opens.
+ */
 export async function signOutOfGoogle(): Promise<void> {
   const { googleWebClientId: webClientId } = config;
   if (webClientId === undefined) return;
-  // Configured again: the app may have been restarted since the sign-in.
-  GoogleSignin.configure({ webClientId });
-  // The app itself is signed out either way.
-  await GoogleSignin.signOut().catch(() => undefined);
+  try {
+    GoogleSignin.configure({ webClientId });
+    await GoogleSignin.signOut();
+  } catch {
+    // Nothing to tell the user: the app itself is signed out either way.
+  }
 }

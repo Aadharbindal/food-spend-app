@@ -90,15 +90,17 @@ function usePaperPicture(scene: PaperScene): PaperPicture | null {
 
 /**
  * A lit, bending 3D paper invoice (spec 5.2), drawn live from one picture and a mesh. It shows
- * invented sample data only, never the user's. In less space than its height the paper is smaller,
- * not cut off.
+ * invented sample data only, never the user's. It fills the stage it gets, in its middle, and is never
+ * cut off.
  */
 export function InvoicePaper({ scene, step, progress, sheets = SAMPLE_PILE }: InvoicePaperProps) {
   const { reduced } = useMotionPolicy();
   const [{ width, height }, onLayout] = useLayoutSize();
   const { ref, seconds } = useVisualClock();
   const picture = usePaperPicture(scene);
-  const zoom = tokens.size.paper[scene].zoom;
+  const { grow, ...size } = tokens.size.paper[scene];
+  // Zoom goes by the stage's height; in a tall stage the width is what the papers must fit.
+  const zoom = height > 0 ? (size.zoom * Math.min(height, width * grow)) / height : size.zoom;
 
   // Where a driven scene has got to, following `progress` smoothly.
   const driven = useSharedValue(progress ?? 0);
@@ -138,7 +140,7 @@ export function InvoicePaper({ scene, step, progress, sheets = SAMPLE_PILE }: In
       accessible
       accessibilityRole="image"
       accessibilityLabel={LABEL[scene]}
-      style={[styles.stage, { height: tokens.size.paper[scene].height }]}
+      style={[styles.stage, { height: size.height }]}
       onLayout={onLayout}
     >
       <Canvas style={StyleSheet.absoluteFill}>
@@ -149,5 +151,5 @@ export function InvoicePaper({ scene, step, progress, sheets = SAMPLE_PILE }: In
 }
 
 const styles = StyleSheet.create({
-  stage: { flexShrink: 1 },
+  stage: { flexGrow: 1, flexShrink: 1 },
 });

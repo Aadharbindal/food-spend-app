@@ -24,13 +24,20 @@ const SOURCE: FrameSource = {
 };
 const { kadhai } = tokens.size;
 const { turn, turnDrag } = tokens.motion.kadhai;
+const across = kadhai.width * kadhai.bowl;
+/** Where the bowl's picture goes in the scene; it fades out before its edges. */
+const BOWL = {
+  x: (kadhai.width - across) / 2,
+  y: kadhai.top,
+  width: across,
+  height: (across * SOURCE.height) / SOURCE.width,
+};
 /** The moment (seconds) the steam is drawn at under Reduce motion. */
 const STILL = 3;
 
 /**
  * The Welcome scene (spec 5.2): a path-traced copper kadhai of chole that keeps turning, turns
- * by a sideways drag, and steams. Under 3 GiB of RAM there is no steam. In less space than its
- * height the whole scene is smaller, not cut off.
+ * by a sideways drag, and steams. Under 3 GiB of RAM there is no steam.
  */
 export function Kadhai3D() {
   const { lowRam } = useMotionPolicy();
@@ -50,18 +57,18 @@ export function Kadhai3D() {
   );
   const { sheet, uniforms } = useFramePlayer(SOURCE, position, running);
 
-  const across = width * kadhai.bowl;
-  const box = {
-    x: (width - across) / 2,
-    y: kadhai.top,
-    width: across,
-    height: (across * SOURCE.height) / SOURCE.width,
-  };
+  // The scene as a whole fits the stage, in its middle: whatever the stage's size, nothing is cut.
+  const scale = Math.min(width / kadhai.width, height / kadhai.height);
+  const place = [
+    { translateX: (width - kadhai.width * scale) / 2 },
+    { translateY: (height - kadhai.height * scale) / 2 },
+    { scale },
+  ];
   const bowl = useDerivedValue(() => ({
     ...uniforms.value,
-    box: [box.x, box.y, box.width, box.height],
+    box: [BOWL.x, BOWL.y, BOWL.width, BOWL.height],
   }));
-  const steam = useDerivedValue(() => ({ R: [width, kadhai.steam], t: seconds.value }));
+  const steam = useDerivedValue(() => ({ R: [kadhai.width, kadhai.steam], t: seconds.value }));
 
   return (
     <Animated.View
@@ -76,14 +83,14 @@ export function Kadhai3D() {
     >
       {width > 0 && (
         <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-          <Group origin={{ x: width / 2, y: 0 }} transform={[{ scale: height / kadhai.height }]}>
-            <Rect {...box}>
+          <Group transform={place}>
+            <Rect {...BOWL}>
               <Shader source={bowlEffect} uniforms={bowl}>
                 <ImageShader image={sheet} />
               </Shader>
             </Rect>
             {!lowRam && (
-              <Rect x={0} y={0} width={width} height={kadhai.steam}>
+              <Rect x={0} y={0} width={kadhai.width} height={kadhai.steam}>
                 <Shader source={steamEffect} uniforms={steam} />
               </Rect>
             )}
@@ -95,5 +102,5 @@ export function Kadhai3D() {
 }
 
 const styles = StyleSheet.create({
-  stage: { height: kadhai.height, flexShrink: 1, backgroundColor: tokens.color.ink },
+  stage: { height: kadhai.height, flexGrow: 1, flexShrink: 1, backgroundColor: tokens.color.ink },
 });

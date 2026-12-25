@@ -6,6 +6,7 @@ import { appGate } from '@/lib/appGate';
 import { ApiError } from '@/lib/errors';
 import { NOTICE } from '@/lib/notice';
 import { supabase } from '@/lib/supabase';
+import { within } from '@/lib/timeout';
 import type { components } from '@/types/api';
 
 import { clearPendingConsent, readPendingConsent, type PendingConsent } from './pendingConsent';
@@ -17,22 +18,28 @@ import { clearPendingConsent, readPendingConsent, type PendingConsent } from './
  */
 export type ConsentOutcome = 'accepted' | 'never' | 'outdated';
 
-/** How long the app waits for the profile before it opens without it. */
-const PROFILE_TIMEOUT_MS = 4_000;
+/** How long the app waits for the profile before it opens without it (first screen in 2 s). */
+const PROFILE_LIMIT_MS = 1_500;
 
 const consentOut: z.ZodType<components['schemas']['ConsentOut']> = z.object({
   consent_version: z.string(),
   consented_at: z.string(),
 });
 
-/** Sends the consent waiting on the phone, if any; otherwise reads the one on file. */
-export async function syncConsent(userId: string): Promise<ConsentOutcome> {
+/**
+ * Sends the consent waiting on the phone, if any (`onSending` runs before that); otherwise reads
+ * the one on file.
+ */
+export async function syncConsent(userId: string, onSending: () => void): Promise<ConsentOutcome> {
   const pending = await readPendingConsent();
-  if (pending === null) return consentOnFile(userId);
+  if (pending === null) {
+    // The whole lookup: the client may wait for a token before it sends anything.
+    return within(consentOnFile(userId), PROFILE_LIMIT_MS, 'accepted');
+  }
+  onSending();
   await postConsent(pending);
   // Cleared only now: had the app been killed before the API answered, it is sent on next start.
   await clearPendingConsent();
-  appGate.consentGiven();
   return 'accepted';
 }
 
@@ -58,7 +65,7 @@ async function postConsent({ version, sha256 }: PendingConsent): Promise<void> {
 
 /**
  * The profile's notice version against the bundled one. When the profile cannot be read (no
- * connection), the app opens: it can only show what row-level security gives this user, and the
+ * connection, or a slow one), the app opens: it can only show what row-level security gives this user, and the
  * API refuses every write without a consent (403, which brings the consent screen).
  */
 async function consentOnFile(userId: string): Promise<ConsentOutcome> {
@@ -66,7 +73,6 @@ async function consentOnFile(userId: string): Promise<ConsentOutcome> {
     .from('profiles')
     .select('consent_version')
     .eq('id', userId)
-    .abortSignal(AbortSignal.timeout(PROFILE_TIMEOUT_MS))
     .maybeSingle();
   if (error !== null) return 'accepted';
   const version = data?.consent_version ?? null;

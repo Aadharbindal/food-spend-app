@@ -12,6 +12,8 @@ export function useEmailStep(options: {
   /** The address the field starts with. */
   initial: string;
   onCodeSent: (email: string) => void;
+  /** Goes back to a code sent to this address a moment ago; false when there is none. */
+  reopenCode: (email: string) => boolean;
   onOffline: (offline: boolean) => void;
 }) {
   const [email, setEmail] = useState(options.initial);
@@ -36,12 +38,15 @@ export function useEmailStep(options: {
     /** What was typed is a whole address. */
     valid: address.success,
     change: (typed: string) => {
+      // Not `editable={false}`: that closes the keyboard, which the code step needs next.
+      if (busy !== null) return;
       setEmail(typed);
       setFailure(null);
     },
     sendCode: () => {
       if (!address.success) return;
       const to = address.data;
+      if (busy === null && options.reopenCode(to)) return;
       start(
         'email',
         () => signInWithEmailOtp(to),

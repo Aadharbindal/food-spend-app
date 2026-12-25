@@ -9,7 +9,9 @@ import { DEFAULT_TIMEOUT_MS } from './timeout';
 // The Supabase client is replaced by its two auth calls apiFetch uses.
 const mockGetSession = jest.fn();
 const mockRefreshSession = jest.fn();
+const mockStoredUserId = jest.fn();
 jest.mock('./supabase', () => ({
+  storedUserId: () => mockStoredUserId(),
   supabase: {
     auth: {
       getSession: () => mockGetSession(),
@@ -34,8 +36,19 @@ function errorBody(code: string, requestId = 'req-1') {
   return { error: { code, message: 'safe message', request_id: requestId } };
 }
 
-function sessionWith(token: string | null) {
-  return { data: { session: token === null ? null : { access_token: token } }, error: null };
+function sessionWith(token: string | null, userId = 'user-a') {
+  const session = token === null ? null : { access_token: token, user: { id: userId } };
+  return { data: { session }, error: null };
+}
+
+/** From now on this user (or nobody) is the one signed in on the phone. */
+function signedInAs(userId: string | null, token = `token-of-${userId}`): void {
+  const session = sessionWith(userId === null ? null : token, userId ?? undefined);
+  mockStoredUserId.mockResolvedValue(userId);
+  mockGetSession.mockResolvedValue(session);
+  mockRefreshSession.mockResolvedValue(
+    userId === null ? { ...session, error: new Error('no session') } : session,
+  );
 }
 
 /** The request headers of the nth fetch call. */
@@ -56,8 +69,11 @@ async function caught(promise: Promise<unknown>): Promise<ApiError> {
 beforeEach(() => {
   jest.clearAllMocks();
   appGate.reset();
-  mockGetSession.mockResolvedValue(sessionWith('token-1'));
-  mockRefreshSession.mockResolvedValue(sessionWith('token-2'));
+  signedInAs('user-a', 'token-1');
+  mockRefreshSession.mockImplementation(() => {
+    signedInAs('user-a', 'token-2');
+    return Promise.resolve(sessionWith('token-2'));
+  });
 });
 
 describe('apiFetch', () => {
@@ -90,7 +106,7 @@ describe('apiFetch', () => {
   });
 
   it('sends no Authorization when signed out', async () => {
-    mockGetSession.mockResolvedValue(sessionWith(null));
+    signedInAs(null);
     fetchMock.mockResolvedValue(json(200, { ok: true }));
     await apiFetch('/v1/health', { schema: ok });
     expect(headersOf(0).has('Authorization')).toBe(false);
@@ -235,5 +251,74 @@ describe('apiFetch', () => {
 
     expect(error).toMatchObject({ code: 'network', status: 0 });
     timeout.mockRestore();
+  });
+});
+
+describe('a request belongs to the user who made it', () => {
+  const gone: [string, string | null][] = [
+    ['another user signed in', 'user-b'],
+    ['the user signed out', null],
+  ];
+  /** The API refuses the request, and by the time its answer arrives `next` is signed in. */
+  function refusedAfter(next: string | null, status: number, code: string): void {
+    fetchMock.mockImplementationOnce(() => {
+      signedInAs(next);
+      return Promise.resolve(json(status, errorBody(code)));
+    });
+    fetchMock.mockResolvedValue(json(200, { ok: true }));
+  }
+
+  it.each(gone)('a 401 that comes after %s is not sent again', async (_, next) => {
+    refusedAfter(next, 401, 'unauthorized');
+    const error = await caught(apiFetch('/v1/orders/1', { schema: ok }));
+    expect(error).toMatchObject({ code: 'unauthorized', status: 401 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(gone)('a 403 that comes after %s asks nobody and is not sent again', async (_, next) => {
+    refusedAfter(next, 403, 'consent_required');
+    const outcome = caught(apiFetch('/v1/orders/1', { schema: ok }));
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(appGate.read().consentRequired).toBe(false);
+    appGate.consentGiven();
+    expect(await outcome).toMatchObject({ code: 'consent_required' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(gone)('a 426 that comes after %s opens no update screen', async (_, next) => {
+    refusedAfter(next, 426, 'app_update_required');
+    await caught(apiFetch('/v1/orders/1', { schema: ok }));
+    expect(appGate.read().updateRequired).toBe(false);
+  });
+
+  it.each(gone)('a consent given after %s does not send it again', async (_, next) => {
+    fetchMock.mockResolvedValue(json(403, errorBody('consent_required')));
+    const outcome = caught(apiFetch('/v1/orders/1', { schema: ok }));
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(appGate.read().consentRequired).toBe(true);
+    signedInAs(next);
+    appGate.consentGiven();
+    expect(await outcome).toMatchObject({ code: 'consent_required' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(gone)('is never sent when %s before the client had a token', async (_, next) => {
+    mockGetSession.mockImplementationOnce(() => {
+      signedInAs(next);
+      return mockGetSession();
+    });
+    fetchMock.mockResolvedValue(json(200, { ok: true }));
+    const error = await caught(apiFetch('/v1/orders/1', { schema: ok }));
+    expect(error.code).toBe('unauthorized');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('is sent again for a user whose session was refreshed only after it started', async () => {
+    mockGetSession.mockResolvedValueOnce(sessionWith(null));
+    fetchMock
+      .mockResolvedValueOnce(json(401, errorBody('unauthorized')))
+      .mockResolvedValueOnce(json(200, { ok: true }));
+    await expect(apiFetch('/v1/orders/1', { schema: ok })).resolves.toEqual({ ok: true });
+    expect(headersOf(1).get('Authorization')).toBe('Bearer token-2');
   });
 });

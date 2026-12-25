@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { NOTICE } from '@/lib/notice';
 import { Icon } from '@/ui/primitives/Icon';
+import { dimmed } from '@/ui/primitives/pressed';
 import { Text, type TextProps } from '@/ui/primitives/Text';
 import { tokens } from '@/ui/tokens';
 
@@ -48,7 +49,7 @@ export function NoticeScreen() {
         onPress={leave}
         accessibilityRole="button"
         accessibilityLabel="Back"
-        style={styles.back}
+        style={(state) => [styles.back, dimmed(state)]}
       >
         <Icon icon={ArrowLeft} size="large" />
       </Pressable>

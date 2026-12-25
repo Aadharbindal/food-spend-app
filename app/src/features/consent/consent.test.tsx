@@ -79,6 +79,8 @@ describe('what comes before what', () => {
     await press('Get started');
     expect(
       inOrder(
+        'Your data, your call',
+        'We take dishes and prices from your invoices, not your name, address or phone.',
         'Read the full privacy notice',
         'I am 18 or older',
         'I have read the notice and I agree',
@@ -90,7 +92,7 @@ describe('what comes before what', () => {
   it('labels the sample numbers of the welcome where they are', async () => {
     await renderApp();
     expect(inOrder('Sample numbers', 'in 6 months', 'orders', 'in fees')).toBe(true);
-    expect(screen.getByText('Yours stay private.')).toBeTruthy();
+    expect(screen.getByText('Your numbers stay private.')).toBeTruthy();
   });
 });
 
@@ -151,6 +153,19 @@ describe('sending the consent after sign-in', () => {
     expect(screen).toHavePathname('/');
   });
 
+  it('does not hold the splash for the post: it says that the consent is being saved', async () => {
+    answers['/v1/consent'] = [accepted];
+    await AsyncStorage.setItem(PENDING_CONSENT_KEY, PENDING);
+    fake.restoreSession('user-a');
+    const finish = fake.slowStart();
+    await renderApp();
+    expect(screen.getByText('Saving your consent')).toBeTruthy();
+    finish();
+    await settle();
+    expect(posts()).toHaveLength(1);
+    expect(screen).toHavePathname('/');
+  });
+
   it('shows update-required when the API serves a newer notice (422), and asks no more', async () => {
     answers['/v1/consent'] = [refused(422, 'validation_error')];
     await AsyncStorage.setItem(PENDING_CONSENT_KEY, PENDING);
@@ -201,6 +216,24 @@ describe('the consent on file', () => {
   });
 });
 
+it('checks the consent afresh when the same user signs in again', async () => {
+  answers['/v1/consent'] = ['offline'];
+  await AsyncStorage.setItem(PENDING_CONSENT_KEY, PENDING);
+  fake.restoreSession('user-a');
+  await renderApp();
+  expect(screen.getByText('Couldn’t save your consent')).toBeTruthy();
+  await press('Sign out');
+  fake.acceptedVersion(NOTICE.version);
+  const finish = fake.slowStart();
+  await act(() => fake.signIn('user-a'));
+  await settle();
+  // Not the old failure: the new check is still running.
+  expect(screen.queryByText('Couldn’t save your consent')).toBeNull();
+  finish();
+  await settle();
+  expect(screen).toHavePathname('/');
+});
+
 describe('consent asked for by the API', () => {
   async function openApp() {
     fake.restoreSession('user-a');
@@ -224,6 +257,26 @@ describe('consent asked for by the API', () => {
     expect(outcome).toEqual({ value: { ok: true } });
     expect(requests.filter(({ path }) => path === '/v1/orders/1')).toHaveLength(2);
     expect(screen).toHavePathname('/');
+  });
+
+  it('keeps the open screens when the consent only goes through on "Try again"', async () => {
+    answers['/v1/consent'] = ['offline', accepted];
+    answers['/v1/orders/1'] = [
+      refused(403, 'consent_required'),
+      { status: 200, body: { ok: true } },
+    ];
+    await openApp();
+    await act(() => router.push('/'));
+    expect(router.canGoBack()).toBe(true);
+    const outcome = request();
+    await settle();
+    await agree();
+    expect(screen.getByText('Couldn’t save your consent')).toBeTruthy();
+    await press('Try again');
+    expect(outcome).toEqual({ value: { ok: true } });
+    expect(screen).toHavePathname('/');
+    // The screen that was pushed is still on top of the first one.
+    expect(router.canGoBack()).toBe(true);
   });
 
   it('the back button leaves the app instead of going around the consent', async () => {

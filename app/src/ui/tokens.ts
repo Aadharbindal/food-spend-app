@@ -196,23 +196,23 @@ const size = {
   /** Swatches in legends. */
   swatch: 10,
   /**
-   * The kadhai's stage (dp): its height, the least it shrinks to on a short screen (the scene
-   * shrinks with it), how far down the bowl's picture starts, that picture's
+   * The kadhai's scene (dp): its size, the least height it gets on a short screen, how far down the bowl's picture starts, that picture's
    * width as a share of the stage's, and the height of the steam above it.
    */
-  kadhai: { height: 410, least: 180, top: 104, bowl: 1.08, steam: 330 },
+  kadhai: { width: 360, height: 410, least: 180, top: 104, bowl: 1.08, steam: 330 },
   /** Upload done: the water's height, a dish photo, and how far the photos rise over the water. */
   successTile: { height: 430, photo: 84, overlap: 6 },
   /**
-   * The paper scenes: the stage's height (and the least it shrinks to on a short screen) and how close the camera is, and the width (px) one page
+   * The paper scenes: the stage's height, the least it gets on a short screen, the most height the
+   * papers grow with (a share of the stage's width, so they stay inside its sides), and how close the camera is, and the width (px) one page
    * is drawn at in memory, about its largest size on a phone.
    */
   paper: {
     page: 768,
-    redact: { height: 322, least: 160, zoom: 1.24 },
-    stack: { height: 300, least: 160, zoom: 1.5 },
-    guide: { height: 352, zoom: 1.27 },
-    drop: { height: 266, zoom: 1.42 },
+    redact: { height: 322, least: 160, grow: 1.1, zoom: 1.24 },
+    stack: { height: 300, least: 160, grow: 0.84, zoom: 1.5 },
+    guide: { height: 352, grow: 1.1, zoom: 1.27 },
+    drop: { height: 266, grow: 1.1, zoom: 1.42 },
   },
   grabber: { width: 40, height: 4 },
   /**

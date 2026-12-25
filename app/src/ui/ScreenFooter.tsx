@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useGlide } from './motion/presets';
 import { tokens } from './tokens';
 import { useKeyboardVisible } from './useKeyboardVisible';
 
@@ -13,7 +15,8 @@ export function ScreenFooter({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets();
   const typing = useKeyboardVisible();
   return (
-    <View
+    <Animated.View
+      layout={useGlide()}
       testID="screen-footer"
       style={[
         styles.footer,
@@ -22,14 +25,14 @@ export function ScreenFooter({ children }: { children: ReactNode }) {
       ]}
     >
       {children}
-    </View>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   footer: {
     gap: tokens.space.xs,
-    paddingTop: tokens.space.sm,
+    paddingTop: tokens.space.md,
     paddingHorizontal: tokens.space.xl,
     backgroundColor: tokens.color.ink,
   },

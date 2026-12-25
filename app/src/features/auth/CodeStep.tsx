@@ -8,12 +8,10 @@ import { TextLink } from '@/ui/primitives/TextLink';
 import { tokens } from '@/ui/tokens';
 
 import { CODE_LENGTH, CodeInput } from './CodeInput';
+import { RESEND_AFTER_MS } from './problemCopy';
 import type { CodeStepState } from './useCodeStep';
 import { useCountdown } from './useCountdown';
 import type { SentCode } from './useSentCode';
-
-/** Supabase sends one address at most one code a minute. */
-const RESEND_AFTER_MS = 60_000;
 
 type StepProps = {
   step: CodeStepState;
@@ -24,7 +22,6 @@ export type CodeStepProps = StepProps & { sent: SentCode; onChangeEmail: () => v
 
 /** The 6-digit code from the email. */
 export function CodeStep({ step, sent, onChangeEmail, finishing }: CodeStepProps) {
-  const wait = useCountdown(sent.at + RESEND_AFTER_MS);
   const blocked = step.busy !== null || finishing;
 
   // Back means "another address", not "leave the sign-in".
@@ -47,16 +44,23 @@ export function CodeStep({ step, sent, onChangeEmail, finishing }: CodeStepProps
       <CodeInput value={step.code} onChange={step.change} rejected={step.rejected} />
       {step.problem !== null && <ProblemText>{step.problem}</ProblemText>}
       <View style={styles.links}>
-        {wait > 0 ? (
-          <Text tone="muted" tabular style={styles.wait}>
-            {`New code in ${Math.floor(wait / 60)}:${String(wait % 60).padStart(2, '0')}`}
-          </Text>
-        ) : (
-          <TextLink label="Send a new code" disabled={blocked} onPress={step.resend} />
-        )}
+        <Resend key={sent.at} sentAt={sent.at} disabled={blocked} onPress={step.resend} />
         <TextLink label="Change email" disabled={blocked} onPress={onChangeEmail} />
       </View>
     </>
+  );
+}
+
+type ResendProps = { sentAt: number; disabled: boolean; onPress: () => void };
+
+/** A new code, or how long until one can be asked for. */
+function Resend({ sentAt, disabled, onPress }: ResendProps) {
+  const wait = useCountdown(sentAt, RESEND_AFTER_MS);
+  if (wait === 0) return <TextLink label="Send a new code" disabled={disabled} onPress={onPress} />;
+  return (
+    <Text tone="muted" tabular style={styles.wait}>
+      {`New code in ${Math.floor(wait / 60)}:${String(wait % 60).padStart(2, '0')}`}
+    </Text>
   );
 }
 

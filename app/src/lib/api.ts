@@ -5,7 +5,7 @@ import type { components } from '@/types/api';
 import { appGate } from './appGate';
 import { config } from './config';
 import { ApiError, isApiErrorCode, type ApiErrorCode } from './errors';
-import { supabase } from './supabase';
+import { storedUserId, supabase } from './supabase';
 import { signalOrTimeout } from './timeout';
 
 /**
@@ -19,6 +19,9 @@ import { signalOrTimeout } from './timeout';
  * This is also the one place that answers 403 `consent_required` and 426 `app_update_required`,
  * for queries, mutations and anything else: the first waits for the user's consent and sends the
  * request once more, the second shows the update screen.
+ *
+ * A request belongs to the user who made it. It is only ever sent with that user's token, and the
+ * answer to a user who has left since opens no screen and is not followed by another try.
  */
 export type ApiInit<T> = RequestInit & { schema: z.ZodType<T> };
 
@@ -34,21 +37,36 @@ const errorBodySchema: z.ZodType<components['schemas']['ErrorResponse']> = z.obj
 });
 
 export async function apiFetch<T>(path: string, init: ApiInit<T>): Promise<T> {
+  // From the phone's storage, not the client: at a start without a connection the client has no
+  // session for a while, but the user is known.
+  const sender = await storedUserId();
+  const session = await currentSession();
+  const same = session === null ? await isStillHere(sender) : session.user.id === sender;
+  if (!same) throw new ApiError('unauthorized', 401);
   try {
-    return await attempt(path, init);
+    return await attempt(path, init, sender, session?.access_token ?? null);
   } catch (error) {
-    const needsConsent = error instanceof ApiError && error.code === 'consent_required';
-    if (!needsConsent || !(await appGate.requireConsent())) throw error;
-    return attempt(path, init);
+    if (!(await consentGivenFor(sender, error))) throw error;
+    const token = await tokenOf(sender);
+    if (token === null) throw error;
+    return attempt(path, init, sender, token);
   }
 }
 
-async function attempt<T>(path: string, init: ApiInit<T>): Promise<T> {
+/** The user a request belongs to; null when nobody was signed in. */
+type Sender = string | null;
+
+async function attempt<T>(
+  path: string,
+  init: ApiInit<T>,
+  sender: Sender,
+  token: string | null,
+): Promise<T> {
   const { schema, ...request } = init;
 
-  let response = await send(path, request, await accessToken());
+  let response = await send(path, request, token);
   if (response.status === 401) {
-    const refreshed = await refreshedToken();
+    const refreshed = await refreshedToken(sender);
     // The retry re-sends request.body: strings and FormData can be sent twice, a one-shot
     // stream body cannot.
     if (refreshed !== null) response = await send(path, request, refreshed);
@@ -56,21 +74,41 @@ async function attempt<T>(path: string, init: ApiInit<T>): Promise<T> {
 
   if (!response.ok) {
     const error = await errorFrom(response);
-    if (error.code === 'app_update_required') appGate.requireUpdate();
+    if (error.code === 'app_update_required' && (await isStillHere(sender))) {
+      appGate.requireUpdate();
+    }
     throw error;
   }
   return parseSuccess(response, schema);
 }
 
-async function accessToken(): Promise<string | null> {
-  const { data } = await supabase.auth.getSession();
-  return data.session?.access_token ?? null;
+/** Whether the request failed for want of a consent and its user has given it since. */
+async function consentGivenFor(sender: Sender, error: unknown): Promise<boolean> {
+  const needsConsent = error instanceof ApiError && error.code === 'consent_required';
+  if (!needsConsent || sender === null || !(await isStillHere(sender))) return false;
+  return appGate.requireConsent();
 }
 
-/** A new access token, or null when the session cannot be refreshed (the user must sign in). */
-async function refreshedToken(): Promise<string | null> {
-  const { data, error } = await supabase.auth.refreshSession();
-  return error === null ? (data.session?.access_token ?? null) : null;
+async function isStillHere(sender: Sender): Promise<boolean> {
+  return (await storedUserId()) === sender;
+}
+
+async function currentSession() {
+  const { data } = await supabase.auth.getSession();
+  return data.session;
+}
+
+/** The sender's access token, or null when the session on the phone is no longer theirs. */
+async function tokenOf(sender: Sender): Promise<string | null> {
+  const session = await currentSession();
+  return session !== null && session.user.id === sender ? session.access_token : null;
+}
+
+/** A new token for the sender, or null when the session cannot be refreshed or is not theirs. */
+async function refreshedToken(sender: Sender): Promise<string | null> {
+  const { error } = await supabase.auth.refreshSession();
+  // Read again: someone else may have signed in during the refresh.
+  return error === null ? tokenOf(sender) : null;
 }
 
 async function send(path: string, request: RequestInit, token: string | null): Promise<Response> {

@@ -28,6 +28,7 @@ const HOME = {
   starting: '(onboarding)',
   signedOut: '(onboarding)',
   checking: '(onboarding)',
+  sending: 'review-consent',
   consent: 'review-consent',
   consentFailed: 'review-consent',
   ready: '(main)',

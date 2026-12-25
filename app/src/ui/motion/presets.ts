@@ -5,10 +5,11 @@
  * Both read `useMotionPolicy()`: with Reduce motion on they never animate. An entrance starts
  * at its end state (1) and a loop holds still, so a still screen shows the finished picture.
  */
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import {
   cancelAnimation,
   Easing,
+  LinearTransition,
   useSharedValue,
   withDelay,
   withRepeat,
@@ -56,6 +57,20 @@ export function useEntrance(
     progress.value = withDelay(delay, withTiming(1, timing(duration, curve)));
   }, [reduced, delay, duration, curve, progress]);
   return progress;
+}
+
+/**
+ * For a view's `layout`: it glides to its new place when the layout changes, e.g. as the keyboard
+ * opens. With Reduce motion on it is there at once.
+ */
+export function useGlide(): LinearTransition | undefined {
+  const { reduced } = useMotionPolicy();
+  return useMemo(() => {
+    if (reduced) return undefined;
+    const { duration, easing } = tokens.motion;
+    const [x1, y1, x2, y2] = easing.standard;
+    return LinearTransition.duration(duration.fast).easing(Easing.bezier(x1, y1, x2, y2));
+  }, [reduced]);
 }
 
 /**

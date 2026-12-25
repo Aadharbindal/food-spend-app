@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { tokens } from '../tokens';
 import { Icon } from './Icon';
+import { dimmed } from './pressed';
 import { Text } from './Text';
 
 export type CheckboxProps = {
@@ -19,7 +20,7 @@ export function Checkbox({ label, checked, onChange }: CheckboxProps) {
       accessibilityRole="checkbox"
       accessibilityLabel={label}
       accessibilityState={{ checked }}
-      style={styles.row}
+      style={(state) => [styles.row, dimmed(state)]}
     >
       <View style={[styles.box, checked && styles.ticked]}>
         {checked && <Icon icon={Check} size="small" color="onEmerald" />}

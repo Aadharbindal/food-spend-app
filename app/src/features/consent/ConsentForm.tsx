@@ -41,7 +41,7 @@ export function ConsentForm({ title, body, onAgree, busy = false, wayOut }: Cons
   return (
     <StageScreen
       stage={<InvoicePaper scene="redact" />}
-      stageHeight={tokens.size.paper.redact}
+      stageLeast={tokens.size.paper.redact.least}
       footer={
         <>
           {notSaved && (
@@ -66,6 +66,10 @@ export function ConsentForm({ title, body, onAgree, busy = false, wayOut }: Cons
           {body}
         </Text>
       )}
+      {/* What the black bars show, in words. The original PDF, which has it all, is the next fact. */}
+      <Text tone="muted" style={styles.body}>
+        We take dishes and prices from your invoices, not your name, address or phone.
+      </Text>
       <View style={styles.facts}>
         {FACTS.map(({ value, label }) => (
           <View key={value} style={styles.fact} accessible>
@@ -80,6 +84,7 @@ export function ConsentForm({ title, body, onAgree, busy = false, wayOut }: Cons
       </View>
       <TextLink
         role="link"
+        align="start"
         label="Read the full privacy notice"
         onPress={() => router.navigate('/notice')}
       />
