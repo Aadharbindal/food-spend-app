@@ -19,19 +19,25 @@ jest.mock('./framePack', () => ({
 }));
 
 /** The worker, decoding only when the test says so. */
-const mockWorker = { asked: [] as number[], box: { answer: null as FrameAnswer | null } };
+type MockBox = { answer: FrameAnswer | null };
+const mockWorker = {
+  asked: [] as number[],
+  box: { answer: null } as MockBox,
+  owed: new Map<MockBox, number>(),
+};
 jest.mock('./frameWorker', () => ({
   addPack: jest.fn(() => 7),
   removePack: jest.fn(),
   frameRuntime: jest.fn(() => ({})),
   createAnswerBox: () => {
     // Every pack has a box of its own.
-    const box = { answer: null };
+    const box: MockBox = { answer: null };
     mockWorker.box = box;
-    return { getDirty: () => box.answer };
+    return { box, getDirty: () => box.answer };
   },
-  askForFrame: jest.fn((_worker: unknown, _pack: number, frame: number) => {
+  askForFrame: jest.fn((_w: unknown, _pack: number, frame: number, answer: { box: MockBox }) => {
     mockWorker.asked.push(frame);
+    mockWorker.owed.set(answer.box, frame);
   }),
 }));
 
@@ -86,6 +92,12 @@ beforeEach(() => {
       callbackId: 1,
     };
   });
+});
+
+// The real worker answers every request; one left open would keep Jest from ending.
+afterEach(() => {
+  mockWorker.owed.forEach((frame, box) => (box.answer = { frame, image: null }));
+  mockWorker.owed.clear();
 });
 
 describe('useFramePlayer', () => {
