@@ -1,7 +1,7 @@
 import './testing/appMocks';
 
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
-import { act, screen } from '@testing-library/react-native';
+import { act, fireEvent, screen } from '@testing-library/react-native';
 
 import { appGate } from '@/lib/appGate';
 import { NOTICE } from '@/lib/notice';
@@ -44,6 +44,21 @@ it('a closed sheet leaves the screen as it was', async () => {
   expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeTruthy();
 });
 
+it('the email way does nothing any more while a Google sign-in is finishing', async () => {
+  const email = () => screen.getByLabelText('Email');
+  await fireEvent.changeText(email(), 'user@example.com');
+  fake.slowStart(); // The consent cannot be sent yet.
+  await act(() => fake.signIn('user-a'));
+  await settle();
+  await fireEvent.changeText(email(), 'other@example.com');
+  expect(email().props.value).toBe('user@example.com');
+  // The keyboard stays where it is.
+  expect(email().props.editable).not.toBe(false);
+  await fireEvent(email(), 'submitEditing');
+  await settle();
+  expect(fake.signInWithOtp).not.toHaveBeenCalled();
+});
+
 describe('forgets the Google account whenever a user leaves', () => {
   beforeEach(async () => {
     fake.acceptedVersion(NOTICE.version);
@@ -54,6 +69,7 @@ describe('forgets the Google account whenever a user leaves', () => {
 
   it('by "Sign out", also when the service cannot be reached', async () => {
     fake.signOut.mockReturnValue(new Promise(() => undefined));
+    // Straight from the consent screen: nothing answers here, so the consent was not saved.
     await press('Sign out');
     expect(google.signOut).toHaveBeenCalledTimes(1);
     expect(screen).toHavePathname('/welcome');

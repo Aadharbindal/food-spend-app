@@ -4,10 +4,10 @@ import { describeError } from '@/lib/errors';
 import { Button } from '@/ui/primitives/Button';
 import { ProblemText } from '@/ui/primitives/ProblemText';
 import { Text } from '@/ui/primitives/Text';
+import { SectionTitle } from '@/ui/SectionTitle';
 import { tokens } from '@/ui/tokens';
 
 import type { OrderWrite } from './mutations';
-import { SectionTitle } from './SectionTitle';
 
 export type DeleteFormProps = {
   title: string;

@@ -4,7 +4,7 @@ import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js';
 import { config } from '@/lib/config';
 
 import { signInWithGoogle, signOutOfGoogle } from './google';
-import { SignInError, signInWithEmailOtp, verifyOtp } from './signIn';
+import { sendCodeToAccount, SignInError, signInWithEmailOtp, verifyOtp } from './signIn';
 import { fake } from './testing/fakeSupabase';
 
 jest.mock(
@@ -27,10 +27,10 @@ jest.mock('@react-native-google-signin/google-signin', () => ({
 
 const google = jest.mocked(GoogleSignin);
 
-function googleReturns(idToken: string | null): void {
+function googleReturns(idToken: string | null, email = 'user@example.com'): void {
   google.signIn.mockResolvedValue({
     type: 'success',
-    data: { idToken } as never,
+    data: { idToken, user: { email } } as never,
   });
 }
 
@@ -79,6 +79,27 @@ describe('Google sign-in', () => {
     expect(order).toEqual(['forget', 'sheet']);
   });
 
+  it('signs in again only as the account that was asked for', async () => {
+    googleReturns('google-id-token', 'other@example.com');
+    expect(await problemOf(signInWithGoogle('user@example.com'))).toBe('other_account');
+    expect(fake.signInWithIdToken).not.toHaveBeenCalled();
+    fake.restoreSession('user-a');
+    googleReturns('google-id-token', 'User@Example.com');
+    await expect(signInWithGoogle('user@example.com')).resolves.toBe('signed_in');
+  });
+
+  it('never signs in with Google again when the account is gone, or may be', async () => {
+    googleReturns('google-id-token');
+    fake.accountGone();
+    expect(await problemOf(signInWithGoogle('user@example.com'))).toBe('account_gone');
+    fake.getUser.mockResolvedValue({
+      data: { user: null },
+      error: new AuthRetryableFetchError('failed', 0),
+    });
+    expect(await problemOf(signInWithGoogle('user@example.com'))).toBe('network');
+    expect(fake.signInWithIdToken).not.toHaveBeenCalled();
+  });
+
   it('a closed Google sheet is not an error and signs nobody in', async () => {
     google.signIn.mockResolvedValue({ type: 'cancelled', data: null });
     await expect(signInWithGoogle()).resolves.toBe('cancelled');
@@ -123,6 +144,20 @@ describe('the email code', () => {
       token: '123456',
       type: 'email',
     });
+  });
+
+  it('never makes an account when a user only has to sign in again', async () => {
+    fake.accountGone();
+    expect(await problemOf(sendCodeToAccount('user@example.com'))).toBe('account_gone');
+    expect(fake.signInWithOtp).not.toHaveBeenCalled();
+    fake.getUser.mockResolvedValue({ data: { user: { id: 'user-a' } }, error: null });
+    await sendCodeToAccount('user@example.com');
+    expect(fake.signInWithOtp).toHaveBeenCalledWith({
+      email: 'user@example.com',
+      options: { shouldCreateUser: false },
+    });
+    fake.signInWithOtp.mockResolvedValue({ error: new AuthRetryableFetchError('failed', 0) });
+    expect(await problemOf(sendCodeToAccount('user@example.com'))).toBe('network');
   });
 
   it.each([

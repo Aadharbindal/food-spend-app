@@ -1,7 +1,8 @@
 import { focusManager, QueryObserver } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react-native';
+import { AppState } from 'react-native';
 
-import { onForeground, refetchOnForeground, useNow } from './foreground';
+import { onForeground, refetchOnForeground, untilForeground, useNow } from './foreground';
 import { createQueryClient } from './queryClient';
 import { mockAppState } from './testing/appState';
 
@@ -21,6 +22,22 @@ it('onForeground runs on every return, until stopped', () => {
   stop();
   app.change('active');
   expect(listener).toHaveBeenCalledTimes(1);
+});
+
+it('untilForeground waits for the user to come back, and not at all when they are here', async () => {
+  const app = mockAppState();
+  AppState.currentState = 'active';
+  await untilForeground();
+
+  AppState.currentState = 'background';
+  const back = jest.fn();
+  const waiting = untilForeground().then(back);
+  await Promise.resolve();
+  expect(back).not.toHaveBeenCalled();
+  AppState.currentState = 'active';
+  app.change('active');
+  await waiting;
+  expect(app.listeners.size).toBe(0);
 });
 
 it('refetchOnForeground reads what is on screen again on return', async () => {

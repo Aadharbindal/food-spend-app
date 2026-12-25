@@ -46,6 +46,8 @@ jest.mock('./supabase', () => ({
   storedUserId: () => Promise.resolve(mockPhone.userId),
 }));
 
+type Unsaved = { hash: string; userId: string };
+
 let intake: typeof Intake;
 let queue: typeof Queue;
 /** The app starts again; what is on the phone stays. */
@@ -475,6 +477,29 @@ describe('a file that did not fit on the phone', () => {
     held.open();
     await taking;
     expect(await stored()).not.toContain('user-a');
+  });
+
+  it('is forgotten when another user takes over, whose own entries stay', async () => {
+    const whose = async () =>
+      (JSON.parse((await AsyncStorage.getItem('shared-files-unsaved')) ?? '[]') as Unsaved[]).map(
+        ({ userId }) => userId,
+      );
+    await shareWithoutRoom();
+    expect(await whose()).toEqual(['user-a']);
+    // The session of user-a ended by itself.
+    queue.suspendQueue();
+    mockPhone.userId = 'user-b';
+    queue.claimQueue('user-b');
+    share(pdf('b.pdf'));
+    disk.free = 3;
+    // Both at once: neither undoes the other.
+    const taking = intake.takeShare();
+    intake.keepUnsavedOf('user-b');
+    await taking;
+    expect(await whose()).toEqual(['user-b']);
+    intake.keepUnsavedOf('user-b');
+    await settlePromises();
+    expect(await whose()).toEqual(['user-b']);
   });
 
   it.each([

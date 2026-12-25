@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 
 import type { SessionState } from '@/features/auth/useSession';
 import { ORDERS_QUERY_KEY } from '@/features/orders/queries';
+import { deletionSent } from '@/features/settings/deletionSent';
 import { createQueryClient } from '@/lib/queryClient';
 import { mockAppState } from '@/lib/testing/appState';
 import type { ShareNews } from '@/lib/shareIntake';
@@ -54,9 +55,11 @@ jest.mock('@/lib/uploadQueue', () => {
 });
 const mockTakeShare = jest.fn(() => Promise.resolve());
 const mockForgetUnsaved = jest.fn();
+const mockKeepUnsavedOf = jest.fn();
 jest.mock('@/lib/shareIntake', () => ({
   takeShare: () => mockTakeShare(),
   forgetUnsaved: () => mockForgetUnsaved() as unknown,
+  keepUnsavedOf: (id: string) => mockKeepUnsavedOf(id) as unknown,
   readShareNews: () => mockStore.news,
   subscribeShareNews: () => () => undefined,
 }));
@@ -80,18 +83,24 @@ afterEach(() => jest.restoreAllMocks());
 
 describe('useQueueOwner', () => {
   const signedIn = { status: 'signedIn', userId: 'user-a', restored: false } as SessionState;
-  const signedOut = (ended: boolean): SessionState => ({ status: 'signedOut', ended });
+  const signedOut = (ended: boolean): SessionState => ({
+    status: 'signedOut',
+    ended,
+    deleted: false,
+  });
   const follow = async (...sessions: SessionState[]) => {
     const [first, ...rest] = sessions;
     const { rerender } = await renderHook((session: SessionState) => useQueueOwner(session), {
       initialProps: first as SessionState,
     });
     for (const session of rest) await rerender(session);
+    return rerender;
   };
 
   it('gives the queue to the signed-in user and deletes it on sign-out', async () => {
     await follow({ status: 'loading' }, signedIn, signedOut(false));
     expect(mockQueue.claimQueue).toHaveBeenCalledWith('user-a');
+    expect(mockKeepUnsavedOf).toHaveBeenCalledWith('user-a');
     expect(mockQueue.releaseQueue).toHaveBeenCalledTimes(1);
     expect(mockForgetUnsaved).toHaveBeenCalledTimes(1);
     expect(mockQueue.suspendQueue).not.toHaveBeenCalled();
@@ -101,6 +110,22 @@ describe('useQueueOwner', () => {
     await follow(signedIn, signedOut(true));
     expect(mockQueue.suspendQueue).toHaveBeenCalledTimes(1);
     expect(mockForgetUnsaved).not.toHaveBeenCalled();
+    expect(mockQueue.releaseQueue).not.toHaveBeenCalled();
+  });
+
+  it('deletes it when the session ended while the account was being deleted', async () => {
+    const rerender = await follow(signedIn);
+    deletionSent('user-a');
+    await rerender(signedOut(true));
+    expect(mockQueue.releaseQueue).toHaveBeenCalledTimes(1);
+    expect(mockForgetUnsaved).toHaveBeenCalledTimes(1);
+    expect(mockQueue.suspendQueue).not.toHaveBeenCalled();
+  });
+
+  it('keeps it again once a new sign-in has shown that the account is there', async () => {
+    deletionSent('user-a');
+    await follow(signedOut(true), signedIn, signedOut(true));
+    expect(mockQueue.suspendQueue).toHaveBeenCalledTimes(1);
     expect(mockQueue.releaseQueue).not.toHaveBeenCalled();
   });
 

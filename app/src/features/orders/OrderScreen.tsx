@@ -3,10 +3,10 @@ import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { leave } from '@/lib/leave';
 import { tokens } from '@/ui/tokens';
 
 import { LoadFailed } from './LoadFailed';
-import { leave } from './leave';
 import { OrderBill, OrderBillLoading } from './OrderBill';
 import { OrderActions } from './OrderActions';
 import { OrderGone } from './OrderGone';

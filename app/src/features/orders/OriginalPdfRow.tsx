@@ -4,9 +4,9 @@ import { View } from 'react-native';
 
 import { ApiError, describeError } from '@/lib/errors';
 import { NoPdfViewer } from '@/lib/pdfCache';
+import { ActionRow } from '@/ui/ActionRow';
 import { ProblemText } from '@/ui/primitives/ProblemText';
 
-import { ActionRow } from './ActionRow';
 import { dateOf, daysLeft, daysLeftText } from './orderText';
 import type { InvoiceState } from './queries';
 import { useOriginalPdf } from './useOriginalPdf';

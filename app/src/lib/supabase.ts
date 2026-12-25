@@ -37,21 +37,40 @@ export const supabase = createClient<Database>(config.supabaseUrl, config.supaba
   },
 });
 
-const storedSession = z.object({ user: z.object({ id: z.string().min(1) }) });
+const storedSession = z.object({
+  user: z.object({
+    id: z.string().min(1),
+    email: z.string().optional(),
+    app_metadata: z.object({ provider: z.string().optional() }).optional(),
+  }),
+});
+
+export type StoredAccount = {
+  id: string;
+  email: string | null;
+  /** How the account was made: `google` or `email`. */
+  provider: string | null;
+};
 
 /**
- * The user of the session kept on this phone, or null. For a start without a connection: when the
- * access token has run out and cannot be refreshed, the client reports no session but keeps it
+ * The account of the session kept on this phone, or null. For a start without a connection: when
+ * the access token has run out and cannot be refreshed, the client reports no session but keeps it
  * stored and refreshes it later, so the user is still signed in.
  */
-export async function storedUserId(): Promise<string | null> {
+export async function storedAccount(): Promise<StoredAccount | null> {
   const stored = await sessionStorage.getItem(SESSION_KEY);
   if (stored === null) return null;
   try {
-    return storedSession.parse(JSON.parse(stored)).user.id;
+    const { id, email, app_metadata: made } = storedSession.parse(JSON.parse(stored)).user;
+    return { id, email: email ?? null, provider: made?.provider ?? null };
   } catch {
     return null;
   }
+}
+
+/** The user of the session kept on this phone, or null. */
+export async function storedUserId(): Promise<string | null> {
+  return (await storedAccount())?.id ?? null;
 }
 
 /** Takes the session off this phone without the client, which may be waiting for the network. */

@@ -4,7 +4,9 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 
 import { AuthGateProvider, useAuthGate, type GatePhase } from '@/features/auth/AuthGate';
+import { keepExportsClear } from '@/features/settings/dataExport';
 import { useShareIntake } from '@/features/upload/useShareIntake';
+import { watchConnection } from '@/lib/connection';
 import { refetchOnForeground } from '@/lib/foreground';
 import { keepPdfCacheClear } from '@/lib/pdfCache';
 import { createQueryClient } from '@/lib/queryClient';
@@ -17,7 +19,9 @@ void SplashScreen.preventAutoHideAsync();
 export default function RootLayout() {
   const [queryClient] = useState(createQueryClient);
   useShareIntake();
+  useEffect(watchConnection, []);
   useEffect(keepPdfCacheClear, []);
+  useEffect(keepExportsClear, []);
   useEffect(refetchOnForeground, []);
   return (
     <QueryClientProvider client={queryClient}>

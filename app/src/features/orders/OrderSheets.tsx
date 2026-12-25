@@ -1,11 +1,11 @@
 import { useNavigation } from 'expo-router';
 import { useState } from 'react';
 
+import { leave } from '@/lib/leave';
 import { Sheet } from '@/ui/primitives/Sheet';
 
 import { CorrectionForm } from './CorrectionForm';
 import { DeleteForm } from './DeleteForm';
-import { leave } from './leave';
 import { useCorrectOrder, useDeleteInvoice, useDeleteOrder, useReportProblem } from './mutations';
 import type { OrderDetail } from './queries';
 import { ReportForm } from './ReportForm';

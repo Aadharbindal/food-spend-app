@@ -24,6 +24,12 @@ export async function press(name: string, role: 'button' | 'checkbox' | 'link' =
   await settle();
 }
 
+/** Signs out the way a user does it from Home. */
+export async function signOutFromHome(): Promise<void> {
+  await press('Settings');
+  await press('Sign out');
+}
+
 /** Ticks both boxes and agrees: the consent form in either place it appears. */
 export async function agree(): Promise<void> {
   await press('I am 18 or older', 'checkbox');

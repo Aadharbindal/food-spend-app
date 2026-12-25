@@ -7,7 +7,13 @@ import { BackHandler } from 'react-native';
 import { z } from 'zod';
 
 import { fake } from '@/features/auth/testing/fakeSupabase';
-import { agree, press, renderApp, settle } from '@/features/auth/testing/renderApp';
+import {
+  agree,
+  press,
+  renderApp,
+  settle,
+  signOutFromHome,
+} from '@/features/auth/testing/renderApp';
 import { apiFetch } from '@/lib/api';
 import { appGate } from '@/lib/appGate';
 import { ApiError } from '@/lib/errors';
@@ -37,7 +43,7 @@ globalThis.fetch = jest.fn((url: string, init: RequestInit) => {
   return Promise.resolve(new Response(JSON.stringify(answer.body), { status: answer.status }));
 }) as unknown as typeof fetch;
 
-const accepted: Answer = {
+const accepted = {
   status: 200,
   body: { consent_version: NOTICE.version, consented_at: '2026-12-25T10:00:00Z' },
 };
@@ -166,6 +172,26 @@ describe('sending the consent after sign-in', () => {
     expect(screen).toHavePathname('/');
   });
 
+  it('can be left while the consent is saved, and what the next user accepts stays', async () => {
+    let answerFirst = (_: Response) => undefined as void;
+    jest
+      .mocked(fetch)
+      .mockImplementationOnce(() => new Promise((resolve) => (answerFirst = resolve)));
+    await AsyncStorage.setItem(PENDING_CONSENT_KEY, PENDING);
+    fake.restoreSession('user-a');
+    await renderApp();
+    expect(screen.getByText('Saving your consent')).toBeTruthy();
+    await press('Sign out');
+    expect(screen).toHavePathname('/welcome');
+    expect(await AsyncStorage.getItem(PENDING_CONSENT_KEY)).toBeNull();
+
+    await press('Get started');
+    await agree();
+    answerFirst(new Response(JSON.stringify(accepted.body), { status: 200 }));
+    await settle();
+    expect(await AsyncStorage.getItem(PENDING_CONSENT_KEY)).toBe(PENDING);
+  });
+
   it('shows update-required when the API serves a newer notice (422), and asks no more', async () => {
     answers['/v1/consent'] = [refused(422, 'validation_error')];
     await AsyncStorage.setItem(PENDING_CONSENT_KEY, PENDING);
@@ -214,6 +240,39 @@ describe('the consent on file', () => {
     fake.profileFailures = 1;
     await renderApp();
     expect(fake.profileReads).toBe(2);
+    expect(screen.getByText('We updated our privacy notice')).toBeTruthy();
+  });
+
+  it('opens Home at once for a user the phone knows, and still asks when the answer is late', async () => {
+    answers['/v1/consent'] = [accepted];
+    fake.restoreSession('user-a');
+    const finish = fake.slowStart();
+    await renderApp();
+    expect(screen).toHavePathname('/');
+    await act(() => jest.advanceTimersByTimeAsync(2_000));
+    expect(screen).toHavePathname('/');
+
+    finish();
+    await settle();
+    expect(screen).toHavePathname('/review-consent');
+    expect(screen.getByText('Your data, your call')).toBeTruthy();
+    await agree();
+    expect(posts()).toHaveLength(1);
+    expect(screen).toHavePathname('/');
+  });
+
+  it('asks after a new sign-in too when the answer comes after the wait', async () => {
+    await renderApp();
+    fake.acceptedVersion('v0');
+    const finish = fake.slowStart();
+    await act(() => fake.signIn('user-a'));
+    await settle();
+    expect(screen).toHavePathname('/welcome');
+    await act(() => jest.advanceTimersByTimeAsync(1_500));
+    await settle();
+    expect(screen).toHavePathname('/');
+    finish();
+    await settle();
     expect(screen.getByText('We updated our privacy notice')).toBeTruthy();
   });
 
@@ -346,7 +405,7 @@ describe('consent asked for by the API', () => {
 
   it('a late 403 of a user who left opens nothing and is never sent again as the next user', async () => {
     await openApp();
-    await press('Sign out');
+    await signOutFromHome();
     answers['/v1/orders/1'] = [refused(403, 'consent_required')];
     const outcome = request();
     await settle();
@@ -359,6 +418,29 @@ describe('consent asked for by the API', () => {
     expect(outcome.error).toBeInstanceOf(ApiError);
     expect(requests.filter(({ path }) => path === '/v1/orders/1')).toHaveLength(1);
     expect(screen).toHavePathname('/');
+  });
+
+  it.each([
+    [403, 'consent_required'],
+    [426, 'app_update_required'],
+  ])('a %i while the sign-out is still under way opens nothing', async (status, code) => {
+    let finish = (_: unknown) => undefined as void;
+    fake.signOut.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    await openApp();
+    let answer = (_: Response) => undefined as void;
+    jest.mocked(fetch).mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const outcome = request();
+    await signOutFromHome();
+    // The client still holds the session.
+    expect(fake.session).not.toBeNull();
+    const body = { error: { code, message: 'safe', request_id: 'req-42' } };
+    answer(new Response(JSON.stringify(body), { status }));
+    await settle();
+    expect(outcome.error).toMatchObject({ code });
+    expect(appGate.read()).toEqual({ consentRequired: false, updateRequired: false });
+    expect(screen).toHavePathname('/welcome');
+    finish({ error: null });
+    await settle();
   });
 
   it('a 426 app_update_required from any request shows update-required', async () => {

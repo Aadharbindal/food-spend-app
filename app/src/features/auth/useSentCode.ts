@@ -15,6 +15,8 @@ const schema = z.object({
   to: z.email(),
   /** Epoch ms. */
   at: z.number().int().positive(),
+  /** For a signed-in user who signs in again, to delete their account. */
+  again: z.boolean().optional(),
 });
 export type SentCode = z.infer<typeof schema>;
 

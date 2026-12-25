@@ -21,6 +21,18 @@ RETENTION_THRESHOLDS = ["30 days", "60 days", "90 days", "1 year", "3 years"]
 # The foundation 7.7 retention rows that are easy to forget: data kept on the phone, the API's
 # access logs, and the sign-in records the Auth provider keeps.
 RETENTION_ITEMS = ["On your phone", "API access logs", "Sign-in records"]
+# What the app keeps in files on the phone, and for how long (`uploadQueue.ts`,
+# `shareIntake.ts`, `pdfCache.ts` and `dataExport.ts` in app/src).
+PHONE_FILES = [
+    "waiting to upload",
+    "24 hours after you added it",
+    "fingerprints of the last 500 files you shared",
+    "The fingerprints stay after you sign out",
+    "the list is deleted when you sign out",
+    "original PDF you opened",
+    '"Export my data"',
+    "10 minutes or more after sharing the file",
+]
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
 
@@ -62,6 +74,12 @@ def test_notice_states_every_retention_row(threshold: str) -> None:
 def test_notice_lists_every_retention_item(item: str) -> None:
     rows = [line for line in _notice_text().splitlines() if line.startswith(f"| {item}")]
     assert len(rows) == 1, f"the retention table has no row for {item!r}"
+
+
+@pytest.mark.parametrize("words", PHONE_FILES)
+def test_notice_says_which_files_stay_on_the_phone(words: str) -> None:
+    [row] = [line for line in _notice_text().splitlines() if line.startswith("| On your phone")]
+    assert words in row
 
 
 def test_notice_grievance_email_is_a_marked_placeholder() -> None:

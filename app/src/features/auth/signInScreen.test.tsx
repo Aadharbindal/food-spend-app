@@ -13,7 +13,7 @@ import { PENDING_CONSENT_KEY } from '@/features/consent/pendingConsent';
 
 import { secureItems } from './testing/fakeSecureStore';
 import { fake } from './testing/fakeSupabase';
-import { agree, press, renderApp, settle } from './testing/renderApp';
+import { agree, press, renderApp, settle, signOutFromHome } from './testing/renderApp';
 
 const CODE = '6-digit code';
 const isDisabled = (name: string) =>
@@ -104,8 +104,15 @@ it('a double tap opens the next screen once', async () => {
 });
 
 describe('the code step', () => {
+  /** The service takes its time over the code. Call the result: a later sign-out waits for it. */
+  const checkingCode = () => {
+    let answer = (_: unknown) => undefined as void;
+    fake.verifyOtp.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    return () => act(async () => answer({ error: null }));
+  };
+
   it('sign-in disables Verify until 6 digits', async () => {
-    fake.verifyOtp.mockReturnValue(new Promise(() => undefined));
+    const answer = checkingCode();
     await openCodeStep();
     expect(isDisabled('Verify')).toBe(true);
     await enterCode('12345');
@@ -113,16 +120,37 @@ describe('the code step', () => {
     expect(fake.verifyOtp).not.toHaveBeenCalled();
     await enterCode('123456');
     expect(fake.verifyOtp).toHaveBeenCalledTimes(1);
+    await answer();
   });
 
   it('keeps the code and the keyboard while the code is checked', async () => {
-    fake.verifyOtp.mockReturnValue(new Promise(() => undefined));
+    const answer = checkingCode();
     await openCodeStep();
     await enterCode('123456');
     await enterCode('12345');
     const field = screen.getByLabelText(CODE);
     expect(field.props.value).toBe('123456');
     expect(field.props.editable).not.toBe(false);
+    await answer();
+  });
+
+  it('waits for a sign-out that is still under way, or that would end the new session', async () => {
+    let finish = (_: unknown) => undefined as void;
+    fake.signOut.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    fake.restoreSession('user-a');
+    fake.acceptedVersion(NOTICE.version);
+    await renderApp();
+    await signOutFromHome();
+    await act(() => jest.advanceTimersByTimeAsync(2_000));
+    await press('Get started');
+    await agree();
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'user@example.com');
+    await press('Email me a code');
+    await enterCode('123456');
+    expect(fake.verifyOtp).not.toHaveBeenCalled();
+    finish({ error: null });
+    await settle();
+    expect(fake.verifyOtp).toHaveBeenCalledTimes(1);
   });
 
   it('takes a pasted code with spaces or words around it', async () => {
@@ -409,7 +437,7 @@ describe('the session', () => {
     fake.acceptedVersion(NOTICE.version);
     await renderApp();
     expect(screen).toHavePathname('/');
-    await press('Sign out');
+    await signOutFromHome();
     expect(fake.signOut).toHaveBeenCalledWith({ scope: 'local' });
     expect(screen).toHavePathname('/welcome');
   });
@@ -430,7 +458,7 @@ describe('the session', () => {
     fake.signOut.mockReturnValue(new Promise(() => undefined));
     await renderApp();
     await act(() => jest.advanceTimersByTimeAsync(2_000));
-    await press('Sign out');
+    await signOutFromHome();
     expect(screen).toHavePathname('/welcome');
     // A refresh that was on its way does not bring the user back.
     await act(() => fake.refreshToken('user-a'));

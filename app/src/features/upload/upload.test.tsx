@@ -150,6 +150,15 @@ describe('UploadScreen', () => {
     expect(mockQueue.enqueue).toHaveBeenCalledWith([{ uri: 'content://a', name: 'a.pdf' }]);
   });
 
+  it('leads to the guide only while there is no file', async () => {
+    await show({});
+    await press('How to get your invoices', 'link');
+    expect(navigation.router.navigate).toHaveBeenCalledWith('/guide');
+    await screen.unmount();
+    await show({ items: [failedItem('network')] });
+    expect(screen.queryByText('How to get your invoices')).toBeNull();
+  });
+
   it('opens one picker for a double tap, and changes nothing when it is closed', async () => {
     let close = (_: DocumentPicker.DocumentPickerResult) => undefined as void;
     picker.mockImplementation(() => new Promise((resolve) => (close = resolve)));

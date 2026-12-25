@@ -10,26 +10,38 @@
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
 
 import { config } from '@/lib/config';
+import { beginSignIn } from '@/lib/session';
 import { supabase } from '@/lib/supabase';
 
-import { SignInError } from './signIn';
+import { requireAccount, SignInError } from './signIn';
 
 export const googleSignInAvailable = config.googleWebClientId !== undefined;
 
-/** `cancelled`: the user closed the sheet, which is not an error. */
-export async function signInWithGoogle(): Promise<'signed_in' | 'cancelled'> {
+/**
+ * `cancelled`: the user closed the sheet, which is not an error. With `onlyAs`, an account with
+ * another address is refused before anyone is signed in with it.
+ */
+export async function signInWithGoogle(onlyAs?: string): Promise<'signed_in' | 'cancelled'> {
   const { googleWebClientId: webClientId } = config;
   if (webClientId === undefined) throw new SignInError('unexpected');
+  const send = beginSignIn();
   try {
     await signOutOfGoogle();
     await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
     const response = await GoogleSignin.signIn();
     if (response.type === 'cancelled') return 'cancelled';
-    if (response.data.idToken === null) throw new SignInError('unexpected');
-    const { error } = await supabase.auth.signInWithIdToken({
-      provider: 'google',
-      token: response.data.idToken,
-    });
+    const { idToken, user } = response.data;
+    if (idToken === null) throw new SignInError('unexpected');
+    if (onlyAs !== undefined) {
+      if (user.email.toLowerCase() !== onlyAs.toLowerCase()) {
+        throw new SignInError('other_account');
+      }
+      // Asked last: the service itself would make a new account for an address it does not know.
+      await requireAccount();
+    }
+    const { error } = await send(() =>
+      supabase.auth.signInWithIdToken({ provider: 'google', token: idToken }),
+    );
     if (error !== null) throw error;
     return 'signed_in';
   } catch (error) {

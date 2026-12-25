@@ -11,6 +11,7 @@ import { ProblemText } from '@/ui/primitives/ProblemText';
 import { Text } from '@/ui/primitives/Text';
 import { TextField } from '@/ui/primitives/TextField';
 import { TextLink } from '@/ui/primitives/TextLink';
+import { SectionTitle } from '@/ui/SectionTitle';
 import { tokens } from '@/ui/tokens';
 
 import {
@@ -24,7 +25,6 @@ import {
 } from './corrections';
 import type { OrderPatch, OrderWrite } from './mutations';
 import type { OrderDetail } from './queries';
-import { SectionTitle } from './SectionTitle';
 
 export type CorrectionFormProps = {
   detail: OrderDetail;

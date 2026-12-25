@@ -1,19 +1,20 @@
 import { FlashList } from '@shopify/flash-list';
 import { router } from 'expo-router';
-import { UtensilsCrossed } from 'lucide-react-native';
-import { useMemo, type ReactNode } from 'react';
+import { Settings, UtensilsCrossed } from 'lucide-react-native';
+import { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useAuthGate } from '@/features/auth/AuthGate';
+import { GuideLink } from '@/features/settings/GuideLink';
 import { useNow } from '@/lib/foreground';
 import { useHideOnScroll } from '@/ui/motion/useHideOnScroll';
 import { Button } from '@/ui/primitives/Button';
 import { Icon } from '@/ui/primitives/Icon';
+import { IconButton } from '@/ui/primitives/IconButton';
 import { Skeleton } from '@/ui/primitives/Skeleton';
 import { Text } from '@/ui/primitives/Text';
-import { TextLink } from '@/ui/primitives/TextLink';
+import { SectionTitle } from '@/ui/SectionTitle';
 import { StateScreen } from '@/ui/StateScreen';
 import { tokens } from '@/ui/tokens';
 import { useLayoutSize } from '@/ui/useLayoutSize';
@@ -23,17 +24,15 @@ import { HomeSummary } from './HomeSummary';
 import { LoadFailed } from './LoadFailed';
 import { OrderRow } from './OrderRow';
 import { useDishItems, useOrders, type OrderListRow } from './queries';
-import { SectionTitle } from './SectionTitle';
 import { StaleBanner } from './StaleBanner';
 import { usePullToRefresh } from './usePullToRefresh';
 
 const openUpload = () => router.navigate('/upload');
+/** Signing out is in there too, so every state of Home leads to it. */
+const toSettings = { label: 'Settings', onPress: () => router.navigate('/settings') };
 
 /** Home (screen 4): this month's spending, then every order. */
 export function HomeScreen() {
-  const { signOut } = useAuthGate();
-  // Until Settings has it (Task 11).
-  const leaveApp = { label: 'Sign out', onPress: () => void signOut() };
   const orders = useOrders();
   if (orders.data === undefined) {
     return orders.isError ? (
@@ -42,47 +41,50 @@ export function HomeScreen() {
         error={orders.error}
         busy={orders.isFetching}
         onRetry={() => void orders.refetch()}
-        other={leaveApp}
+        other={toSettings}
       />
     ) : (
-      <HomeLoading signOut={<TextLink {...leaveApp} />} />
+      <HomeLoading />
     );
   }
   if (orders.data.length === 0) {
-    return <HomeEmpty query={orders} signOut={<TextLink {...leaveApp} />} />;
+    return <HomeEmpty query={orders} />;
   }
-  return <HomeList orders={orders.data} query={orders} signOut={<TextLink {...leaveApp} />} />;
+  return <HomeList orders={orders.data} query={orders} />;
 }
 
-type HomeEmptyProps = {
-  query: ReturnType<typeof useOrders>;
-  signOut: ReactNode;
-};
+type HomeEmptyProps = { query: ReturnType<typeof useOrders> };
 
 /** No orders yet, as far as we could read: the list may have been read before others came in. */
-function HomeEmpty({ query, signOut }: HomeEmptyProps) {
+function HomeEmpty({ query }: HomeEmptyProps) {
+  const insets = useSafeAreaInsets();
   const pull = usePullToRefresh(query.refetch);
   return (
-    <StateScreen
-      art={<Icon icon={UtensilsCrossed} size="hero" color="muted" />}
-      title="Your plate is empty"
-      body="Add your Zomato invoices and see every dish, every fee, every month."
-      refreshControl={pull}
-      footer={
-        <>
-          <Button kind="primary" label="Upload invoices" onPress={openUpload} />
-          {signOut}
-        </>
-      }
-    >
-      <StaleBanner query={query} />
-    </StateScreen>
+    <View style={styles.screen}>
+      <StateScreen
+        art={<Icon icon={UtensilsCrossed} size="hero" color="muted" />}
+        title="Your plate is empty"
+        body="Add your Zomato invoices and see every dish, every fee, every month."
+        refreshControl={pull}
+        footer={
+          <>
+            <Button kind="primary" label="Upload invoices" onPress={openUpload} />
+            <GuideLink />
+          </>
+        }
+      >
+        <StaleBanner query={query} />
+      </StateScreen>
+      <View style={[styles.corner, { top: insets.top + tokens.space.xs }]}>
+        <SettingsButton />
+      </View>
+    </View>
   );
 }
 
 type HomeListProps = HomeEmptyProps & { orders: OrderListRow[] };
 
-function HomeList({ orders, query, signOut }: HomeListProps) {
+function HomeList({ orders, query }: HomeListProps) {
   const insets = useSafeAreaInsets();
   const dishItems = useDishItems();
   const rows = useMemo(() => homeRows(orders), [orders]);
@@ -109,15 +111,18 @@ function HomeList({ orders, query, signOut }: HomeListProps) {
             <View style={styles.banner}>
               <StaleBanner query={query} />
             </View>
-            <HomeSummary orders={orders} dishItems={dishItems} asOf={now} />
+            <HomeSummary
+              orders={orders}
+              dishItems={dishItems}
+              asOf={now}
+              corner={<SettingsButton />}
+            />
             <View style={styles.listTitle}>
               <SectionTitle>Orders</SectionTitle>
             </View>
           </View>
         }
-        ListFooterComponent={
-          <View style={{ paddingBottom: insets.bottom + UNDER_LIST }}>{signOut}</View>
-        }
+        ListFooterComponent={<View style={{ paddingBottom: insets.bottom + UNDER_LIST }} />}
       />
       <Animated.View
         testID="upload-button"
@@ -147,36 +152,45 @@ function renderRow({ item }: { item: HomeRow }) {
 
 const UploadButton = () => <Button kind="primary" label="Add invoices" onPress={openUpload} />;
 
+const SettingsButton = () => <IconButton icon={Settings} {...toSettings} />;
+
 /**
- * Home's own shape, so nothing jumps when the orders arrive. Signing out stays possible: with an
- * old token and a poor connection the first read can take long. The upload button is where it will
- * float, but in the flow here, so that large text cannot push the two over each other.
+ * Home's own shape, so nothing jumps when the orders arrive. Settings can be opened meanwhile:
+ * with an old token and a poor connection the first read can take long. The upload button is where
+ * it will float, but in the flow here, so that large text cannot push it over anything.
  */
-function HomeLoading({ signOut }: { signOut: ReactNode }) {
+function HomeLoading() {
   const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.screen, { paddingBottom: insets.bottom + tokens.space.md }]}>
+    <View
+      style={[
+        styles.screen,
+        {
+          paddingTop: insets.top + tokens.space.md,
+          paddingBottom: insets.bottom + tokens.space.md,
+        },
+      ]}
+    >
+      <View style={styles.loadingTop}>
+        <Skeleton width="30%" height={tokens.size.body.lineHeight} />
+        <SettingsButton />
+      </View>
       <HomeSkeleton />
-      <View style={styles.loadingFooter}>
-        {signOut}
-        <View style={styles.loadingUpload}>
-          <UploadButton />
-        </View>
+      <View style={styles.loadingUpload}>
+        <UploadButton />
       </View>
     </View>
   );
 }
 
 function HomeSkeleton() {
-  const insets = useSafeAreaInsets();
   return (
     <View
       accessible
       accessibilityLabel="Loading your orders"
       accessibilityState={{ busy: true }}
-      style={[styles.loading, { paddingTop: insets.top + tokens.space.md }]}
+      style={styles.loading}
     >
-      <Skeleton width="30%" height={tokens.size.body.lineHeight} />
       <Skeleton width="55%" height={tokens.size.hero.lineHeight} />
       <Skeleton width="45%" height={tokens.size.small.lineHeight} />
       <Skeleton width="100%" height={tokens.size.chart.height} radius="xl" />
@@ -193,6 +207,7 @@ const UNDER_LIST = tokens.size.button + tokens.space.xxl;
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: tokens.color.ink },
+  corner: { position: 'absolute', right: tokens.space.lg },
   banner: { paddingHorizontal: tokens.space.lg, marginBottom: tokens.space.md },
   listTop: { paddingTop: tokens.space.md },
   listTitle: { paddingHorizontal: tokens.space.lg, marginTop: tokens.space.xxl },
@@ -208,12 +223,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: tokens.space.lg,
     overflow: 'hidden',
   },
-  loadingFooter: {
-    alignItems: 'flex-start',
-    gap: tokens.space.xs,
+  loadingTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: tokens.space.lg,
+  },
+  loadingUpload: {
+    alignSelf: 'flex-end',
     paddingTop: tokens.space.xs,
     paddingHorizontal: tokens.space.lg,
   },
-  loadingUpload: { alignSelf: 'flex-end' },
   loadingRail: { flexDirection: 'row', gap: tokens.space.sm },
 });

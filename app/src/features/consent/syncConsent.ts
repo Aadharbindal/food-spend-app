@@ -6,7 +6,6 @@ import { appGate } from '@/lib/appGate';
 import { ApiError } from '@/lib/errors';
 import { NOTICE } from '@/lib/notice';
 import { supabase } from '@/lib/supabase';
-import { within } from '@/lib/timeout';
 import type { components } from '@/types/api';
 
 import { clearPendingConsent, readPendingConsent, type PendingConsent } from './pendingConsent';
@@ -18,32 +17,36 @@ import { clearPendingConsent, readPendingConsent, type PendingConsent } from './
  */
 export type ConsentOutcome = 'accepted' | 'never' | 'outdated';
 
-/** How long the app waits for the profile before it opens without it (first screen in 2 s). */
-const PROFILE_LIMIT_MS = 1_500;
-
 const consentOut: z.ZodType<components['schemas']['ConsentOut']> = z.object({
   consent_version: z.string(),
   consented_at: z.string(),
 });
 
-/**
- * Sends the consent waiting on the phone, if any (`onSending` runs before that); otherwise reads
- * the one on file.
- */
-export async function syncConsent(userId: string, onSending: () => void): Promise<ConsentOutcome> {
+export type ConsentSync = {
+  /** A consent waits on the phone and is sent now. */
+  onSending: () => void;
+  /** None waits: the one on file is looked up, which can take as long as the connection does. */
+  onLookup: () => void;
+  /** The user has not left since. */
+  stillWanted: () => boolean;
+};
+
+/** Sends the consent waiting on the phone, if any; otherwise reads the one on file. */
+export async function syncConsent(userId: string, sync: ConsentSync): Promise<ConsentOutcome> {
   const pending = await readPendingConsent();
   if (pending === null) {
-    // The whole lookup: the client may wait for a token before it sends anything.
-    return within(consentOnFile(userId), PROFILE_LIMIT_MS, 'accepted');
+    sync.onLookup();
+    return consentOnFile(userId);
   }
-  onSending();
-  await postConsent(pending);
+  sync.onSending();
+  await postConsent(userId, pending);
   // Cleared only now: had the app been killed before the API answered, it is sent on next start.
-  await clearPendingConsent();
+  // Once this user has left, what waits there is the next user's.
+  if (sync.stillWanted()) await clearPendingConsent();
   return 'accepted';
 }
 
-async function postConsent({ version, sha256 }: PendingConsent): Promise<void> {
+async function postConsent(sender: string, { version, sha256 }: PendingConsent): Promise<void> {
   const body: components['schemas']['ConsentIn'] = {
     notice_version: version,
     notice_sha256: sha256,
@@ -52,6 +55,7 @@ async function postConsent({ version, sha256 }: PendingConsent): Promise<void> {
   try {
     await apiFetch('/v1/consent', {
       schema: consentOut,
+      sender,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -65,7 +69,7 @@ async function postConsent({ version, sha256 }: PendingConsent): Promise<void> {
 
 /**
  * The profile's notice version against the bundled one. When the profile cannot be read (no
- * connection, or a slow one), the app opens: it can only show what row-level security gives this user, and the
+ * connection), the app opens: it can only show what row-level security gives this user, and the
  * API refuses every write without a consent (403, which brings the consent screen).
  */
 async function consentOnFile(userId: string): Promise<ConsentOutcome> {

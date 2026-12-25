@@ -5,13 +5,13 @@ import { formatMoney } from '@/lib/format';
 import { Money } from '@/ui/primitives/Money';
 import { Skeleton } from '@/ui/primitives/Skeleton';
 import { Text, type TextTone } from '@/ui/primitives/Text';
+import { SectionTitle } from '@/ui/SectionTitle';
 import { tokens } from '@/ui/tokens';
 import { MoneyBar } from '@/ui/visuals/MoneyBar';
 
 import { DishThumb } from './DishThumb';
 import { billLines, itemNote, type BillLine, type BillTone } from './orderText';
 import type { OrderDetail } from './queries';
-import { SectionTitle } from './SectionTitle';
 
 /** Where the money went: the bar, the dishes and the bill line by line. */
 export function OrderBill({ detail }: { detail: OrderDetail }) {

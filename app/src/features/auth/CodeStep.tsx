@@ -5,6 +5,7 @@ import { Button } from '@/ui/primitives/Button';
 import { ProblemText } from '@/ui/primitives/ProblemText';
 import { Text } from '@/ui/primitives/Text';
 import { TextLink } from '@/ui/primitives/TextLink';
+import { SectionTitle } from '@/ui/SectionTitle';
 import { tokens } from '@/ui/tokens';
 
 import { CODE_LENGTH, CodeInput } from './CodeInput';
@@ -18,14 +19,23 @@ type StepProps = {
   /** Signed in already; the app is about to open. */
   finishing: boolean;
 };
-export type CodeStepProps = StepProps & { sent: SentCode; onChangeEmail: () => void };
+export type CodeStepProps = StepProps & {
+  sent: SentCode;
+  /** Not for a user who has to sign in again: their address is fixed. */
+  onChangeEmail?: () => void;
+  /** Part of a sheet, whose screen has its own main heading. */
+  inSheet?: boolean;
+};
+
+const TITLE = 'Check your email';
 
 /** The 6-digit code from the email. */
-export function CodeStep({ step, sent, onChangeEmail, finishing }: CodeStepProps) {
+export function CodeStep({ step, sent, onChangeEmail, finishing, inSheet = false }: CodeStepProps) {
   const blocked = step.busy !== null || finishing;
 
   // Back means "another address", not "leave the sign-in".
   useEffect(() => {
+    if (onChangeEmail === undefined) return;
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
       onChangeEmail();
       return true;
@@ -35,9 +45,13 @@ export function CodeStep({ step, sent, onChangeEmail, finishing }: CodeStepProps
 
   return (
     <>
-      <Text variant="h1" weight="bold" accessibilityRole="header">
-        Check your email
-      </Text>
+      {inSheet ? (
+        <SectionTitle>{TITLE}</SectionTitle>
+      ) : (
+        <Text variant="h1" weight="bold" accessibilityRole="header">
+          {TITLE}
+        </Text>
+      )}
       <Text tone="muted" style={styles.lead}>
         We sent a code to <Text weight="semibold">{sent.to}</Text>
       </Text>
@@ -45,7 +59,9 @@ export function CodeStep({ step, sent, onChangeEmail, finishing }: CodeStepProps
       {step.problem !== null && <ProblemText>{step.problem}</ProblemText>}
       <View style={styles.links}>
         <Resend key={sent.at} sentAt={sent.at} disabled={blocked} onPress={step.resend} />
-        <TextLink label="Change email" disabled={blocked} onPress={onChangeEmail} />
+        {onChangeEmail && (
+          <TextLink label="Change email" disabled={blocked} onPress={onChangeEmail} />
+        )}
       </View>
     </>
   );

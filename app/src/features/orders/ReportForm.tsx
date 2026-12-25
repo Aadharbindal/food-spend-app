@@ -6,11 +6,11 @@ import { Button } from '@/ui/primitives/Button';
 import { ProblemText } from '@/ui/primitives/ProblemText';
 import { Text } from '@/ui/primitives/Text';
 import { TextField } from '@/ui/primitives/TextField';
+import { SectionTitle } from '@/ui/SectionTitle';
 import { alpha, tokens } from '@/ui/tokens';
 
 import type { OrderWrite, Report } from './mutations';
 import type { InvoiceState } from './queries';
-import { SectionTitle } from './SectionTitle';
 
 /** What can be read wrong, and the name it is reported under; null has to be put into words. */
 const SUBJECTS = [

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { dishCategory } from '@/lib/dishes';
@@ -10,6 +10,7 @@ import { Money } from '@/ui/primitives/Money';
 import { ProblemText } from '@/ui/primitives/ProblemText';
 import { Skeleton } from '@/ui/primitives/Skeleton';
 import { Text } from '@/ui/primitives/Text';
+import { SectionTitle } from '@/ui/SectionTitle';
 import { tokens } from '@/ui/tokens';
 import { DishRail } from '@/ui/visuals/DishRail';
 import { Heatmap } from '@/ui/visuals/Heatmap';
@@ -17,23 +18,24 @@ import { SpendChart } from '@/ui/visuals/SpendChart';
 
 import { firstMonth, monthChange } from './homeText';
 import type { OrderListRow, useDishItems } from './queries';
-import { SectionTitle } from './SectionTitle';
 
 export type HomeSummaryProps = {
   orders: OrderListRow[];
   dishItems: ReturnType<typeof useDishItems>;
   /** The clock (epoch ms): which month and day are the running ones. */
   asOf: number;
+  /** Sits beside the month's name. */
+  corner: ReactNode;
 };
 
 /** The month's numbers above the list: total, chart, top dishes, order days. */
-export function HomeSummary({ orders, dishItems, asOf }: HomeSummaryProps) {
+export function HomeSummary({ orders, dishItems, asOf, corner }: HomeSummaryProps) {
   const now = useMemo(() => new Date(asOf), [asOf]);
   const items = dishItems.data;
   const summary = useMemo(() => summarise(orders, items ?? [], now), [orders, items, now]);
   return (
     <View style={styles.sections}>
-      <Spending summary={summary} first={firstMonth(orders)} />
+      <Spending summary={summary} first={firstMonth(orders)} corner={corner} />
       <TopDishes
         dishes={summary.topDishes}
         state={items ? 'ready' : dishItems.isError ? 'failed' : 'loading'}
@@ -43,7 +45,9 @@ export function HomeSummary({ orders, dishItems, asOf }: HomeSummaryProps) {
   );
 }
 
-function Spending({ summary, first }: { summary: Summary; first: string | null }) {
+type SpendingProps = { summary: Summary; first: string | null; corner: ReactNode };
+
+function Spending({ summary, first, corner }: SpendingProps) {
   const { months, average, feeTotal, orderCount } = summary;
   const [scrubbed, setScrubbed] = useState<number | null>(null);
   const index = scrubbed ?? months.length - 1;
@@ -58,9 +62,12 @@ function Spending({ summary, first }: { summary: Summary; first: string | null }
   return (
     <View>
       <View style={styles.padded}>
-        <Text tone="muted" weight="medium" accessibilityRole="header">
-          {formatMonthLong(month.month)}
-        </Text>
+        <View style={styles.monthRow}>
+          <Text tone="muted" weight="medium" accessibilityRole="header" style={styles.month}>
+            {formatMonthLong(month.month)}
+          </Text>
+          {corner}
+        </View>
         <Money paise={month.total} size="hero" />
         <Text variant="small" weight="medium" tone={change.tone} tabular>
           {change.text}
@@ -161,6 +168,8 @@ function Fact({ value, label }: { value: string; label: string }) {
 const styles = StyleSheet.create({
   sections: { gap: tokens.space.xxl },
   padded: { paddingHorizontal: tokens.space.lg },
+  monthRow: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.xs },
+  month: { flex: 1 },
   section: { paddingHorizontal: tokens.space.lg, gap: tokens.space.sm },
   sectionGap: { gap: tokens.space.sm },
   chips: {

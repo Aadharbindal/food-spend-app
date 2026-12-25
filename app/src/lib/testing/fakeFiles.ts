@@ -13,12 +13,15 @@ export const disk = {
   free: FREE,
   /** Every write and copy fails, as on a full disk. */
   full: false,
+  /** No folder can be deleted. */
+  locked: false,
   /** A copy does not finish before this resolves. */
   copyWaits: null as Promise<void> | null,
   reset(): void {
     files.clear();
     disk.free = FREE;
     disk.full = false;
+    disk.locked = false;
     disk.copyWaits = null;
   },
   /** Puts a file somewhere on the phone and returns its URI. */
@@ -42,6 +45,9 @@ class FakeFile {
   get name() {
     return this.uri.slice(this.uri.lastIndexOf('/') + 1);
   }
+  get contentUri() {
+    return this.uri.replace('file://', 'content://');
+  }
   get exists() {
     return files.has(this.uri);
   }
@@ -56,8 +62,16 @@ class FakeFile {
   textSync() {
     return new TextDecoder().decode(this.content());
   }
+  async text() {
+    return this.textSync();
+  }
   bytes() {
     return Promise.resolve(this.content());
+  }
+  /** As a copy, one that fails leaves a part behind. */
+  async write(content: Uint8Array) {
+    files.set(this.uri, content);
+    if (disk.full) throw new Error('disk full');
   }
   writeSync(content: string) {
     if (disk.full) throw new Error('disk full');
@@ -95,6 +109,10 @@ class FakeDirectory {
   create() {}
   get exists() {
     return disk.under(`${this.uri}/`).length > 0;
+  }
+  delete() {
+    if (disk.locked) throw new Error('locked');
+    disk.under(`${this.uri}/`).forEach((uri) => files.delete(uri));
   }
   list() {
     return disk.under(`${this.uri}/`).map((uri) => new FakeFile(uri));

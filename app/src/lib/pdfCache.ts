@@ -3,12 +3,12 @@
  * handed to a PDF viewer through a content URI. The copy lives only while the viewer reads it: it
  * is deleted on every start and every return to the app.
  */
-import { randomUUID } from 'expo-crypto';
-import { Directory, File, Paths } from 'expo-file-system';
+import { File } from 'expo-file-system';
 import { startActivityAsync } from 'expo-intent-launcher';
 import { AppState } from 'react-native';
 
 import { apiFetchBytes } from './api';
+import { cacheFolder, dropFolder } from './cacheFolder';
 import { onForeground } from './foreground';
 
 const VIEW_ACTION = 'android.intent.action.VIEW';
@@ -20,7 +20,7 @@ export class NoPdfViewer extends Error {
   override readonly name = 'NoPdfViewer';
 }
 
-const cacheFolder = () => new Directory(Paths.cache, 'original-pdf');
+const copies = cacheFolder('original-pdf');
 
 /**
  * Opens an invoice's original PDF, and resolves when the viewer is closed: to true, or to false
@@ -35,10 +35,8 @@ export async function openOriginalPdf(
   // Android starts no activity for an app in the background, so the copy would only lie around.
   if (!stillWanted() || AppState.currentState !== 'active') return false;
 
-  // A folder of its own per opening, so that the viewer's title is a plain name.
-  const folder = new Directory(cacheFolder(), randomUUID());
+  const folder = copies.make();
   try {
-    folder.create({ intermediates: true });
     const file = new File(folder, 'invoice.pdf');
     await file.write(bytes);
     await startActivityAsync(VIEW_ACTION, {
@@ -59,18 +57,7 @@ function isNoViewer(error: unknown): boolean {
   return error instanceof Error && error.message.includes('ActivityNotFoundException');
 }
 
-/** A copy that cannot be deleted now is tried again on the next return to the app. */
-function dropFolder(folder: Directory): void {
-  try {
-    if (folder.exists) folder.delete();
-  } catch {
-    // See above.
-  }
-}
-
-export function clearPdfCache(): void {
-  dropFolder(cacheFolder());
-}
+export const clearPdfCache = copies.clear;
 
 /** Clears the cache now and on every return to the foreground. Returns how to stop. */
 export function keepPdfCacheClear(): () => void {

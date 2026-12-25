@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { apiFetch, apiFetchBytes } from './api';
+import { apiDownload, apiFetch, apiFetchBytes, type Transport } from './api';
 import { appGate } from './appGate';
 import { config } from './config';
 import { ApiError } from './errors';
@@ -134,17 +134,17 @@ describe('apiFetch', () => {
     expect(headersOf(1).get('Authorization')).toBe('Bearer token-2');
   });
 
-  it('gives up with unauthorized when the retry is refused too', async () => {
+  it('a 401 that stays while the session is on the phone is a lost connection', async () => {
     fetchMock.mockResolvedValue(json(401, errorBody('unauthorized', 'req-2')));
 
     const error = await caught(apiFetch('/v1/health', { schema: ok }));
 
-    expect(error).toMatchObject({ code: 'unauthorized', status: 401, requestId: 'req-2' });
+    expect(error).toMatchObject({ code: 'network', status: 401, requestId: 'req-2' });
     expect(mockRefreshSession).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('does not retry when the refresh fails', async () => {
+  it('does not retry when the refresh fails, and does not call the user signed out', async () => {
     mockRefreshSession.mockResolvedValue({
       data: { session: null },
       error: new Error('refresh failed'),
@@ -153,8 +153,20 @@ describe('apiFetch', () => {
 
     const error = await caught(apiFetch('/v1/health', { schema: ok }));
 
-    expect(error.code).toBe('unauthorized');
+    expect(error.code).toBe('network');
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('is unauthorized once the refresh has ended the session', async () => {
+    mockRefreshSession.mockImplementation(() => {
+      signedInAs(null);
+      return Promise.resolve({ data: { session: null }, error: new Error('revoked') });
+    });
+    fetchMock.mockResolvedValue(json(401, errorBody('unauthorized')));
+    expect(await caught(apiFetch('/v1/health', { schema: ok }))).toMatchObject({
+      code: 'unauthorized',
+      status: 401,
+    });
   });
 
   it('throws ApiError with code and request_id from the error body', async () => {
@@ -272,7 +284,10 @@ describe('apiFetch', () => {
   });
 });
 
+const never = new AbortController().signal;
+
 describe.each<[string, () => Promise<unknown>]>([
+  ['apiDownload', () => apiDownload('/v1/me/export', fetchMock, never)],
   ['apiFetch', () => apiFetch('/v1/orders/1', { schema: ok })],
   ['apiFetchBytes', () => apiFetchBytes('/v1/invoices/1/pdf')],
 ])('%s: a request belongs to the user who made it', (_name, request) => {
@@ -332,6 +347,49 @@ describe.each<[string, () => Promise<unknown>]>([
     const error = await caught(request());
     expect(error.code).toBe('unauthorized');
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('apiDownload', () => {
+  const download = (transport: Transport, signal = never) =>
+    apiDownload('/v1/me/export', transport, signal);
+
+  it('hands the transport the address, the headers and the signal of the request', async () => {
+    const transport = jest.fn<Promise<Response>, Parameters<Transport>>(() =>
+      Promise.resolve(new Response(null, { status: 200 })),
+    );
+    await download(transport);
+    const [url, init] = transport.mock.calls[0] ?? [];
+    expect(url).toBe(`${config.apiUrl}/v1/me/export`);
+    expect(init?.headers.get('Authorization')).toBe('Bearer token-1');
+    expect(init?.headers.get('X-App-Version')).toBe(config.appVersion);
+    expect(init?.signal).toBe(never);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('refreshes once on 401, and waits for a consent, as apiFetch does', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json(401, errorBody('unauthorized')))
+      .mockResolvedValueOnce(json(403, errorBody('consent_required')))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }));
+    const done = download(fetchMock);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(appGate.read().consentRequired).toBe(true);
+    appGate.consentGiven();
+    await expect(done).resolves.toBeUndefined();
+    expect(headersOf(1).get('Authorization')).toBe('Bearer token-2');
+  });
+
+  it('says why it failed: the API’s answer, no connection, or a full phone', async () => {
+    fetchMock.mockResolvedValueOnce(json(429, errorBody('rate_limited'), { 'Retry-After': '60' }));
+    expect(await caught(download(fetchMock))).toMatchObject({
+      code: 'rate_limited',
+      retryAfterSeconds: 60,
+    });
+    fetchMock.mockRejectedValueOnce(new Error('connection lost'));
+    expect(await caught(download(fetchMock))).toMatchObject({ code: 'network' });
+    fetchMock.mockRejectedValueOnce(new ApiError('storage_full', 0));
+    expect(await caught(download(fetchMock))).toMatchObject({ code: 'storage_full' });
   });
 });
 

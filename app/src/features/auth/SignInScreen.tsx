@@ -24,7 +24,7 @@ export function SignInScreen() {
   const finishing = phase === 'checking';
 
   const onCodeSent = (to: string) => setSentCode({ to, at: Date.now() });
-  const steps = { onCodeSent, onOffline: setOffline };
+  const steps = { onCodeSent, onOffline: setOffline, finishing };
   // The code step was left, maybe by accident. Its code still works, and within the minute the
   // service would refuse to send another.
   const leftCode = useRef<SentCode | null>(null);
@@ -35,7 +35,7 @@ export function SignInScreen() {
     return true;
   };
   const emailStep = useEmailStep({ initial: sentCode?.to ?? '', reopenCode, ...steps });
-  const codeStep = useCodeStep({ sent: sentCode, finishing, ...steps });
+  const codeStep = useCodeStep({ sent: sentCode, ...steps });
 
   const { reset } = codeStep;
   const changeEmail = useCallback(() => {

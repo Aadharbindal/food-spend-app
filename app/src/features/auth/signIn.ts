@@ -1,10 +1,21 @@
 /** Signing in with a code sent by email (Supabase Auth), and what can go wrong with any sign-in. */
 import { isAuthError, isAuthRetryableFetchError } from '@supabase/supabase-js';
 
+import { beginSignIn } from '@/lib/session';
 import { supabase } from '@/lib/supabase';
 
-/** `bad_code`: wrong or expired; the service does not say which. */
-export type SignInProblem = 'network' | 'bad_code' | 'bad_email' | 'rate_limited' | 'unexpected';
+/**
+ * `bad_code`: wrong or expired; the service does not say which. `other_account`: not the account
+ * that has to sign in again. `account_gone`: that account no longer exists.
+ */
+export type SignInProblem =
+  | 'network'
+  | 'bad_code'
+  | 'bad_email'
+  | 'other_account'
+  | 'account_gone'
+  | 'rate_limited'
+  | 'unexpected';
 
 const PROBLEM_BY_CODE: Record<string, SignInProblem> = {
   otp_expired: 'bad_code',
@@ -42,8 +53,39 @@ export async function signInWithEmailOtp(email: string): Promise<void> {
   if (error !== null) throw SignInError.from(error);
 }
 
+/**
+ * Whether the signed-in user's account still exists, asked of the sign-in service itself: a session
+ * outlives its account for a while. Throws a `SignInError` when there is no clear answer.
+ */
+export async function accountExists(): Promise<boolean> {
+  const { data, error } = await supabase.auth.getUser();
+  if (error !== null) {
+    if (isAuthError(error) && error.code === 'user_not_found') return false;
+    throw SignInError.from(error);
+  }
+  return data.user !== null;
+}
+
+/** For signing in again, which must never make a new account where the old one is gone. */
+export async function requireAccount(): Promise<void> {
+  if (!(await accountExists())) throw new SignInError('account_gone');
+}
+
+/** As above for the signed-in user's own account. */
+export async function sendCodeToAccount(email: string): Promise<void> {
+  await requireAccount();
+  const { error } = await supabase.auth.signInWithOtp({
+    email,
+    options: { shouldCreateUser: false },
+  });
+  if (error !== null) throw SignInError.from(error);
+}
+
 /** Signs in with the code. The auth gate takes over from the client's own event. */
 export async function verifyOtp(email: string, code: string): Promise<void> {
-  const { error } = await supabase.auth.verifyOtp({ email, token: code, type: 'email' });
+  const send = beginSignIn();
+  const { error } = await send(() =>
+    supabase.auth.verifyOtp({ email, token: code, type: 'email' }),
+  );
   if (error !== null) throw SignInError.from(error);
 }

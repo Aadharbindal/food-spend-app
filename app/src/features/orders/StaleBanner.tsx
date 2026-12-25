@@ -2,6 +2,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import { CloudOff } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 
+import { useOnline } from '@/lib/connection';
 import { toApiError } from '@/lib/errors';
 import { formatDate } from '@/lib/format';
 import { Banner } from '@/ui/primitives/Banner';
@@ -9,12 +10,14 @@ import { Banner } from '@/ui/primitives/Banner';
 /** A read this long is worth a word; most are over before, also on every return to the app. */
 const SLOW_READ_MS = 2_000;
 
-/** Over saved data that could not be read again, or not yet: why, and from when it is. */
+/** Over saved data that cannot be read again now, could not be, or not yet: why, and its date. */
 export function StaleBanner({ query }: { query: UseQueryResult }) {
+  const online = useOnline();
   const slow = useSlow(query.isFetching);
   // `error` is there only after the last try, `failureReason` from the first failed one.
-  if (query.dataUpdatedAt === 0 || (query.error === null && !slow)) return null;
-  const why = whyStale(query.error ?? query.failureReason);
+  const fresh = online && query.error === null && !slow;
+  if (query.dataUpdatedAt === 0 || fresh) return null;
+  const why = online ? whyStale(query.error ?? query.failureReason) : 'Offline.';
   const saved = formatDate(new Date(query.dataUpdatedAt).toISOString(), 'minute');
   return <Banner icon={CloudOff} message={`${why} Showing what was saved ${saved}.`} />;
 }

@@ -1,4 +1,5 @@
 import { ShieldCheck, X } from 'lucide-react-native';
+import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import type { ApiError } from '@/lib/errors';
@@ -16,10 +17,12 @@ export type ConsentNotSavedProps = {
   busy: boolean;
   onRetry: () => void;
   onSignOut: () => void;
+  /** Under "Try again": the ways out that need no consent. */
+  wayOut: ReactNode;
 };
 
 /** The user agreed and is signed in, but the API could not record it. */
-export function ConsentNotSaved({ error, busy, onRetry, onSignOut }: ConsentNotSavedProps) {
+export function ConsentNotSaved({ error, busy, onRetry, onSignOut, wayOut }: ConsentNotSavedProps) {
   const { body, action } = errorCopy(error);
   return (
     <StateScreen
@@ -33,7 +36,7 @@ export function ConsentNotSaved({ error, busy, onRetry, onSignOut }: ConsentNotS
         ) : (
           <>
             <Button kind="primary" label="Try again" loading={busy} onPress={onRetry} />
-            <TextLink label="Sign out" onPress={onSignOut} />
+            {wayOut}
           </>
         )
       }
@@ -43,14 +46,22 @@ export function ConsentNotSaved({ error, busy, onRetry, onSignOut }: ConsentNotS
   );
 }
 
-/** The consent given before the app was closed is on its way. The same screen says if it fails. */
-export function SavingConsent() {
+/**
+ * The consent given before the app was closed is on its way. The same screen says if it fails.
+ * That can take half a minute, so it has a way out.
+ */
+export function SavingConsent({ onSignOut }: Pick<ConsentNotSavedProps, 'onSignOut'>) {
   return (
     <StateScreen
       art={<ShieldArt failed={false} />}
       title="Saving your consent"
       body="This takes a moment on a slow connection."
-      footer={<Button kind="primary" label="Saving" loading onPress={() => undefined} />}
+      footer={
+        <>
+          <Button kind="primary" label="Saving" loading onPress={() => undefined} />
+          <TextLink label="Sign out" onPress={onSignOut} />
+        </>
+      }
     />
   );
 }

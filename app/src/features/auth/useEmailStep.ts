@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { z } from 'zod';
 
 import { signInWithGoogle } from './google';
-import { signInWithEmailOtp, type SignInProblem } from './signIn';
+import { sendCodeToAccount, signInWithEmailOtp, type SignInProblem } from './signIn';
 import { useAttempt } from './useAttempt';
 
 type From = 'email' | 'google';
@@ -15,20 +15,33 @@ export function useEmailStep(options: {
   /** Goes back to a code sent to this address a moment ago; false when there is none. */
   reopenCode: (email: string) => boolean;
   onOffline: (offline: boolean) => void;
+  /** Signed in already; the app is about to open. */
+  finishing: boolean;
+  /**
+   * For a user who has to sign in again: only as this account. `onSignedIn` runs when Google has
+   * done it, `onGone` when the account no longer exists.
+   */
+  again?: { as: string; onSignedIn: () => void; onGone: () => void };
 }) {
+  const { again } = options;
   const [email, setEmail] = useState(options.initial);
   const [failure, setFailure] = useState<{ from: From; problem: SignInProblem } | null>(null);
   const { busy, run } = useAttempt<From>(options.onOffline);
   const address = z.email().safeParse(email.trim());
 
-  const start = (kind: From, step: () => Promise<unknown>, onDone?: () => void) => {
-    if (busy !== null) return;
+  const blocked = busy !== null || options.finishing;
+
+  const start = (kind: From, step: () => Promise<unknown>, onDone?: (result: unknown) => void) => {
+    if (blocked) return;
     setFailure(null);
     void run({
       kind,
       step,
       ...(onDone && { onDone }),
-      onProblem: (problem) => setFailure({ from: kind, problem }),
+      onProblem: (problem) => {
+        setFailure({ from: kind, problem });
+        if (problem === 'account_gone') again?.onGone();
+      },
     });
   };
   return {
@@ -39,21 +52,27 @@ export function useEmailStep(options: {
     valid: address.success,
     change: (typed: string) => {
       // Not `editable={false}`: that closes the keyboard, which the code step needs next.
-      if (busy !== null) return;
+      if (blocked) return;
       setEmail(typed);
       setFailure(null);
     },
     sendCode: () => {
       if (!address.success) return;
       const to = address.data;
-      if (busy === null && options.reopenCode(to)) return;
+      if (!blocked && options.reopenCode(to)) return;
       start(
         'email',
-        () => signInWithEmailOtp(to),
+        () => (again ? sendCodeToAccount(to) : signInWithEmailOtp(to)),
         () => options.onCodeSent(to),
       );
     },
-    google: () => start('google', signInWithGoogle),
+    google: () =>
+      start(
+        'google',
+        () => signInWithGoogle(again?.as),
+        // Not when the sheet was only closed.
+        (result) => result === 'signed_in' && again?.onSignedIn(),
+      ),
   };
 }
 export type EmailStepState = ReturnType<typeof useEmailStep>;

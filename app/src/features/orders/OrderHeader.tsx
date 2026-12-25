@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { dishImage } from '@/lib/dishes';
 import { formatDate, formatPercent } from '@/lib/format';
+import { leave } from '@/lib/leave';
 import { Chip } from '@/ui/primitives/Chip';
 import { GradientFill } from '@/ui/primitives/GradientFill';
 import { IconButton } from '@/ui/primitives/IconButton';
@@ -14,7 +15,6 @@ import { Text } from '@/ui/primitives/Text';
 import { alpha, tokens } from '@/ui/tokens';
 import { PlainPlate } from '@/ui/visuals/PlainPlate';
 
-import { leave } from './leave';
 import { orderPhoto, PLATFORM_NAMES, restaurantName } from './orderText';
 import type { OrderListRow } from './queries';
 

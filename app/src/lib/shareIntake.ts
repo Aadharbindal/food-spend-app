@@ -42,7 +42,7 @@ const REMEMBERED = 500;
  * Those of them that did not fit on the phone, so they were never added: they are taken when the
  * same user shares them again. For anyone else they stay known.
  */
-const UNSAVED_KEY = 'shared-files-unsaved';
+export const UNSAVED_KEY = 'shared-files-unsaved';
 const hashesSchema = z.array(z.string());
 const unsavedSchema = z.array(z.object({ hash: z.string(), userId: z.string() }));
 type Unsaved = z.infer<typeof unsavedSchema>[number];
@@ -209,11 +209,14 @@ async function takeOne(since: Moment, isNew: boolean, run: Run): Promise<ShareNe
       if (whose !== null) noRoom.push({ hash, userId: whose });
     }
   });
-  // Not after a sign-out, which has just deleted the list (`forgetUnsaved`).
-  if (unsaved.length + noRoom.length > 0 && ownerSince(since) !== null) {
-    const others = unsaved.filter(({ hash }) => !hashes.includes(hash));
-    await writeList(UNSAVED_KEY, [...others, ...noRoom].slice(-REMEMBERED));
-  }
+  await changeUnsaved((list) => {
+    const now = ownerSince(since);
+    // Signed out, or another user has taken over: what the list then says stays.
+    if (now === null) return list;
+    const others = list.filter(({ hash }) => !hashes.includes(hash));
+    const mine = noRoom.filter(({ userId: whose }) => now.owner === null || now.owner === whose);
+    return [...others, ...mine].slice(-REMEMBERED);
+  });
   return { added: items.length, skipped, unusable: 0 };
 }
 
@@ -222,7 +225,26 @@ async function takeOne(since: Moment, isNew: boolean, run: Run): Promise<ShareNe
  * `SHARED_KEY` do stay, and keep those files from the next user.
  */
 export function forgetUnsaved(): void {
-  AsyncStorage.removeItem(UNSAVED_KEY).catch(() => undefined);
+  void changeUnsaved(() => []);
+}
+
+/** `userId` is signed in: what the list holds of anybody else goes, as in the queue. */
+export function keepUnsavedOf(userId: string): void {
+  void changeUnsaved((list) => list.filter((one) => one.userId === userId));
+}
+
+let changing: Promise<void> = Promise.resolve();
+
+/** One change after the other, each on what the last one wrote, so that none undoes another. */
+function changeUnsaved(change: (list: Unsaved[]) => Unsaved[]): Promise<void> {
+  changing = changing.then(async () => {
+    const before = await readList(UNSAVED_KEY, unsavedSchema);
+    const after = change(before);
+    if (after.length > 0) await writeList(UNSAVED_KEY, after);
+    // Also one that could not be read.
+    else await AsyncStorage.removeItem(UNSAVED_KEY).catch(() => undefined);
+  });
+  return changing;
 }
 
 async function readList<Entry>(key: string, schema: z.ZodType<Entry[]>): Promise<Entry[]> {

@@ -195,6 +195,12 @@ describe('what stops the queue', () => {
     await open();
     mockFetch.mockResolvedValueOnce(refused(401, 'unauthorized')).mockResolvedValueOnce(added(1));
     always(() => refused(401, 'unauthorized'));
+    // As in the real client: a refused refresh takes the session off the phone.
+    mockRefresh.mockResolvedValueOnce({ data: { session: mockSession() }, error: null });
+    mockRefresh.mockImplementation(() => {
+      mockPhone.userId = null;
+      return Promise.resolve({ data: { session: null }, error: new Error('refused') });
+    });
     await queue.enqueue([file('a'), file('b'), file('c')]);
     await pass();
     expect(mockRefresh).toHaveBeenCalledTimes(2); // One for each file it was refused on.
@@ -211,6 +217,21 @@ describe('what stops the queue', () => {
     always(() => added(2));
     await open();
     expect(states()).toEqual(['done', 'done', 'done']);
+  });
+
+  it('goes on by itself when a 401 was only a token that could not be renewed yet', async () => {
+    await open();
+    mockFetch.mockResolvedValueOnce(refused(401, 'unauthorized'));
+    mockRefresh.mockResolvedValueOnce({ data: { session: null }, error: new Error('offline') });
+    always(() => answer(200, invoice(1, { duplicate: true })));
+    await queue.enqueue([file('a')]);
+    await pass();
+    expect(states()).toEqual(['queued']);
+    expect(queue.readQueue().stoppedBy).toMatchObject({ code: 'network', status: 401 });
+    // Refused, so it cannot be what made the invoice a duplicate.
+    expect(queue.readQueue().items[0]?.unansweredSince).toBeNull();
+    await pass(5_000);
+    expect(states()).toEqual(['done']);
   });
 
   it('waits without a connection and goes on by itself', async () => {

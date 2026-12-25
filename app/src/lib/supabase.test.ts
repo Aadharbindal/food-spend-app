@@ -3,7 +3,7 @@ import { AppState } from 'react-native';
 
 import { config } from './config';
 import { LargeSecureStore } from './sessionStore';
-import { forgetStoredSession, storedUserId, supabase } from './supabase';
+import { forgetStoredSession, storedAccount, storedUserId, supabase } from './supabase';
 
 // supabase.ts runs at import time, so each mock keeps its own state inside its factory and the
 // test reads it back through the mocked modules.
@@ -88,5 +88,17 @@ describe('supabase', () => {
     mockGetItem.mockResolvedValue(stored);
     await expect(storedUserId()).resolves.toBe(userId);
     expect(mockGetItem).toHaveBeenCalledWith('thaali-session');
+  });
+
+  it('reads the stored account: its address and how it was made', async () => {
+    const user = { id: 'user-a', email: 'a@example.com', app_metadata: { provider: 'google' } };
+    mockGetItem.mockResolvedValue(JSON.stringify({ user }));
+    await expect(storedAccount()).resolves.toEqual({
+      id: 'user-a',
+      email: 'a@example.com',
+      provider: 'google',
+    });
+    mockGetItem.mockResolvedValue(JSON.stringify({ user: { id: 'user-a' } }));
+    await expect(storedAccount()).resolves.toEqual({ id: 'user-a', email: null, provider: null });
   });
 });

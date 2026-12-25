@@ -74,7 +74,7 @@ export async function settle(): Promise<void> {
   });
 }
 
-export async function press(name: string | RegExp, role: 'button' | 'radio' = 'button') {
+export async function press(name: string | RegExp, role: 'button' | 'radio' | 'link' = 'button') {
   await fireEvent.press(screen.getByRole(role, { name }));
   await settle();
 }

@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
+import { Banner } from '@/ui/primitives/Banner';
 import { Button } from '@/ui/primitives/Button';
 import { Money } from '@/ui/primitives/Money';
 import { Text } from '@/ui/primitives/Text';
@@ -8,15 +9,19 @@ import { StageScreen } from '@/ui/StageScreen';
 import { tokens } from '@/ui/tokens';
 import { Kadhai3D } from '@/ui/visuals/Kadhai3D';
 
+import { useAuthGate } from './AuthGate';
+
 /** Invented figures, and labelled as such on the screen. */
 const SAMPLE = { spent: 1842000, orders: 62, fees: 213000 };
 
 /** Welcome (screen 1). */
 export function WelcomeScreen() {
+  const { accountDeleted } = useAuthGate();
   return (
     <StageScreen
       stage={<Kadhai3D />}
       stageLeast={tokens.size.kadhai.least}
+      banner={accountDeleted && <Banner message="Your account is deleted." />}
       footer={
         <Button kind="primary" label="Get started" onPress={() => router.navigate('/consent')} />
       }

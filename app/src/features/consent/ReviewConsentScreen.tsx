@@ -1,10 +1,14 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback } from 'react';
+import { useCallback, type ReactNode } from 'react';
 import { BackHandler } from 'react-native';
 
 import { useAuthGate } from '@/features/auth/AuthGate';
+import { DeleteAccountSheet } from '@/features/settings/DeleteAccountSheet';
+import { useAccount, useAccountCounts } from '@/features/settings/queries';
+import { useDeleteAccount } from '@/features/settings/useDeleteAccount';
 import { errorCopy, ApiError } from '@/lib/errors';
 import { TextLink } from '@/ui/primitives/TextLink';
+import { ScreenWithSheet } from '@/ui/ScreenWithSheet';
 
 import { ConsentForm } from './ConsentForm';
 import { ConsentNotSaved, SavingConsent } from './ConsentNotSaved';
@@ -12,10 +16,13 @@ import { ConsentNotSaved, SavingConsent } from './ConsentNotSaved';
 /**
  * Consent for a signed-in user: none on file, a changed notice, or one the API asks for in the
  * middle (403 `consent_required`). The app stays closed behind it, so the back button leaves the
- * app instead of going around it.
+ * app instead of going around it. Two ways out need no consent: signing out, and deleting the
+ * account, as the privacy notice promises (section 8).
  */
 export function ReviewConsentScreen() {
-  const { consent, agree, retryConsent, signOut } = useAuthGate();
+  const account = useAccount().data ?? null;
+  const counts = useAccountCounts();
+  const deletion = useDeleteAccount(account?.id);
 
   useFocusEffect(
     useCallback(() => {
@@ -27,14 +34,46 @@ export function ReviewConsentScreen() {
     }, []),
   );
 
-  if (consent.outcome === 'sending') return <SavingConsent />;
+  return (
+    <ScreenWithSheet
+      onCloseSheet={deletion.close}
+      sheet={
+        deletion.state.at === 'closed' ? null : (
+          <DeleteAccountSheet
+            deletion={deletion}
+            email={account?.email ?? ''}
+            counts={counts.data}
+          />
+        )
+      }
+    >
+      <Review
+        deleteLink={
+          <TextLink label="Delete account" disabled={account === null} onPress={deletion.ask} />
+        }
+      />
+    </ScreenWithSheet>
+  );
+}
+
+function Review({ deleteLink }: { deleteLink: ReactNode }) {
+  const { consent, agree, retryConsent, signOut } = useAuthGate();
+  const leave = () => void signOut();
+  const wayOut = (
+    <>
+      <TextLink label="Sign out" onPress={leave} />
+      {deleteLink}
+    </>
+  );
+  if (consent.outcome === 'sending') return <SavingConsent onSignOut={leave} />;
   if (consent.outcome === 'failed' && consent.error !== null) {
     return (
       <ConsentNotSaved
         error={consent.error}
         busy={consent.busy}
         onRetry={() => void retryConsent()}
-        onSignOut={() => void signOut()}
+        onSignOut={leave}
+        wayOut={wayOut}
       />
     );
   }
@@ -45,7 +84,7 @@ export function ReviewConsentScreen() {
       ]}
       onAgree={agree}
       busy={consent.busy}
-      wayOut={<TextLink label="Sign out" onPress={() => void signOut()} />}
+      wayOut={wayOut}
     />
   );
 }

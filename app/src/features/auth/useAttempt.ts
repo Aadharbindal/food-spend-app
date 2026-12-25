@@ -5,7 +5,8 @@ import { SignInError, type SignInProblem } from './signIn';
 export type Attempt<Kind extends string> = {
   kind: Kind;
   step: () => Promise<unknown>;
-  onDone?: () => void;
+  /** Gets what the step gave. */
+  onDone?: (result: unknown) => void;
   onProblem: (problem: SignInProblem) => void;
 };
 
@@ -30,8 +31,8 @@ export function useAttempt<Kind extends string>(onOffline: (offline: boolean) =>
     setBusy(attempt.kind);
     onOffline(false);
     try {
-      await attempt.step();
-      if (!abandoned()) attempt.onDone?.();
+      const result = await attempt.step();
+      if (!abandoned()) attempt.onDone?.(result);
     } catch (error) {
       if (abandoned()) return;
       const { problem } = SignInError.from(error);

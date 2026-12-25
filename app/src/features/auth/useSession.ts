@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { forgetStoredSession, storedUserId, supabase } from '@/lib/supabase';
-import { within } from '@/lib/timeout';
-
-/** How long the client may take to sign out before the session is taken off the phone for it. */
-const SIGN_OUT_LIMIT_MS = 2_000;
+import { endSession, signInCalledOff } from '@/lib/session';
+import { storedUserId, supabase } from '@/lib/supabase';
 
 export type SessionState =
   | { status: 'loading' }
@@ -12,6 +9,8 @@ export type SessionState =
       status: 'signedOut';
       /** The session ended by itself (it expired or was revoked), not by "Sign out". */
       ended: boolean;
+      /** The account itself is gone: the user deleted it. */
+      deleted: boolean;
     }
   | {
       status: 'signedIn';
@@ -19,6 +18,9 @@ export type SessionState =
       /** Signed in since before the app was opened, not on its sign-in screen. */
       restored: boolean;
     };
+
+/** `deleted`: because the account was deleted, which the welcome then says. */
+export type SignOutOptions = { deleted?: boolean };
 
 /**
  * Who is signed in: at first the user of the session stored on the phone, then whatever the
@@ -28,7 +30,7 @@ export type SessionState =
  */
 export function useSession(onUserGone: (next: 'nobody' | 'another user') => void): {
   session: SessionState;
-  signOut: () => Promise<void>;
+  signOut: (options?: SignOutOptions) => Promise<void>;
 } {
   const [session, setSession] = useState<SessionState>({ status: 'loading' });
   const current = useRef<SessionState>(session);
@@ -44,10 +46,10 @@ export function useSession(onUserGone: (next: 'nobody' | 'another user') => void
     setSession(next);
   }, []);
   const signedOut = useCallback(
-    (ended: boolean) => {
+    (why: { ended?: boolean; deleted?: boolean }) => {
       if (current.current.status === 'signedOut') return;
       userGone.current('nobody');
-      change({ status: 'signedOut', ended });
+      change({ status: 'signedOut', ended: false, deleted: false, ...why });
     },
     [change],
   );
@@ -66,8 +68,11 @@ export function useSession(onUserGone: (next: 'nobody' | 'another user') => void
           if (!live) return;
           if (userId === null) {
             // Nobody was signed in, so nobody is gone: a consent just given is still waiting.
-            if (current.current.status === 'loading') change({ status: 'signedOut', ended: false });
-            else signedOut(true);
+            if (current.current.status === 'loading') {
+              change({ status: 'signedOut', ended: false, deleted: false });
+            } else {
+              signedOut({ ended: true });
+            }
           } else if (current.current.status === 'loading') {
             signedIn(userId);
           }
@@ -75,7 +80,7 @@ export function useSession(onUserGone: (next: 'nobody' | 'another user') => void
         () => {
           // The storage cannot be read, so neither can a session.
           if (live && current.current.status === 'loading') {
-            change({ status: 'signedOut', ended: false });
+            change({ status: 'signedOut', ended: false, deleted: false });
           }
         },
       );
@@ -84,12 +89,14 @@ export function useSession(onUserGone: (next: 'nobody' | 'another user') => void
     // No Supabase call may run inside this callback: the client holds its lock around it.
     const { data } = supabase.auth.onAuthStateChange((event, next) => {
       if (next !== null) {
+        // A sign-in begun before "Sign out": its session is about to be ended (lib/session).
+        if (event === 'SIGNED_IN' && signInCalledOff()) return;
         if (event !== 'SIGNED_IN' && next.user.id === left.current) return;
         left.current = null;
         signedIn(next.user.id);
       } else if (event === 'SIGNED_OUT') {
         // "Sign out" has changed the state already, so this session ended by itself.
-        signedOut(true);
+        signedOut({ ended: true });
       } else if (event === 'INITIAL_SESSION') {
         // Null also when an old token could not be refreshed for want of a connection.
         readStored();
@@ -101,22 +108,16 @@ export function useSession(onUserGone: (next: 'nobody' | 'another user') => void
     };
   }, [change, signedOut]);
 
-  const signOut = useCallback(async () => {
-    if (current.current.status !== 'signedIn') return;
-    const { userId } = current.current;
-    left.current = userId;
-    signedOut(false);
-    // `local`: this phone only. The client also revokes the session at the service.
-    const revoked = supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
-    // It first waits for a refresh under way, up to half a minute without a connection. The app
-    // may be closed before that, and the session must not be there on the next start.
-    await within(revoked, SIGN_OUT_LIMIT_MS, undefined);
-    try {
-      if ((await storedUserId()) === userId) await forgetStoredSession();
-    } catch {
-      // The client is still removing it.
-    }
-  }, [signedOut]);
+  const signOut = useCallback(
+    async ({ deleted = false }: SignOutOptions = {}) => {
+      if (current.current.status !== 'signedIn') return;
+      const { userId } = current.current;
+      left.current = userId;
+      signedOut({ deleted });
+      await endSession(userId);
+    },
+    [signedOut],
+  );
 
   return { session, signOut };
 }

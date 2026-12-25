@@ -5,8 +5,9 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { leave } from '@/features/orders/leave';
 import { useOrders } from '@/features/orders/queries';
+import { GuideLink } from '@/features/settings/GuideLink';
+import { leave } from '@/lib/leave';
 import {
   finishBatch,
   isFinished,
@@ -81,7 +82,10 @@ export function UploadScreen() {
             <Button kind="secondary" label="Choose PDFs" disabled={adding} onPress={pick} />
           </>
         ) : (
-          <Button kind="primary" label="Choose PDFs" onPress={pick} />
+          <>
+            <Button kind="primary" label="Choose PDFs" onPress={pick} />
+            {items.length === 0 && <GuideLink />}
+          </>
         )}
       </ScreenFooter>
       <View style={[styles.close, { top: insets.top + tokens.space.xs }]}>

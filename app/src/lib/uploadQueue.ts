@@ -300,7 +300,9 @@ function settle(id: string, { invoiceId, orderId, duplicate }: Uploaded, since: 
 /** `since`: when an earlier try of the file was left without an answer. */
 function refuse(id: string, error: ApiError, since: number | null): void {
   if (error.code === 'network') {
-    // This try may have gone through, so its time is kept.
+    // Without an answer this try may have gone through, so its time is kept. A 401 (the token
+    // cannot be renewed for the moment) is an answer.
+    if (error.status !== 0) patch(id, { unansweredSince: since });
     tryAgainLater(id, error);
     return;
   }

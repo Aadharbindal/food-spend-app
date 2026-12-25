@@ -4,6 +4,8 @@
  * for what Home reads. Use it from a test file's own factory:
  * `jest.mock('@/lib/supabase', () => jest.requireActual('.../fakeSupabase').supabaseModule)`.
  */
+import { AuthApiError } from '@supabase/supabase-js';
+
 import { secureItems } from './fakeSecureStore';
 
 type FakeSession = { access_token: string; user: { id: string } };
@@ -21,6 +23,10 @@ export const fake = {
   session: null as FakeSession | null,
   /** The user of a stored session that could not be refreshed (a start without a connection). */
   storedUserId: null as string | null,
+  /** How the account was made. */
+  provider: 'email',
+  /** What Settings counts, or a failed read. */
+  counts: { orders: 0, invoices: 0, pdfs: 0 } as Record<string, number> | 'offline',
   profile: { data: null, error: null, status: 200 } as ProfileResult,
   /** How many profile reads fail before one is answered. */
   profileFailures: 0,
@@ -30,6 +36,7 @@ export const fake = {
   verifyOtp: jest.fn(),
   signInWithIdToken: jest.fn(),
   signOut: jest.fn(),
+  getUser: jest.fn(),
 
   /** A new phone: nobody signed in, nothing kept in secure storage. */
   reset(): void {
@@ -38,6 +45,8 @@ export const fake = {
     started = Promise.resolve();
     fake.session = null;
     fake.storedUserId = null;
+    fake.provider = 'email';
+    fake.counts = { orders: 0, invoices: 0, pdfs: 0 };
     fake.profile = { data: null, error: null, status: 200 };
     fake.profileFailures = 0;
     fake.profileReads = 0;
@@ -45,6 +54,11 @@ export const fake = {
     fake.signInWithOtp.mockReset().mockResolvedValue({ data: {}, error: null });
     fake.verifyOtp.mockReset().mockResolvedValue({ data: {}, error: null });
     fake.signInWithIdToken.mockReset().mockResolvedValue({ data: {}, error: null });
+    fake.getUser
+      .mockReset()
+      .mockImplementation(() =>
+        Promise.resolve({ data: { user: fake.session?.user ?? null }, error: null }),
+      );
     fake.signOut.mockReset().mockImplementation(() => {
       fake.endSession();
       return Promise.resolve({ error: null });
@@ -68,6 +82,13 @@ export const fake = {
     fake.session = null;
     fake.storedUserId = null;
     listeners.forEach((listener) => listener('SIGNED_OUT', null));
+  },
+  /** The account is deleted, though the client still holds its session. */
+  accountGone(): void {
+    fake.getUser.mockResolvedValue({
+      data: { user: null },
+      error: new AuthApiError('no', 403, 'user_not_found'),
+    });
   },
   /** The client renews a token it was still working on. */
   refreshToken(userId: string): void {
@@ -104,10 +125,37 @@ function emptyRead(table: string) {
   return builder;
 }
 
+/** A read of how many rows there are. `not` marks the read of the invoices with a PDF. */
+function countRead(table: string) {
+  let counted = table;
+  const builder = {
+    not: () => {
+      counted = 'pdfs';
+      return builder;
+    },
+    is: () => builder,
+    then: (resolve: (result: unknown) => void) =>
+      void started.then(() =>
+        resolve(
+          fake.counts === 'offline'
+            ? { count: null, error: { message: 'failed' }, status: 0 }
+            : { count: fake.counts[counted], error: null, status: 200 },
+        ),
+      ),
+  };
+  return builder;
+}
+
+const storedUserId = () => Promise.resolve(fake.storedUserId ?? fake.session?.user.id ?? null);
+
 const session = () => started.then(() => ({ data: { session: fake.session }, error: null }));
 
 export const supabaseModule = {
-  storedUserId: () => Promise.resolve(fake.storedUserId ?? fake.session?.user.id ?? null),
+  storedUserId,
+  storedAccount: async () => {
+    const id = await storedUserId();
+    return id === null ? null : { id, email: `${id}@example.com`, provider: fake.provider };
+  },
   forgetStoredSession: () => {
     fake.session = null;
     fake.storedUserId = null;
@@ -121,6 +169,7 @@ export const supabaseModule = {
       verifyOtp: (...args: unknown[]): unknown => fake.verifyOtp(...args),
       signInWithIdToken: (...args: unknown[]): unknown => fake.signInWithIdToken(...args),
       signOut: (...args: unknown[]): unknown => fake.signOut(...args),
+      getUser: (): unknown => fake.getUser(),
       onAuthStateChange: (listener: Listener) => {
         listeners.add(listener);
         void started.then(() => listener('INITIAL_SESSION', fake.session));
@@ -128,7 +177,13 @@ export const supabaseModule = {
       },
     },
     from: (table: string) => {
-      if (EMPTY_TABLES.includes(table)) return emptyRead(table);
+      if (table === 'invoices') return { select: () => countRead(table) };
+      if (EMPTY_TABLES.includes(table)) {
+        const list = emptyRead(table);
+        const select = (_columns: string, options?: { head?: boolean }) =>
+          options?.head ? countRead(table) : list;
+        return { ...list, select };
+      }
       if (table !== 'profiles') throw new Error(`unexpected read of ${table}`);
       // As the real client is set up: a failed read is sent again only if the query asks for it.
       let retries = false;

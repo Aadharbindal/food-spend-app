@@ -1,4 +1,4 @@
-import { Text } from '@/ui/primitives/Text';
+import { Text } from './primitives/Text';
 
 export function SectionTitle({ children }: { children: string }) {
   return (

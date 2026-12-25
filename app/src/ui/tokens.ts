@@ -222,7 +222,7 @@ const size = {
     page: 768,
     redact: { height: 322, least: 160, grow: 1.1, zoom: 1.24 },
     stack: { height: 300, least: 160, grow: 0.84, zoom: 1.5 },
-    guide: { height: 352, grow: 1.1, zoom: 1.27 },
+    guide: { height: 352, least: 160, grow: 1.1, zoom: 1.27 },
     /** `share`: at most this much of the window's height, as the list is what matters. */
     drop: { height: 266, share: 0.32, grow: 1.1, zoom: 1.42 },
   },

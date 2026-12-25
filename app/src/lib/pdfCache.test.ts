@@ -5,45 +5,14 @@ import { apiFetchBytes } from './api';
 import { ApiError } from './errors';
 import { clearPdfCache, keepPdfCacheClear, NoPdfViewer, openOriginalPdf } from './pdfCache';
 import { mockAppState } from './testing/appState';
+import { disk } from './testing/fakeFiles';
 
-/** The phone's cache folder, in memory: path to content. */
-const mockFiles = new Map<string, Uint8Array>();
-const mockDisk = { full: false, locked: false };
-type MockPart = string | { uri: string };
-jest.mock('expo-file-system', () => {
-  const join = (parts: MockPart[]) =>
-    parts.map((part) => (typeof part === 'string' ? part : part.uri)).join('/');
-  class Directory {
-    uri: string;
-    constructor(...parts: MockPart[]) {
-      this.uri = join(parts);
-    }
-    get exists() {
-      return [...mockFiles.keys()].some((path) => path.startsWith(`${this.uri}/`));
-    }
-    create() {}
-    delete() {
-      if (mockDisk.locked) throw new Error('locked');
-      for (const path of [...mockFiles.keys()]) {
-        if (path.startsWith(`${this.uri}/`)) mockFiles.delete(path);
-      }
-    }
-  }
-  class File {
-    uri: string;
-    constructor(...parts: MockPart[]) {
-      this.uri = join(parts);
-    }
-    get contentUri() {
-      return this.uri.replace('file://', 'content://');
-    }
-    write(content: Uint8Array) {
-      mockFiles.set(this.uri, content);
-      return mockDisk.full ? Promise.reject(new Error('disk full')) : Promise.resolve();
-    }
-  }
-  return { Directory, File, Paths: { cache: 'file://cache' } };
-});
+jest.mock(
+  'expo-file-system',
+  () =>
+    jest.requireActual<typeof import('./testing/fakeFiles')>('./testing/fakeFiles')
+      .fileSystemModule,
+);
 // Native too: the test runtime's Web Crypto stands in for it.
 jest.mock('expo-crypto', () => ({ randomUUID: () => crypto.randomUUID() }));
 jest.mock('expo-intent-launcher', () => ({ startActivityAsync: jest.fn() }));
@@ -59,8 +28,7 @@ const appIs = (state: typeof AppState.currentState) => {
 };
 
 beforeEach(() => {
-  mockFiles.clear();
-  Object.assign(mockDisk, { full: false, locked: false });
+  disk.reset();
   appIs('active');
   fetchBytes.mockReset().mockResolvedValue(PDF);
   startActivity.mockReset().mockResolvedValue({ resultCode: 0 });
@@ -71,7 +39,7 @@ describe('openOriginalPdf', () => {
     await expect(openOriginalPdf(INVOICE)).resolves.toBe(true);
 
     expect(fetchBytes).toHaveBeenCalledWith(`/v1/invoices/${INVOICE}/pdf`);
-    expect([...mockFiles.values()]).toEqual([PDF]);
+    expect([...disk.files.values()]).toEqual([PDF]);
     const [action, params] = startActivity.mock.calls[0] ?? [];
     expect(action).toBe('android.intent.action.VIEW');
     // Flag 1 lets the viewer read this one file.
@@ -79,13 +47,13 @@ describe('openOriginalPdf', () => {
     expect(params?.data).toMatch(/^content:\/\/cache\//);
 
     clearPdfCache();
-    expect(mockFiles.size).toBe(0);
+    expect(disk.files.size).toBe(0);
   });
 
   it('never names the cached file after the original file name', async () => {
     await openOriginalPdf(INVOICE);
     await openOriginalPdf(INVOICE);
-    const paths = [...mockFiles.keys()];
+    const paths = [...disk.files.keys()];
     // A folder of its own each time, always the same plain name in it.
     expect(new Set(paths).size).toBe(2);
     paths.forEach((path) => {
@@ -100,7 +68,7 @@ describe('openOriginalPdf', () => {
       new Error('android.content.ActivityNotFoundException: No Activity found to handle Intent'),
     );
     await expect(openOriginalPdf(INVOICE)).rejects.toBeInstanceOf(NoPdfViewer);
-    expect(mockFiles.size).toBe(0);
+    expect(disk.files.size).toBe(0);
   });
 
   it('does not blame a missing viewer for another failure, and leaves an open copy alone', async () => {
@@ -108,13 +76,13 @@ describe('openOriginalPdf', () => {
     const already = new Error('IntentLauncher activity is already started.');
     startActivity.mockRejectedValue(already);
     await expect(openOriginalPdf(INVOICE)).rejects.toBe(already);
-    expect(mockFiles.size).toBe(1);
+    expect(disk.files.size).toBe(1);
   });
 
   it('keeps no part of a copy that could not be written', async () => {
-    mockDisk.full = true;
+    disk.full = true;
     await expect(openOriginalPdf(INVOICE)).rejects.toThrow('disk full');
-    expect(mockFiles.size).toBe(0);
+    expect(disk.files.size).toBe(0);
     expect(startActivity).not.toHaveBeenCalled();
   });
 
@@ -122,7 +90,7 @@ describe('openOriginalPdf', () => {
     await expect(openOriginalPdf(INVOICE, () => false)).resolves.toBe(false);
     appIs('background');
     await expect(openOriginalPdf(INVOICE)).resolves.toBe(false);
-    expect(mockFiles.size).toBe(0);
+    expect(disk.files.size).toBe(0);
     expect(startActivity).not.toHaveBeenCalled();
   });
 
@@ -135,15 +103,15 @@ describe('openOriginalPdf', () => {
 describe('keepPdfCacheClear', () => {
   it('clears at once and on every return to the foreground, until stopped', async () => {
     const app = mockAppState();
-    mockFiles.set('file://cache/original-pdf/a/invoice.pdf', PDF);
+    disk.files.set('file://cache/original-pdf/a/invoice.pdf', PDF);
     const stop = keepPdfCacheClear();
-    expect(mockFiles.size).toBe(0);
+    expect(disk.files.size).toBe(0);
 
-    mockFiles.set('file://cache/original-pdf/b/invoice.pdf', PDF);
+    disk.files.set('file://cache/original-pdf/b/invoice.pdf', PDF);
     app.change('background'); // The viewer is reading it now.
-    expect(mockFiles.size).toBe(1);
+    expect(disk.files.size).toBe(1);
     app.change('active');
-    expect(mockFiles.size).toBe(0);
+    expect(disk.files.size).toBe(0);
 
     stop();
     expect(app.listeners.size).toBe(0);
@@ -152,8 +120,8 @@ describe('keepPdfCacheClear', () => {
 
   it('is fine with an empty cache, and with a copy that cannot be deleted yet', () => {
     expect(clearPdfCache).not.toThrow();
-    mockFiles.set('file://cache/original-pdf/a/invoice.pdf', PDF);
-    mockDisk.locked = true;
+    disk.files.set('file://cache/original-pdf/a/invoice.pdf', PDF);
+    disk.locked = true;
     expect(clearPdfCache).not.toThrow();
   });
 });

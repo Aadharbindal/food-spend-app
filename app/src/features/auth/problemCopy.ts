@@ -5,6 +5,8 @@ export const EMAIL_PROBLEM: Record<SignInProblem, string> = {
   network: 'Offline. Connect to sign in.',
   bad_email: 'That email address doesn’t look right. Check it and try again.',
   bad_code: 'That code didn’t work. Check it, or get a new one.',
+  other_account: 'That’s a different account. Choose the one you use here.',
+  account_gone: 'This account no longer exists.',
   rate_limited: 'Too many tries for now. Wait a few minutes, then try again.',
   unexpected: 'Something went wrong. Try again in a moment.',
 };

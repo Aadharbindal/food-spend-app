@@ -1,4 +1,5 @@
 /** @jest-environment ./jest.skia-env.js */
+import { onlineManager } from '@tanstack/react-query';
 import { act, screen } from '@testing-library/react-native';
 import { Dimensions, StyleSheet, type ViewStyle } from 'react-native';
 import { getAnimatedStyle } from 'react-native-reanimated';
@@ -42,8 +43,6 @@ jest.mock('expo-router', () =>
     .requireActual<typeof import('./testing/renderScreen')>('./testing/renderScreen')
     .routerModule(),
 );
-const mockSignOut = jest.fn(() => Promise.resolve());
-jest.mock('@/features/auth/AuthGate', () => ({ useAuthGate: () => ({ signOut: mockSignOut }) }));
 
 /** Home shows the numbers as of its last read, so the clock of the reads is set. */
 const NOW = new Date('2026-12-23T06:30:00Z');
@@ -68,11 +67,11 @@ beforeEach(() => {
   setFontScale(1);
   jest.spyOn(Date, 'now').mockReturnValue(NOW.getTime());
   resetScreen();
-  mockSignOut.mockClear();
   reads.orders.mockResolvedValue(ORDERS);
   reads.dishItems.mockResolvedValue([{ ...LINE, line_total: 33900 }]);
 });
 afterEach(() => {
+  onlineManager.setOnline(true);
   clearClient();
   jest.restoreAllMocks();
 });
@@ -107,8 +106,11 @@ describe('Home', () => {
     expect(header('Your plate is empty')).toBeOnTheScreen();
     await press('Upload invoices');
     expect(navigation.router.navigate).toHaveBeenCalledWith('/upload');
-    await press('Sign out');
-    expect(mockSignOut).toHaveBeenCalledTimes(1);
+    await press('Settings');
+    expect(navigation.router.navigate).toHaveBeenLastCalledWith('/settings');
+    // The user the guide is for: no invoice yet.
+    await press('How to get your invoices', 'link');
+    expect(navigation.router.navigate).toHaveBeenLastCalledWith('/guide');
   });
 
   it('shows the month, what changed, the fees, the dishes and the order days', async () => {
@@ -202,6 +204,8 @@ describe('Home', () => {
     });
     await press('Add invoices');
     expect(navigation.router.navigate).toHaveBeenLastCalledWith('/upload');
+    await press('Settings');
+    expect(navigation.router.navigate).toHaveBeenLastCalledWith('/settings');
   });
 
   it('DishCard and OrderRow truncate long names to one line', async () => {
@@ -219,16 +223,19 @@ describe('Home', () => {
     await renderScreen(<HomeScreen />);
     expect(screen.getByLabelText('Loading your orders')).toBeOnTheScreen();
     expect(screen.queryByText('₹0')).toBeNull();
-    // In the flow of the page, not floating: large text must not push it over "Sign out".
+    // In the flow of the page, not floating: large text must not push it over the rest.
     expect(floats(screen.getByRole('button', { name: 'Add invoices' }))).toBe(false);
-    await press('Sign out');
-    expect(mockSignOut).toHaveBeenCalledTimes(1);
+    // The way to "Sign out", however long the read takes.
+    await press('Settings');
+    expect(navigation.router.navigate).toHaveBeenCalledWith('/settings');
   });
 
   it('says so when the orders cannot be loaded, and tries again', async () => {
     reads.orders.mockRejectedValue(new ApiError('unexpected', 400));
     await renderScreen(<HomeScreen />);
     expect(header('Couldn’t load your orders')).toBeOnTheScreen();
+    await press('Settings');
+    expect(navigation.router.navigate).toHaveBeenCalledWith('/settings');
     reads.orders.mockResolvedValue(ORDERS);
     await press('Try again');
     expect(header('December')).toBeOnTheScreen();
@@ -246,6 +253,20 @@ describe('Home', () => {
     expect(screen.getByText('₹972')).toBeOnTheScreen();
     // The dishes were never read: only they are missing.
     expect(screen.getByText('Your top dishes couldn’t be loaded.')).toBeOnTheScreen();
+  });
+
+  it('the offline banner shows when the connection drops and cached orders stay visible', async () => {
+    await renderScreen(<HomeScreen />);
+    expect(screen.queryByText(/^Offline/)).toBeNull();
+    await act(async () => onlineManager.setOnline(false));
+    expect(screen.getByText(/^Offline\. Showing what was saved 23 Dec/)).toBeOnTheScreen();
+    expect(screen.getByText('₹972')).toBeOnTheScreen();
+    expect(reads.orders).toHaveBeenCalledTimes(1);
+
+    await act(async () => onlineManager.setOnline(true));
+    await settle();
+    expect(screen.queryByText(/^Offline/)).toBeNull();
+    expect(reads.orders).toHaveBeenCalledTimes(2);
   });
 
   it('handles a month without orders and an order that cost nothing', async () => {

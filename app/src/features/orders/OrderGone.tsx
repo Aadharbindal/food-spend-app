@@ -1,10 +1,9 @@
 import { ReceiptText } from 'lucide-react-native';
 
+import { leave } from '@/lib/leave';
 import { Button } from '@/ui/primitives/Button';
 import { Icon } from '@/ui/primitives/Icon';
 import { StateScreen } from '@/ui/StateScreen';
-
-import { leave } from './leave';
 
 export function OrderGone() {
   return (

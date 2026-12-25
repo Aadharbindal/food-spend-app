@@ -3,7 +3,7 @@ import { Keyboard } from 'react-native';
 
 import { CODE_LENGTH } from './CodeInput';
 import { codeProblemCopy } from './problemCopy';
-import { signInWithEmailOtp, verifyOtp, type SignInProblem } from './signIn';
+import { sendCodeToAccount, signInWithEmailOtp, verifyOtp, type SignInProblem } from './signIn';
 import { useAttempt } from './useAttempt';
 import type { SentCode } from './useSentCode';
 
@@ -15,8 +15,13 @@ export function useCodeStep(options: {
   onOffline: (offline: boolean) => void;
   /** Signed in already; the app is about to open. */
   finishing: boolean;
+  /**
+   * For a user who has to sign in again; `onSignedIn` runs when the code was right, `onGone` when
+   * their account no longer exists.
+   */
+  again?: { onSignedIn: () => void; onGone: () => void };
 }) {
-  const { sent, onCodeSent, onOffline, finishing } = options;
+  const { sent, onCodeSent, onOffline, finishing, again } = options;
   const [code, setCode] = useState('');
   const [rejected, setRejected] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -40,7 +45,10 @@ export function useCodeStep(options: {
       kind: 'verify',
       step: () => verifyOtp(sent.to, entered),
       // Android leaves it open over the screen that comes next.
-      onDone: () => Keyboard.dismiss(),
+      onDone: () => {
+        Keyboard.dismiss();
+        again?.onSignedIn();
+      },
       onProblem: (failed) => {
         fail(failed, sent.at);
         if (failed === 'bad_code') {
@@ -74,13 +82,16 @@ export function useCodeStep(options: {
       setProblem(null);
       void run({
         kind: 'resend',
-        step: () => signInWithEmailOtp(sent.to),
+        step: () => (again ? sendCodeToAccount(sent.to) : signInWithEmailOtp(sent.to)),
         onDone: () => {
           setCode('');
           setRejected(null);
           onCodeSent(sent.to);
         },
-        onProblem: (failed) => fail(failed, sent.at),
+        onProblem: (failed) => {
+          fail(failed, sent.at);
+          if (failed === 'account_gone') again?.onGone();
+        },
       });
     },
   };

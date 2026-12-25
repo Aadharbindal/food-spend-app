@@ -13,6 +13,17 @@ export function onForeground(listener: () => void): () => void {
   return () => subscription.remove();
 }
 
+/** Resolves when the app is on screen: at once if it is now. */
+export function untilForeground(): Promise<void> {
+  if (AppState.currentState === 'active') return Promise.resolve();
+  return new Promise((resolve) => {
+    const stop = onForeground(() => {
+      stop();
+      resolve();
+    });
+  });
+}
+
 /**
  * Has TanStack Query read what is on screen again on every return: on a phone it cannot see that
  * by itself. Wired once, by the root layout. Returns how to stop.

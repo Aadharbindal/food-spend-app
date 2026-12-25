@@ -1,13 +1,13 @@
 import { ChevronRight, type LucideIcon } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { Icon } from '@/ui/primitives/Icon';
-import { ROW_RIPPLE } from '@/ui/primitives/ripple';
-import { Text } from '@/ui/primitives/Text';
-import { tokens } from '@/ui/tokens';
+import { Icon } from './primitives/Icon';
+import { ROW_RIPPLE } from './primitives/ripple';
+import { Text } from './primitives/Text';
+import { tokens } from './tokens';
 
 export type ActionRowProps = {
-  icon: LucideIcon;
+  icon?: LucideIcon;
   label: string;
   /** What there is to know before pressing it, one line each. */
   notes?: string[];
@@ -18,7 +18,7 @@ export type ActionRowProps = {
   busy?: boolean;
 };
 
-/** One of the lesser things to do on a page: a plain row, as in a settings list. */
+/** One of the lesser things to do on a page, or a line of the settings: a plain row. */
 export function ActionRow({
   icon,
   label,
@@ -29,7 +29,7 @@ export function ActionRow({
   busy = false,
 }: ActionRowProps) {
   const blocked = disabled || busy;
-  const colour = danger ? 'red' : disabled ? 'muted' : 'bone';
+  const colour = disabled ? 'muted' : danger ? 'red' : 'bone';
   return (
     <Pressable
       onPress={onPress}
@@ -40,7 +40,7 @@ export function ActionRow({
       android_ripple={ROW_RIPPLE}
       style={styles.row}
     >
-      <Icon icon={icon} color={colour} />
+      {icon && <Icon icon={icon} color={colour} />}
       <View style={styles.text}>
         <Text weight="medium" tone={colour}>
           {label}
