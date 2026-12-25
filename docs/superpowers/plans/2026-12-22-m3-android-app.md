@@ -318,7 +318,7 @@ Added 2026-12-25 after the owner approved the realistic look (spec 5.2). Referen
 built from `docs/design/m3/render3d/`; port its shaders and motion, do not redesign them.
 
 **Files:**
-- Create: `app/assets/visuals/` (`kadhai.mp4`, `kadhai-still.webp`, the tile media and its still), `app/src/ui/visuals/Kadhai3D.tsx`, `SuccessTile.tsx`, `InvoicePaper.tsx`, `paperMesh.ts` (pure maths), `shaders.ts` (steam, water, money bar).
+- Create: `app/assets/visuals/` (packed WebP frame sequences for the kadhai and the tile, and a still of each), `app/src/ui/visuals/Kadhai3D.tsx`, `SuccessTile.tsx`, `InvoicePaper.tsx`, `paperMesh.ts` (pure maths), `shaders.ts` (steam, water, money bar).
 - Modify: `SpendChart.tsx`, `MoneyBar.tsx`, `Heatmap.tsx`, `DishCard.tsx`, `geometry.ts`, `tokens.ts`, `Gallery.tsx`.
 - Delete: `Plate3D.tsx`, `RewardBurst.tsx`, `OrbitChips.tsx` and what only they use.
 - Test: `paperMesh.test.ts`, `geometry.test.ts`, a visuals component test.
@@ -331,7 +331,7 @@ built from `docs/design/m3/render3d/`; port its shaders and motion, do not redes
 - `MoneyBar { food; fees; tax; discount; selected?; onSelect? }`.
 
 **Rules:**
-- Media budget: at most 6 MB for all of `app/assets/visuals/`. Never hold more than a few decoded frames in memory.
+- Media budget: at most 8 MB for all of `app/assets/visuals/`. Never hold more than a few decoded frames in memory.
 - Every visual stops when its screen is not focused or the app is in the background.
 - `reduced` shows a still end state; `lowRam` drops steam and water highlights.
 - Text on any visual is real text or has an accessibility label; the chart and the money bar work with a screen reader.
