@@ -296,10 +296,15 @@ describe('Home', () => {
     expect(moved()[0]?.translateY).toBeGreaterThan(0);
   });
 
-  it('puts the amount under the name in large text, so the name keeps its room', async () => {
-    setFontScale(2);
+  it.each([
+    ['beside the name at 1.15', 1.15, 1],
+    // The value Android gives for its 1.3 setting: a 32-bit float, just under 1.3.
+    ['under the name at 1.3, so the name keeps its room', Math.fround(1.3), 2],
+    ['under the name at 2', 2, 2],
+  ])('puts the amount %s', async (_, fontScale, nameLines) => {
+    setFontScale(fontScale);
     await renderScreen(<HomeScreen />);
-    expect(screen.getAllByText('Dum Pukht House')[0]?.props.numberOfLines).toBe(2);
+    expect(screen.getAllByText('Dum Pukht House')[0]?.props.numberOfLines).toBe(nameLines);
   });
 
   it('gives every row a target of at least 48 dp', async () => {

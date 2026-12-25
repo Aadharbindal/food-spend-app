@@ -33,7 +33,9 @@ async function show({ screenReader = false } = {}) {
     return { remove: jest.fn() };
   }) as never);
   await render(<List />);
-  await act(async () => undefined);
+  // Reanimated's Jest build lets a style follow its value only from the frame after the render, and
+  // runs frames in order: past this one, a scroll shows in the style at once.
+  await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
 }
 afterEach(() => jest.restoreAllMocks());
 

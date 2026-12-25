@@ -73,6 +73,7 @@ async function consentOnFile(userId: string): Promise<ConsentOutcome> {
     .from('profiles')
     .select('consent_version')
     .eq('id', userId)
+    .retry(true) // Off in the client, for the query client's reads; this one runs outside it.
     .maybeSingle();
   if (error !== null) return 'accepted';
   const version = data?.consent_version ?? null;

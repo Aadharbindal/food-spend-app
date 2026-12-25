@@ -340,12 +340,29 @@ describe('changing the order', () => {
     expect(screen.getByLabelText('Amount in rupees').props.value).toBe('19');
   });
 
+  it('sends a report without keeping the PDF, unless the user turns that on', async () => {
+    await renderScreen(ORDER);
+    await press('Something’s wrong');
+    expect(screen.getByLabelText('Keep the PDF for checking').props.value).toBe(false);
+    await press('Fees', 'radio');
+    await press('Send report');
+    expect(sent().body).toEqual({
+      invoice_id: 'inv-1',
+      field_path: 'fees',
+      note: null,
+      pin_pdf: false,
+    });
+  });
+
   it('sends a report that keeps the PDF', async () => {
     await renderScreen(ORDER);
     await press('Something’s wrong');
     expect(screen.getByRole('button', { name: 'Send report' })).toBeDisabled();
     await press('Fees', 'radio');
     await fireEvent.changeText(screen.getByLabelText('Add a note (optional)'), '  Fee is ₹5  ');
+    await fireEvent(screen.getByLabelText('Keep the PDF for checking'), 'change', {
+      nativeEvent: { value: true },
+    });
     await press('Send report');
     expect(sent()).toEqual({
       path: '/v1/feedback',

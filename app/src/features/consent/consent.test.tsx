@@ -208,6 +208,15 @@ describe('the consent on file', () => {
     expect(screen).toHavePathname('/');
   });
 
+  it('reads the profile again after one failed read, so an old consent is still found', async () => {
+    fake.restoreSession('user-a');
+    fake.acceptedVersion('v0');
+    fake.profileFailures = 1;
+    await renderApp();
+    expect(fake.profileReads).toBe(2);
+    expect(screen.getByText('We updated our privacy notice')).toBeTruthy();
+  });
+
   it('opens the app when the profile cannot be read: the API still guards every write', async () => {
     fake.restoreSession('user-a');
     fake.profile = { data: null, error: { message: 'failed' }, status: 0 };

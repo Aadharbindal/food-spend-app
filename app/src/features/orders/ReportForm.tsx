@@ -37,7 +37,7 @@ export function ReportForm({ invoice, write, onSent }: ReportFormProps) {
   const [subject, setSubject] = useState<Subject | null>(null);
   const [note, setNote] = useState('');
   const hasPdf = invoice.held_until !== null;
-  const [keepPdf, setKeepPdf] = useState(hasPdf);
+  const [keepPdf, setKeepPdf] = useState(false);
   const words = note.trim();
   const needsWords = subject?.field === null;
   const send = () =>
@@ -77,7 +77,7 @@ export function ReportForm({ invoice, write, onSent }: ReportFormProps) {
           <View style={styles.fill}>
             <Text>Keep the PDF for checking</Text>
             <Text variant="small" tone="muted">
-              Until we’ve checked it, at most 60 days.
+              If on, we keep it until we’ve checked your report, at most 60 days.
             </Text>
           </View>
           <Switch

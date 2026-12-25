@@ -22,6 +22,8 @@ export const fake = {
   /** The user of a stored session that could not be refreshed (a start without a connection). */
   storedUserId: null as string | null,
   profile: { data: null, error: null, status: 200 } as ProfileResult,
+  /** How many profile reads fail before one is answered. */
+  profileFailures: 0,
   profileReads: 0,
   orderReads: 0,
   signInWithOtp: jest.fn(),
@@ -37,6 +39,7 @@ export const fake = {
     fake.session = null;
     fake.storedUserId = null;
     fake.profile = { data: null, error: null, status: 200 };
+    fake.profileFailures = 0;
     fake.profileReads = 0;
     fake.orderReads = 0;
     fake.signInWithOtp.mockReset().mockResolvedValue({ data: {}, error: null });
@@ -127,13 +130,22 @@ export const supabaseModule = {
     from: (table: string) => {
       if (EMPTY_TABLES.includes(table)) return emptyRead(table);
       if (table !== 'profiles') throw new Error(`unexpected read of ${table}`);
-      const read = () => {
+      // As the real client is set up: a failed read is sent again only if the query asks for it.
+      let retries = false;
+      const read = async (): Promise<ProfileResult> => {
         fake.profileReads += 1;
-        return started.then(() => answer(fake.profile));
+        await started;
+        if (fake.profileFailures === 0) return answer(fake.profile);
+        fake.profileFailures -= 1;
+        return retries ? read() : { data: null, error: { message: 'failed' }, status: 0 };
       };
       const builder = {
         select: () => builder,
         eq: () => builder,
+        retry: (enabled: boolean) => {
+          retries = enabled;
+          return builder;
+        },
         maybeSingle: read,
       };
       return builder;

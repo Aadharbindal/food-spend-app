@@ -121,8 +121,11 @@ const font = {
    * name and amount still fit at 1.5x, and the labels of the spend chart. `cell`: the day numbers in the calendar.
    */
   maxScale: { tile: 1.5, cell: 1.3 },
-  /** From this system font scale on, a row puts its amount under its text, not beside it. */
-  stackFrom: 1.3,
+  /**
+   * From this system font scale on, a row puts its amount under its text, not beside it. Rounded to
+   * 32 bits as Android does: its 1.3 setting arrives as 1.29999995, just under 1.3.
+   */
+  stackFrom: Math.fround(1.3),
 } as const;
 
 /**
