@@ -93,6 +93,24 @@ guide, upload sheet, settings, privacy notice, and the loading, empty, error and
 of every screen) are mocked in the v3 language and approved by the owner. Work that draws no UI
 (project setup, data, session, API client, share intake) may go ahead meanwhile.
 
+### 5.2 The realistic look *(owner, approved 2026-12-25)*
+
+After seeing the first components on a phone, the owner rejected the drawn 3D as not realistic
+and approved a new look for all ten screens. The reference is the interactive sample built from
+`docs/design/m3/render3d/` (`all-screens-sample.html`, built locally, not committed). It replaces
+the v3 frames for the look of the ten screens; `v3-screens.html` and `v3-states.html` stay the
+reference for content, copy and every state the sample does not show, drawn in the new style.
+
+- **Welcome**: a path-traced copper kadhai that keeps turning by itself, turns by drag, with
+  light steam. It replaces the 3D plate and the orbiting chips; three sample numbers sit below.
+- **Upload done**: a path-traced emerald tile that lands on rippling water with a reflection.
+- **Consent, sign-in, guide, upload**: a lit, bending 3D paper invoice (sample data only). On
+  consent it blacks out the name, address and phone; in the guide it comes out of a plain phone;
+  during upload one sheet drops per file.
+- **Home and Order**: a glowing chart that can be scrubbed, a raised calendar, large dish photos,
+  a glossy money bar.
+- Everything is sharp: no soft or blurred renders.
+
 ## 6. Approaches considered (for the UI)
 
 - **A. Own design system on Skia and Reanimated** *(owner, chosen)*: typed design tokens and
@@ -136,7 +154,7 @@ Current at the time of writing (checked on npm 2026-12-22; pinned exactly at bui
   settings, notice, guide; the share-intent entry.
 - `ui/` the design system: `tokens.ts` (colour, type, spacing, radius, motion durations and
   curves, one source), primitives (`Text`, `Money`, `GlassCard`, `Button`, `Chip`, `Sheet`,
-  `Icon`), visuals (`SpendChart`, `Heatmap`, `MoneyBar`, `DishCard`, `Plate3D`, `RewardBurst`,
+  `Icon`), visuals (`SpendChart`, `Heatmap`, `MoneyBar`, `DishCard`, `Kadhai3D`, `SuccessTile`, `InvoicePaper`,
   `Skeleton`), and `motion/` (shared presets, the reduced-motion and low-RAM switch).
 - `features/` one folder per area (auth, consent, upload, orders, settings), each with its
   queries, mutations and screen components.
@@ -208,7 +226,10 @@ Current at the time of writing (checked on npm 2026-12-22; pinned exactly at bui
 ### 7.7 Motion, 3D and performance
 
 - Motion presets (durations, springs, curves) live in tokens; screens never hand-tune them.
-- The 3D plate and hero cards follow the gyroscope gently; charts draw themselves; numbers
+- The kadhai and the tile are rendered offline from real 3D models and played by the app; steam,
+  water, paper and the money bar are drawn live with Skia. *(call: a phone cannot path-trace, and
+  live drawing alone was the look the owner rejected)*
+- Hero cards follow the gyroscope gently; charts draw themselves; numbers
   count up; sheets spring; key taps give light haptics.
 - `Reduce motion` on → every animation is replaced by its end state. A phone with less than
   3 GB RAM → gyroscope, glow and parallax off, the rest kept. *(call)*

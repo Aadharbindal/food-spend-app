@@ -87,7 +87,7 @@
 | `app/src/app/` | expo-router routes: `_layout.tsx`, `(onboarding)/welcome.tsx`, `consent.tsx`, `sign-in.tsx`; `(main)/index.tsx` (Home), `order/[id].tsx`, `settings.tsx`, `notice.tsx`, `guide.tsx`, `upload-done.tsx`; `update-required.tsx` |
 | `app/src/ui/tokens.ts` | the one source of colour, type, spacing, radius, motion |
 | `app/src/ui/primitives/` | `Text`, `Money`, `GlassCard`, `Button`, `Chip`, `Icon`, `Sheet`, `Skeleton`, `Banner` |
-| `app/src/ui/visuals/` | `SpendChart`, `Heatmap`, `MoneyBar`, `DishCard`, `Plate3D`, `RewardBurst`, `OrbitChips` |
+| `app/src/ui/visuals/` | `SpendChart`, `Heatmap`, `MoneyBar`, `DishCard`, `Kadhai3D`, `SuccessTile`, `InvoicePaper` (Task 13) |
 | `app/src/ui/motion/` | `useMotionPolicy`, presets |
 | `app/src/lib/` | `format.ts`, `config.ts`, `supabase.ts`, `sessionStore.ts`, `api.ts`, `errors.ts`, `summary.ts`, `dishes.ts`, `uploadQueue.ts`, `shareIntake.ts`, `pdfCache.ts`, `analytics.ts`, `notice.ts` |
 | `app/src/features/` | `auth/`, `consent/`, `orders/`, `upload/`, `settings/` hooks (queries, mutations) |
@@ -312,6 +312,33 @@
 - [ ] **Step 4:** Run `bash scripts/check`.
 - [ ] **Step 5: Commit** `feat(app): add the design-system primitives and visuals`.
 
+### Task 13: The realistic visuals (runs after Task 7, before Task 8)
+
+Added 2026-12-25 after the owner approved the realistic look (spec 5.2). Reference: the sample
+built from `docs/design/m3/render3d/`; port its shaders and motion, do not redesign them.
+
+**Files:**
+- Create: `app/assets/visuals/` (`kadhai.mp4`, `kadhai-still.webp`, the tile media and its still), `app/src/ui/visuals/Kadhai3D.tsx`, `SuccessTile.tsx`, `InvoicePaper.tsx`, `paperMesh.ts` (pure maths), `shaders.ts` (steam, water, money bar).
+- Modify: `SpendChart.tsx`, `MoneyBar.tsx`, `Heatmap.tsx`, `DishCard.tsx`, `geometry.ts`, `tokens.ts`, `Gallery.tsx`.
+- Delete: `Plate3D.tsx`, `RewardBurst.tsx`, `OrbitChips.tsx` and what only they use.
+- Test: `paperMesh.test.ts`, `geometry.test.ts`, a visuals component test.
+
+**Interfaces:**
+- `Kadhai3D {}`: turns by itself, turns by horizontal drag, resumes when released.
+- `SuccessTile { images; playKey }`: lands, ripples, then the dish photos pop in; a new `playKey` replays it.
+- `InvoicePaper { scene: 'redact' | 'stack' | 'guide' | 'drop'; step?; progress? }`, sample data only.
+- `SpendChart { months; average; onScrub?(monthIndex | null) }`.
+- `MoneyBar { food; fees; tax; discount; selected?; onSelect? }`.
+
+**Rules:**
+- Media budget: at most 6 MB for all of `app/assets/visuals/`. Never hold more than a few decoded frames in memory.
+- Every visual stops when its screen is not focused or the app is in the background.
+- `reduced` shows a still end state; `lowRam` drops steam and water highlights.
+- Text on any visual is real text or has an accessibility label; the chart and the money bar work with a screen reader.
+- On the owner's phone, on the gallery: at least 55 fps on average and no growing memory over one minute of the kadhai turning.
+
+**Steps:** failing tests for the pure maths, the end states and the interactions; implement; check on the phone with a frame-rate and memory measurement; screenshots to `docs/design/m3/screens/`; `bash scripts/check`; commit `feat(app): add the realistic visuals`.
+
 ### Task 8: Welcome, consent, sign-in, privacy notice and update-required
 
 **Requires:** the Task 1 mockups approved.
@@ -334,7 +361,7 @@
     - `a 403 consent_required from any request routes to consent and retries the request after`.
   - `auth.test.ts`, with the Google module mocked: `Google sign-in passes the id token and the raw nonce to signInWithIdToken`.
   - Screen tests: `sign-in disables Verify until 6 digits`, and `resend unlocks after 60 seconds`.
-- [ ] **Step 2: Implement** the screens exactly as in the approved mockups, in English. The OTP entry is 6 boxes with paste support and the SMS/email autofill hints. Welcome uses `Plate3D` and `OrbitChips` with sample data labelled "Sample data".
+- [ ] **Step 2: Implement** the screens exactly as in the approved mockups, in English. The OTP entry is 6 boxes with paste support and the SMS/email autofill hints. Welcome uses `Kadhai3D` with three sample numbers labelled as samples; consent and sign-in use `InvoicePaper` (spec 5.2).
 - [ ] **Step 3: Verify on the emulator.** Use email OTP against the local stack (the code arrives in Mailpit, `http://127.0.0.1:54324`): sign up, consent, land on the empty Home. Check 360 dp and a large phone, with reduced motion off and on. Save the screenshots.
 - [ ] **Step 4:** Run `bash scripts/check`.
 - [ ] **Step 5: Commit** `feat(app): add onboarding, consent and sign-in`.
@@ -394,7 +421,7 @@
     - `a duplicate (200 with the stored result) counts as done`;
     - `a failed item keeps its error copy and can be retried`;
     - `deletes each file's copy after done or cancel`.
-- [ ] **Step 2: Implement.** The upload is `POST /v1/invoices` as multipart with a file field. Check the field name in `api/openapi.json`. The sheet shows each item's state and the overall progress. When the queue finishes with at least one new order, it routes to Upload done (`RewardBurst`, with the counts of orders, rupees, dishes and fees added), with a light haptic.
+- [ ] **Step 2: Implement.** The upload is `POST /v1/invoices` as multipart with a file field. Check the field name in `api/openapi.json`. The sheet shows each item's state and the overall progress. When the queue finishes with at least one new order, it routes to Upload done (`SuccessTile`, with the counts of orders, rupees, dishes and fees added), with a light haptic.
 - [ ] **Step 3: Verify on the emulator.** Share 3 synthetic PDFs from the Files app, plus one non-PDF. Kill the app mid-queue and reopen it. Run with the API stopped, then restart it. Save the screenshots.
 - [ ] **Step 4:** Run `bash scripts/check`.
 - [ ] **Step 5: Commit** `feat(app): add the upload queue, share-sheet intake and upload-done screen`.
