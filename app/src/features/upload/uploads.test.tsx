@@ -53,8 +53,10 @@ jest.mock('@/lib/uploadQueue', () => {
   };
 });
 const mockTakeShare = jest.fn(() => Promise.resolve());
+const mockForgetUnsaved = jest.fn();
 jest.mock('@/lib/shareIntake', () => ({
   takeShare: () => mockTakeShare(),
+  forgetUnsaved: () => mockForgetUnsaved() as unknown,
   readShareNews: () => mockStore.news,
   subscribeShareNews: () => () => undefined,
 }));
@@ -91,12 +93,14 @@ describe('useQueueOwner', () => {
     await follow({ status: 'loading' }, signedIn, signedOut(false));
     expect(mockQueue.claimQueue).toHaveBeenCalledWith('user-a');
     expect(mockQueue.releaseQueue).toHaveBeenCalledTimes(1);
+    expect(mockForgetUnsaved).toHaveBeenCalledTimes(1);
     expect(mockQueue.suspendQueue).not.toHaveBeenCalled();
   });
 
   it('keeps it when the session ended by itself', async () => {
     await follow(signedIn, signedOut(true));
     expect(mockQueue.suspendQueue).toHaveBeenCalledTimes(1);
+    expect(mockForgetUnsaved).not.toHaveBeenCalled();
     expect(mockQueue.releaseQueue).not.toHaveBeenCalled();
   });
 
@@ -130,7 +134,7 @@ describe('useUploads', () => {
   });
 
   it('opens the upload screen on a share, but not over the consent', async () => {
-    mockStore.news = { added: 1, skipped: 1 };
+    mockStore.news = { added: 1, skipped: 1, unusable: 0 };
     mockGate.phase = 'consent';
     const { rerender } = await renderHook(() => useUploads(), { wrapper });
     expect(mockRouter.navigate).not.toHaveBeenCalled();
@@ -140,8 +144,13 @@ describe('useUploads', () => {
   });
 
   it.each([
-    ['says so when nothing was in it', { added: 0, skipped: 0 }, 1],
-    ['stays where the user is for an old share', { added: 0, skipped: 2 }, 0],
+    ['says so when nothing was in it', { added: 0, skipped: 0, unusable: 1 }, 1],
+    ['stays where the user is for an old share', { added: 0, skipped: 2, unusable: 0 }, 0],
+    [
+      'opens it for an old share and one with nothing in it',
+      { added: 0, skipped: 1, unusable: 1 },
+      1,
+    ],
   ])('%s', async (_, news, times) => {
     mockStore.news = news;
     await renderHook(() => useUploads(), { wrapper });

@@ -24,6 +24,7 @@ import {
   nextToSend,
   type QueueItem,
 } from './queueItems';
+import { currentMoment, ownerSince, userChanged, type Moment } from './queueOwner';
 
 export type { QueueItem } from './queueItems';
 
@@ -147,26 +148,37 @@ export const isResting = (queue: QueueState): boolean =>
  * Adds files. Each is copied at once, so it no longer matters what becomes of the original; one
  * that cannot be used goes on the list as failed. Files added to a finished list start a new one,
  * unless that one has something to sum up first (`finishBatch`).
+ *
+ * `since`: when the user began to add them, for a caller that has waited for anything since. Once
+ * that user has signed out, or another has taken over, nothing more is kept.
+ *
+ * Returns the files' items, in the same order; none when the user has gone.
  */
-export async function enqueue(files: readonly { uri: string; name?: string }[]): Promise<void> {
+export async function enqueue(
+  files: readonly { uri: string; name?: string }[],
+  since: Moment = currentMoment(),
+): Promise<QueueItem[]> {
+  if (files.length === 0 || ownerSince(since) === null) return [];
   load();
   const toSumUp = state.items.some((item) => item.state === 'done');
   if (isFinished(state) && !toSumUp) setItems(state.items.filter(canRetry));
   adders += 1;
   change({ adding: true });
-  const addedFor = user;
+  const added: QueueItem[] = [];
   try {
     for (const file of files) {
       const id = randomUUID();
       copying.add(id);
       try {
-        const item = await take(id, file);
-        // Whoever added them has signed out meanwhile.
-        if (addedFor !== null && user !== addedFor) {
+        const taken = await take(id, file);
+        const whose = ownerSince(since);
+        if (whose === null) {
           dropCopy(id);
-          return;
+          return [];
         }
-        setItems([...state.items, { ...item, owner: user }]);
+        const item = { ...taken, ...whose };
+        setItems([...state.items, item]);
+        added.push(item);
       } finally {
         copying.delete(id);
       }
@@ -176,6 +188,7 @@ export async function enqueue(files: readonly { uri: string; name?: string }[]):
     change({ adding: adders > 0 });
   }
   resume();
+  return added;
 }
 
 async function take(id: string, { uri, name }: { uri: string; name?: string }): Promise<QueueItem> {
@@ -381,6 +394,7 @@ export function claimQueue(userId: string): void {
   if (user === userId) return;
   if (user !== null) forgetRun();
   user = userId;
+  userChanged(userId);
   setItems(claimedBy(state.items, userId));
   void work();
 }
@@ -389,6 +403,7 @@ export function claimQueue(userId: string): void {
 export function releaseQueue(): void {
   load();
   forgetRun();
+  userChanged(null, true);
   setItems([]);
 }
 
@@ -396,6 +411,7 @@ export function releaseQueue(): void {
 export function suspendQueue(): void {
   const id = sending?.id;
   forgetRun();
+  userChanged(null);
   if (id !== undefined) patch(id, { state: 'queued' });
 }
 

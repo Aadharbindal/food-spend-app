@@ -15,6 +15,10 @@ export const skippedText = (files: number): string =>
     ? 'A file you shared was left out: it was already shared before, or can’t be opened any more. To add it, use “Choose PDFs”.'
     : `${files} files you shared were left out: they were already shared before, or can’t be opened any more. To add them, use “Choose PDFs”.`;
 
+/** When the title does not say it already. */
+export const UNUSABLE_TEXT =
+  'There was no invoice PDF in what you shared. Share the PDF from Zomato, or use “Choose PDFs”.';
+
 /** The server fails, rather than the connection or one file. */
 export const isServerDown = ({ stoppedBy }: QueueState): boolean =>
   stoppedBy !== null && stoppedBy.status >= 500;

@@ -15,6 +15,8 @@ import {
 import { z } from 'zod';
 
 import { contentHash } from './queueFiles';
+import { currentMoment, ownerSince, type Moment } from './queueOwner';
+import { storedUserId } from './supabase';
 import { enqueue } from './uploadQueue';
 
 /** What the last share brought, until a screen has shown it. */
@@ -23,6 +25,8 @@ export type ShareNews = {
   added: number;
   /** Files left out: shared before, or a share from before that can no longer be opened. */
   skipped: number;
+  /** Shares without any file in them, or that could not be read. */
+  unusable: number;
 };
 
 /** The link expo-sharing turns a share into. */
@@ -34,30 +38,55 @@ const SHARE_LINK = /^thaali:\/\/expo-sharing(?:[/?#]|$)/;
 const SHARED_KEY = 'shared-files';
 /** Several shares of a hundred files. */
 const REMEMBERED = 500;
+/**
+ * Those of them that did not fit on the phone, so they were never added: they are taken when the
+ * same user shares them again. For anyone else they stay known.
+ */
+const UNSAVED_KEY = 'shared-files-unsaved';
 const hashesSchema = z.array(z.string());
+const unsavedSchema = z.array(z.object({ hash: z.string(), userId: z.string() }));
+type Unsaved = z.infer<typeof unsavedSchema>[number];
 
 const payloadsSchema = z.array(
   z.object({ contentUri: z.string().nullable(), originalName: z.string().nullable() }),
 );
 
-let news: ShareNews | null = null;
+let news: { value: ShareNews; since: Moment } | null = null;
 let taking: Promise<void> | null = null;
-let isNew = false;
+/** Since when a share waits that came in while the app was running. */
+let announced: Moment | null = null;
 const listeners = new Set<() => void>();
 
-export const readShareNews = (): ShareNews | null => news;
+/** Null also for the news of a user who has gone. */
+export const readShareNews = (): ShareNews | null =>
+  news !== null && ownerSince(news.since) !== null ? news.value : null;
 
 export function subscribeShareNews(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
 
-function tell(next: ShareNews | null): void {
+function setNews(next: typeof news): void {
   news = next;
   listeners.forEach((listener) => listener());
 }
 
-export const clearShareNews = (): void => tell(null);
+/**
+ * Adds to what no screen has shown yet, so that nothing left out goes untold. `skipped` is negative
+ * for files that were left out before and have been taken after all.
+ */
+function tell({ added, skipped, unusable }: ShareNews, since: Moment): void {
+  if (added === 0 && skipped === 0 && unusable === 0) return;
+  const before = readShareNews();
+  const value = {
+    added: added + (before?.added ?? 0),
+    skipped: Math.max(0, skipped + (before?.skipped ?? 0)),
+    unusable: unusable + (before?.unusable ?? 0),
+  };
+  setNews({ value, since });
+}
+
+export const clearShareNews = (): void => setNews(null);
 
 export function isShareLink(link: string): boolean {
   return SHARE_LINK.test(link);
@@ -69,7 +98,7 @@ export function isShareLink(link: string): boolean {
  * was first opened with, for instance after it closed the app to free memory.
  */
 export function expectNewShare(): void {
-  isNew = true;
+  announced = currentMoment();
 }
 
 /** Puts what was shared, if anything, into the upload queue, and empties its cache. Never throws. */
@@ -80,16 +109,33 @@ export function takeShare(): Promise<void> {
   return taking;
 }
 
+/** What one run of `takeAll` has done so far, by the files' hashes. */
+type Run = { taken: { hash: string; since: Moment }[]; skipped: Set<string> };
+
 async function takeAll(): Promise<void> {
+  const start = currentMoment();
+  const run: Run = { taken: [], skipped: new Set() };
   let last: string | null = null;
-  // Another share can come in while one is being copied. One that cannot be cleared is left.
-  for (let share = waitingShare(); share !== null && share !== last; share = waitingShare()) {
-    const brought = await takeOne().catch((): ShareNews => ({ added: 0, skipped: 0 }));
-    if (waitingShare() === share) clear();
-    tell(brought);
+  // Another share can come in while one is being copied, also from the same address. One that
+  // cannot be cleared is left.
+  for (
+    let share = waitingShare();
+    share !== null && (announced !== null || share !== last);
+    share = waitingShare()
+  ) {
+    const isNew = announced !== null;
+    const since = announced ?? start;
+    announced = null;
+    const brought = await takeOne(since, isNew, run).catch((): ShareNews => ({
+      added: 0,
+      skipped: 0,
+      unusable: 1,
+    }));
+    if (announced === null && waitingShare() === share) clear();
+    tell(brought, since);
     last = share;
   }
-  isNew = false;
+  announced = null;
   // Copies of a share the app was closed in the middle of: expo-sharing itself only deletes them
   // when it makes new ones.
   if (last === null) clear();
@@ -113,36 +159,83 @@ function waitingShare(): string | null {
   }
 }
 
-async function takeOne(): Promise<ShareNews> {
-  const takeAnyway = isNew;
-  isNew = false;
+/** `isNew`: just shared, so taken even if its files are known. */
+async function takeOne(since: Moment, isNew: boolean, run: Run): Promise<ShareNews> {
   const payloads = payloadsSchema.parse(await getResolvedSharedPayloadsAsync());
-  const before = await sharedBefore();
-  const files: { uri: string; name?: string }[] = [];
+  const shared = payloads.flatMap(({ contentUri, originalName }) =>
+    contentUri?.startsWith('file:') ? [{ uri: contentUri, name: originalName ?? undefined }] : [],
+  );
+  if (shared.length === 0) return { added: 0, skipped: 0, unusable: 1 };
+
+  const before = await readList(SHARED_KEY, hashesSchema);
+  const unsaved = await readList(UNSAVED_KEY, unsavedSchema);
+  // From the phone: at a cold start the session is not restored yet.
+  const userId = await storedUserId().catch(() => null);
+  const isUnsaved = (hash: string) =>
+    unsaved.some((one) => one.hash === hash && one.userId === userId);
+  const files: { uri: string; name: string | undefined; hash: string | null }[] = [];
   const hashes: string[] = [];
   let skipped = 0;
-  for (const { contentUri, originalName } of payloads) {
-    if (!contentUri?.startsWith('file:')) continue;
-    const hash = await contentHash(contentUri);
+  for (const file of shared) {
+    const hash = await contentHash(file.uri);
     if (hash !== null) hashes.push(hash);
+    // The same share, announced only after it was found.
+    if (run.taken.some((one) => one.hash === hash && ownerSince(one.since) !== null)) continue;
     // Without its content an old share cannot be told from a new one, unless there was none.
-    const known = hash === null ? before.length > 0 : before.includes(hash);
-    if (known && !takeAnyway) skipped += 1;
-    else files.push({ uri: contentUri, name: originalName ?? undefined });
+    const known = hash === null ? before.length > 0 : before.includes(hash) && !isUnsaved(hash);
+    if (known && !isNew) {
+      skipped += 1;
+      if (hash !== null) run.skipped.add(hash);
+      continue;
+    }
+    // Left out a moment ago, before the share was announced as new.
+    if (hash !== null && run.skipped.delete(hash)) skipped -= 1;
+    files.push({ ...file, hash });
   }
   // Before they are queued: if the app is closed in between, they can be chosen by hand, while the
-  // other way round they could come back for the next user.
+  // other way round they could come back for the next user. For the same reason also when the user
+  // has gone meanwhile and nothing is queued.
   await remember(before, hashes);
-  if (files.length > 0) await enqueue(files);
-  return { added: files.length, skipped };
+  const items = await enqueue(files, since);
+
+  const noRoom: Unsaved[] = [];
+  items.forEach(({ error, owner }, index) => {
+    const hash = files[index]?.hash;
+    if (hash === null || hash === undefined) return;
+    if (error?.code !== 'storage_full') run.taken.push({ hash, since });
+    else {
+      // Before the restored session is claimed, the file has no owner yet.
+      const whose = owner ?? userId;
+      if (whose !== null) noRoom.push({ hash, userId: whose });
+    }
+  });
+  // Not after a sign-out, which has just deleted the list (`forgetUnsaved`).
+  if (unsaved.length + noRoom.length > 0 && ownerSince(since) !== null) {
+    const others = unsaved.filter(({ hash }) => !hashes.includes(hash));
+    await writeList(UNSAVED_KEY, [...others, ...noRoom].slice(-REMEMBERED));
+  }
+  return { added: items.length, skipped, unusable: 0 };
 }
 
-async function sharedBefore(): Promise<string[]> {
+/**
+ * For a sign-out: the list names users, so none of it stays on the phone. The hashes in
+ * `SHARED_KEY` do stay, and keep those files from the next user.
+ */
+export function forgetUnsaved(): void {
+  AsyncStorage.removeItem(UNSAVED_KEY).catch(() => undefined);
+}
+
+async function readList<Entry>(key: string, schema: z.ZodType<Entry[]>): Promise<Entry[]> {
   try {
-    return hashesSchema.parse(JSON.parse((await AsyncStorage.getItem(SHARED_KEY)) ?? '[]'));
+    return schema.parse(JSON.parse((await AsyncStorage.getItem(key)) ?? '[]'));
   } catch {
     return [];
   }
+}
+
+/** Without room for them the files are taken all the same: they were shared just now. */
+async function writeList(key: string, list: unknown[]): Promise<void> {
+  await AsyncStorage.setItem(key, JSON.stringify(list)).catch(() => undefined);
 }
 
 /** Puts `hashes` last, and forgets the oldest; a share is remembered whole, however large. */
@@ -150,7 +243,5 @@ async function remember(before: string[], hashes: string[]): Promise<void> {
   if (hashes.length === 0) return;
   const latest = new Set(hashes);
   const all = [...before.filter((hash) => !latest.has(hash)), ...latest];
-  const kept = all.slice(-Math.max(REMEMBERED, latest.size));
-  // Without room for it the files are taken all the same: they were shared just now.
-  await AsyncStorage.setItem(SHARED_KEY, JSON.stringify(kept)).catch(() => undefined);
+  await writeList(SHARED_KEY, all.slice(-Math.max(REMEMBERED, latest.size)));
 }

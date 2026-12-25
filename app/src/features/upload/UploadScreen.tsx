@@ -23,7 +23,7 @@ import { tokens } from '@/ui/tokens';
 import { InvoicePaper } from '@/ui/visuals/InvoicePaper';
 
 import { usePicker } from './pickInvoices';
-import { SkippedNotice } from './SkippedNotice';
+import { ShareNotice } from './ShareNotice';
 import { UploadNotice } from './UploadNotice';
 import { UploadRow } from './UploadRow';
 import { isServerDown, settledCount, uploadHeading } from './uploadText';
@@ -41,7 +41,9 @@ export function UploadScreen() {
   const serverDown = busy && isServerDown(queue);
   const summedUp = useSumUpWhen(!busy && items.some(({ state }) => state === 'done'));
   const news = useShareNews(summedUp);
-  const nothingShared = news?.added === 0 && news.skipped === 0 && items.length === 0;
+  // With files on the list the title is about them, and a notice tells of the share.
+  const nothingShared =
+    news !== null && news.unusable > 0 && news.added + news.skipped + items.length === 0;
 
   const renderRow = useCallback(
     ({ item }: { item: QueueItem }) => (
@@ -63,7 +65,7 @@ export function UploadScreen() {
             <View style={styles.header}>
               <UploadTitle nothingShared={nothingShared} />
               {busy && <UploadNotice {...queue} />}
-              <SkippedNotice news={news} />
+              {!nothingShared && <ShareNotice news={news} />}
               {failed && <ProblemText>Your files couldn’t be opened. Try again.</ProblemText>}
             </View>
           </View>

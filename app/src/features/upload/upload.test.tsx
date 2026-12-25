@@ -171,13 +171,20 @@ describe('UploadScreen', () => {
   });
 
   it('says when a share had no invoice in it', async () => {
-    mockStore.news = { added: 0, skipped: 0 };
+    mockStore.news = { added: 0, skipped: 0, unusable: 1 };
     await show({});
     expect(screen.getByRole('header', { name: 'No invoice in what you shared' })).toBeTruthy();
   });
 
+  it('says it also when there are files on the list', async () => {
+    mockStore.news = { added: 0, skipped: 0, unusable: 1 };
+    await show({ items: [queueItem()] });
+    expect(screen.getByRole('header', { name: 'Adding 1 invoice' })).toBeTruthy();
+    expect(screen.getByText(/There was no invoice PDF in what you shared/)).toBeTruthy();
+  });
+
   it('says when a shared file was left out, and how to add it', async () => {
-    mockStore.news = { added: 0, skipped: 1 };
+    mockStore.news = { added: 0, skipped: 1, unusable: 0 };
     await show({});
     expect(screen.getByRole('header', { name: 'Add your invoices' })).toBeTruthy();
     expect(screen.getByText(/already shared before.*Choose PDFs/)).toBeTruthy();
@@ -187,10 +194,10 @@ describe('UploadScreen', () => {
   });
 
   it('leaves that for the summary to say when it goes on to it', async () => {
-    mockStore.news = { added: 1, skipped: 1 };
+    mockStore.news = { added: 1, skipped: 1, unusable: 0 };
     await show({ items: [doneItem(1)] });
     await screen.unmount();
-    expect(mockStore.news).toEqual({ added: 1, skipped: 1 });
+    expect(mockStore.news).toEqual({ added: 1, skipped: 1, unusable: 0 });
   });
 
   it('has one “Try again” for everything while the server fails', async () => {
@@ -314,7 +321,7 @@ describe('UploadDoneScreen', () => {
   });
 
   it('says which shared files were left out', async () => {
-    mockStore.news = { added: 1, skipped: 2 };
+    mockStore.news = { added: 1, skipped: 2, unusable: 0 };
     mockResult.mockResolvedValue(RESULT);
     await open({ done: [doneItem(1)] });
     expect(screen.getByText(/2 files you shared were left out/)).toBeTruthy();

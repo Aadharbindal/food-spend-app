@@ -32,7 +32,7 @@ function useOpenOnShare(ready: boolean): void {
   const news = useSyncExternalStore(subscribeShareNews, readShareNews);
   useEffect(() => {
     if (!ready || news === null) return;
-    const onlyOld = news.added === 0 && news.skipped > 0;
+    const onlyOld = news.added + news.unusable === 0;
     if (!onlyOld) router.navigate('/upload');
   }, [ready, news]);
 }

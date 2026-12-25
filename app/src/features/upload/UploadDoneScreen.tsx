@@ -13,7 +13,7 @@ import { tokens } from '@/ui/tokens';
 import { Added } from './Added';
 import { useBatchResult } from './batchResult';
 import { NotAdded } from './NotAdded';
-import { SkippedNotice } from './SkippedNotice';
+import { ShareNotice } from './ShareNotice';
 import { nothingNew } from './uploadText';
 import { useShareNews } from './useShareNews';
 
@@ -44,7 +44,7 @@ function BatchSummary({ batch }: { batch: Batch }) {
   }
   const leftOut = (
     <>
-      <SkippedNotice news={news} />
+      <ShareNotice news={news} />
       {batch.failed.length > 0 && <NotAdded items={batch.failed} />}
     </>
   );

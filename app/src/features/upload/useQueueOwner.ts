@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 
 import type { SessionState } from '@/features/auth/useSession';
+import { forgetUnsaved } from '@/lib/shareIntake';
 import { claimQueue, releaseQueue, suspendQueue } from '@/lib/uploadQueue';
 
 /**
@@ -16,7 +17,10 @@ export function useQueueOwner(session: SessionState): void {
     } else if (session.status === 'signedOut' && signedIn.current) {
       signedIn.current = false;
       if (session.ended) suspendQueue();
-      else releaseQueue();
+      else {
+        releaseQueue();
+        forgetUnsaved();
+      }
     }
   }, [session]);
 }

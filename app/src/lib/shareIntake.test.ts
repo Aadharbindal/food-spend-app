@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type * as FakeFiles from './testing/fakeFiles';
+import { gate, settlePromises, type Gate } from './testing/gate';
 import type * as Intake from './shareIntake';
 import type * as Queue from './uploadQueue';
 
@@ -25,15 +26,25 @@ const { createHash } = jest.requireActual<{
 }>('node:crypto');
 const mockSha256 = (data: Uint8Array) =>
   Promise.resolve(Uint8Array.from(createHash('sha256').update(data).digest()).buffer);
+/** While set, no file is read to its end. */
+const mockHashing = { waits: null as Promise<void> | null };
 jest.mock('expo-crypto', () => ({
   randomUUID: () => crypto.randomUUID(),
-  digest: (_: string, data: Uint8Array) => mockSha256(data),
+  digest: async (_: string, data: Uint8Array) => {
+    await mockHashing.waits;
+    return mockSha256(data);
+  },
   CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
 }));
 jest.mock('@react-native-async-storage/async-storage', () =>
   jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
-jest.mock('./supabase', () => ({ supabase: {}, storedUserId: () => Promise.resolve(null) }));
+/** Whose session is on the phone, restored or not. */
+const mockPhone = { userId: null as string | null };
+jest.mock('./supabase', () => ({
+  supabase: {},
+  storedUserId: () => Promise.resolve(mockPhone.userId),
+}));
 
 let intake: typeof Intake;
 let queue: typeof Queue;
@@ -59,19 +70,23 @@ const errors = () => queue.readQueue().items.map(({ error }) => error?.code);
 const pdfs = () =>
   disk.under('file://document/upload-queue/').filter((uri) => uri.endsWith('.pdf'));
 
+/** What expo-sharing makes of the share: a copy of each file in its cache. */
+const resolved = () =>
+  mockShare.payloads.map(({ value, mimeType, content }, index) => {
+    const originalName = value.slice(value.lastIndexOf('/') + 1);
+    const contentUri = disk.put(`${SHARE_CACHE}${index}/${originalName}`, content);
+    return { value, mimeType, shareType: 'file', contentUri, originalName };
+  });
+
 beforeEach(async () => {
+  mockHashing.waits = null;
+  mockPhone.userId = null;
   await AsyncStorage.clear();
   disk.reset();
   share();
-  mockSharing.getResolvedSharedPayloadsAsync.mockReset().mockImplementation(() =>
-    Promise.resolve(
-      mockShare.payloads.map(({ value, mimeType, content }, index) => {
-        const originalName = value.slice(value.lastIndexOf('/') + 1);
-        const contentUri = disk.put(`${SHARE_CACHE}${index}/${originalName}`, content);
-        return { value, mimeType, shareType: 'file', contentUri, originalName };
-      }),
-    ),
-  );
+  mockSharing.getResolvedSharedPayloadsAsync
+    .mockReset()
+    .mockImplementation(() => Promise.resolve(resolved()));
   mockSharing.clearSharedPayloads.mockReset().mockImplementation(() => {
     share();
     disk.under(SHARE_CACHE).forEach((uri) => disk.files.delete(uri));
@@ -85,7 +100,7 @@ it('accepts application/pdf and octet-stream with %PDF- magic', async () => {
   expect(names()).toEqual(['a.pdf', 'b']);
   expect(errors()).toEqual([undefined, undefined]);
   expect(pdfs()).toHaveLength(2);
-  expect(intake.readShareNews()).toEqual({ added: 2, skipped: 0 });
+  expect(intake.readShareNews()).toEqual({ added: 2, skipped: 0, unusable: 0 });
   // Its own copies are in the queue: none is left in the cache.
   expect(disk.under(SHARE_CACHE)).toEqual([]);
 });
@@ -122,7 +137,7 @@ it.each([
   mockSharing.getResolvedSharedPayloadsAsync.mockImplementation(resolved);
   await intake.takeShare();
   expect(names()).toEqual([]);
-  expect(intake.readShareNews()).toEqual({ added: 0, skipped: 0 });
+  expect(intake.readShareNews()).toEqual({ added: 0, skipped: 0, unusable: 1 });
   expect(mockSharing.clearSharedPayloads).toHaveBeenCalled();
 });
 
@@ -153,7 +168,7 @@ describe('one share is taken once', () => {
     await intake.takeShare();
     queue.claimQueue('user-a');
     expect(names()).toEqual(['a.pdf']);
-    expect(intake.readShareNews()).toEqual({ added: 0, skipped: 1 });
+    expect(intake.readShareNews()).toEqual({ added: 0, skipped: 1, unusable: 0 });
     expect(mockShare.payloads).toEqual([]);
   });
 
@@ -175,7 +190,7 @@ describe('one share is taken once', () => {
     share(pdf('x.pdf'));
     await intake.takeShare();
     expect(names()).toEqual(before);
-    expect(intake.readShareNews()).toEqual({ added: 0, skipped: 1 });
+    expect(intake.readShareNews()).toEqual({ added: 0, skipped: 1, unusable: 0 });
   });
 
   it('when its files can no longer be read', async () => {
@@ -190,7 +205,7 @@ describe('one share is taken once', () => {
     await intake.takeShare();
     queue.claimQueue('user-a');
     expect(names()).toEqual(['a.pdf']);
-    expect(intake.readShareNews()).toEqual({ added: 0, skipped: 1 });
+    expect(intake.readShareNews()).toEqual({ added: 0, skipped: 1, unusable: 0 });
   });
 
   it('but another invoice at the same address is taken', async () => {
@@ -200,7 +215,7 @@ describe('one share is taken once', () => {
     share(pdf('invoice.pdf', 'application/pdf', '%PDF-1.7 the next order'));
     await intake.takeShare();
     expect(names()).toEqual(['invoice.pdf', 'invoice.pdf']);
-    expect(intake.readShareNews()).toEqual({ added: 1, skipped: 0 });
+    expect(intake.readShareNews()).toEqual({ added: 1, skipped: 0, unusable: 0 });
   });
 
   it('and of several files only the ones it knows are left out', async () => {
@@ -210,7 +225,7 @@ describe('one share is taken once', () => {
     share(pdf('a.pdf'), pdf('b.pdf'));
     await intake.takeShare();
     expect(names()).toEqual(['a.pdf', 'b.pdf']);
-    expect(intake.readShareNews()).toEqual({ added: 1, skipped: 1 });
+    expect(intake.readShareNews()).toEqual({ added: 1, skipped: 1, unusable: 0 });
   });
 
   it('but the same file shared anew while the app is running is taken', async () => {
@@ -237,6 +252,245 @@ it('keeps a share from before the sign-in for whoever signs in', async () => {
   restart();
   queue.claimQueue('user-b');
   expect(queue.readQueue().items).toMatchObject([{ name: 'a.pdf', owner: 'user-b' }]);
+});
+
+describe('the user changes while a share is being taken', () => {
+  /** Each holds one step open. */
+  const steps: [string, (held: Gate) => void][] = [
+    [
+      'expo-sharing copies it',
+      ({ shut }) =>
+        mockSharing.getResolvedSharedPayloadsAsync.mockImplementationOnce(() => {
+          const payloads = resolved();
+          return shut.then(() => payloads);
+        }),
+    ],
+    ['its files are read', ({ shut }) => (mockHashing.waits = shut)],
+    ['its files are copied into the queue', ({ shut }) => (disk.copyWaits = shut)],
+  ];
+  const nextUser = (userId: string) => () => {
+    queue.releaseQueue();
+    queue.claimQueue(userId);
+  };
+  const changes: [string, () => void][] = [
+    ['another user signs in', nextUser('user-b')],
+    ['another user takes over', () => queue.claimQueue('user-b')],
+    ['the user signs out', () => queue.releaseQueue()],
+    ['the same user signs out and in again', nextUser('user-a')],
+  ];
+
+  async function takeWhile(hold: (held: Gate) => void, meanwhile: () => void): Promise<void> {
+    const held = gate();
+    hold(held);
+    share(pdf('a.pdf'), pdf('b.pdf'));
+    const taking = intake.takeShare();
+    await settlePromises();
+    meanwhile();
+    held.open();
+    await taking;
+  }
+
+  describe.each(steps)('while %s', (_step, hold) => {
+    it.each(changes)('keeps nothing when %s', async (_, meanwhile) => {
+      queue.claimQueue('user-a');
+      await takeWhile(hold, meanwhile);
+      expect(names()).toEqual([]);
+      expect(pdfs()).toEqual([]);
+      expect(disk.under(SHARE_CACHE)).toEqual([]);
+      expect(intake.readShareNews()).toBeNull();
+
+      // Android can still hand it over again: not to the next user either.
+      restart();
+      queue.claimQueue('user-b');
+      share(pdf('a.pdf'), pdf('b.pdf'));
+      await intake.takeShare();
+      expect(names()).toEqual([]);
+    });
+
+    it('keeps nothing when somebody has signed in and out again', async () => {
+      await takeWhile(hold, () => {
+        queue.claimQueue('user-a');
+        nextUser('user-b')();
+      });
+      expect(names()).toEqual([]);
+      expect(pdfs()).toEqual([]);
+    });
+
+    it('gives it to the first user who signs in, as on a cold start', async () => {
+      await takeWhile(hold, () => queue.claimQueue('user-a'));
+      expect(queue.readQueue().items).toMatchObject([
+        { name: 'a.pdf', owner: 'user-a' },
+        { name: 'b.pdf', owner: 'user-a' },
+      ]);
+      expect(pdfs()).toHaveLength(2);
+      expect(intake.readShareNews()).toMatchObject({ added: 2 });
+    });
+
+    it('keeps it for the user whose session turns out to have ended', async () => {
+      await takeWhile(hold, () => {
+        queue.claimQueue('user-a');
+        queue.suspendQueue();
+      });
+      expect(queue.readQueue().items).toMatchObject([{ owner: 'user-a' }, { owner: 'user-a' }]);
+      queue.claimQueue('user-b');
+      expect(names()).toEqual([]);
+      expect(intake.readShareNews()).toBeNull();
+    });
+  });
+
+  it('nor keeps a second share that came in before the change', async () => {
+    queue.claimQueue('user-a');
+    const held = gate();
+    mockHashing.waits = held.shut;
+    share(pdf('a.pdf'));
+    const taking = intake.takeShare();
+    await settlePromises();
+    share(pdf('b.pdf'));
+    intake.expectNewShare();
+    nextUser('user-b')();
+    held.open();
+    await taking;
+    expect(names()).toEqual([]);
+    expect(pdfs()).toEqual([]);
+    expect(mockShare.payloads).toEqual([]);
+  });
+
+  it('but keeps one that the next user shares, also of the same file', async () => {
+    queue.claimQueue('user-a');
+    const held = gate();
+    mockHashing.waits = held.shut;
+    share(pdf('a.pdf'));
+    const taking = intake.takeShare();
+    await settlePromises();
+    nextUser('user-b')();
+    share(pdf('a.pdf'));
+    intake.expectNewShare();
+    held.open();
+    await taking;
+    expect(queue.readQueue().items).toMatchObject([{ name: 'a.pdf', owner: 'user-b' }]);
+    expect(intake.readShareNews()).toEqual({ added: 1, skipped: 0, unusable: 0 });
+  });
+});
+
+describe('a share that comes in while another is being taken', () => {
+  async function shareDuring(second: ReturnType<typeof pdf>): Promise<void> {
+    const taking = intake.takeShare();
+    await settlePromises(0);
+    share(second);
+    intake.expectNewShare();
+    void intake.takeShare();
+    await taking;
+  }
+
+  it('is taken when it has the same address and other content', async () => {
+    share(pdf('invoice.pdf'));
+    await shareDuring(pdf('invoice.pdf', 'application/pdf', '%PDF-1.7 the next order'));
+    expect(names()).toEqual(['invoice.pdf', 'invoice.pdf']);
+    expect(intake.readShareNews()).toEqual({ added: 2, skipped: 0, unusable: 0 });
+    expect(mockShare.payloads).toEqual([]);
+  });
+
+  it('is not taken twice when it is the same share, announced late', async () => {
+    share(pdf('a.pdf'));
+    await shareDuring(pdf('a.pdf'));
+    expect(names()).toEqual(['a.pdf']);
+    expect(intake.readShareNews()).toEqual({ added: 1, skipped: 0, unusable: 0 });
+  });
+
+  it('no longer counts a file as left out once it is taken after all', async () => {
+    share(pdf('a.pdf'), pdf('b.pdf'));
+    await intake.takeShare();
+    restart();
+    share(pdf('a.pdf'), pdf('b.pdf'));
+    await shareDuring(pdf('a.pdf'));
+    expect(names()).toEqual(['a.pdf', 'b.pdf', 'a.pdf']);
+    expect(intake.readShareNews()).toEqual({ added: 1, skipped: 1, unusable: 0 });
+  });
+
+  it('does not hide that files of the first were left out', async () => {
+    share(pdf('a.pdf'));
+    await intake.takeShare();
+    restart();
+    share(pdf('a.pdf'));
+    await shareDuring(pdf('b.pdf'));
+    expect(names()).toEqual(['a.pdf', 'b.pdf']);
+    expect(intake.readShareNews()).toEqual({ added: 1, skipped: 1, unusable: 0 });
+  });
+});
+
+describe('a file that did not fit on the phone', () => {
+  async function shareWithoutRoom(): Promise<void> {
+    mockPhone.userId = 'user-a';
+    queue.claimQueue('user-a');
+    share(pdf('a.pdf'));
+    disk.free = 3;
+    await intake.takeShare();
+    expect(errors()).toEqual(['storage_full']);
+    disk.free = 1024 ** 3;
+  }
+
+  it('is taken when it is shared again', async () => {
+    await shareWithoutRoom();
+    restart();
+    // A cold start: the session is not restored yet.
+    share(pdf('a.pdf'));
+    await intake.takeShare();
+    queue.claimQueue('user-a');
+    expect(errors()).toContain(undefined);
+    expect(pdfs()).toHaveLength(1);
+    // Now it was added, so it is known like any other.
+    restart();
+    share(pdf('a.pdf'));
+    await intake.takeShare();
+    expect(intake.readShareNews()).toEqual({ added: 0, skipped: 1, unusable: 0 });
+  });
+
+  it('is taken again also when the restored session was not claimed yet', async () => {
+    mockPhone.userId = 'user-a';
+    share(pdf('a.pdf'));
+    disk.free = 3;
+    await intake.takeShare();
+    expect(errors()).toEqual(['storage_full']);
+    disk.free = 1024 ** 3;
+    restart();
+    queue.claimQueue('user-a');
+    share(pdf('a.pdf'));
+    await intake.takeShare();
+    expect(errors()).toContain(undefined);
+    expect(pdfs()).toHaveLength(1);
+  });
+
+  it('leaves no user id on the phone after a sign-out, also during a share', async () => {
+    const stored = async () =>
+      JSON.stringify(await AsyncStorage.multiGet([...(await AsyncStorage.getAllKeys())]));
+    await shareWithoutRoom();
+    expect(await stored()).toContain('user-a');
+    const held = gate();
+    mockHashing.waits = held.shut;
+    share(pdf('b.pdf'));
+    const taking = intake.takeShare();
+    await settlePromises();
+    queue.releaseQueue();
+    intake.forgetUnsaved();
+    held.open();
+    await taking;
+    expect(await stored()).not.toContain('user-a');
+  });
+
+  it.each([
+    ['another user', 'user-b'],
+    ['nobody', null],
+  ])('but not when %s is signed in by then', async (_, userId) => {
+    await shareWithoutRoom();
+    // The session ended while the app was closed, so nothing here was told.
+    restart();
+    mockPhone.userId = userId;
+    share(pdf('a.pdf'));
+    await intake.takeShare();
+    queue.claimQueue('user-b');
+    expect(names()).toEqual([]);
+    expect(pdfs()).toEqual([]);
+  });
 });
 
 it('remembers hashes and nothing else, and not without end', async () => {
@@ -275,7 +529,7 @@ it.each([
   share(...many);
   await intake.takeShare();
   expect(names()).toEqual([]);
-  expect(intake.readShareNews()).toEqual({ added: 0, skipped: 100 });
+  expect(intake.readShareNews()).toEqual({ added: 0, skipped: 100, unusable: 0 });
 });
 
 it('takes a share when its list of hashes cannot be read', async () => {

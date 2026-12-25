@@ -624,6 +624,19 @@ describe('whose files they are', () => {
     expect(pdfs()).toEqual([]);
   });
 
+  it('drops the rest of a batch, and what is copied of it, when its user has gone', async () => {
+    queue.claimQueue('user-a');
+    const adding = queue.enqueue([file('a'), file('b'), file('c')]);
+    for (let turn = 0; turn < 100 && items().length === 0; turn += 1) await Promise.resolve();
+    expect(items()).toHaveLength(1);
+    queue.releaseQueue();
+    queue.claimQueue('user-b');
+    expect(await adding).toEqual([]);
+    expect(items()).toEqual([]);
+    expect(pdfs()).toEqual([]);
+    expect(queue.readQueue().adding).toBe(false);
+  });
+
   it('sends nothing while the session on the phone is not the owner’s', async () => {
     queue.claimQueue('user-a');
     await queue.enqueue([file('a')]);

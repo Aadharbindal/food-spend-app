@@ -13,10 +13,13 @@ export const disk = {
   free: FREE,
   /** Every write and copy fails, as on a full disk. */
   full: false,
+  /** A copy does not finish before this resolves. */
+  copyWaits: null as Promise<void> | null,
   reset(): void {
     files.clear();
     disk.free = FREE;
     disk.full = false;
+    disk.copyWaits = null;
   },
   /** Puts a file somewhere on the phone and returns its URI. */
   put(uri: string, content: string): string {
@@ -64,6 +67,7 @@ class FakeFile {
     const content = this.content();
     // A copy that fails half way leaves a part behind.
     files.set(to.uri, disk.full ? content.slice(0, 1) : content);
+    await disk.copyWaits;
     if (disk.full) throw new Error('disk full');
   }
   moveSync(to: FakeFile) {
