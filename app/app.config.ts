@@ -59,6 +59,8 @@ export default ({ config }: ConfigContext): ExpoConfig =>
       package: 'app.thaali.dev',
       // Invoices and the session never leave the phone through Android backup (foundation 7.8).
       allowBackup: false,
+      // NetInfo asks for it, to tell the Wi-Fi's name. The app only asks whether it is connected.
+      blockedPermissions: ['android.permission.ACCESS_WIFI_STATE'],
       adaptiveIcon: {
         backgroundColor: INK,
         foregroundImage: './assets/android-icon-foreground.png',
@@ -96,7 +98,18 @@ export default ({ config }: ConfigContext): ExpoConfig =>
       ],
       // allowBackup is false, so there are no backup rules for SecureStore to write.
       ['expo-secure-store', { configureAndroidBackup: false }],
-      'expo-sharing',
+      // Receives shared invoices: the intent filters of the main activity. Many apps share a PDF as
+      // plain bytes, so those are let in too and looked at (src/lib/queueFiles.ts).
+      [
+        'expo-sharing',
+        {
+          android: {
+            enabled: true,
+            singleShareMimeTypes: ['application/pdf', 'application/octet-stream'],
+            multipleShareMimeTypes: ['application/pdf', 'application/octet-stream'],
+          },
+        },
+      ],
       'expo-build-properties',
     ],
     experiments: { typedRoutes: true },

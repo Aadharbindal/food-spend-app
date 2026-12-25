@@ -48,6 +48,17 @@ describe('app.config', () => {
     });
   });
 
+  it('does not ask for the Wi-Fi state, which NetInfo would add', () => {
+    expect(config.android?.blockedPermissions).toEqual(['android.permission.ACCESS_WIFI_STATE']);
+  });
+
+  it('receives shared PDFs, one or many, and nothing else', () => {
+    const types = ['application/pdf', 'application/octet-stream'];
+    expect(pluginOptions('expo-sharing')).toEqual({
+      android: { enabled: true, singleShareMimeTypes: types, multipleShareMimeTypes: types },
+    });
+  });
+
   it('pins the main activity to singleTask', () => {
     const manifest: AndroidConfig.Manifest.AndroidManifest = {
       manifest: {
