@@ -1,7 +1,7 @@
 """The caller's invoices.
 
 - ``POST /v1/invoices``: upload one invoice PDF (the flow is in ``app.api.upload``). Rate
-  bucket ``upload`` (30 per user per hour; refused uploads count too).
+  bucket ``upload`` (120 per user per hour; refused uploads count too).
 - ``GET /v1/invoices/{invoice_id}/pdf``: the original PDF while it is held (M2c-1 spec 7.6).
   Rate bucket ``pdf`` (60 per user per hour); each view is a ``pdf_viewed`` security event.
   The bytes go into the response only: never into a model, a log line or an error.
