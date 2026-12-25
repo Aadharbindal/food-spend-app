@@ -2,8 +2,8 @@
 import { Skia, type SkTypeface } from '@shopify/react-native-skia';
 
 import { drawSheets, recordPaper } from './drawSheets';
-import { drawPaperAtlas } from './paperAtlas';
-import { dropScene, guideScene, redactScene, stackScene } from './paperScenes';
+import { CUSTOMER, drawPaperAtlas, PAGE } from './paperAtlas';
+import { dropScene, guideScene, REDACTIONS, redactScene, stackScene } from './paperScenes';
 
 jest.mock('@shopify/react-native-skia', () =>
   jest.requireActual<{ skiaMock: () => unknown }>('../testing/skiaMock').skiaMock(),
@@ -33,6 +33,17 @@ describe('the paper pictures', () => {
       expect(cell.x + cell.width).toBeLessThanOrEqual(image.width());
       expect(cell.y + cell.height).toBeLessThanOrEqual(image.height());
     }
+  });
+
+  it('hides the whole of every personal line under its black bar', () => {
+    const text = Skia.Font(FONTS.medium, CUSTOMER.size);
+    const over = CUSTOMER.lines.map((line, index) => {
+      const widths = text.getGlyphWidths(text.getGlyphIDs(line));
+      const end = CUSTOMER.x + widths.reduce((sum, width) => sum + width, 0);
+      const bar = REDACTIONS[index];
+      return bar ? (bar.left + bar.width) * PAGE.width - end : -Infinity;
+    });
+    expect(Math.min(...over)).toBeGreaterThanOrEqual(8);
   });
 
   it('draws the sheets of a scene onto a canvas, and nothing for none', () => {

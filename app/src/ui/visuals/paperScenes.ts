@@ -30,7 +30,7 @@ export const CELLS = {
 export const REDACTIONS = [
   { left: 62 / 1024, top: 362 / 1413, width: 260 / 1024, height: 45 / 1413 },
   { left: 62 / 1024, top: 414 / 1413, width: 470 / 1024, height: 45 / 1413 },
-  { left: 62 / 1024, top: 466 / 1413, width: 220 / 1024, height: 45 / 1413 },
+  { left: 62 / 1024, top: 466 / 1413, width: 250 / 1024, height: 45 / 1413 },
 ] as const;
 
 const { paper } = tokens.motion;

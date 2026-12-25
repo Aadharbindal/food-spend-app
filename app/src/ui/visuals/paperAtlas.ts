@@ -21,7 +21,7 @@ import { CELLS, REDACTIONS, type PaperScene } from './paperScenes';
 import { grainEffect } from './shaders';
 
 /** Pages are laid out on this grid (A4 at 1024 wide) and scaled into their atlas cell. */
-const PAGE = { width: 1024, height: 1413 };
+export const PAGE = { width: 1024, height: 1413 };
 /** Space round each cell, so that a sheet's edge never picks up its neighbour. */
 const GUTTER = 8;
 const HELPER = 128;
@@ -81,7 +81,12 @@ const INVOICES: Invoice[] = [
     total: '190.00',
   },
 ];
-const CUSTOMER = ['Rahul Sharma', 'Flat 12, Green Park, Jaipur', '98290 00000'];
+/** An invented customer. Every line must fit under its bar in `REDACTIONS`. */
+export const CUSTOMER = {
+  lines: ['Rahul Sharma', 'Flat 12, Green Park, Jaipur', '98290 00000'],
+  x: 72,
+  size: 33,
+};
 const ORDER_TOTALS = ['₹486', '₹212', '₹298', '₹312'];
 
 function fill(color: string) {
@@ -123,7 +128,9 @@ function drawInvoice(canvas: SkCanvas, fonts: PaperFonts, invoice: Invoice, reda
   box(canvas, [72, 196, 880, 4], paper.ink);
   write(invoice.restaurant, 72, 262, { size: 38, bold: true });
   write('Customer', 72, 346, quiet);
-  CUSTOMER.forEach((line, index) => write(line, 72, 396 + index * 52, { size: 33 }));
+  CUSTOMER.lines.forEach((line, index) =>
+    write(line, CUSTOMER.x, 396 + index * 52, { size: CUSTOMER.size }),
+  );
   if (redacted) {
     for (const { left, top, width, height } of REDACTIONS) {
       const bar: [number, number, number, number] = [
