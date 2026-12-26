@@ -13,10 +13,10 @@ import { StageScreen } from '@/ui/StageScreen';
 import { alpha, tokens } from '@/ui/tokens';
 import { InvoicePaper } from '@/ui/visuals/InvoicePaper';
 
-/** In general words: the names in Zomato's app are not ours to promise, and they change. */
+/** Only “Invoice” is a name from Zomato's app (seen on 26 December 2026): such names change. */
 const STEPS = [
   'Open your past orders in the Zomato app',
-  'Open an order and download its invoice',
+  'Open an order and tap “Invoice”, next to the download icon',
   'Share the PDF to Thaali, or choose it here',
 ];
 

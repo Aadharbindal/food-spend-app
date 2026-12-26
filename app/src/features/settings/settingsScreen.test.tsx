@@ -582,7 +582,7 @@ describe('the guide', () => {
     await openSettings();
     await press('How to get invoices');
     expect(screen).toHavePathname('/guide');
-    const second = /^Step 2\. Open an order and download its invoice/;
+    const second = /^Step 2\. Open an order and tap “Invoice”, next to the download icon/;
     expect(button(second).props.accessibilityState.selected).toBe(false);
     await row(second);
     expect(button(second).props.accessibilityState.selected).toBe(true);
