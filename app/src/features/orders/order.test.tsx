@@ -190,7 +190,7 @@ describe('the original PDF', () => {
   });
 
   it.each([
-    ['network', new ApiError('network', 0), /Can’t reach Thaali/],
+    ['network', new ApiError('network', 0), /Can’t reach Spendish/],
     ['no viewer', new NoPdfViewer(), /No app on this phone opens PDFs/],
     ['deleted', new ApiError('not_found', 404), 'This PDF is no longer kept.'],
   ])('says why it did not open: %s', async (_, error, message) => {
@@ -337,7 +337,7 @@ describe('changing the order', () => {
     await press('Delivery fee, ₹29');
     await fireEvent.changeText(screen.getByLabelText('Amount in rupees'), '19');
     await press('Save correction');
-    expect(screen.getByRole('alert')).toHaveTextContent(/Can’t reach Thaali/);
+    expect(screen.getByRole('alert')).toHaveTextContent(/Can’t reach Spendish/);
     expect(screen.getByLabelText('Amount in rupees').props.value).toBe('19');
   });
 
@@ -411,7 +411,7 @@ describe('changing the order', () => {
     await renderScreen(ORDER);
     await press('Delete this order');
     await press('Delete order');
-    expect(screen.getByRole('alert')).toHaveTextContent(/Can’t reach Thaali/);
+    expect(screen.getByRole('alert')).toHaveTextContent(/Can’t reach Spendish/);
     expect(navigation.router.back).not.toHaveBeenCalled();
     await press('Delete order');
     expect(navigation.router.replace).toHaveBeenCalledWith('/');

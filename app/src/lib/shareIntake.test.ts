@@ -580,8 +580,8 @@ it('leaves the cache alone while a share is being copied', async () => {
 });
 
 it('knows the link Android opens the app with for a share', () => {
-  expect(intake.isShareLink('thaali://expo-sharing')).toBe(true);
-  expect(intake.isShareLink('thaali://expo-sharing?x=1')).toBe(true);
+  expect(intake.isShareLink('spendish://expo-sharing')).toBe(true);
+  expect(intake.isShareLink('spendish://expo-sharing?x=1')).toBe(true);
   expect(intake.isShareLink('/order/1')).toBe(false);
-  expect(intake.isShareLink('thaali://order?from=thaali://expo-sharing')).toBe(false);
+  expect(intake.isShareLink('spendish://order?from=spendish://expo-sharing')).toBe(false);
 });

@@ -65,9 +65,9 @@ describe('errorCopy', () => {
     expect(errorCopy(new ApiError('unexpected', 502)).body).not.toContain('ID');
   });
 
-  it('says the app cannot reach Thaali on network errors', () => {
+  it('says the app cannot reach Spendish on network errors', () => {
     expect(errorCopy(new ApiError('network', 0))).toEqual({
-      title: 'Can’t reach Thaali',
+      title: 'Can’t reach Spendish',
       body: 'Check your connection and try again.',
       action: 'retry',
     });
@@ -101,7 +101,7 @@ describe('ApiError', () => {
 describe('describeError', () => {
   it('says what happened and what to do in one text', () => {
     expect(describeError(new ApiError('network', 0))).toBe(
-      'Can’t reach Thaali. Check your connection and try again.',
+      'Can’t reach Spendish. Check your connection and try again.',
     );
   });
 

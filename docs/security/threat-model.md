@@ -780,7 +780,7 @@ All app data is in the app's own storage, which Android keeps from other apps.
   - **Files handed to other apps** (an opened PDF, a shared export) are theirs once they copy them.
   - **Queued PDFs are not encrypted by the app** while they wait (24 hours at most); they rely on
     the sandbox and the phone's own storage encryption.
-  - **A public scheme.** Another app can open `thaali://` links. They only open screens: no link
+  - **A public scheme.** Another app can open `spendish://` links. They only open screens: no link
     carries a session or changes data.
   - Seen in tests only so far, not on a phone: share intake, an opened PDF in a viewer, export,
     account delete and the wipe; that `cache/http-cache` holds no order rows, and that the built

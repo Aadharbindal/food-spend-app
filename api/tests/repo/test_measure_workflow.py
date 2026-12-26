@@ -10,7 +10,7 @@ from tests.db_harness import Stack
 
 WORKFLOWS = Path(__file__).resolve().parents[3] / ".github" / "workflows"
 MEASURE = WORKFLOWS / "android-measure-apk.yml"
-FLAG = "THAALI_MEASURE_BUILD"
+FLAG = "SPENDISH_MEASURE_BUILD"
 
 
 def _text() -> str:

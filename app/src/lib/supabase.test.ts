@@ -38,7 +38,7 @@ describe('supabase', () => {
     expect(createClient).toHaveBeenCalledWith(config.supabaseUrl, config.supabaseAnonKey, {
       auth: {
         storage: expect.any(LargeSecureStore),
-        storageKey: 'thaali-session',
+        storageKey: 'spendish-session',
         autoRefreshToken: true,
         persistSession: true,
         detectSessionInUrl: false,
@@ -87,7 +87,7 @@ describe('supabase', () => {
 
   it('takes the stored session off the phone', async () => {
     await forgetStoredSession();
-    expect(mockRemoveItem).toHaveBeenCalledWith('thaali-session');
+    expect(mockRemoveItem).toHaveBeenCalledWith('spendish-session');
   });
 
   it.each([
@@ -98,7 +98,7 @@ describe('supabase', () => {
   ])('reads the stored session’s user from %p', async (stored, userId) => {
     mockGetItem.mockResolvedValue(stored);
     await expect(storedUserId()).resolves.toBe(userId);
-    expect(mockGetItem).toHaveBeenCalledWith('thaali-session');
+    expect(mockGetItem).toHaveBeenCalledWith('spendish-session');
   });
 
   it('reads the stored account: its address and how it was made', async () => {

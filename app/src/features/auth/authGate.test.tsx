@@ -70,7 +70,7 @@ describe('nothing of the last user stays on the phone', () => {
     return null;
   }
   const OPENED_PDF = 'file://cache/original-pdf/1/invoice.pdf';
-  const EXPORT = 'file://cache/data-export/1/thaali-data.json';
+  const EXPORT = 'file://cache/data-export/1/spendish-data.json';
   /** The app is open, and an invoice was looked at and the data exported in it. */
   async function openWithFiles(): Promise<QueryClient> {
     const client = await openWithRows(<Gate />);

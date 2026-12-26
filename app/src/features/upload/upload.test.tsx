@@ -287,7 +287,7 @@ describe('UploadScreen', () => {
 
   it.each([
     [{ pausedUntil: new Date('2026-12-25T17:12:00Z') }, /Paused until 25 Dec · 10:42 PM/],
-    [{ stoppedBy: new ApiError('network', 0) }, /Can’t reach Thaali/],
+    [{ stoppedBy: new ApiError('network', 0) }, /Can’t reach Spendish/],
     [{ stoppedBy: new ApiError('unauthorized', 401) }, /You’ve been signed out/],
   ])('says why it waits (%#)', async (why, message) => {
     await show({ items: [queueItem()], ...why });

@@ -290,11 +290,11 @@
       // enable_confirmations is on. The hosted project needs the same two templates.
       "template": {
         "magic_link": {
-          "subject": "Your Thaali sign-in code",
+          "subject": "Your Spendish sign-in code",
           "content_path": "./supabase/templates/sign-in-code.html"
         },
         "confirmation": {
-          "subject": "Your Thaali sign-in code",
+          "subject": "Your Spendish sign-in code",
           "content_path": "./supabase/templates/sign-in-code.html"
         }
       },

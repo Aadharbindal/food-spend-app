@@ -30,7 +30,7 @@ export type ShareNews = {
 };
 
 /** The link expo-sharing turns a share into. */
-const SHARE_LINK = /^thaali:\/\/expo-sharing(?:[/?#]|$)/;
+const SHARE_LINK = /^spendish:\/\/expo-sharing(?:[/?#]|$)/;
 /**
  * The files shared last, as SHA-256 of their content and nothing else. It outlives a sign-out:
  * Android can hand over an old share again, which must not go to the next user.

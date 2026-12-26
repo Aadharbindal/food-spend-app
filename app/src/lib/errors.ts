@@ -175,7 +175,7 @@ const COPY: Record<ErrorCode, CopyFor> = {
   },
   // Failures.
   network: {
-    title: 'Can’t reach Thaali',
+    title: 'Can’t reach Spendish',
     body: 'Check your connection and try again.',
     action: 'retry',
   },

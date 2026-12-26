@@ -4,8 +4,8 @@ How to measure the app's release build on the owner's phone, against the local s
 laptop. The debug app is slower and larger, so its numbers say little about the real one.
 
 The measuring build is the release build with three differences, all behind
-`THAALI_MEASURE_BUILD=1` in `app/app.config.ts`: its own package (`app.thaali.dev.measure`), its own
-name ("Thaali Measure"), and plain http allowed to `127.0.0.1` and `localhost` only. The workflow
+`SPENDISH_MEASURE_BUILD=1` in `app/app.config.ts`: its own package (`app.spendish.dev.measure`),
+its own name ("Spendish Measure"), and plain http allowed to `127.0.0.1` and `localhost` only. The workflow
 `android-measure-apk.yml` is the only place that sets the flag. The APK is signed with the public
 debug key of the template and is never released. Never set the flag on your own machine: `app/android`
 would keep what it changed. If you did, delete `app/android` before the next local build.
@@ -23,7 +23,7 @@ Commands are for Git Bash, from the repo root. `adb` is in `%LOCALAPPDATA%/Andro
    debug app and leaves that one's data alone.
    ```sh
    gh run list --workflow android-measure-apk.yml --limit 1
-   gh run download <run id> -n thaali-measure-arm64 -D <an empty folder outside the repo>
+   gh run download <run id> -n spendish-measure-arm64 -D <an empty folder outside the repo>
    adb install -r <that folder>/app-release.apk
    ```
 
@@ -44,7 +44,7 @@ Commands are for Git Bash, from the repo root. `adb` is in `%LOCALAPPDATA%/Andro
    adb reverse tcp:54321 tcp:54321
    adb reverse tcp:8000 tcp:8000
    ```
-3. Open "Thaali Measure", sign in with an invented address (the code is at
+3. Open "Spendish Measure", sign in with an invented address (the code is at
    `http://127.0.0.1:54324`) and accept the notice.
 4. Give that account 200 orders. One hour allows 120 uploads, so the second hundred waits an hour.
    ```sh
@@ -53,14 +53,14 @@ Commands are for Git Bash, from the repo root. `adb` is in `%LOCALAPPDATA%/Andro
    cd api && uv run python tests/dev/seed_dev_orders.py --email <address> --count 100 --first 100
    ```
 5. Pull Home down to refresh until it has them all. Stop the debug app, so that it takes no memory
-   or processor time: `adb shell am force-stop app.thaali.dev`.
+   or processor time: `adb shell am force-stop app.spendish.dev`.
 
 ## 3. Measure
 
 Always name the package, so that no number comes from the other app:
 
 ```sh
-P=app.thaali.dev.measure
+P=app.spendish.dev.measure
 ```
 
 | What | How | Read |
@@ -87,10 +87,10 @@ orders, into `docs/PROGRESS.md`.
 
 ## 4. Two apps on one phone
 
-- **Links.** Both apps answer to `thaali://`, because the share intake expects that scheme.
+- **Links.** Both apps answer to `spendish://`, because the share intake expects that scheme.
   Nothing of ours sends such a link from outside: the sign-in uses a typed code. If another app
   opens one, Android asks which app to use. With `adb`, name the package:
-  `adb shell am start -a android.intent.action.VIEW -d thaali://settings -p $P`.
+  `adb shell am start -a android.intent.action.VIEW -d spendish://settings -p $P`.
 - **Shares.** The share menu lists both, by name, and the one you pick gets the file. The other
   never sees it.
 - **Update screen.** Its button opens the Play Store page of the app's own package, which does not
@@ -101,7 +101,7 @@ orders, into `docs/PROGRESS.md`.
 ## 5. Remove it
 
 ```sh
-adb uninstall app.thaali.dev.measure      # with all its data
+adb uninstall app.spendish.dev.measure      # with all its data
 adb reverse --remove tcp:54321            # not if the debug app still needs them
 adb reverse --remove tcp:8000
 ```

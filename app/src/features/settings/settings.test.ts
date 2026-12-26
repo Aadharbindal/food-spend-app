@@ -81,7 +81,7 @@ describe('exportMyData', () => {
     expect(url).toMatch(/\/v1\/me\/export$/);
     expect(options?.headers).toMatchObject({ authorization: 'Bearer token-1' });
     // A neutral name in the private cache.
-    expect(uri).toMatch(/^file:\/\/cache\/data-export\/[0-9a-f-]{36}\/thaali-data\.json$/);
+    expect(uri).toMatch(/^file:\/\/cache\/data-export\/[0-9a-f-]{36}\/spendish-data\.json$/);
     expect(shared).toEqual([uri]);
     expect(share).toHaveBeenCalledWith(
       uri,
@@ -123,7 +123,7 @@ describe('exportMyData', () => {
 
   it('keeps no part of a file when the connection drops or the phone is full', async () => {
     downloads(() => Promise.reject(new Error('unexpected end of stream')));
-    disk.put('file://cache/data-export/left/thaali-data.json', '{"sch');
+    disk.put('file://cache/data-export/left/spendish-data.json', '{"sch');
     await expect(exportMyData()).rejects.toMatchObject({ code: 'network' });
     downloads(() => Promise.reject(new Error('write failed: ENOSPC')));
     await expect(exportMyData()).rejects.toMatchObject({ code: 'storage_full' });
@@ -174,7 +174,7 @@ describe('exportMyData', () => {
 });
 
 describe('keepExportsClear', () => {
-  const LEFT = 'file://cache/data-export/a/thaali-data.json';
+  const LEFT = 'file://cache/data-export/a/spendish-data.json';
 
   it('deletes what was left behind at the start and on every return, until stopped', () => {
     const app = mockAppState();

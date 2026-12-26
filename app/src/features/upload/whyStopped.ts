@@ -27,7 +27,7 @@ export function whyStopped(queue: QueueState): Stop | null {
   if (stoppedBy.code === 'network') {
     return {
       kind: 'offline',
-      why: 'Can’t reach Thaali.',
+      why: 'Can’t reach Spendish.',
       next: 'Uploads go on when the connection is back.',
     };
   }

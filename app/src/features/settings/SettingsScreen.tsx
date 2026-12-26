@@ -96,7 +96,7 @@ export function SettingsScreen() {
             />
           </Group>
           <Text variant="small" tone="muted">
-            {`Thaali ${config.appVersion} · Privacy notice ${NOTICE.version}`}
+            {`Spendish ${config.appVersion} · Privacy notice ${NOTICE.version}`}
           </Text>
         </View>
       </ScrollView>

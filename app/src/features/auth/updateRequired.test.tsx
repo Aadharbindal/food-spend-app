@@ -12,7 +12,7 @@ jest.mock('expo-constants', () => {
   return {
     ...actual,
     __esModule: true,
-    default: { ...actual.default, expoConfig: { android: { package: 'app.thaali.dev' } } },
+    default: { ...actual.default, expoConfig: { android: { package: 'app.spendish.dev' } } },
   };
 });
 
@@ -39,14 +39,14 @@ beforeEach(async () => {
 
 it('opens this app in the Play Store', async () => {
   await update();
-  expect(openURL.mock.calls).toEqual([['market://details?id=app.thaali.dev']]);
+  expect(openURL.mock.calls).toEqual([['market://details?id=app.spendish.dev']]);
 });
 
 it('opens the website on a phone without the Play Store', async () => {
   openURL.mockRejectedValueOnce(new Error('no activity'));
   await update();
   expect(openURL).toHaveBeenLastCalledWith(
-    'https://play.google.com/store/apps/details?id=app.thaali.dev',
+    'https://play.google.com/store/apps/details?id=app.spendish.dev',
   );
 });
 

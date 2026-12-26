@@ -52,14 +52,14 @@ function Update({ wayOut }: { wayOut?: ReactNode }) {
       title="Time to update"
       body={
         accountDeleted
-          ? 'Your account is deleted. To use Thaali again, update it first.'
+          ? 'Your account is deleted. To use Spendish again, update it first.'
           : 'This version can’t upload or sync any more. Update to keep going. Your data is safe.'
       }
       footer={
         <>
           {failed && (
             <ProblemText>
-              Google Play couldn’t be opened. Open it and search for Thaali.
+              Google Play couldn’t be opened. Open it and search for Spendish.
             </ProblemText>
           )}
           <Button kind="primary" label="Update on Google Play" onPress={update} />

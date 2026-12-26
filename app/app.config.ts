@@ -71,7 +71,7 @@ const DATA_STAYS_HERE: XmlResource = {
  * this one allows it, to the phone's own address only. It has a package of its own: it installs
  * next to the app and can never be taken for it, nor be released as it.
  */
-const isMeasureBuild = () => process.env.THAALI_MEASURE_BUILD === '1';
+const isMeasureBuild = () => process.env.SPENDISH_MEASURE_BUILD === '1';
 
 /** Android's network security config: http to these two names, https to everything else. */
 const LOCAL_HTTP_ONLY: XmlResource = {
@@ -114,12 +114,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   const measuring = isMeasureBuild();
   const base = withSingleTaskLaunchMode({
     ...config,
-    // "Thaali" is the mockups' placeholder; the owner names the app before M4 (spec 8).
-    name: measuring ? 'Thaali Measure' : 'Thaali',
-    slug: 'thaali',
+    // The owner chose the name on 2026-12-26; the mockups still show the old working name.
+    name: measuring ? 'Spendish Measure' : 'Spendish',
+    slug: 'spendish',
     // The single app version: X-App-Version sends it and the API compares it with MIN_APP_VERSION.
     version,
-    scheme: 'thaali',
+    scheme: 'spendish',
     // Android first; iOS comes with the launch milestone (sub-project 7).
     platforms: ['android'],
     orientation: 'portrait',
@@ -129,7 +129,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     backgroundColor: INK,
     runtimeVersion: { policy: 'fingerprint' },
     android: {
-      package: measuring ? 'app.thaali.dev.measure' : 'app.thaali.dev',
+      package: measuring ? 'app.spendish.dev.measure' : 'app.spendish.dev',
       // Invoices and the session never leave the phone through Android's backup (foundation 7.8);
       // DATA_STAYS_HERE adds the move to a new phone.
       allowBackup: false,

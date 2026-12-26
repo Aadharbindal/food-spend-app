@@ -17,7 +17,7 @@ import { InvoicePaper } from '@/ui/visuals/InvoicePaper';
 const STEPS = [
   'Open your past orders in the Zomato app',
   'Open an order and tap “Invoice”, next to the download icon',
-  'Share the PDF to Thaali, or choose it here',
+  'Share the PDF to Spendish, or choose it here',
 ];
 
 /** How to get invoices: by hand, from the user's own Zomato app. A step plays when it is tapped. */

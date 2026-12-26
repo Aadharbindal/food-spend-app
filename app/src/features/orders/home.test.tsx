@@ -308,7 +308,7 @@ describe('Home', () => {
 
     it.each<[string, Partial<QueueState>]>([
       ['Adding 3 invoices.', { items: waiting }],
-      ['3 invoices waiting. Can’t reach Thaali.', { items: waiting, stoppedBy: offline }],
+      ['3 invoices waiting. Can’t reach Spendish.', { items: waiting, stoppedBy: offline }],
       [
         '3 invoices waiting. Our server isn’t answering.',
         { items: waiting, stoppedBy: new ApiError('unexpected', 502) },
@@ -332,7 +332,7 @@ describe('Home', () => {
 
     it('says it on the empty plate too, and when the orders cannot be loaded', async () => {
       mockUploads.state = { items: waiting, stoppedBy: offline };
-      const name = '3 invoices waiting. Can’t reach Thaali. See';
+      const name = '3 invoices waiting. Can’t reach Spendish. See';
       reads.orders.mockResolvedValue([]);
       await renderScreen(<HomeScreen />);
       expect(header('Your plate is empty')).toBeOnTheScreen();

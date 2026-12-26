@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 env:
-  THAALI_MEASURE_BUILD: "1"
+  SPENDISH_MEASURE_BUILD: "1"
   # The phone's own ports, which `adb reverse` leads to the laptop.
   EXPO_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
   EXPO_PUBLIC_API_URL: http://127.0.0.1:8000
@@ -53,7 +53,7 @@ jobs:
         working-directory: app/android
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: thaali-measure-arm64
+          name: spendish-measure-arm64
           path: app/android/app/build/outputs/apk/release/app-release.apk
           retention-days: 7
           if-no-files-found: error

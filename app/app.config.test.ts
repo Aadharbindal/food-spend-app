@@ -45,7 +45,7 @@ const templateManifest = (): AndroidConfig.Manifest.AndroidManifest => ({
 
 /** What our own steps of a prebuild make: `<application>`'s attributes and the XML files. */
 async function prebuild({ mods }: ExportedConfig) {
-  const projectRoot = mkdtempSync(join(tmpdir(), 'thaali-prebuild-'));
+  const projectRoot = mkdtempSync(join(tmpdir(), 'spendish-prebuild-'));
   try {
     mkdirSync(join(projectRoot, 'android'));
     const modRequest = { projectRoot };
@@ -78,8 +78,8 @@ function pluginOptions(name: string): Record<string, unknown> {
 describe('app.config', () => {
   it('keeps the Android settings the foundation spec requires', () => {
     expect(config.android?.allowBackup).toBe(false);
-    expect(config.android?.package).toBe('app.thaali.dev');
-    expect(config.scheme).toBe('thaali');
+    expect(config.android?.package).toBe('app.spendish.dev');
+    expect(config.scheme).toBe('spendish');
     expect(config.runtimeVersion).toEqual({ policy: 'fingerprint' });
     expect(config.userInterfaceStyle).toBe('dark');
   });
@@ -146,10 +146,10 @@ describe('app.config', () => {
 });
 
 describe('the measuring build', () => {
-  const before = process.env.THAALI_MEASURE_BUILD;
+  const before = process.env.SPENDISH_MEASURE_BUILD;
   const configWith = (flag: string | undefined): ExportedConfig => {
-    if (flag === undefined) delete process.env.THAALI_MEASURE_BUILD;
-    else process.env.THAALI_MEASURE_BUILD = flag;
+    if (flag === undefined) delete process.env.SPENDISH_MEASURE_BUILD;
+    else process.env.SPENDISH_MEASURE_BUILD = flag;
     return buildConfig();
   };
   afterEach(() => {
@@ -158,8 +158,8 @@ describe('the measuring build', () => {
 
   it.each([undefined, '', '0', 'true'])('is off when the flag is %p', async (flag) => {
     const normal = configWith(flag);
-    expect(normal.name).toBe('Thaali');
-    expect(normal.android?.package).toBe('app.thaali.dev');
+    expect(normal.name).toBe('Spendish');
+    expect(normal.android?.package).toBe('app.spendish.dev');
     const { attributes, files } = await prebuild(normal);
     expect(attributes['android:networkSecurityConfig']).toBeUndefined();
     expect(Object.keys(files)).toEqual(['data_extraction_rules.xml']);
@@ -171,8 +171,8 @@ describe('the measuring build', () => {
     expect({ ...measuring, mods: undefined }).toEqual({
       ...normal,
       mods: undefined,
-      name: 'Thaali Measure',
-      android: { ...normal.android, package: 'app.thaali.dev.measure' },
+      name: 'Spendish Measure',
+      android: { ...normal.android, package: 'app.spendish.dev.measure' },
     });
   });
 

@@ -18,7 +18,7 @@ jest.mock('expo-file-system/legacy', () => ({
   })),
 }));
 
-const FILE = 'file://cache/data-export/a/thaali-data.json';
+const FILE = 'file://cache/data-export/a/spendish-data.json';
 const URL = 'http://127.0.0.1/v1/me/export';
 const send = (signal = new AbortController().signal) =>
   downloadTo(FILE)(URL, { headers: new Headers({ Authorization: 'Bearer token-1' }), signal });

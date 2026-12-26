@@ -9,7 +9,7 @@ import { withNoStore } from './noStore';
 import { LargeSecureStore } from './sessionStore';
 import { signalOrTimeout } from './timeout';
 
-const SESSION_KEY = 'thaali-session';
+const SESSION_KEY = 'spendish-session';
 const sessionStorage = new LargeSecureStore();
 
 /**

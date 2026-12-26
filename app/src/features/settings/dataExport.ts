@@ -14,7 +14,7 @@ import { onForeground, untilForeground } from '@/lib/foreground';
 
 const copies = cacheFolder('data-export');
 /** The name the share menu shows and other apps get: nothing about the user. */
-const FILE_NAME = 'thaali-data.json';
+const FILE_NAME = 'spendish-data.json';
 const KEEP_SHARED_MS = 10 * 60 * 1000;
 
 /** The export under way: one at a time. */
