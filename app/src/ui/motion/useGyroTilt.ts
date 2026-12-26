@@ -1,6 +1,6 @@
 /**
- * A hero element's tilt from the gyroscope (spec 7.7): the phone's turn rate is integrated into
- * an angle that eases back to level, clamped to the parallax token (±8°). Runs only when the
+ * The phone's tilt to the sides from the gyroscope (spec 7.7): its turn rate is integrated into an
+ * angle that eases back to level, clamped to the parallax token (±8°). Runs only when the
  * motion policy allows the gyroscope (Reduce motion off and 3 GiB of RAM or more).
  */
 import { Gyroscope } from 'expo-sensors';
@@ -26,27 +26,22 @@ export function nextTilt(currentDeg: number, rateRadPerS: number, seconds: numbe
   return Math.max(-max, Math.min(max, next));
 }
 
-export type GyroTilt = { tiltX: SharedValue<number>; tiltY: SharedValue<number> };
-
-/** Tilt in degrees around the X and Y axes; both stay 0 when `enabled` or the policy says no. */
-export function useGyroTilt(enabled = true): GyroTilt {
+/** The tilt in degrees around the upright axis; it stays 0 when `enabled` or the policy says no. */
+export function useGyroTilt(enabled = true): SharedValue<number> {
   const { gyro } = useMotionPolicy();
   const active = enabled && gyro;
-  const tiltX = useSharedValue(0);
-  const tiltY = useSharedValue(0);
+  const tilt = useSharedValue(0);
 
   useEffect(() => {
-    tiltX.value = 0;
-    tiltY.value = 0;
+    tilt.value = 0;
     if (!active) return;
     const seconds = UPDATE_INTERVAL_MS / 1000;
     Gyroscope.setUpdateInterval(UPDATE_INTERVAL_MS);
-    const subscription = Gyroscope.addListener(({ x, y }) => {
-      tiltX.value = nextTilt(tiltX.value, x, seconds);
-      tiltY.value = nextTilt(tiltY.value, y, seconds);
+    const subscription = Gyroscope.addListener(({ y }) => {
+      tilt.value = nextTilt(tilt.value, y, seconds);
     });
     return () => subscription.remove();
-  }, [active, tiltX, tiltY]);
+  }, [active, tilt]);
 
-  return { tiltX, tiltY };
+  return tilt;
 }

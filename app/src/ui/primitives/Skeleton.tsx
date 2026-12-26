@@ -3,8 +3,8 @@ import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { useLoop } from '../motion/presets';
 import { alpha, tokens } from '../tokens';
-import { GradientFill, HORIZONTAL } from './GradientFill';
 import { useLayoutSize } from '../useLayoutSize';
+import { GradientFill, HORIZONTAL } from './GradientFill';
 
 /**
  * A highlight band sweeping left to right across its parent, forever (v3 `.sk` shimmer and the

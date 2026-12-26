@@ -16,7 +16,7 @@ export type DishRailProps = {
  */
 export function DishRail({ dishes }: DishRailProps) {
   // One listener for the whole rail: every card slides with the same tilt.
-  const { tiltY } = useGyroTilt(useIsFocused());
+  const tilt = useGyroTilt(useIsFocused());
   return (
     <ScrollView
       horizontal
@@ -24,7 +24,7 @@ export function DishRail({ dishes }: DishRailProps) {
       contentContainerStyle={styles.rail}
     >
       {dishes.map((dish, index) => (
-        <DishCard key={`${index}-${dish.name}`} {...dish} rank={index + 1} tilt={tiltY} />
+        <DishCard key={`${index}-${dish.name}`} {...dish} rank={index + 1} tilt={tilt} />
       ))}
     </ScrollView>
   );

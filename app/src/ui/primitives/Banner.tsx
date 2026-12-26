@@ -15,8 +15,7 @@ export type BannerProps = {
   icon?: LucideIcon;
 };
 
-/** How far (dp) the banner drops in from. */
-const DROP_FROM = 14;
+const DROP_FROM = tokens.motion.from.banner;
 
 /**
  * A one-line notice at the top of a screen (v3 `.offline`): "You're offline", "Check this

@@ -7,15 +7,15 @@ import { leave } from '@/lib/leave';
 import { tokens } from '@/ui/tokens';
 
 import { LoadFailed } from './LoadFailed';
-import { OrderBill, OrderBillLoading } from './OrderBill';
 import { OrderActions } from './OrderActions';
+import { OrderBill, OrderBillLoading } from './OrderBill';
 import { OrderGone } from './OrderGone';
 import { OrderHeader, type OrderHeading } from './OrderHeader';
+import { OrderSheets, type OpenSheet } from './OrderSheets';
 import { ORDERS_QUERY_KEY, useOrder, type OrderDetail, type OrderListRow } from './queries';
 import { ReviewCard } from './ReviewCard';
 import { sourceInvoiceOf } from './sourceInvoiceOf';
 import { StaleBanner } from './StaleBanner';
-import { OrderSheets, type OpenSheet } from './OrderSheets';
 import { usePullToRefresh } from './usePullToRefresh';
 
 /** One order (screen 5): what it cost, where the money went, and what can be done about it. */

@@ -129,7 +129,7 @@ const styles = StyleSheet.create({
   },
   part: { minHeight: tokens.size.touchTarget, minWidth: tokens.size.touchTarget },
   /** Quieter than the picked part, and still over 4.5:1 for the muted label. */
-  quiet: { opacity: 0.86 },
+  quiet: { opacity: tokens.color.opacity.notPicked },
   name: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.xxs * 1.5 },
   swatch: {
     width: tokens.size.swatch,

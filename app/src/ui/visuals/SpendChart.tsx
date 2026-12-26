@@ -45,7 +45,7 @@ const { chart } = tokens.size;
 const { emerald } = tokens.color;
 const colours = tokens.color.chart;
 /** The dashed average line: dash and gap (dp). */
-const DASH = [2, 5];
+const DASH = [...chart.dash];
 
 function boxOf(width: number): ChartBox {
   const { height, padX, top, bottom, base } = chart;
@@ -103,7 +103,7 @@ function Curve({ geometry, width }: { geometry: ChartGeometry; width: number }) 
         </Path>
       )}
       <Path {...stroke} strokeWidth={chart.line} color={emerald} />
-      <Path {...stroke} strokeWidth={1} color={colours.core} />
+      <Path {...stroke} strokeWidth={tokens.size.hairline} color={colours.core} />
     </Group>
   );
 }
@@ -198,7 +198,7 @@ export function SpendChart({ months, average, onScrub }: SpendChartProps) {
               <Path
                 path={`M${chart.padX} ${geometry.averageY} L${width - chart.padX} ${geometry.averageY}`}
                 style="stroke"
-                strokeWidth={1}
+                strokeWidth={tokens.size.hairline}
                 color={alpha(tokens.color.bone, 0.25)}
               >
                 <DashPathEffect intervals={DASH} />
@@ -206,7 +206,7 @@ export function SpendChart({ months, average, onScrub }: SpendChartProps) {
             )}
             {geometry.line !== '' && <Curve geometry={geometry} width={width} />}
             <Group transform={move} opacity={appeared}>
-              <Rect x={-0.75} y={0} width={1.5} height={drop}>
+              <Rect x={-chart.stem / 2} y={0} width={chart.stem} height={drop}>
                 <LinearGradient
                   start={vec(0, 0)}
                   end={vec(0, chart.base - chart.top)}

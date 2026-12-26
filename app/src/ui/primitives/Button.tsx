@@ -44,9 +44,6 @@ const LOOK: Record<ButtonKind, Look> = {
 
 const DISABLED: Look = { gradient: null, text: 'muted', glow: null };
 
-/** Scale while pressed: a small push, skipped under Reduce motion. */
-const PRESSED_SCALE = 0.98;
-
 /** A full-width action button (v3 `.btn`, `.btn-2`, `.btn-red`). */
 export function Button({ label, onPress, kind, loading = false, disabled = false }: ButtonProps) {
   const { reduced, lowRam } = useMotionPolicy();
@@ -67,7 +64,8 @@ export function Button({ label, onPress, kind, loading = false, disabled = false
         // Under the gradient, which Android can leave undrawn after a font size change.
         look.gradient && { backgroundColor: look.gradient[1] },
         look.glow !== null && !lowRam && { boxShadow: look.glow },
-        pressed && !reduced && { transform: [{ scale: PRESSED_SCALE }] },
+        // A small push, skipped under Reduce motion.
+        pressed && !reduced && { transform: [{ scale: tokens.motion.pressedScale }] },
       ]}
     >
       {look.gradient && <GradientFill colors={look.gradient} radius={tokens.radius.lg} />}
@@ -108,7 +106,7 @@ const styles = StyleSheet.create({
   },
   disabled: { backgroundColor: color.disabled },
   label: { textAlign: 'center' },
-  waiting: { opacity: 0.7 },
+  waiting: { opacity: color.opacity.waiting },
   /** The loading sweep runs along the bottom edge, inside the button. */
   track: {
     position: 'absolute',

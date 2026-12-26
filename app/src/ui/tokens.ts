@@ -99,6 +99,11 @@ const color = {
     yellow: '#FBBC05',
     green: '#34A853',
   },
+  /**
+   * How much of a thing shows: under a finger, while it cannot be pressed or is waiting, and one
+   * that is not picked (its muted label still over 4.5:1).
+   */
+  opacity: { pressed: 0.6, paused: 0.5, waiting: 0.7, notPicked: 0.86 },
   /** Pure black and white: only ever used through `alpha()`, for scrims, shades and sheens. */
   black: '#000000',
   white: '#FFFFFF',
@@ -189,6 +194,9 @@ const size = {
     halo: 14,
     haloSwing: 3,
     label: 60,
+    /** The average's line (dash and gap), and the marker's stem. */
+    dash: [2, 5],
+    stem: 1.5,
   },
   /** An order's photo on Home and a dish's on its order, and the photo an order opens with. */
   thumb: 58,
@@ -296,6 +304,10 @@ const motion = {
     /** v3 `--spring` as a curve: a small overshoot, for things that land. */
     overshoot: [0.2, 1.4, 0.4, 1],
   },
+  /** What enters starts here: a banner this far up (dp), a calendar day at this size. */
+  from: { banner: 14, day: 0.3 },
+  /** The size of a button under a finger. */
+  pressedScale: 0.98,
   /** A wrong code shakes its boxes once: how far (dp), and how long one beat takes (ms). */
   shake: { by: 8, beat: 60 },
   spring: {
@@ -303,10 +315,9 @@ const motion = {
     gentle: { damping: 18, stiffness: 180, mass: 1 },
   },
   /**
-   * Gyroscope parallax: the largest tilt (degrees) and shift (dp) a hero element follows, and the
-   * perspective distance (dp) the tilt is seen from (v3 scene CSS `perspective`).
+   * Gyroscope parallax: the largest tilt (degrees) that is followed.
    */
-  parallax: { maxTiltDeg: 8, maxShift: 10, perspective: 900 },
+  parallax: { maxTiltDeg: 8 },
   /** Ambient loops (ms per cycle); every one stops under Reduce motion. */
   loop: {
     /** Skeleton shimmer and the loading sweep. */
@@ -385,7 +396,7 @@ export type Tokens = typeof tokens;
 /** The single colours: the drawings' groups are left out. */
 export type ColorToken = Exclude<
   keyof typeof color,
-  'paper' | 'chart' | 'moneyBar' | 'heat' | 'google'
+  'paper' | 'chart' | 'moneyBar' | 'heat' | 'google' | 'opacity'
 >;
 
 /**

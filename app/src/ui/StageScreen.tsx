@@ -3,8 +3,8 @@ import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from 'react-native
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ScreenFooter } from './ScreenFooter';
 import { useGlide } from './motion/presets';
+import { ScreenFooter } from './ScreenFooter';
 import { tokens } from './tokens';
 import { useKeyboardVisible } from './useKeyboardVisible';
 

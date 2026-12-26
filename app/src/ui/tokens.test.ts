@@ -55,6 +55,7 @@ describe('tokens', () => {
         'moneyBar',
         'heat',
         'google',
+        'opacity',
         'disabled',
         'black',
         'white',

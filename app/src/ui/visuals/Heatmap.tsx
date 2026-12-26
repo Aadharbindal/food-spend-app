@@ -24,8 +24,8 @@ const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const DAYS_IN_WEEK = 7;
 /** Between days, both ways: room for today's outline and the shadows. */
 const GAP = tokens.space.xs;
-/** Days start this small and pop to full size. */
-const POP_FROM = 0.3;
+/** Days start small and pop to full size. */
+const POP_FROM = tokens.motion.from.day;
 
 /** What the heatmap shows, for screen readers. */
 export function describeHeatmap(heat: Summary['heat'], heavyAbove: number): string {

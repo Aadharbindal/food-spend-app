@@ -90,10 +90,6 @@ function RootNavigator() {
       <Stack.Protected guard={phase !== 'update'} redirectTo={home}>
         <Stack.Screen name="notice" />
       </Stack.Protected>
-      {/* Out of release builds. */}
-      <Stack.Protected guard={__DEV__}>
-        <Stack.Screen name="__gallery" />
-      </Stack.Protected>
     </Stack>
   );
 }

@@ -65,6 +65,6 @@ const styles = StyleSheet.create({
     gap: tokens.space.sm,
     backgroundColor: google.fill,
   },
-  paused: { opacity: 0.5 },
+  paused: { opacity: tokens.color.opacity.paused },
   label: { flexShrink: 1, color: google.text },
 });
