@@ -9,12 +9,26 @@ updates:
     commit-message:
       prefix: "chore(deps)"
       prefix-development: "chore(deps-dev)"
-  # Expo pins the versions of React Native and its own packages (`npx expo install --check`): an
-  # update of one of them waits for the next Expo SDK.
   - package-ecosystem: npm
     directory: /app
     schedule:
       interval: weekly
+    # Each Expo SDK fixes the versions of these (`npx expo install --check`): they are updated
+    # together, by hand, with the SDK. A security alert for one of them still shows on GitHub.
+    ignore:
+      - dependency-name: "expo"
+      - dependency-name: "expo-*"
+      - dependency-name: "jest-expo"
+      - dependency-name: "eslint-config-expo"
+      - dependency-name: "react"
+      - dependency-name: "react-dom"
+      - dependency-name: "@types/react"
+      - dependency-name: "react-native"
+      - dependency-name: "react-native-*"
+      - dependency-name: "@react-native/*"
+      - dependency-name: "@react-native-async-storage/async-storage"
+      - dependency-name: "@react-native-community/netinfo"
+      - dependency-name: "@shopify/*"
     commit-message:
       prefix: "chore(deps)"
       prefix-development: "chore(deps-dev)"
