@@ -9,7 +9,7 @@ import { usePaperPlayer } from './usePaperPlayer';
 
 /** The worker, drawing only when the test says so. */
 const mockWorker: {
-  asked: { ask: number; at: number; scene: string }[];
+  asked: { ask: number; at: number; scene: string; width: number }[];
   answer: PaperAnswer | null;
 } = {
   asked: [],
@@ -19,8 +19,13 @@ jest.mock('./paperWorker', () => ({
   newPaper: () => ({ id: 1, answer: { getDirty: () => mockWorker.answer } }),
   addPaper: jest.fn(),
   removePaper: jest.fn(),
-  askForPaper: (_paper: unknown, ask: number, scene: string, moment: PaperMoment) =>
-    void mockWorker.asked.push({ ask, at: moment.at, scene }),
+  askForPaper: (
+    _paper: unknown,
+    ask: number,
+    scene: string,
+    { at }: PaperMoment,
+    { width }: { width: number },
+  ) => void mockWorker.asked.push({ ask, at, scene, width }),
 }));
 
 const PICTURE = {} as PaperPicture;
@@ -30,12 +35,14 @@ const latest = {} as { shown: SharedValue<SkPicture | null>; moment: SharedValue
 function Probe({
   picture = PICTURE,
   scene = 'drop',
+  width = VIEW.width,
 }: {
   picture?: PaperPicture | null;
   scene?: PaperScene;
+  width?: number;
 }) {
   const moment = useSharedValue<PaperMoment>({ at: 0, seconds: 0, total: 5 });
-  const shown = usePaperPlayer(scene, picture, VIEW, moment);
+  const shown = usePaperPlayer(scene, picture, { ...VIEW, width }, moment);
   Object.assign(latest, { shown, moment });
   return null;
 }
@@ -84,6 +91,15 @@ it('asks for nothing more while the moment stands still', async () => {
   await drawn();
   await settled();
   expect(mockWorker.asked).toHaveLength(1);
+});
+
+it('draws again for a stage of another size, also while the moment stands still', async () => {
+  const view = await render(<Probe />);
+  await settled();
+  await drawn();
+  await view.rerender(<Probe width={411} />);
+  await settled();
+  expect(mockWorker.asked.map(({ width }) => width)).toEqual([300, 411]);
 });
 
 it('keeps the last picture when a scene could not be drawn, and lets old ones go', async () => {

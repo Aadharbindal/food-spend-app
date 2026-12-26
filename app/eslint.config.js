@@ -35,6 +35,20 @@ module.exports = defineConfig([
     rules: { 'no-console': 'error' },
   },
   {
+    files: ['src/**/*.tsx'],
+    ignores: ['src/ui/DensityCanvas.tsx'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          name: '@shopify/react-native-skia',
+          importNames: ['Canvas'],
+          message: 'Use DensityCanvas: a plain Canvas is wrong once the display size changes.',
+        },
+      ],
+    },
+  },
+  {
     // The one place colour values are written down, its test (which pins the approved palette),
     // and the native config, which Node loads before bundling and so cannot import the tokens
     // (app.config.test.ts pins its copies).

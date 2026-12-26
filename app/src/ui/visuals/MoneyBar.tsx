@@ -1,11 +1,18 @@
-import { Canvas, Fill, Shader } from '@shopify/react-native-skia';
+import { Fill, Shader } from '@shopify/react-native-skia';
 import { useCallback, useState } from 'react';
-import { PixelRatio, Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
+import {
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type GestureResponderEvent,
+} from 'react-native';
 import { useDerivedValue } from 'react-native-reanimated';
 
 import { formatMoney } from '@/lib/format';
 
 import { useEntrance } from '../motion/presets';
+import { DensityCanvas } from '../DensityCanvas';
 import { Text } from '../primitives/Text';
 import { tokens } from '../tokens';
 import { useLayoutSize } from '../useLayoutSize';
@@ -26,8 +33,6 @@ const PART: Record<MoneyPart, { label: string; swatch: string }> = {
   tax: { label: 'Tax', swatch: colours.taxSwatch },
   discount: { label: 'Discount', swatch: tokens.color.emerald },
 };
-/** One screen pixel in dp: how soft the shader makes its edges. */
-const PIXEL = 1 / PixelRatio.get();
 /** The bar's colours as the shader takes them. */
 const PAINT = {
   food: unitRgba(colours.food),
@@ -43,6 +48,8 @@ const PAINT = {
  */
 export function MoneyBar({ food, fees, tax, discount, selected, onSelect }: MoneyBarProps) {
   const [{ width, height }, onLayout] = useLayoutSize();
+  // One screen pixel in dp: how soft the shader makes its edges.
+  const pixel = 1 / useWindowDimensions().scale;
   const [own, setOwn] = useState<MoneyPart>('fees');
   const picked = selected ?? own;
   const pick = useCallback(
@@ -58,7 +65,7 @@ export function MoneyBar({ food, fees, tax, discount, selected, onSelect }: Mone
   const grown = useEntrance('count');
   const uniforms = useDerivedValue(() => ({
     R: [width, height],
-    px: PIXEL,
+    px: pixel,
     ends: ends.map((end) => end * grown.value),
     pick: MONEY_PARTS.indexOf(picked),
     ...PAINT,
@@ -80,11 +87,11 @@ export function MoneyBar({ food, fees, tax, discount, selected, onSelect }: Mone
         importantForAccessibility="no-hide-descendants"
       >
         {width > 0 && (
-          <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
+          <DensityCanvas style={StyleSheet.absoluteFill} pointerEvents="none">
             <Fill>
               <Shader source={moneyBarEffect} uniforms={uniforms} />
             </Fill>
-          </Canvas>
+          </DensityCanvas>
         )}
       </Pressable>
       <View style={styles.legend}>

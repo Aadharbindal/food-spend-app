@@ -1,6 +1,5 @@
 import {
   BlurMask,
-  Canvas,
   Circle,
   DashPathEffect,
   Group,
@@ -17,6 +16,7 @@ import Animated, { useDerivedValue, useSharedValue, withTiming } from 'react-nat
 import { formatMoney, formatMonthShort } from '@/lib/format';
 import type { Summary } from '@/lib/summary';
 
+import { DensityCanvas } from '../DensityCanvas';
 import { timing, useEntrance } from '../motion/presets';
 import { useHorizontalPan } from '../motion/useHorizontalPan';
 import { useMotionPolicy } from '../motion/useMotionPolicy';
@@ -193,7 +193,7 @@ export function SpendChart({ months, average, onScrub }: SpendChartProps) {
     >
       {width > 0 && geometry && (
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
-          <Canvas style={StyleSheet.absoluteFill}>
+          <DensityCanvas style={StyleSheet.absoluteFill}>
             {geometry.averageY !== null && (
               <Path
                 path={`M${chart.padX} ${geometry.averageY} L${width - chart.padX} ${geometry.averageY}`}
@@ -229,7 +229,7 @@ export function SpendChart({ months, average, onScrub }: SpendChartProps) {
                 />
               </Circle>
             </Group>
-          </Canvas>
+          </DensityCanvas>
           {average !== null && (
             <Text
               variant="small"

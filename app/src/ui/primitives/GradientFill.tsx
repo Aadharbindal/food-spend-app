@@ -1,6 +1,7 @@
-import { Canvas, LinearGradient, RoundedRect, vec } from '@shopify/react-native-skia';
+import { LinearGradient, RoundedRect, vec } from '@shopify/react-native-skia';
 import { StyleSheet, View } from 'react-native';
 
+import { DensityCanvas } from '../DensityCanvas';
 import { useLayoutSize } from '../useLayoutSize';
 
 /** A gradient direction as fractions of the box: (0,0) is top-left, (1,1) bottom-right. */
@@ -41,7 +42,7 @@ export function GradientFill({
       importantForAccessibility="no-hide-descendants"
     >
       {width > 0 && height > 0 && (
-        <Canvas style={StyleSheet.absoluteFill}>
+        <DensityCanvas style={StyleSheet.absoluteFill}>
           <RoundedRect x={0} y={0} width={width} height={height} r={radius}>
             <LinearGradient
               start={vec(direction.from[0] * width, direction.from[1] * height)}
@@ -50,7 +51,7 @@ export function GradientFill({
               positions={positions}
             />
           </RoundedRect>
-        </Canvas>
+        </DensityCanvas>
       )}
     </View>
   );

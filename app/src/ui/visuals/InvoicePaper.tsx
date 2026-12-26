@@ -1,5 +1,4 @@
 import {
-  Canvas,
   Picture,
   createPicture,
   useImage,
@@ -12,6 +11,7 @@ import Animated, { useDerivedValue, useSharedValue, withTiming } from 'react-nat
 
 import { dishImage, type DishCategory } from '@/lib/dishes';
 
+import { DensityCanvas } from '../DensityCanvas';
 import { timing } from '../motion/presets';
 import { useMotionPolicy } from '../motion/useMotionPolicy';
 import { useVisualClock } from '../motion/useVisualClock';
@@ -143,9 +143,9 @@ export function InvoicePaper({ scene, step, progress, sheets = SAMPLE_PILE }: In
       style={[styles.stage, { height: size.height }]}
       onLayout={onLayout}
     >
-      <Canvas style={StyleSheet.absoluteFill}>
+      <DensityCanvas style={StyleSheet.absoluteFill}>
         <Picture picture={frame} />
-      </Canvas>
+      </DensityCanvas>
     </Animated.View>
   );
 }

@@ -1,4 +1,4 @@
-import { Canvas, Group, ImageShader, Rect, Shader } from '@shopify/react-native-skia';
+import { Group, ImageShader, Rect, Shader } from '@shopify/react-native-skia';
 import { StyleSheet } from 'react-native';
 import Animated, {
   useAnimatedReaction,
@@ -6,6 +6,7 @@ import Animated, {
   useSharedValue,
 } from 'react-native-reanimated';
 
+import { DensityCanvas } from '../DensityCanvas';
 import { useHorizontalDrag } from '../motion/useHorizontalPan';
 import { useMotionPolicy } from '../motion/useMotionPolicy';
 import { useVisualClock } from '../motion/useVisualClock';
@@ -82,7 +83,7 @@ export function Kadhai3D() {
       {...handlers}
     >
       {width > 0 && (
-        <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
+        <DensityCanvas style={StyleSheet.absoluteFill} pointerEvents="none">
           <Group transform={place}>
             <Rect {...BOWL}>
               <Shader source={bowlEffect} uniforms={bowl}>
@@ -95,7 +96,7 @@ export function Kadhai3D() {
               </Rect>
             )}
           </Group>
-        </Canvas>
+        </DensityCanvas>
       )}
     </Animated.View>
   );

@@ -1,4 +1,4 @@
-import { Canvas, Fill, ImageShader, Shader } from '@shopify/react-native-skia';
+import { Fill, ImageShader, Shader } from '@shopify/react-native-skia';
 import { useEffect, useRef } from 'react';
 import { StyleSheet, View, type ImageSourcePropType } from 'react-native';
 import Animated, {
@@ -9,6 +9,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 
+import { DensityCanvas } from '../DensityCanvas';
 import { useHorizontalDrag } from '../motion/useHorizontalPan';
 import { useMotionPolicy } from '../motion/useMotionPolicy';
 import { useVisualClock } from '../motion/useVisualClock';
@@ -146,14 +147,14 @@ export function SuccessTile({ images, playKey, height = size.height }: SuccessTi
         {...handlers}
       >
         {width > 0 && (
-          <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
+          <DensityCanvas style={StyleSheet.absoluteFill} pointerEvents="none">
             <Fill>
               <Shader source={waterEffect} uniforms={water}>
                 <ImageShader image={sheet} />
                 <ImageShader image={last} />
               </Shader>
             </Fill>
-          </Canvas>
+          </DensityCanvas>
         )}
       </Animated.View>
       <View
