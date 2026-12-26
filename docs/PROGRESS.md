@@ -221,6 +221,7 @@ Branch `feat/m3-android-app`, with Task 12 part A on `feat/m3-task-12`. Every sc
 | Memory, whole app (PSS) | 221 MB | 255 MB; 281 to 321 MB while opening orders |
 
 - The film was then shortened by 0.14 s to come under the 2 s target, and the chart now starts once it can be seen: seen in a debug build, not yet measured in a release build.
+- One capture of that debug build showed an empty dark window between the film and Home. The film now waits (at most 0.6 s) until the first screen is built; whether that was the cause is still to be seen on the phone.
 - No leak: over 40 orders opened and left, the allocated native memory stayed at 117 to 124 MB.
 - The packed 3D frames load in the release build (Welcome, Upload done, the film). The film goes on from the splash screen without a jump. A shared PDF was added in it, end to end.
 

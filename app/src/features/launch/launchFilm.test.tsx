@@ -21,7 +21,7 @@ jest.mock('@/ui/visuals/useFramePlayer', () => ({
   useFramePlayer: () => ({ sheet: { value: null }, pack: mockFrames.pack }),
 }));
 
-const { patience, readyPatience, ends, leaves, uncovers } = tokens.motion.launch;
+const { patience, readyPatience, buildPatience, ends, leaves, uncovers } = tokens.motion.launch;
 /** The app's own clock and Reanimated's both have to come round. */
 const SLACK = 150;
 
@@ -38,7 +38,16 @@ const app = (ready: boolean) => (
 const film = () => screen.queryByTestId('launch-film', { includeHiddenElements: true });
 const pass = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
 
+/** JavaScript is idle at once, unless a test keeps it busy building the first screen. */
+const idle = { busy: false };
 beforeEach(() => {
+  idle.busy = false;
+  globalThis.requestIdleCallback = (callback, options) =>
+    setTimeout(
+      () => callback({ didTimeout: idle.busy, timeRemaining: () => 0 }),
+      idle.busy ? options?.timeout : 0,
+    ) as unknown as number;
+  globalThis.cancelIdleCallback = (handle) => clearTimeout(handle);
   jest.useFakeTimers();
   jest.clearAllMocks();
   launch.filmShown = false;
@@ -71,6 +80,20 @@ describe('the opening film', () => {
     await pass(ends + leaves + 2000);
     expect(film()).toBeOnTheScreen();
     await view.rerender(app(true));
+    await pass(10);
+    await pass(leaves + SLACK);
+    expect(film()).toBeNull();
+  });
+
+  it('stays until the first screen of an app that was late is built, but not for ever', async () => {
+    const view = await render(app(false));
+    await pass(ends + SLACK);
+    idle.busy = true;
+    await view.rerender(app(true));
+    await pass(buildPatience - 10);
+    expect(film()).toBeOnTheScreen();
+    expect(screen.getByText('waits')).toBeOnTheScreen();
+    await pass(20);
     await pass(leaves + SLACK);
     expect(film()).toBeNull();
   });

@@ -56,6 +56,20 @@ function useStart(pack: PackState, ready: boolean): Start {
   return start;
 }
 
+/**
+ * Whether the app's first screen is there to be seen: an app that is `ready` only begins to build
+ * it, and making way before that would show an empty window. Built once JavaScript is idle again.
+ */
+function useBuilt(ready: boolean): boolean {
+  const [built, setBuilt] = useState(false);
+  useEffect(() => {
+    if (!ready) return;
+    const idle = requestIdleCallback(() => setBuilt(true), { timeout: motion.buildPatience });
+    return () => cancelIdleCallback(idle);
+  }, [ready]);
+  return built;
+}
+
 /** The film itself, over the whole window. A touch ends it. */
 function Film({
   ready,
@@ -74,6 +88,7 @@ function Film({
   const position = useDerivedValue(() => filmPosition(elapsed.value));
   const { sheet, pack } = useFramePlayer(SOURCE, position, true);
   const start = useStart(pack, ready);
+  const built = useBuilt(ready);
   const [ended, setEnded] = useState(false);
 
   useEffect(() => {
@@ -88,9 +103,9 @@ function Film({
     return () => clearTimeout(timer);
   }, [start, elapsed, onDone]);
 
-  // An app that is not ready yet is waited for on the finished logo.
+  // An app that has nothing to show yet is waited for on the finished logo.
   useEffect(() => {
-    if (!ended || !ready) return;
+    if (!ended || !built) return;
     const timer = setTimeout(onUncover, motion.leaves * motion.uncovers);
     const easing = Easing.linear;
     leave.set(
@@ -99,7 +114,7 @@ function Film({
       }),
     );
     return () => clearTimeout(timer);
-  }, [ended, ready, leave, onUncover, onDone]);
+  }, [ended, built, leave, onUncover, onDone]);
 
   const scene = useDerivedValue(() => ({
     ...launchScene(elapsed.value, leave.value, width),

@@ -361,6 +361,8 @@ const motion = {
   launch: {
     patience: 900,
     readyPatience: 400,
+    /** The longest the finished logo waits for the app's first screen to be built. */
+    buildPatience: 600,
     fps: 60,
     lands: 800,
     camera: { from: 450, takes: 550 },
