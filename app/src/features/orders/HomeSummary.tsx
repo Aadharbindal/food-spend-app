@@ -178,8 +178,7 @@ function OrderDays({
         heat={heat}
         heavyAbove={heavyDayAbove(orders, now)}
         month={month}
-        // Every day of an earlier month is over.
-        today={running ? toIndiaClock(now.getTime()).getUTCDate() : heat.length}
+        today={running ? toIndiaClock(now.getTime()).getUTCDate() : undefined}
       />
       <View style={styles.facts}>
         {heaviest && (

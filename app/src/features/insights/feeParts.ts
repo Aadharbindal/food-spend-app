@@ -6,6 +6,8 @@ export type FeePart = { name: string; total: number };
 
 /** More kinds than this would be a bar nobody can read. */
 const NAMED = 3;
+/** Under a rupee (paise) it is rounding, not a fee worth a line. */
+const LEAST = 100;
 
 /** The fees of these orders by kind, the largest first; the small ones are one. */
 export function feeParts(charges: readonly FeeCharge[], orderIds: ReadonlySet<string>): FeePart[] {
@@ -17,7 +19,7 @@ export function feeParts(charges: readonly FeeCharge[], orderIds: ReadonlySet<st
   }
   const parts = [...totals]
     .map(([name, total]) => ({ name, total }))
-    .filter(({ total }) => total !== 0)
+    .filter(({ total }) => Math.abs(total) >= LEAST)
     .sort((a, b) => b.total - a.total);
   if (parts.length <= NAMED + 1) return parts;
   const others = parts.slice(NAMED).reduce((sum, { total }) => sum + total, 0);

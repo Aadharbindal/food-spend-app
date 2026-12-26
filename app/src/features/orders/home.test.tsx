@@ -273,7 +273,7 @@ describe('Home', () => {
     await press('See all 40', 'link');
     expect(navigation.router.navigate).toHaveBeenLastCalledWith({
       pathname: '/orders',
-      params: { month: 'all' },
+      params: { month: 'all', visit: expect.any(String) },
     });
   });
 

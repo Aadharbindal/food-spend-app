@@ -62,10 +62,12 @@ function InsightsPage({ orders, query }: { orders: OrderListRow[]; query: Orders
           refreshControl={pull}
           contentContainerStyle={[styles.content, { paddingBottom: room }]}
         >
-          <OrdersNotices query={query} />
-          <Text variant="h1" weight="bold" accessibilityRole="header">
-            Insights
-          </Text>
+          <View style={styles.head}>
+            <OrdersNotices query={query} />
+            <Text variant="h1" weight="bold" accessibilityRole="header">
+              Insights
+            </Text>
+          </View>
           <SavingsCard pace={pace} />
           <FeesSection orders={orders} month={month} onPickMonth={() => setPicking(true)} />
           <Weekdays orders={orders} />
@@ -77,6 +79,7 @@ function InsightsPage({ orders, query }: { orders: OrderListRow[]; query: Orders
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  head: { gap: tokens.space.sm },
   content: {
     gap: tokens.space.xl,
     paddingHorizontal: tokens.space.screen,

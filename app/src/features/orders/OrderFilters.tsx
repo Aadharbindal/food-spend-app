@@ -8,8 +8,8 @@ import { tokens } from '@/ui/tokens';
 import { periodName } from './homeText';
 
 export const SORTS: Record<OrderSort, string> = {
-  newest: 'Newest first',
-  oldest: 'Oldest first',
+  newest: 'Newest',
+  oldest: 'Oldest',
   costliest: 'Most expensive',
 };
 

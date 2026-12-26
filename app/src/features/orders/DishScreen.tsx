@@ -124,7 +124,9 @@ function Prices({ prices, variant }: DishStats) {
   const first = prices[0];
   const shown = prices[scrubbed ?? prices.length - 1];
   if (first === undefined || shown === undefined) return null;
-  const change = priceChange(shown.price - first.price);
+  const change = priceChange(first, shown);
+  // A flat line would say no more than the words do.
+  const moved = prices.some(({ price }) => price !== first.price);
   return (
     <View>
       <View style={[styles.padded, styles.price]}>
@@ -141,7 +143,7 @@ function Prices({ prices, variant }: DishStats) {
           )}
         </View>
       </View>
-      {prices.length > 1 && (
+      {moved && (
         <SpendChart
           small
           label="Price of a plate by month"
@@ -154,8 +156,13 @@ function Prices({ prices, variant }: DishStats) {
   );
 }
 
-function priceChange(change: number): { text: string; tone: TextTone } {
-  if (change === 0) return { text: 'Same as at first', tone: 'muted' };
+type MonthPrice = DishStats['prices'][number];
+
+function priceChange(first: MonthPrice, shown: MonthPrice): { text: string; tone: TextTone } {
+  const change = shown.price - first.price;
+  if (change === 0) {
+    return { text: `Unchanged since ${formatMonthLong(first.month)}`, tone: 'muted' };
+  }
   const amount = formatMoney(Math.abs(change));
   return change > 0
     ? { text: `${amount} up`, tone: 'red' }

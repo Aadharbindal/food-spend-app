@@ -47,7 +47,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: tokens.space.xxs,
     minHeight: tokens.size.pill,
-    paddingHorizontal: tokens.space.md,
+    paddingHorizontal: tokens.space.sm,
     borderRadius: tokens.radius.pill,
     borderWidth: tokens.size.hairline,
     borderColor: tokens.color.glassBorder,

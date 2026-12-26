@@ -1,7 +1,7 @@
 /** @jest-environment ./jest.skia-env.js */
 import { fireEvent, screen } from '@testing-library/react-native';
 import { Keyboard, StyleSheet, type EmitterSubscription, type ViewStyle } from 'react-native';
-import { act } from 'react';
+import { act, useState } from 'react';
 
 import { ApiError } from '@/lib/errors';
 import type { ItemRow } from '@/lib/summary';
@@ -135,6 +135,22 @@ describe('Orders', () => {
     expect(navigation.router.setParams).toHaveBeenCalledWith({ month: '2026-12' });
   });
 
+  it('starts afresh when Home leads to all orders again', async () => {
+    let visitAgain = () => undefined as void;
+    function Route() {
+      const [, draw] = useState(0);
+      visitAgain = () => draw((times) => times + 1);
+      return <OrdersScreen />;
+    }
+    await renderScreen(<Route />);
+    await search('Biryani');
+    expect(shown()).toHaveLength(2);
+    navigation.params = { month: 'all', visit: '2' };
+    await act(async () => visitAgain());
+    await settle();
+    expect(shown()).toHaveLength(3);
+  });
+
   it('shows all months for an address that names none of them', async () => {
     navigation.params = { month: '1999-01' };
     await renderScreen(<OrdersScreen />);
@@ -143,7 +159,7 @@ describe('Orders', () => {
 
   it('sorts by cost, without months, and keeps only the large orders', async () => {
     await renderScreen(<OrdersScreen />);
-    await press('Newest first, change the order');
+    await press('Newest, change the order');
     await press('Most expensive', 'radio');
     expect(shown()).toEqual(['Biryani Blues', 'Royal Handi', 'Dosa Corner']);
     expect(screen.queryByRole('header', { name: 'December 2026' })).toBeNull();

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { cleanName, NAME_MAX } from '@/lib/profileName';
@@ -24,7 +24,7 @@ export function NameScreen() {
     if (name !== null) void keepName(name);
   };
   return (
-    <View style={styles.screen}>
+    <KeyboardAvoidingView behavior="padding" style={styles.screen}>
       <Glow />
       <ScrollView
         showsVerticalScrollIndicator={false}
@@ -53,7 +53,7 @@ export function NameScreen() {
         <Button kind="primary" label="Continue" disabled={name === null} onPress={save} />
         <TextLink label="Skip for now" onPress={() => void keepName(null)} />
       </ScreenFooter>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

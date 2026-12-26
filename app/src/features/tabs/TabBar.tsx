@@ -59,6 +59,10 @@ const RIGHT: Entry[] = [
 
 const { tabBar } = tokens.size;
 
+/** The page fades out behind the menu, so nothing of it shows below. */
+const FADE = [alpha(tokens.color.ink, 0), tokens.color.ink];
+const FADE_AT = [0, 0.6];
+
 export type TabBarProps = {
   tab: Tab;
   /** Under the page instead of over it: for a page that is one message with its buttons. */
@@ -80,6 +84,7 @@ export function TabBar({ tab, docked }: TabBarProps) {
       ]}
       pointerEvents="box-none"
     >
+      {!docked && <GradientFill colors={FADE} positions={FADE_AT} />}
       <View style={styles.bar}>
         <GradientFill
           colors={[tokens.color.skeletonHighlight, tokens.color.sheetFrom]}

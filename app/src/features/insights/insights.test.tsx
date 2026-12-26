@@ -162,7 +162,7 @@ describe('feeParts', () => {
       fee('b', 'delivery', 3000),
       fee('b', 'platform', 900),
       fee('c', 'packaging', 5000),
-      fee('a', 'packaging', 0),
+      fee('a', 'packaging', 5),
     ];
     expect(feeParts(charges, new Set(['a', 'b']))).toEqual([
       { name: 'Delivery fee', total: 3000 },

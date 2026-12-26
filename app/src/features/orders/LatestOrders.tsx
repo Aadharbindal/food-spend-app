@@ -27,7 +27,11 @@ export function LatestOrders({
     ? orders.filter(({ ordered_at }) => monthOf(parseInstant(ordered_at)) === month)
     : orders;
   const seeAll = () =>
-    router.navigate({ pathname: '/orders', params: { month: one ? month : ALL_MONTHS } });
+    router.navigate({
+      pathname: '/orders',
+      // A new `visit` clears what was searched there before: all means all.
+      params: { month: one ? month : ALL_MONTHS, visit: String(Date.now()) },
+    });
   return (
     <View>
       <View style={styles.head}>

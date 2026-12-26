@@ -103,7 +103,7 @@ describe('Dish', () => {
 
   it.each([
     [[30000, 28000], '₹20 down'],
-    [[30000, 30000], 'Same as at first'],
+    [[30000, 30000], 'Unchanged since October'],
   ])('tells a price that did not go up (%j)', async ([first = 0, last = 0], text) => {
     reads.dishItems.mockResolvedValue([line('a', first), line('c', last)]);
     await show();

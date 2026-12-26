@@ -29,9 +29,10 @@ const LARGE = 50000;
 
 /** Every order: searched, narrowed down and sorted the way the user wants to see them. */
 export function OrdersScreen() {
+  const { visit } = useLocalSearchParams<{ visit?: string }>();
   return (
     <WithOrders tab="orders">
-      {(orders, query) => <OrdersPage orders={orders} query={query} />}
+      {(orders, query) => <OrdersPage key={visit} orders={orders} query={query} />}
     </WithOrders>
   );
 }
