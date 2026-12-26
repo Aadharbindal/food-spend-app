@@ -1,0 +1,122 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Realistic visuals sample</title>
+<style>
+@font-face{font-family:Geist;font-weight:500;src:url(__F5__)}@font-face{font-family:Geist;font-weight:700;src:url(__F7__)}
+*{box-sizing:border-box;margin:0}body{background:#0A0A0B;color:#F4F4F2;font:500 15px/1.45 Geist,sans-serif;padding:32px 20px 56px}
+main{max-width:1180px;margin:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:40px 28px;align-items:start}
+h2{font-size:15px;font-weight:700;margin-bottom:4px}p.n{color:#8B8F96;margin-bottom:16px}
+.ph{background:#0A0A0B;border:1px solid #26292e;border-radius:36px;overflow:hidden;height:740px;position:relative;max-width:370px}
+.in{position:absolute;left:24px;right:24px;bottom:28px}
+.stage{position:absolute;left:0;right:0;top:0;cursor:grab;touch-action:pan-y;user-select:none}.stage:active{cursor:grabbing}
+.stage canvas,.stage video{position:absolute;display:block}
+#bv{left:-4%;width:108%;top:104px;-webkit-mask-image:radial-gradient(closest-side,#000 84%,transparent);mask-image:radial-gradient(closest-side,#000 84%,transparent);pointer-events:none}
+#steam{left:0;top:0;width:100%;height:330px;pointer-events:none}#water{left:0;top:0;width:100%;height:430px}
+h1{font-size:34px;line-height:1.08;letter-spacing:-.035em;font-weight:700;margin-bottom:10px;text-wrap:balance}
+.sub{color:#8B8F96;margin-bottom:22px}
+button{font:700 16px Geist;width:100%;height:54px;border:0;border-radius:16px;background:#2EE59D;color:#04150e;cursor:pointer}:focus-visible{outline:2px solid #F4F4F2;outline-offset:3px}
+.stat{position:absolute;left:24px;right:24px;top:424px;display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
+.stat b{display:block;font-size:21px;letter-spacing:-.02em}.stat span{color:#8B8F96;font-size:13px}.fee b{color:#FF4D5E}
+.got{position:absolute;left:0;right:0;top:424px;display:flex;justify-content:center;gap:10px}
+.got i{width:84px;height:84px;border-radius:20px;background-size:cover;background-position:center;box-shadow:0 14px 30px #000a,inset 0 0 0 1px #ffffff1f;opacity:0}
+.up .in{text-align:center}.amt{font-size:46px;line-height:1;font-weight:700;letter-spacing:-.045em;font-variant-numeric:tabular-nums;margin-bottom:10px}
+.home{padding:30px 0 0}.pad{padding:0 24px}.lab{color:#8B8F96}.big{font-size:58px;line-height:1.05;font-weight:700;letter-spacing:-.05em;font-variant-numeric:tabular-nums}
+.up18{color:#FF6B79}#chart{display:block;width:100%;height:262px;margin-top:14px;touch-action:pan-y;cursor:crosshair}
+.row{display:flex;gap:12px;overflow-x:auto;padding:12px 24px 24px;scrollbar-width:none;scroll-snap-type:x mandatory;scroll-padding:24px}
+.card{flex:0 0 176px;height:226px;border-radius:26px;overflow:hidden;position:relative;scroll-snap-align:start;box-shadow:0 18px 34px #0009;transform-style:preserve-3d;transition:transform .25s}
+.card img{position:absolute;inset:-7%;width:114%;height:114%;object-fit:cover;pointer-events:none}
+.card:after{content:"";position:absolute;inset:0;border-radius:26px;background:linear-gradient(180deg,#0000 42%,#070708e6 92%);box-shadow:inset 0 1px 0 #ffffff38,inset 0 0 0 1px #ffffff14}
+.card div{position:absolute;left:16px;bottom:13px;z-index:1}.card b{display:block;font-size:23px;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1.2}
+#mo{position:absolute;right:20px;top:14px;width:auto;height:44px;padding:0 18px;border-radius:14px;background:#22252a;color:#F4F4F2;font-size:14px;z-index:5}</style>
+<button id="mo">Pause motion</button><main>
+<section><h2>Welcome</h2><p class="n">Turns by itself. Drag to turn it yourself.</p><div class="ph"><div class="stage" id="bs" tabindex="0" role="img" aria-label="A hot copper bowl of chole, turning slowly with steam rising" style="height:410px"><video id="bv" src="__VIDEO__" muted loop autoplay playsinline preload="auto"></video><canvas id="steam"></canvas></div>
+<div class="stat"><div><b>₹18,420</b><span>in 6 months</span></div><div><b>62</b><span>orders</span></div><div class="fee"><b>₹2,130</b><span>in fees</span></div></div>
+<div class="in"><h1>See where your food money goes</h1><p class="sub">Sample numbers. Yours stay private.</p><button>Get started</button></div></div></section>
+<section><h2>Upload done</h2><p class="n">Drag the tile, or press the button to replay.</p><div class="ph up"><div class="stage" id="ts" tabindex="0" role="img" aria-label="An emerald tile with a check mark floating over rippling water" style="height:430px"><canvas id="water"></canvas></div>
+<div class="got"><i id="g0"></i><i id="g1"></i><i id="g2"></i></div>
+<div class="in"><div class="amt" id="amt">₹486.50</div><p class="sub">3 dishes added to December</p><button id="re">Play again</button></div></div></section>
+<section><h2>Home</h2><p class="n">Slide along the chart. Swipe the dishes.</p><div class="ph home"><div class="pad"><div class="lab" id="mon">December</div><div class="big" id="tot">₹7,184</div><div class="up18" id="dl">₹1,094 more than November</div></div><canvas id="chart" tabindex="0" role="img" aria-label="Spending from July to December, highest in December at ₹7,184"></canvas><div class="pad" style="margin-top:22px"><h2 style="font-size:19px;letter-spacing:-.02em;margin:0">Where it went</h2></div><div class="row" id="row"></div></div></section>
+</main>
+<script type="x" id="vs">attribute vec2 p;varying vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0,1);}</script>
+<script type="x" id="noise">precision highp float;varying vec2 v;uniform float t;uniform vec2 R;
+float h(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+float fb(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*n(p);p=mat2(1.6,1.2,-1.2,1.6)*p;a*=.5;}return s;}</script>
+<script type="x" id="sf">
+// Steam: thin sheets of warped noise that rise, widen and fade.
+float wisp(vec2 q,float x0,float sd,float sp){float y=q.y,T=mod(t,900.)*sp+sd*7.;
+ float bend=(fb(vec2(y*2.1-T*.55,sd*3.))-.47)*(.08+y*.62);float w=.030+y*.115;float dx=(q.x-x0-bend)/w;
+ vec2 c=vec2(dx*.75+sd*9.,y*3.4-T);c+=1.5*vec2(fb(c*.7+sd),fb(c*.7+sd+4.7))-.7;
+ float d=1.-abs(2.*fb(c)-1.);d=pow(d,3.2);                       // ridges read as curling threads
+ return d*exp(-dx*dx*1.1)*smoothstep(0.,.13,y)*(1.-smoothstep(.34,.92,y+.14*n(vec2(T*.4,sd))));}
+void main(){vec2 q=vec2(v.x-.5,(v.y-.10)*R.y/R.x);float a=wisp(q,-.15,1.3,.42)*.85+wisp(q,.02,2.7,.50)+wisp(q,.17,4.1,.38)*.8;
+ a=1.-exp(-a*.62);a*=smoothstep(.5,.3,abs(q.x));gl_FragColor=vec4(vec3(.97,.965,.95)*a,a)*.62;}</script>
+<script type="x" id="wf">
+uniform sampler2D tex;uniform vec4 box;uniform float land,al,sheen; // box: tile centre x,y and half size in px, y down
+vec4 tile(vec2 p){vec2 u=(p-box.xy)/box.z*.5+.5;if(u.x<0.||u.y<0.||u.x>1.||u.y>1.)return vec4(0);return texture2D(tex,u)*al;}
+void main(){vec2 p=vec2(v.x,1.-v.y)*R;float W=R.x;vec3 bg=vec3(10,10,11)/255.;vec3 col=bg;
+ float hz=.30*W,base=.765*W;              // horizon and the point under the tile
+ if(p.y>hz){float dz=(base-hz)/(p.y-hz);vec2 P=vec2((p.x-W*.5)/W*dz,(dz-1.)*(base-hz)/W*1.9);float r=length(P);vec2 dir=P/max(r,1e-3);
+  float s=0.,cr=0.;
+  // steady rings, plus one strong ring when the tile lands
+  float k=52.;float ph=k*r-t*3.1;float e=exp(-r*3.0)*smoothstep(.02,.16,r)*al;s+=cos(ph)*e*.75;cr+=pow(max(0.,sin(ph)),5.)*e;
+  float c=land*.55;float g=exp(-pow((r-c)/.075,2.))*exp(-land*1.15);s+=cos(k*.8*(r-c))*g*2.6;cr+=g*1.25*step(0.,land);
+  s+=(fb(P*vec2(11.,20.)+t*.22)-.47)*.6*exp(-r*1.1);
+  vec2 off=vec2(dir.x*s*15.,s*20.)*W/370.;
+  vec2 m=vec2(p.x,2.*(base+.012*W)-p.y)+off;vec4 a=tile(m);float depth=(p.y-base)/(W*.36);a*=smoothstep(base-.01*W,base+.05*W,p.y+off.y*.5);
+  col+=a.rgb*.62*exp(-max(depth,0.)*2.1);
+  float near=smoothstep(hz,hz+.30*W,p.y)*smoothstep(R.y,R.y-.16*W,p.y);
+  col+=vec3(.10,.86,.52)*cr*near*.55;                                // lit crests
+  col+=vec3(.75,1.,.90)*pow(max(0.,s*.5*dot(dir,vec2(-.35,.94))+.18),6.)*near*2.2; // bright glints
+  col+=vec3(.05,.42,.25)*exp(-r*7.)*near*al*.55;
+  col*=1.-.55*exp(-r*r*70.)*al;}
+ // a few sparks drifting up out of the water
+ for(int i=0;i<16;i++){float f=float(i),u=fract(t*(.05+.035*h(vec2(f,3.)))+h(vec2(f,9.)));vec2 q=vec2(W*(.5+(h(vec2(f,1.))-.5)*.86+.03*sin(t*.7+f)),base+.06*W-u*W*.74);
+  float z=(.7+1.3*h(vec2(f,5.)))*W/370.;col+=vec3(.25,1.,.65)*exp(-dot(p-q,p-q)/(z*z))*sin(u*3.14)*.8*al;}
+ vec4 a=tile(p);float L=dot(a.rgb,vec3(.3,.6,.1));float band=(p.x-box.x)*.9+(p.y-box.y)*.45-(sheen*3.2-1.6)*box.z;
+ a.rgb+=a.a*vec3(.8,1.,.92)*exp(-band*band/(box.z*box.z*.018))*.55*smoothstep(.05,.3,L);
+ col=col*(1.-a.a)+a.rgb;gl_FragColor=vec4(col,1);}</script>
+<script>
+let still=false; // the app follows the phone's Reduce motion setting; this sample has its own switch
+const $=i=>document.getElementById(i),PH=__P__,DPR=Math.min(1.5,devicePixelRatio||1);
+function shader(cv,f){const g=cv.getContext('webgl',{premultipliedAlpha:true,antialias:false}),p=g.createProgram();for(const[t,s]of[[g.VERTEX_SHADER,$('vs').textContent],[g.FRAGMENT_SHADER,$('noise').textContent+$(f).textContent]]){const h=g.createShader(t);g.shaderSource(h,s);g.compileShader(h);if(!g.getShaderParameter(h,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(h));g.attachShader(p,h)}g.linkProgram(p);g.useProgram(p);g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);g.enableVertexAttribArray(0);g.bindAttribLocation(p,0,'p');const l=g.getAttribLocation(p,'p');g.enableVertexAttribArray(l);g.vertexAttribPointer(l,2,g.FLOAT,false,0,0);
+ return{g,u:(n,...a)=>g['uniform'+a.length+'f'](g.getUniformLocation(p,n),...a),draw(){const w=Math.round(cv.clientWidth*DPR),h=Math.round(cv.clientHeight*DPR);if(cv.width!=w||cv.height!=h){cv.width=w;cv.height=h}g.viewport(0,0,w,h);this.u('R',w,h);g.drawArrays(g.TRIANGLES,0,3)}}}
+function drag(el,move,end){let x=0,on=false;el.onpointerdown=e=>{on=true;x=e.clientX;el.setPointerCapture(e.pointerId)};el.onpointermove=e=>{if(on){move(e.clientX-x);x=e.clientX}};el.onpointerup=el.onpointercancel=()=>{if(on){on=false;end&&end()}};el.onkeydown=e=>{if(e.key=='ArrowLeft')move(-14);else if(e.key=='ArrowRight')move(14);else return;end&&end()}}
+// Welcome
+const bv=$('bv'),steam=shader($('steam'),'sf');let want=null;const play=()=>{if(!still)bv.play().catch(()=>{})};bv.onloadeddata=play;play();$('mo').onclick=()=>{still=!still;$('mo').textContent=still?'Play motion':'Pause motion';still?bv.pause():play()};
+drag($('bs'),d=>{if(!bv.duration)return;bv.pause();const D=bv.duration;want=(((want??bv.currentTime)+d*D/620)%D+D)%D;if(!bv.seeking)bv.currentTime=want},()=>{want=null;play()});bv.onseeked=()=>{if(want!=null&&Math.abs(bv.currentTime-want)>.03)bv.currentTime=want};
+// Upload done
+const W=shader($('water'),'wf');let tiles=[],ta=0,tv=0,held=false,t0=-9e9;const N=72,rest=5.2;ta=rest;
+const tx=W.g.createTexture();W.g.bindTexture(W.g.TEXTURE_2D,tx);for(const[k,v]of[['WRAP_S','CLAMP_TO_EDGE'],['WRAP_T','CLAMP_TO_EDGE'],['MIN_FILTER','LINEAR'],['MAG_FILTER','LINEAR']])W.g.texParameteri(W.g.TEXTURE_2D,W.g['TEXTURE_'+k],W.g[v]);W.g.pixelStorei(W.g.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
+const oc=document.createElement('canvas');oc.width=oc.height=560;const ox=oc.getContext('2d');
+drag($('ts'),d=>{held=true;ta+=d*N/520;tv=d*N/520},()=>held=false);
+['paneer','naan','samosa'].forEach((k,i)=>$('g'+i).style.backgroundImage=`url(${PH[k]})`);
+const spring=x=>x<=0?0:1-Math.exp(-6.2*x)*Math.cos(9*x);
+const inr=(v,d=0)=>'₹'+v.toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
+function upload(now,dt){const s=still?9:(now-t0)/1000,fall=Math.min(1,s/.62),e=1-Math.pow(1-Math.min(1,s/1.7),4);
+ if(s<1.7)ta=rest-N*(1-e);else if(!held){ta+=tv*dt;tv*=Math.pow(.93,dt);const m=((ta-rest+36)%72+72)%72-36;if(Math.abs(tv)<.06)ta+=((still?0:Math.sin(now/1700)*2.4)-m)*.045*dt}
+ const Q=tiles.length,p=((ta/N*Q%Q)+Q)%Q,i=Math.floor(p),f=p-i;ox.clearRect(0,0,560,560);ox.globalAlpha=1;ox.drawImage(tiles[i],0,0);if(f>.03){ox.globalAlpha=f;ox.drawImage(tiles[(i+1)%Q],0,0)}
+ W.g.texImage2D(W.g.TEXTURE_2D,0,W.g.RGBA,W.g.RGBA,W.g.UNSIGNED_BYTE,oc);
+ const w=$('water').clientWidth*DPR,y=w*(.43-.34*(1-spring(s*.9)))-(still?0:Math.sin(now/900)*w*.008);
+ W.u('t',still?2:now/1000);W.u('box',w*.5,y,w*.37,0);W.u('land',Math.max(0,s-.30)+(s<.30?9:0));W.u('al',fall);W.u('sheen',still?-1:((s-1.1)%5.5)/1.3);W.draw();
+ for(let k=0;k<3;k++){const q=spring((s-.75-k*.13)*1.0),g=$('g'+k).style;g.opacity=Math.min(1,Math.max(0,q*1.6));g.transform=`translateY(${(1-q)*46}px) rotate(${(k-1)*5*q}deg) scale(${.7+.3*q})`}
+ const c=1-Math.pow(1-Math.min(1,Math.max(0,(s-.5)/1.1)),3);$('amt').textContent=inr(486.5*c,c==1?2:0)}
+$('re').onclick=()=>{tv=0;t0=performance.now()};
+// Home chart
+const M=['Jul','Aug','Sep','Oct','Nov','Dec'],F=['July','August','September','October','November','December'],V=[5320,4980,6240,5710,6090,7184];let sel=5,sx=5,c0=0;const ch=$('chart'),X=ch.getContext('2d');
+function pick(i){if(i==sel)return;sel=i;$('mon').textContent=F[i];$('tot').textContent=inr(V[i]);const d=V[i]-V[i-1];$('dl').textContent=i?`${inr(Math.abs(d))} ${d>0?'more':'less'} than ${F[i-1]}`:'First month';$('dl').style.color=!i?'#8B8F96':d>0?'#FF6B79':'#2EE59D'}
+ch.onpointermove=ch.onpointerdown=e=>{const r=ch.getBoundingClientRect();pick(Math.max(0,Math.min(5,Math.round((e.clientX-r.left-30)/(r.width-60)*5))))};ch.onkeydown=e=>{if(e.key=='ArrowLeft')pick(Math.max(0,sel-1));if(e.key=='ArrowRight')pick(Math.min(5,sel+1))};
+function chart(now,dt){const w=ch.clientWidth,h=ch.clientHeight;if(ch.width!=w*DPR|0){ch.width=w*DPR;ch.height=h*DPR}X.setTransform(DPR,0,0,DPR,0,0);X.clearRect(0,0,w,h);sx+=(sel-sx)*Math.min(1,.2*dt);
+ const px=i=>30+i*(w-60)/5,py=v=>h-46-(v-3800)/(7600-3800)*(h-86),g=still?1:1-Math.pow(1-Math.min(1,(now-c0)/1500),3);
+ const S=[];for(let i=0;i<5;i++){const s=k=>k<=0||k>=5?0:(V[k+1]-V[k-1])/2,a=s(i)*.8,b=s(i+1)*.8;for(let j=0;j<=24;j++){const u=j/24,u2=u*u,u3=u2*u;S.push([px(i+u),py((2*u3-3*u2+1)*V[i]+(u3-2*u2+u)*a+(3*u2-2*u3)*V[i+1]+(u3-u2)*b)])}}
+ const avg=V.reduce((a,b)=>a+b)/6;X.save();X.beginPath();X.rect(0,0,30+(w-60)*g+(g==1?30:0),h);X.clip();
+ const A=X.createLinearGradient(0,30,0,h-30);A.addColorStop(0,'#2EE59D66');A.addColorStop(.55,'#2EE59D1c');A.addColorStop(1,'#2EE59D00');X.beginPath();X.moveTo(S[0][0],h-30);S.forEach(p=>X.lineTo(...p));X.lineTo(S.at(-1)[0],h-30);X.fillStyle=A;X.fill();
+ X.strokeStyle='#F4F4F240';X.lineWidth=1;X.setLineDash([2,5]);X.beginPath();X.moveTo(30,py(avg));X.lineTo(w-30,py(avg));X.stroke();X.setLineDash([]);
+ const path=()=>{X.beginPath();S.forEach((p,i)=>i?X.lineTo(...p):X.moveTo(...p))};X.lineCap=X.lineJoin='round';X.shadowColor='#2EE59Dcc';X.shadowBlur=16;X.strokeStyle='#2EE59D';X.lineWidth=3.5;path();X.stroke();X.shadowBlur=0;X.strokeStyle='#C9FFE8';X.lineWidth=1;path();X.stroke();X.restore();
+ X.font='500 13px Geist';X.textAlign='center';M.forEach((m,i)=>{X.fillStyle=i==sel?'#F4F4F2':'#8B8F96';X.fillText(m,px(i),h-8)});
+ X.textAlign='left';X.fillStyle='#8B8F96';X.fillText('Average '+inr(Math.round(avg)),30,24);
+ if(g>.98){const q=S[Math.round(sx*25-Math.min(1,sx/5)*1+0)]||S.at(-1),x=px(sx),y=S.reduce((a,b)=>Math.abs(b[0]-x)<Math.abs(a[0]-x)?b:a)[1];const l=X.createLinearGradient(0,y,0,h-30);l.addColorStop(0,'#2EE59Daa');l.addColorStop(1,'#2EE59D00');X.fillStyle=l;X.fillRect(x-.75,y,1.5,h-30-y);
+  const r=still?14:14+3*Math.sin(now/500),G=X.createRadialGradient(x,y,2,x,y,r);G.addColorStop(0,'#2EE59D88');G.addColorStop(1,'#2EE59D00');X.fillStyle=G;X.beginPath();X.arc(x,y,r,0,7);X.fill();const b=X.createRadialGradient(x-2.5,y-3,.5,x,y,8);b.addColorStop(0,'#fff');b.addColorStop(.4,'#7BFFCB');b.addColorStop(1,'#14A56B');X.fillStyle=b;X.beginPath();X.arc(x,y,7.5,0,7);X.fill()}}
+// Dish cards: the photo shifts inside the card as it moves
+$('row').innerHTML=[['biryani','Biryani',1940],['paneer','Paneer',1120],['coffee','Cold coffee',680]].map(([k,n,v])=>`<div class="card"><img alt="" src="${PH[k]}"><div>${n}<b>${inr(v)}</b></div></div>`).join('');
+document.querySelectorAll('.card').forEach(c=>{if(still)return;c.onpointermove=e=>{const r=c.getBoundingClientRect(),x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;c.style.transform=`perspective(600px) rotateY(${x*13}deg) rotateX(${-y*11}deg)`;c.firstChild.style.transform=`translate(${-x*12}px,${-y*12}px)`};c.onpointerleave=()=>{c.style.transform='';c.firstChild.style.transform=''}});
+Promise.all(__TILE__.map(s=>new Promise(r=>{const i=new Image;i.onload=()=>r(i);i.src=s}))).then(a=>{tiles=a;t0=c0=performance.now()+300;let last=t0;(function tick(now){const dt=Math.max(0,Math.min(50,now-last)/16.7);last=now;steam.u('t',still?3:now/1000);steam.draw();upload(now,dt);chart(now,dt);requestAnimationFrame(tick)})(performance.now())});
+</script></html>

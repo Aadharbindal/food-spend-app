@@ -1,0 +1,426 @@
+/** @jest-environment ./jest.skia-env.js */
+import { onlineManager } from '@tanstack/react-query';
+import { act, screen } from '@testing-library/react-native';
+import { Dimensions, StyleSheet, type ViewStyle } from 'react-native';
+import { getAnimatedStyle } from 'react-native-reanimated';
+
+import { doneItem, queueItem } from '@/features/upload/testing/queueItem';
+import { ApiError } from '@/lib/errors';
+import { refetchOnForeground } from '@/lib/foreground';
+import { mockAppState } from '@/lib/testing/appState';
+import type { ShareNews } from '@/lib/shareNews';
+import { news } from '@/lib/testing/news';
+import type { QueueState } from '@/lib/uploadQueue';
+
+import { HomeScreen } from './HomeScreen';
+import { ORDERS_QUERY_KEY } from './queries';
+import { invoice, listRow } from './testing/orderRows';
+import {
+  leaveScreen,
+  navigation,
+  press,
+  reads,
+  renderScreen,
+  resetScreen,
+  settle,
+} from './testing/renderScreen';
+
+jest.mock('@shopify/react-native-skia', () =>
+  jest.requireActual<{ skiaMock: () => unknown }>('@/ui/testing/skiaMock').skiaMock(),
+);
+jest.mock('react-native-reanimated', () => ({
+  ...jest.requireActual<object>('react-native-reanimated'),
+  __esModule: true, // or its default export is lost
+  measure: () => null, // no native views to measure here
+}));
+jest.mock('@/ui/motion/useMotionPolicy', () => ({
+  useMotionPolicy: () => ({ reduced: true, lowRam: true, gyro: false }),
+}));
+jest.mock('@/lib/supabase', () => ({ supabase: {} }));
+const mockUploads = { state: {} as Partial<QueueState> };
+jest.mock('@/lib/uploadQueue', () => ({
+  useUploadQueue: () => ({
+    items: [],
+    adding: false,
+    pausedUntil: null,
+    stoppedBy: null,
+    ...mockUploads.state,
+  }),
+}));
+const mockShare = { news: null as ShareNews | null };
+jest.mock('@/lib/shareIntake', () => ({
+  readShareNews: () => mockShare.news,
+  subscribeShareNews: () => () => undefined,
+}));
+jest.mock('./queries', () =>
+  jest
+    .requireActual<typeof import('./testing/renderScreen')>('./testing/renderScreen')
+    .queriesModule(),
+);
+jest.mock('expo-router', () =>
+  jest
+    .requireActual<typeof import('./testing/renderScreen')>('./testing/renderScreen')
+    .routerModule(),
+);
+
+/** Home shows the numbers as of its last read, so the clock of the reads is set. */
+const NOW = new Date('2026-12-23T06:30:00Z');
+
+const LATEST = listRow({ id: 'a', ordered_at: '2026-12-22T11:10:00+00:00', fee_total: 3100 });
+const ORDERS = [
+  LATEST,
+  listRow({
+    id: 'b',
+    merchant_name: null,
+    first_item: 'Kitchen 42 Special',
+    source_invoice: invoice({ status: 'needs_review' }),
+  }),
+  listRow({ id: 'c', ordered_at: '2026-11-10T15:42:00+00:00', grand_total: 20000 }),
+];
+const LINE = { order_id: 'a', raw_name: 'Paneer Butter Masala', line_kind: 'item' } as const;
+
+const setFontScale = (fontScale: number) =>
+  Dimensions.set({ window: { ...Dimensions.get('window'), fontScale } });
+
+beforeEach(() => {
+  mockUploads.state = {};
+  mockShare.news = null;
+  setFontScale(1);
+  jest.spyOn(Date, 'now').mockReturnValue(NOW.getTime());
+  resetScreen();
+  reads.orders.mockResolvedValue(ORDERS);
+  reads.dishItems.mockResolvedValue([{ ...LINE, line_total: 33900 }]);
+});
+afterEach(async () => {
+  await leaveScreen();
+  onlineManager.setOnline(true);
+  jest.restoreAllMocks();
+});
+
+const animatedStyleOf = getAnimatedStyle as unknown as (element: unknown) => ViewStyle;
+const header = (name: string) => screen.getByRole('header', { name });
+
+async function comeBack(app: ReturnType<typeof mockAppState>, at: string) {
+  await act(async () => app.change('background'));
+  jest.mocked(Date.now).mockReturnValue(Date.parse(at));
+  await act(async () => app.change('active'));
+  await settle();
+}
+
+/** Whether it, or anything it is in, is laid over the rest of the page. */
+function floats(element: ReturnType<typeof screen.getByRole> | null): boolean {
+  if (element === null) return false;
+  const { position } = StyleSheet.flatten(element.props.style) ?? {};
+  return position === 'absolute' || floats(element.parent);
+}
+
+async function pullEmpty() {
+  const { refreshControl } = screen.getByTestId('screen-scroll').props;
+  await act(async () => refreshControl.props.onRefresh());
+  await settle();
+}
+
+describe('Home', () => {
+  it('Home shows the empty state with the upload call to action for zero orders', async () => {
+    reads.orders.mockResolvedValue([]);
+    await renderScreen(<HomeScreen />);
+    expect(header('Your plate is empty')).toBeOnTheScreen();
+    await press('Upload invoices');
+    expect(navigation.router.navigate).toHaveBeenCalledWith('/upload');
+    await press('Settings');
+    expect(navigation.router.navigate).toHaveBeenLastCalledWith('/settings');
+    // The user the guide is for: no invoice yet.
+    await press('How to get your invoices', 'link');
+    expect(navigation.router.navigate).toHaveBeenLastCalledWith('/guide');
+  });
+
+  it('shows the month, what changed, the fees, the dishes and the order days', async () => {
+    await renderScreen(<HomeScreen />);
+    expect(header('December')).toBeOnTheScreen();
+    expect(screen.getByText('₹972')).toBeOnTheScreen();
+    expect(screen.getByText('₹772 more than November')).toBeOnTheScreen();
+    expect(screen.getByText('₹84.60 fees this month')).toBeOnTheScreen();
+    expect(screen.getByText('2 orders this month')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Number 1, Paneer Butter Masala, ₹339')).toBeOnTheScreen();
+    expect(screen.getByTestId('heatmap')).toBeOnTheScreen();
+    expect(screen.getByTestId('spend-chart')).toBeOnTheScreen();
+  });
+
+  it('shows the month under the finger while the chart is scrubbed', async () => {
+    await renderScreen(<HomeScreen />);
+    const { onAccessibilityAction } = screen.getByTestId('spend-chart').props;
+    await act(async () => onAccessibilityAction({ nativeEvent: { actionName: 'decrement' } }));
+    expect(header('November')).toBeOnTheScreen();
+    expect(screen.getByText('First month with orders')).toBeOnTheScreen();
+    // The chips are still about December, and say so.
+    expect(screen.getByText('₹84.60 fees in Dec')).toBeOnTheScreen();
+    expect(screen.getByText('2 orders in Dec')).toBeOnTheScreen();
+    expect(screen.queryByText(/this month/)).toBeNull();
+  });
+
+  it('is on the new month and has read again when the user comes back days later', async () => {
+    const app = mockAppState();
+    const stop = refetchOnForeground();
+    await renderScreen(<HomeScreen />);
+    await comeBack(app, '2027-01-02T06:30:00Z');
+    expect(header('January')).toBeOnTheScreen();
+    expect(screen.getByText('₹972 less than December so far')).toBeOnTheScreen();
+    expect(reads.orders).toHaveBeenCalledTimes(2);
+    expect(reads.dishItems).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('is on the new month also when the user comes back offline', async () => {
+    const app = mockAppState();
+    const stop = refetchOnForeground();
+    await renderScreen(<HomeScreen />);
+    reads.orders.mockRejectedValue(new ApiError('network', 0));
+    reads.dishItems.mockRejectedValue(new ApiError('network', 0));
+    await comeBack(app, '2027-01-02T06:30:00Z');
+    expect(header('January')).toBeOnTheScreen();
+    expect(screen.getByText('0 orders this month')).toBeOnTheScreen();
+    expect(screen.getByText(/^Offline\. Showing what was saved 23 Dec/)).toBeOnTheScreen();
+    stop();
+  });
+
+  it('asks no more for a look at a bill the user corrected', async () => {
+    reads.orders.mockResolvedValue([
+      listRow({
+        source_invoice: invoice({ status: 'needs_review' }),
+        corrected_at: '2026-12-20T10:00:00+00:00',
+      }),
+    ]);
+    await renderScreen(<HomeScreen />);
+    expect(screen.queryByText('Check this bill')).toBeNull();
+    expect(screen.getByText('₹53.60 fees')).toBeOnTheScreen();
+  });
+
+  it('reads the empty plate again when pulled down, and says when it is offline', async () => {
+    reads.orders.mockResolvedValue([]);
+    await renderScreen(<HomeScreen />);
+    reads.orders.mockRejectedValue(new ApiError('network', 0));
+    await pullEmpty();
+    expect(screen.getByText(/^Offline\. Showing what was saved/)).toBeOnTheScreen();
+    reads.orders.mockResolvedValue(ORDERS);
+    await pullEmpty();
+    expect(header('December')).toBeOnTheScreen();
+  });
+
+  it('tells a user whose session ended to sign in, not that we failed', async () => {
+    reads.orders.mockRejectedValue(new ApiError('unauthorized', 401));
+    await renderScreen(<HomeScreen />);
+    expect(screen.getByText('Sign in again to continue. Your data is safe.')).toBeOnTheScreen();
+  });
+
+  it('lists the orders by month, flags a bill to check, and opens one', async () => {
+    await renderScreen(<HomeScreen />);
+    expect(header('December 2026')).toBeOnTheScreen();
+    expect(header('November 2026')).toBeOnTheScreen();
+    expect(screen.getByText('₹31 fees')).toBeOnTheScreen();
+    expect(screen.getByText('Check this bill')).toBeOnTheScreen();
+    await press('Unknown place, 18 Dec · 9:12 PM, ₹486, Check this bill');
+    expect(navigation.router.navigate).toHaveBeenCalledWith({
+      pathname: '/order/[id]',
+      params: { id: 'b' },
+    });
+    await press('Add invoices');
+    expect(navigation.router.navigate).toHaveBeenLastCalledWith('/upload');
+    await press('Settings');
+    expect(navigation.router.navigate).toHaveBeenLastCalledWith('/settings');
+  });
+
+  it('DishCard and OrderRow truncate long names to one line', async () => {
+    const long = 'The Extraordinarily Long Restaurant Name of Old Jaipur and Sons, Vaishali Nagar';
+    const dish = 'Paneer Butter Masala with Extra Butter Garlic Naan and Jeera Rice Combo';
+    reads.orders.mockResolvedValue([{ ...LATEST, merchant_name: long }]);
+    reads.dishItems.mockResolvedValue([{ ...LINE, raw_name: dish, line_total: 100 }]);
+    await renderScreen(<HomeScreen />);
+    expect(screen.getByText(long).props.numberOfLines).toBe(1);
+    expect(screen.getByText(dish).props.numberOfLines).toBe(1);
+  });
+
+  it('shows the shape of the page while loading, never a zero', async () => {
+    reads.orders.mockReturnValue(new Promise(() => undefined));
+    await renderScreen(<HomeScreen />);
+    expect(screen.getByLabelText('Loading your orders')).toBeOnTheScreen();
+    expect(screen.queryByText('₹0')).toBeNull();
+    // In the flow of the page, not floating: large text must not push it over the rest.
+    expect(floats(screen.getByRole('button', { name: 'Add invoices' }))).toBe(false);
+    // The way to "Sign out", however long the read takes.
+    await press('Settings');
+    expect(navigation.router.navigate).toHaveBeenCalledWith('/settings');
+  });
+
+  it('says so when the orders cannot be loaded, and tries again', async () => {
+    reads.orders.mockRejectedValue(new ApiError('unexpected', 400));
+    await renderScreen(<HomeScreen />);
+    expect(header('Couldn’t load your orders')).toBeOnTheScreen();
+    await press('Settings');
+    expect(navigation.router.navigate).toHaveBeenCalledWith('/settings');
+    reads.orders.mockResolvedValue(ORDERS);
+    await press('Try again');
+    expect(header('December')).toBeOnTheScreen();
+  });
+
+  it('keeps saved orders readable offline, and says how old they are', async () => {
+    reads.orders.mockRejectedValue(new ApiError('network', 0));
+    reads.dishItems.mockRejectedValue(new ApiError('network', 0));
+    await renderScreen(<HomeScreen />, (client) =>
+      client.setQueryData(ORDERS_QUERY_KEY, ORDERS, {
+        updatedAt: Date.parse('2026-12-22T15:42:00Z'),
+      }),
+    );
+    expect(screen.getByText('Offline. Showing what was saved 22 Dec · 9:12 PM.')).toBeOnTheScreen();
+    expect(screen.getByText('₹972')).toBeOnTheScreen();
+    // The dishes were never read: only they are missing.
+    expect(screen.getByText('Your top dishes couldn’t be loaded.')).toBeOnTheScreen();
+  });
+
+  it('the offline banner shows when the connection drops and cached orders stay visible', async () => {
+    await renderScreen(<HomeScreen />);
+    expect(screen.queryByText(/^Offline/)).toBeNull();
+    await act(async () => onlineManager.setOnline(false));
+    expect(screen.getByText(/^Offline\. Showing what was saved 23 Dec/)).toBeOnTheScreen();
+    expect(screen.getByText('₹972')).toBeOnTheScreen();
+    expect(reads.orders).toHaveBeenCalledTimes(1);
+
+    await act(async () => onlineManager.setOnline(true));
+    await settle();
+    expect(screen.queryByText(/^Offline/)).toBeNull();
+    expect(reads.orders).toHaveBeenCalledTimes(2);
+  });
+
+  it('handles a month without orders and an order that cost nothing', async () => {
+    reads.orders.mockResolvedValue([
+      listRow({ ordered_at: '2026-11-10T15:42:00+00:00', grand_total: 0, fee_total: 0 }),
+    ]);
+    reads.dishItems.mockResolvedValue([]);
+    await renderScreen(<HomeScreen />);
+    expect(header('December')).toBeOnTheScreen();
+    expect(screen.getByText('Same as November')).toBeOnTheScreen();
+    expect(screen.queryByText('Top dishes')).toBeNull();
+    expect(header('November 2026')).toBeOnTheScreen();
+  });
+
+  describe('the files on the upload list', () => {
+    const failed = queueItem({ state: 'failed' });
+    const waiting = [queueItem(), queueItem(), queueItem({ state: 'uploading' })];
+    const offline = new ApiError('network', 0);
+
+    it.each<[string, Partial<QueueState>]>([
+      ['Adding 3 invoices.', { items: waiting }],
+      ['3 invoices waiting. Can’t reach Spendish.', { items: waiting, stoppedBy: offline }],
+      [
+        '3 invoices waiting. Our server isn’t answering.',
+        { items: waiting, stoppedBy: new ApiError('unexpected', 502) },
+      ],
+      [
+        '3 invoices waiting. Paused until 25 Dec · 10:42 PM.',
+        { items: waiting, pausedUntil: new Date('2026-12-25T17:12:00Z') },
+      ],
+      ['Adding 3 invoices. 1 file couldn’t be added.', { items: [...waiting, failed] }],
+      ['1 file couldn’t be added.', { items: [failed] }],
+      ['Getting your files ready.', { adding: true }],
+    ])('says “%s” and leads to them', async (text, state) => {
+      mockUploads.state = state;
+      await renderScreen(<HomeScreen />);
+      const name = `${text} See`;
+      await press(name);
+      expect(navigation.router.navigate).toHaveBeenCalledWith('/upload');
+      // In the page, so never over the button.
+      expect(floats(screen.getByRole('button', { name }))).toBe(false);
+    });
+
+    it('says it on the empty plate too, and when the orders cannot be loaded', async () => {
+      mockUploads.state = { items: waiting, stoppedBy: offline };
+      const name = '3 invoices waiting. Can’t reach Spendish. See';
+      reads.orders.mockResolvedValue([]);
+      await renderScreen(<HomeScreen />);
+      expect(header('Your plate is empty')).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name })).toBeOnTheScreen();
+      await screen.unmount();
+      reads.orders.mockRejectedValue(offline);
+      await renderScreen(<HomeScreen />);
+      expect(header('Couldn’t load your orders')).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name })).toBeOnTheScreen();
+    });
+
+    it.each([
+      [{ unreadable: 1 }, {}, 'A shared PDF couldn’t be opened. See'],
+      [{ unreadable: 3 }, {}, '3 shared PDFs couldn’t be opened. See'],
+      [{ known: 1 }, {}, 'A PDF was shared before, so it wasn’t added again. See'],
+      [{ known: 3 }, {}, '3 PDFs were shared before, so they weren’t added again. See'],
+      [
+        { unreadable: 1 },
+        { items: [failed] },
+        '1 file couldn’t be added. A shared PDF couldn’t be opened. See',
+      ],
+    ])('tells of shared files it did not take (%j), and leads on', async (more, state, name) => {
+      mockShare.news = news(more);
+      mockUploads.state = state;
+      await renderScreen(<HomeScreen />);
+      expect(navigation.router.navigate).not.toHaveBeenCalled();
+      await press(name);
+      expect(navigation.router.navigate).toHaveBeenCalledWith('/upload');
+    });
+
+    it('says nothing when every file is in', async () => {
+      mockUploads.state = { items: [doneItem(1)] };
+      await renderScreen(<HomeScreen />);
+      expect(screen.queryByText(/waiting|Adding|couldn’t be added/)).toBeNull();
+    });
+  });
+
+  it('draws only some of hundreds of orders', async () => {
+    reads.orders.mockResolvedValue(
+      Array.from({ length: 400 }, (_, index) => listRow({ id: `order-${index}` })),
+    );
+    await renderScreen(<HomeScreen />);
+    const rows = screen.getAllByRole('button', { name: /^Dum Pukht House/ });
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.length).toBeLessThan(60);
+  });
+
+  it('reads everything again when pulled down', async () => {
+    await renderScreen(<HomeScreen />);
+    const { refreshControl } = screen.getByTestId('home-list').props;
+    // On a phone it stops the spinner while the read still runs.
+    expect(refreshControl.props).not.toHaveProperty('progressViewOffset');
+    await act(async () => refreshControl.props.onRefresh());
+    await settle();
+    expect(reads.orders).toHaveBeenCalledTimes(2);
+    expect(reads.dishItems).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the upload button in reach over the list', async () => {
+    await renderScreen(<HomeScreen />);
+    expect(floats(screen.getByRole('button', { name: 'Add invoices' }))).toBe(true);
+  });
+
+  it('moves the upload button out of the way while scrolling down', async () => {
+    await renderScreen(<HomeScreen />);
+    const moved = () =>
+      animatedStyleOf(screen.getByTestId('upload-button')).transform as { translateY: number }[];
+    expect(moved()).toEqual([{ translateY: 0 }]);
+    const nativeEvent = { contentOffset: { x: 0, y: 400 } };
+    await act(async () => screen.getByTestId('home-list').props.onScroll({ nativeEvent }));
+    expect(moved()[0]?.translateY).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ['beside the name at 1.15', 1.15, 1],
+    // The value Android gives for its 1.3 setting: a 32-bit float, just under 1.3.
+    ['under the name at 1.3, so the name keeps its room', Math.fround(1.3), 2],
+    ['under the name at 2', 2, 2],
+  ])('puts the amount %s', async (_, fontScale, nameLines) => {
+    setFontScale(fontScale);
+    await renderScreen(<HomeScreen />);
+    expect(screen.getAllByText('Dum Pukht House')[0]?.props.numberOfLines).toBe(nameLines);
+  });
+
+  it('gives every row a target of at least 48 dp', async () => {
+    await renderScreen(<HomeScreen />);
+    const [row] = screen.getAllByRole('button', { name: /^Dum Pukht House/ });
+    expect(StyleSheet.flatten(row?.props.style).minHeight).toBeGreaterThanOrEqual(48);
+  });
+});

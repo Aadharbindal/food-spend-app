@@ -1,0 +1,453 @@
+/**
+ * The design system's one source of values: colour, type, spacing, radius and motion.
+ * Screens and components read these and never write a literal (ESLint bans colour literals
+ * everywhere else). Values come from the approved v3 look: docs/design/m3/v3-visual-first.html
+ * and docs/design/m3/v3-kit.css.
+ *
+ * What a colour means: emerald is money kept or an action; red is fees, overspend, warnings or
+ * delete. Neither is decoration. `dim` is for shapes only, never for text.
+ */
+
+const color = {
+  /** App background. */
+  ink: '#0A0A0B',
+  /** Raised surfaces: cards, rows, inputs. */
+  graphite: '#16181B',
+  /** Money kept, primary actions. */
+  emerald: '#2EE59D',
+  /** Fees, overspend, warnings, delete. */
+  red: '#FF4D5E',
+  /** Primary text. */
+  bone: '#F4F4F2',
+  /** Secondary text. */
+  muted: '#8B8F96',
+  /** Body of a long text: calmer than bone over many lines. */
+  reading: '#C9CCD1',
+  /** Shapes only (tracks, dividers, empty bars): fails text contrast on purpose. */
+  dim: '#5E636B',
+  /** Glass card: top-left gradient stop. */
+  glassFrom: 'rgba(255,255,255,0.075)',
+  /** Glass card: bottom-right gradient stop. */
+  glassTo: 'rgba(255,255,255,0.02)',
+  /** Glass card: 1 px border. */
+  glassBorder: 'rgba(255,255,255,0.085)',
+  /** Primary button and bright gradient stops: the top of the emerald gradient. */
+  emeraldLight: '#3BF0A8',
+  /** The deep end of emerald gradients (button bottom, chart fill, food bar start). */
+  emeraldDeep: '#1FC47F',
+  /** Text and icons on an emerald fill. */
+  onEmerald: '#04140C',
+  /** The top of the danger button's gradient. */
+  redLight: '#FF6372',
+  /** Red text on a red-tinted surface (warning chips, fee tags). */
+  redOnTint: '#FF6B79',
+  /** The fill of a button that cannot be pressed yet. */
+  disabled: '#1C1E21',
+  /** Bottom sheet: gradient top and bottom. */
+  sheetFrom: '#17181B',
+  sheetTo: '#111214',
+  /** Sheet grabber handle. */
+  grabber: '#3A3D43',
+  /** Loading skeleton: the base and the moving highlight. */
+  skeleton: '#141518',
+  skeletonHighlight: '#202227',
+  /** The plain plate drawn when no dish photo fits: centre, rim and outer edge. */
+  plate: '#1C1E22',
+  plateRim: '#2C2F35',
+  plateEdge: '#121316',
+  /**
+   * The sample invoices and the phone they come out of (visuals/paperAtlas.ts): drawings of
+   * printed things, not app surfaces.
+   */
+  paper: {
+    page: '#FFFDF8',
+    back: '#A9A6A2',
+    ink: '#1B1C1E',
+    quiet: '#6A6C70',
+    faint: '#8D8F92',
+    rule: '#D5D2CA',
+    ruleSoft: '#E6E3DC',
+    redaction: '#0B0B0C',
+    phoneRim: '#3B4047',
+    phoneBezel: '#08090A',
+    phoneScreen: '#17191C',
+    phoneRow: '#24272C',
+    phoneLine: '#4A4F57',
+  },
+  /** The spend chart: the bright thread inside the curve, and the marker's gloss and edge. */
+  chart: { core: '#C9FFE8', marker: '#7BFFCB', markerEdge: '#14A56B' },
+  /**
+   * The money bar. The first four are the material before the shader lights it; the swatches are
+   * what food and tax look like once lit (fees and discount use red and emerald).
+   */
+  moneyBar: {
+    food: '#E6DECC',
+    fees: '#FF2133',
+    tax: '#545E6E',
+    discount: '#0A9E5C',
+    foodSwatch: '#EDE8DC',
+    taxSwatch: '#7B838F',
+  },
+  /** Calendar days: an empty day, then more and more spent. A heavy day is `red`. */
+  heat: { empty: '#121315', low: '#12784D', middle: '#1FAF74' },
+  /** Google's sign-in button, in the colours its branding rules fix. */
+  google: {
+    fill: '#FFFFFF',
+    text: '#1F1F1F',
+    red: '#EA4335',
+    blue: '#4285F4',
+    yellow: '#FBBC05',
+    green: '#34A853',
+  },
+  /**
+   * How much of a thing shows: under a finger, while it cannot be pressed or is waiting, and one
+   * that is not picked (its muted label still over 4.5:1).
+   */
+  opacity: { pressed: 0.6, paused: 0.5, waiting: 0.7, notPicked: 0.86 },
+  /** Pure black and white: only ever used through `alpha()`, for scrims, shades and sheens. */
+  black: '#000000',
+  white: '#FFFFFF',
+} as const;
+
+/** Geist is bundled in weights 400-800 under one family (app.config.ts, expo-font plugin). */
+const font = {
+  family: 'Geist',
+  weight: {
+    regular: '400',
+    medium: '500',
+    semibold: '600',
+    bold: '700',
+    extrabold: '800',
+  },
+  /** Every money value uses tabular figures so columns of amounts line up. */
+  tabularNums: ['tabular-nums'],
+  /**
+   * The largest system font scale a fixed-size surface follows. `tile`: the dish card, whose
+   * name and amount still fit at 1.5x, and the labels of the spend chart. `cell`: the day numbers in the calendar.
+   */
+  maxScale: { tile: 1.5, cell: 1.3 },
+  /**
+   * From this system font scale on, a row puts its amount under its text, not beside it. Rounded to
+   * 32 bits as Android does: its 1.3 setting arrives as 1.29999995, just under 1.3.
+   */
+  stackFrom: Math.fround(1.3),
+} as const;
+
+/**
+ * Type scale (dp): font size, line height and letter spacing per role (spec 5.3). No text is under
+ * 12, and none has a fractional size.
+ */
+const size = {
+  /** The one big number of a screen. */
+  hero: { fontSize: 40, lineHeight: 44, letterSpacing: -1.8 },
+  /** The Welcome headline. */
+  display: { fontSize: 34, lineHeight: 40, letterSpacing: -1.2 },
+  /** A screen's title. */
+  h1: { fontSize: 30, lineHeight: 36, letterSpacing: -1.2 },
+  /** Sums, section titles. */
+  h2: { fontSize: 22, lineHeight: 28, letterSpacing: -0.7 },
+  /** Row titles, buttons. */
+  h3: { fontSize: 16, lineHeight: 22, letterSpacing: -0.25 },
+  /** Long text to read through: the privacy notice. */
+  readingTitle: { fontSize: 20, lineHeight: 26, letterSpacing: -0.4 },
+  reading: { fontSize: 16, lineHeight: 26, letterSpacing: 0 },
+  /** Anything meant to be read, and what is typed into fields. */
+  body: { fontSize: 16, lineHeight: 24, letterSpacing: 0 },
+  /** Supporting text, labels under numbers, field errors. */
+  small: { fontSize: 14, lineHeight: 20, letterSpacing: 0 },
+  /** Dates, chart labels: never needed to complete a task. */
+  caption: { fontSize: 12, lineHeight: 16, letterSpacing: 0 },
+  /** Uppercase section labels. */
+  overline: { fontSize: 12, lineHeight: 16, letterSpacing: 1.4 },
+  /** Minimum touch target (WCAG 2.5.8 and Android guidance). */
+  touchTarget: 48,
+  /** Icon sizes: thin line icons, stroke 1.75. */
+  icon: { small: 16, medium: 20, large: 24, hero: 54, stroke: 1.75 },
+  /** Component dimensions from the v3 mockups (dp). */
+  button: 54,
+  field: 56,
+  checkbox: 26,
+  /** One digit of the sign-in code, and how far a complete code's boxes rise. */
+  codeBox: {
+    height: 62,
+    rise: 4,
+    digit: { fontSize: 26, lineHeight: 30, letterSpacing: 0 },
+  },
+  /** The line that shows how far the privacy notice has been read. */
+  readingLine: 4,
+  /**
+   * The opening film: its picture as it starts (as wide as the splash screen's, app.config.ts) and
+   * once the S stands, how much it grows as it leaves, and the height of what is drawn.
+   */
+  launch: { from: 220, to: 267, leaving: 347, stage: 560 },
+  /** The large tile of a full-screen message, and the badge on its corner. */
+  stateTile: { tile: 132, badge: 40 },
+  /**
+   * The spend chart: the stage, its side margins, where the values run (top to bottom) and the
+   * fill ends (base), the curve with its glow, the marker with its halo (radii) and how far the halo
+   * breathes, and the width of a month's label.
+   */
+  chart: {
+    height: 262,
+    padX: 30,
+    top: 40,
+    bottom: 216,
+    base: 232,
+    line: 3.5,
+    glow: 8,
+    dot: 7.5,
+    halo: 14,
+    haloSwing: 3,
+    label: 60,
+    /** The average's line (dash and gap), and the marker's stem. */
+    dash: [2, 5],
+    stem: 1.5,
+  },
+  /** An order's photo on Home and a dish's on its order, and the photo an order opens with. */
+  thumb: 58,
+  orderPhoto: 300,
+  /** A top dish, and how far its photo reaches past each edge (a share of the card). */
+  dishCard: { width: 176, height: 226, bleed: 0.07 },
+  /**
+   * A calendar day, how far each level (0 to 4) stands off the page, and the share of that by
+   * which its key is also moved up.
+   */
+  heatCell: { height: 38, lift: [0, 3, 5, 7, 11], rise: 0.35 },
+  moneyBar: 78,
+  /** Swatches in legends. */
+  swatch: 10,
+  /**
+   * The kadhai's scene (dp): its size, the least height it gets on a short screen, how far down the bowl's picture starts, that picture's
+   * width as a share of the stage's, and the height of the steam above it.
+   */
+  kadhai: { width: 360, height: 410, least: 180, top: 104, bowl: 1.08, steam: 330 },
+  /** How high the fade is that a drawing going on past its stage ends in. */
+  stageEnd: 64,
+  /**
+   * Upload done: the water's height, the least of it on a short screen and its share of the
+   * window's, a dish photo, and how far the photos rise over the water.
+   */
+  successTile: {
+    height: 430,
+    least: 300,
+    share: 0.45,
+    /** With something else to tell of too: under `least` the tile and its water get smaller. */
+    crowded: { least: 200, share: 0.28 },
+    photo: 84,
+    overlap: 6,
+  },
+  /**
+   * The paper scenes: the stage's height, the least it gets on a short screen, the most height the
+   * papers grow with (a share of the stage's width, so they stay inside its sides), and how close the camera is, and the width (px) one page
+   * is drawn at in memory, about its largest size on a phone.
+   */
+  paper: {
+    page: 768,
+    redact: { height: 322, least: 160, grow: 1.1, zoom: 1.24 },
+    stack: { height: 300, least: 160, grow: 0.84, zoom: 1.5 },
+    guide: { height: 352, least: 160, grow: 1.1, zoom: 1.27 },
+    /** `share`: at most this much of the window's height, as the list is what matters. */
+    drop: { height: 266, share: 0.32, grow: 1.1, zoom: 1.42 },
+  },
+  grabber: { width: 40, height: 4 },
+  /**
+   * Drop shadows (v3 box-shadow): vertical offset and blur (dp) and the shadow colour's opacity.
+   * `button` is a coloured glow, off under 3 GiB of RAM. Build the style value with `shadow()`.
+   */
+  shadow: {
+    button: { y: 10, blur: 28, opacity: 0.28 },
+  },
+  /** Hairline borders. */
+  hairline: 1,
+} as const;
+
+/** Spacing scale (dp). */
+const space = {
+  xxs: 4,
+  xs: 8,
+  sm: 12,
+  md: 16,
+  lg: 20,
+  xl: 24,
+  xxl: 32,
+  xxxl: 48,
+} as const;
+
+/** Corner radii (dp). */
+const radius = {
+  /** Small marks: swatches, redaction bars. */
+  xs: 6,
+  /** Inline chips inside cards, keys. */
+  sm: 10,
+  /** Icon buttons, thumbnails. */
+  md: 14,
+  /** Buttons and inputs. */
+  lg: 17,
+  /** Cards. */
+  xl: 20,
+  /** Feature tiles, dish cards. */
+  xxl: 22,
+  /** Bottom sheets (top corners). */
+  sheet: 30,
+  /** Pills and fully round chips. */
+  pill: 999,
+} as const;
+
+/**
+ * Motion presets. Durations in ms. Easing curves are cubic-Bézier control points for
+ * Reanimated's `Easing.bezier(...)`; springs are `withSpring` configs. Every animation also
+ * reads useMotionPolicy(): with Reduce motion on it renders its end state instead.
+ */
+const motion = {
+  duration: {
+    /** Taps, toggles, press feedback. */
+    instant: 120,
+    /** Small state changes: chips, banners. */
+    fast: 200,
+    /** Default enter and exit. */
+    base: 350,
+    /** Sheets, cards landing. */
+    slow: 700,
+    /** Numbers counting up, bars growing. */
+    count: 1300,
+    /** Charts drawing themselves. */
+    draw: 1500,
+  },
+  easing: {
+    /** v3 `--ease`: fast out, soft landing. */
+    standard: [0.2, 0.8, 0.2, 1],
+    /** v3 `--spring` as a curve: a small overshoot, for things that land. */
+    overshoot: [0.2, 1.4, 0.4, 1],
+  },
+  /** What enters starts here: a banner this far up (dp), a calendar day at this size. */
+  from: { banner: 14, day: 0.3 },
+  /** The size of a button under a finger. */
+  pressedScale: 0.98,
+  /** A wrong code shakes its boxes once: how far (dp), and how long one beat takes (ms). */
+  shake: { by: 8, beat: 60 },
+  spring: {
+    /** Sheets and cards: settles quickly with a hint of bounce. */
+    gentle: { damping: 18, stiffness: 180, mass: 1 },
+  },
+  /**
+   * Gyroscope parallax: the largest tilt (degrees) that is followed.
+   */
+  parallax: { maxTiltDeg: 8 },
+  /** Ambient loops (ms per cycle); every one stops under Reduce motion. */
+  loop: {
+    /** Skeleton shimmer and the loading sweep. */
+    shimmer: 1500,
+  },
+  /**
+   * The clock of the live visuals (ms): the least time between two drawings (every refresh up to
+   * 90 Hz, every other one above; about 30 a second under 3 GiB of RAM), how often it checks that
+   * the visual is on screen, and the longest step it takes after a stall.
+   */
+  clock: { frame: 11, frameLowRam: 30, look: 250, longestStep: 250 },
+  /**
+   * A turning object's new frame takes over from the last one over `dissolve` (ms), so its shine
+   * glides; not when the last one was up for less than `shortest`: a fast spin needs no help.
+   */
+  frames: { dissolve: 160, shortest: 60 },
+  /** The kadhai: one turn by itself (ms), and by a drag (dp). */
+  kadhai: { turn: 16000, turnDrag: 620 },
+  /** The chart marker's halo breathes this fast (radians a second). */
+  halo: { pace: 2 },
+  /**
+   * The film the app opens with, in ms from its first frame: how long it waits for its frames before
+   * the app opens without it, and how long a ready app waits for them, how fast they run (a second), when the S stands, how long the camera
+   * takes to come nearer and from when, and when the film makes way for the app and over how long.
+   */
+  launch: {
+    patience: 900,
+    readyPatience: 400,
+    /** The longest the finished logo waits for the app's first screen to be built. */
+    buildPatience: 600,
+    fps: 60,
+    lands: 800,
+    camera: { from: 450, takes: 550 },
+    /** The table begins to mirror. */
+    mirror: 260,
+    glow: { from: 700, takes: 300 },
+    sheen: 460,
+    ends: 1100,
+    leaves: 300,
+    /** The S goes first, gone at this share of it; from this share on the app comes. */
+    logoGone: 0.65,
+    appComes: 0.35,
+    /** What moves in the app begins now, so that it is seen from its start. */
+    uncovers: 0.6,
+    /** The splash screen shows the film's first frame; it goes over the film this fast. */
+    splash: 90,
+    /** The size the app grows from as the film makes way. */
+    appFrom: 0.955,
+  },
+  /** The upload-done tile. Times in ms; turns are whole turns of the tile. */
+  tile: {
+    /** How long the landing waits for the frames before it lands without a spin. */
+    patience: 1500,
+    /** The landing: its spin, its fade in, and when it touches the water. */
+    spin: 1700,
+    fade: 620,
+    touch: 300,
+    /** One turn by a drag (dp). */
+    turnDrag: 520,
+    /**
+     * A flick, per 1/60 s: how fast the tile takes on the finger's speed, the speed it keeps when
+     * let go, the pull back to rest, and the speed (turns) that counts as none.
+     */
+    flick: { grip: 0.4, coast: 0.93, pull: 0.045, slow: 0.06 / 72 },
+    /** The resting tile sways (turns) and bobs (a share of the stage's width), over `pace`. */
+    sway: { by: 2.4 / 72, pace: 1700 },
+    bob: { by: 0.008, pace: 900 },
+    /** A sheen crosses the tile: the first one, the time between them and how long one takes. */
+    sheen: { first: 1100, every: 5500, takes: 1300 },
+    /**
+     * The dish photos: when the first pops in and each one after it, how far (dp) and how small
+     * they start, and how far (degrees) the outer ones lean.
+     */
+    photos: { first: 750, between: 130, rise: 46, from: 0.7, lean: 5 },
+  },
+  /** The paper scenes (ms): their loops and the parts of them (poses in visuals/paperScenes.ts). */
+  paper: {
+    /** Consent: the loop, the pause before the bars are drawn, and the drawing. */
+    redact: { cycle: 9000, wait: 1000, draw: 1800 },
+    /** How to get invoices: the loop, one step, and when the last step fades out. */
+    guide: { cycle: 10600, step: 3400, fade: 10100 },
+    /** Upload: one sheet's turn. */
+    drop: { sheet: 1750 },
+  },
+  /** Delays (ms) between items that enter one after another. */
+  stagger: { heatDay: 22 },
+} as const;
+
+export const tokens = { color, font, size, space, radius, motion } as const;
+
+/**
+ * A token colour at the given opacity, as an `rgba()` string: the one way to tint with a token
+ * (`alpha(tokens.color.emerald, 0.12)` for a chip background). Takes `#rrggbb` tokens only.
+ */
+export function alpha(hex: string, opacity: number): string {
+  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  if (!match || opacity < 0 || opacity > 1) {
+    throw new RangeError(`alpha expects a #rrggbb colour and an opacity from 0 to 1: ${hex}`);
+  }
+  const [red, green, blue] = match.slice(1).map((part) => parseInt(part, 16));
+  return `rgba(${red},${green},${blue},${opacity})`;
+}
+
+export type Tokens = typeof tokens;
+/** The single colours: the drawings' groups are left out. */
+export type ColorToken = Exclude<
+  keyof typeof color,
+  'paper' | 'chart' | 'moneyBar' | 'heat' | 'google' | 'opacity'
+>;
+
+/**
+ * A `boxShadow` style value from a shadow token in the given token colour:
+ * `shadow('button', tokens.color.emerald)` is `0 10px 28px rgba(46,229,157,0.28)`.
+ */
+export function shadow(name: keyof typeof size.shadow, hex: string): string {
+  const { y, blur, opacity } = size.shadow[name];
+  return `0 ${y}px ${blur}px ${alpha(hex, opacity)}`;
+}

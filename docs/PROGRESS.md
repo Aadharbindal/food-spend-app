@@ -178,3 +178,59 @@ Branch `feat/m2c2-jobs`. Quality gate (`bash scripts/check`) passes: format, lin
 - CI has not run yet (no push so far).
 
 **M2 is complete.** **Next:** M3 (the Android app). Open items, deploy checks and owner placeholders are in `docs/M2-backlog.md`.
+
+## 2026-12-26 - M3 code complete (Android app); phone checks open
+Branch `feat/m3-android-app`, with Task 12 part A on `feat/m3-task-12`. Every screen is built and reviewed. What was measured, and what was not, is listed below.
+
+**Last full gate** (`bash scripts/check` by the pre-push hook, 26 December, at d80969a): passed in 47 minutes; 2013 Python tests and 3 skipped, 1291 app tests in 76 suites (97.42% statements, 93.92% branches), no leaks. CI and both APK builds passed as well.
+
+**The full gate before it** (`bash scripts/check`, 26 December, on the finished code at 43db83d): 2013 Python tests passed and 3 skipped (POSIX-only), 480 pgTAP tests, no schema drift, the scorecard at 100%. It stopped at the generated-types check, because the Supabase CLI could not reach the local database in time; b46e1d3 lets it try three times. That check and the rest of the gate were then run by hand: 1197 app tests in 71 suites (97.27% statements, 93.46% branches), no leaks. The pre-push hook runs the whole gate again before anything reaches GitHub.
+
+**Delivered**
+- `app/`: an Expo 58 Android app (React Native 0.88, TypeScript strict) that reads Supabase directly under row-level security and writes only through the API.
+- Welcome, "Your data" with the bundled privacy notice, sign-in with a 6-digit email code (Google is built, and hidden until a client id is set).
+- Home (month total, spend chart, dishes, calendar, orders) and Order (the bill, corrections, a problem report that keeps the PDF only on request, the original PDF, delete).
+- Upload: a queue that goes through many files one at a time, survives restarts, waits out rate limits and lost connections and never sends a file under another account; PDFs shared from other apps; the Upload done summary.
+- Settings: export, account delete with a fresh sign-in, sign-out, the notice, the guide for getting invoices. Orders already loaded stay readable offline while the app is open.
+- The approved look: path-traced 3D frames, Skia visuals and 64 licensed dish photos (1.49 MB). Every animation follows Reduce motion and the low-memory switch.
+- API: the upload limit went from 30 to 120 per user per hour, because first uploads bring 100 or more invoices.
+- CI: the Android release build, and a debug APK for the owner's phone.
+- After the final review and the security review: a screen of its own when something fails to render, with Settings still in reach; the notice, sign-out and account delete on the update screen (`DELETE /v1/me` asks for no app version); plain names for values this app does not know; the upload queue goes on as soon as the connection is back; no answer is kept in the phone's HTTP cache; nothing goes along to a new phone.
+- Task 12 part A: numbers that count up on Upload done, plain names for taxes in the correction list, no photo with meat for a name that does not say meat, whole-row switch in the report form, the development gallery removed, one list of Supabase services for CI and the local gate, Dependabot for `app/`, threat model section 2.14.
+- After the phone run of Upload and Settings: one upload screen in the stack however many shares come in; a line on Home for files that wait, failed or were left out; drawings that keep their size when the phone's display size changes; a spend curve that never leaves its months; soft lower ends for the visuals.
+- The name: the owner chose Spendish (it was a working name, "Thaali", until then). The package id, the link scheme and all copy follow it, so it installs as a new app; the trademark check and the final Play Store id are open.
+- The logo: a plate cut in half, with one half moved, makes an S (porcelain and emerald, rendered like the other 3D visuals). It is the app icon, the splash picture and, in one colour, Android's themed icon.
+- The opening film: the plate of the splash screen turns, is cut and becomes the logo's S, then Home opens. Once per run of the app, a touch ends it, and Reduce motion or a phone low on RAM leaves it out. The app's own visuals wait until it makes way.
+
+**Seen on the owner's phone (debug build):** onboarding and sign-in (Task 8), Home and Order (Task 9), the design system and the 3D visuals (Tasks 7 and 13). Cold starts, three of each, in a development build that loads its code from Metro (so slower than a release): offline with an expired token 5.8 to 6.6 s in all (2.1 to 2.6 s until the JavaScript runs, then 3.6 to 3.9 s to the first screen); online with a valid token 4.3 to 5.7 s (2.2 to 2.4 s, then 2.1 to 3.3 s). Graphics memory went from 54 to about 160 MB over 13 visits to the gallery and then stayed level; the whole app used 952 to 1,049 MB in visits 7 to 13, and 968 MB 20 s after the last.
+
+**Seen on the owner's phone, 26 December (Task 12 part B, debug build, invented accounts and invoices):**
+- Upload and shares: one and eight shares at human pace, a closed app opened by a share, files shared before sign-in, the same file twice (no second order), files that are not a PDF, a connection cut in the middle with the app force-stopped (it went on by itself).
+- Export (complete, opens the share sheet), sign-out (nothing left on the phone), a second account (sees nothing of the first), account delete with a fresh and with an old sign-in (403, a new code, then deleted).
+- The original PDF: it loads, reaches the phone's "Open with", and its copy is gone on return. No order rows in the HTTP cache; the built manifest has the backup and transfer rules.
+- Settings, the guide and Upload at font scales 1.3 and 2.0; Settings, Upload done and Home at 411x891; no moving visual on Upload done under Reduce motion. No crash.
+- The Spendish build (87b414d) at 360x792: the logo on the splash screen, the new name in Settings, the guide and the "Can't reach Spendish" messages, and a share handed over again by Android after it had closed the app (no second order, "A PDF was shared before, so it wasn't added again.").
+- Account delete took 17 s once: the local Storage container answers its first calls after idling in seconds (4.6 s each). Warm, the whole call takes 1.0 s. To be timed on the hosted project (M4).
+
+**Measured on the owner's phone, 26 December** (OnePlus CPH2585, a release build, the local stack over USB, so without the network of a hosted server):
+| | 103 orders, no film (87b414d) | 203 orders, with the film (8344c2c) |
+|---|---|---|
+| Android's cold start time, six starts | 639 (first), then 414 to 533 ms | 673 (first), then 480 to 533 ms |
+| The month's total can be read, three starts | 0.91 to 1.07 s | 2.00 to 2.08 s |
+| Scrolling Home, janky frames | 0.31% of 963 | 0.10% of 972 |
+| Memory, whole app (PSS) | 221 MB | 255 MB; 281 to 321 MB while opening orders |
+
+- The film was then shortened by 0.14 s, and it now waits (at most 0.6 s) until the first screen is built, after one capture of a debug build had shown an empty dark window between the film and Home. In the release build of that code (d80969a, 203 orders): cold start 455 to 476 ms, six starts; the month's total can be read after 1.80 to 1.92 s, three starts (target: under 2 s); no empty window in two starts into Home and two into Welcome. The dark window was seen only once, so its cause is not proven.
+- No leak: over 40 orders opened and left, the allocated native memory stayed at 117 to 124 MB.
+- The packed 3D frames load in the release build (Welcome, Upload done, the film). The film goes on from the splash screen without a jump. A shared PDF was added in it, end to end.
+
+**Not measured or not seen yet**
+- The start against a hosted server (M4); a phone with 3 GB of RAM: _not measured_
+- Low-RAM mode and TalkBack; Order and sign-in at larger fonts: _not checked_
+- The original PDF open in a viewer app; the system file picker; several files in one share from a real app; airplane mode: _not checked_
+
+**Known limitations** (owners in `docs/M2-backlog.md` and the threat model)
+- Zomato only. The notice is a draft; the name's trademark is not checked; there is no hosted environment yet.
+- "Veg Thali", "Paneer Roll", meat-free pasta, "Veg Burger" and "Veg Noodles" show the plain plate until those photos are replaced.
+
+**Next:** the open checks above, then the pull request for M3. Hand-offs for M4 are in `docs/M2-backlog.md`.

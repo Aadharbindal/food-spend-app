@@ -509,15 +509,35 @@ def test_upload_needs_a_signed_in_caller(api_client: TestClient) -> None:
 
 
 @pytest.mark.db
-def test_upload_rate_limited_after_30(
+@pytest.mark.usefixtures("cached_parse")
+def test_the_120th_upload_in_an_hour_is_allowed(
     stack: Stack, api_client: TestClient, uploader: Uploader
 ) -> None:
     user = uploader()
-    # 30 uploads already counted in the current window (faked through the row).
+    # 119 uploads already counted in the current window (faked through the row).
     admin_rows(
         stack,
         "insert into public.rate_limits (user_id, bucket, window_start, count)"
-        " values (%s, 'upload', now(), 30) returning count",
+        " values (%s, 'upload', now(), 119) returning count",
+        (user.id,),
+    )
+
+    response = upload(api_client, user)
+
+    assert response.status_code == 201
+    assert len(invoices_of(stack, user)) == 1
+
+
+@pytest.mark.db
+def test_upload_rate_limited_after_120(
+    stack: Stack, api_client: TestClient, uploader: Uploader
+) -> None:
+    user = uploader()
+    # 120 uploads already counted in the current window (faked through the row).
+    admin_rows(
+        stack,
+        "insert into public.rate_limits (user_id, bucket, window_start, count)"
+        " values (%s, 'upload', now(), 120) returning count",
         (user.id,),
     )
 

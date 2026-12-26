@@ -5,7 +5,8 @@
   an ``export_requested`` security event.
 - ``DELETE /v1/me``: deletes the account in five retry-safe steps (spec 7.3, 7.11; the steps are
   ``app.db.deletion``). It needs a recent sign-in but no current consent, and admits a caller
-  whose deletion was interrupted. Rate bucket ``delete`` (3 per user per hour).
+  whose deletion was interrupted. The one route open to an app of any version. Rate bucket
+  ``delete`` (3 per user per hour).
 
 The export goes into the response only: never into a log line or an error.
 """
@@ -45,6 +46,7 @@ __all__ = [
     "AccountOut",
     "ExportOut",
     "PdfOut",
+    "deletion_router",
     "inject_fault",
     "router",
 ]
@@ -53,6 +55,8 @@ EXPORT_REQUESTED_EVENT = "export_requested"
 EXPORT_DISPOSITION = 'attachment; filename="food-spend-export.json"'
 
 router = APIRouter(tags=["me"])
+# Its own router: the only route outside the app version gate (``app.api.routers``).
+deletion_router = APIRouter(tags=["me"])
 
 
 class AccountOut(BaseModel):
@@ -141,7 +145,7 @@ def inject_fault(step: str) -> None:
     nothing; tests replace it to raise after one step."""
 
 
-@router.delete(
+@deletion_router.delete(
     "/me",
     status_code=HTTPStatus.NO_CONTENT,
     response_description="The account and everything it held are deleted.",
@@ -157,7 +161,8 @@ def delete_my_account(
 ) -> None:
     """Deletes the account and everything it holds: every order, invoice, stored PDF, report and
     correction, the encryption key and the sign-in itself. It cannot be undone. The last
-    sign-in must be at most 5 minutes old (`reauth_required` otherwise). Consent is not needed.
+    sign-in must be at most 5 minutes old (`reauth_required` otherwise). Neither consent nor a
+    current version of the app is needed.
     If a deletion was interrupted, calling this again finishes it; once the account is gone,
     calling it again answers 204 and changes nothing."""
     pool = pool_of(request)

@@ -1,0 +1,79 @@
+import { WifiOff } from 'lucide-react-native';
+import { useCallback, useRef, useState } from 'react';
+
+import { ApiError, errorCopy } from '@/lib/errors';
+import { Banner } from '@/ui/primitives/Banner';
+import { StageScreen } from '@/ui/StageScreen';
+import { tokens } from '@/ui/tokens';
+import { InvoicePaper } from '@/ui/visuals/InvoicePaper';
+
+import { useAuthGate } from './AuthGate';
+import { CodeAction, CodeStep } from './CodeStep';
+import { EmailAction, EmailStep } from './EmailStep';
+import { EMAIL_PROBLEM, RESEND_AFTER_MS } from './problemCopy';
+import { useCodeStep } from './useCodeStep';
+import { useEmailStep } from './useEmailStep';
+import type { SentCode } from './useSentCode';
+
+const ENDED = errorCopy(new ApiError('unauthorized', 401));
+
+/** Sign in (screen 3): Google or an email address, then the code from the email. */
+export function SignInScreen() {
+  const { phase, sessionEnded, sentCode, setSentCode } = useAuthGate();
+  const [offline, setOffline] = useState(false);
+  const finishing = phase === 'checking';
+
+  const onCodeSent = (to: string) => setSentCode({ to, at: Date.now() });
+  const steps = { onCodeSent, onOffline: setOffline, finishing };
+  // The code step was left, maybe by accident. Its code still works, and within the minute the
+  // service would refuse to send another.
+  const leftCode = useRef<SentCode | null>(null);
+  const reopenCode = (to: string) => {
+    const code = leftCode.current;
+    if (code?.to !== to || Date.now() - code.at >= RESEND_AFTER_MS) return false;
+    setSentCode(code);
+    return true;
+  };
+  const emailStep = useEmailStep({ initial: sentCode?.to ?? '', reopenCode, ...steps });
+  const codeStep = useCodeStep({ sent: sentCode, ...steps });
+
+  const { reset } = codeStep;
+  const changeEmail = useCallback(() => {
+    reset();
+    leftCode.current = sentCode;
+    setSentCode(null);
+    setOffline(false);
+  }, [reset, sentCode, setSentCode]);
+
+  return (
+    <StageScreen
+      stage={<InvoicePaper scene="stack" />}
+      stageLeast={tokens.size.paper.stack.least}
+      banner={
+        offline ? (
+          <Banner message={EMAIL_PROBLEM.network} icon={WifiOff} />
+        ) : sessionEnded ? (
+          <Banner message={`${ENDED.title}. ${ENDED.body}`} />
+        ) : undefined
+      }
+      footer={
+        sentCode === null ? (
+          <EmailAction step={emailStep} finishing={finishing} />
+        ) : (
+          <CodeAction step={codeStep} finishing={finishing} />
+        )
+      }
+    >
+      {sentCode === null ? (
+        <EmailStep step={emailStep} finishing={finishing} />
+      ) : (
+        <CodeStep
+          step={codeStep}
+          sent={sentCode}
+          onChangeEmail={changeEmail}
+          finishing={finishing}
+        />
+      )}
+    </StageScreen>
+  );
+}

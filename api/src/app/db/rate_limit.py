@@ -32,7 +32,8 @@ class RateLimit(NamedTuple):
 # The named buckets (global constraints). Rejected uploads count too.
 BUCKETS: MappingProxyType[str, RateLimit] = MappingProxyType(
     {
-        "upload": RateLimit(30, timedelta(hours=1)),
+        # Heavy testers upload 100 or more invoices on day one; one parse per file is cheap.
+        "upload": RateLimit(120, timedelta(hours=1)),
         "consent": RateLimit(10, timedelta(hours=1)),
         "feedback": RateLimit(30, timedelta(hours=1)),
         "pdf": RateLimit(60, timedelta(hours=1)),

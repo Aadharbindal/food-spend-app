@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thaali · M3 states (v3 language)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800;900&family=Geist+Mono:wght@400;500&family=Roboto:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="v3-kit.css">
+</head>
+<body>
+<style>
+  /* ---------- states-only pieces ---------- */
+  .na{width:380px;align-self:stretch;display:flex;flex-direction:column;gap:12px;justify-content:center}
+  .na .card{background:#0c0d0f;border:1px solid #17191d;border-radius:22px;padding:18px 20px}
+  .na h4{margin:0 0 6px;font-size:14px;color:#F4F4F2;letter-spacing:-.1px}
+  .na p{margin:0;font-size:13px;line-height:1.55;color:var(--mu)}
+  .errart{position:relative;height:170px;margin:0 auto;width:260px}
+  .errart>svg{position:absolute;inset:0;width:100%;height:100%}
+  .shake{animation:shake .5s .4s both}
+  @keyframes shake{20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}}
+  .otp .bad{border-color:var(--r);box-shadow:0 0 0 4px rgba(255,77,94,.12);color:#FF8A95}
+  .btnload{position:relative}.btnload>span{position:relative;z-index:2}
+  .btnload::before{content:"";position:absolute;left:0;top:0;bottom:0;width:100%;background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.45),rgba(255,255,255,0));animation:sweep 1.2s ease-in-out infinite}
+  @keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+  .eplate{position:absolute;left:50%;top:50%;width:230px;height:230px;margin:-115px 0 0 -115px;border-radius:50%;transform:rotateX(60deg);
+          background:radial-gradient(circle at 50% 50%,#17191c 0 50%,#2c2f35 51% 55%,#121316 56% 100%);box-shadow:0 46px 70px rgba(0,0,0,.85),inset 0 0 0 2px rgba(255,255,255,.07);animation:platespin 16s linear infinite}
+  .ghost{position:absolute;left:50%;top:36%;width:96px;height:120px;margin:-60px 0 0 -48px;border-radius:18px;border:1.5px dashed rgba(46,229,157,.6);background:rgba(46,229,157,.06);display:grid;place-items:center;animation:bob 4.5s ease-in-out infinite}
+  .ghost .ic{width:34px;height:34px;color:var(--g);stroke-width:1.5}
+  .dimmed{opacity:.45}
+  .ruler{display:flex;gap:4px}
+</style>
+
+<div class="page">
+  <header class="page-h">
+    <div class="eyebrow">THAALI · M3 MOCKUPS · STATES</div>
+    <h1>Loading, empty, error, offline</h1>
+    <p>Every screen's states, designed in the same v3 language as <a href="v3-screens.html" style="color:#2EE59D">v3-screens.html</a>. Loading is always a skeleton in the shape of the real screen, never a spinner. Failed reads show a plain retry; failed API calls also show the API's request ID. Offline keeps cached data readable under one calm banner.</p>
+  </header>
+
+  <!-- ============================== HOME ============================== -->
+  <section class="sec">
+    <div class="sec-h"><h2>Home</h2><span>loading · first run · error · offline</span></div>
+    <div class="wrap">
+
+      <div class="cell"><div class="lbl"><b>Home · loading</b> · skeleton in the real layout</div>
+      <div class="phone">
+        <div class="sb"></div>
+        <div class="pad">
+          <div class="row" style="align-items:flex-start">
+            <div><div class="sk" style="width:120px;height:11px"></div><div class="sk" style="width:170px;height:40px;margin-top:10px;border-radius:12px"></div><div class="hs" style="gap:8px;margin-top:10px"><div class="sk" style="width:92px;height:22px;border-radius:99px"></div><div class="sk" style="width:96px;height:22px;border-radius:99px"></div></div></div>
+            <div class="ibtn glass"><svg class="ic mu"><use href="#i-settings"/></svg></div>
+          </div>
+          <div style="position:relative;height:132px;margin-top:12px">
+            <svg viewBox="0 0 320 132" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%"><path d="M0 98 C34 94,48 76,64 80 S112 102,128 78 S176 46,192 58 S240 64,256 44 S300 20,320 16" fill="none" stroke="#1f2125" stroke-width="3" stroke-linecap="round"/></svg>
+            <div class="sk" style="position:absolute;inset:0;opacity:.35;border-radius:14px"></div>
+          </div>
+          <div class="row" style="margin-top:6px"><div class="sk" style="width:20px;height:9px"></div><div class="sk" style="width:20px;height:9px"></div><div class="sk" style="width:20px;height:9px"></div><div class="sk" style="width:20px;height:9px"></div><div class="sk" style="width:20px;height:9px"></div><div class="sk" style="width:20px;height:9px"></div></div>
+          <div class="sk" style="width:90px;height:11px;margin-top:22px"></div>
+          <div class="hs" style="gap:10px;margin-top:12px"><div class="sk" style="width:124px;height:158px;border-radius:20px;flex:none"></div><div class="sk" style="width:124px;height:158px;border-radius:20px;flex:none"></div><div class="sk" style="width:52px;height:158px;border-radius:20px 0 0 20px;flex:none"></div></div>
+          <div class="sk" style="width:90px;height:11px;margin-top:22px"></div>
+          <div class="cal" style="margin-top:9px;width:206px" data-grey="1" data-lead="1" data-spend="0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0"></div>
+        </div>
+        <div class="btn fab"><svg class="ic" style="width:24px;height:24px"><use href="#i-upload"/></svg></div>
+      </div>
+      <div class="note"><b>Shimmer</b> runs left to right on every block; the settings button and upload button are live at once. Data fades in over the skeleton, nothing jumps.</div></div>
+
+      <div class="cell"><div class="lbl"><b>Home · empty</b> · first run, no orders yet</div>
+      <div class="phone">
+        <div class="fx"><div class="glow" style="width:320px;height:320px;background:#1FC47F;top:60px;left:20px;opacity:.22"></div></div>
+        <div class="sb"></div>
+        <div class="pad">
+          <div class="row"><div class="cap">December</div><div class="ibtn glass"><svg class="ic mu"><use href="#i-settings"/></svg></div></div>
+          <div style="position:relative;height:330px;perspective:900px;margin-top:8px">
+            <div class="eplate" style="top:62%"></div>
+            <div class="ghost" style="top:44%"><svg class="ic"><use href="#i-file"/></svg></div>
+          </div>
+          <div class="t-h1" style="text-align:center">Your plate is empty</div>
+          <div class="mu" style="text-align:center;margin-top:10px;font-size:14.5px;line-height:1.5">Add your Zomato invoices and see every dish, every fee, every month.</div>
+          <div class="spacer"></div>
+          <div class="btn"><svg class="ic"><use href="#i-upload"/></svg>Upload invoices</div>
+          <div class="link" style="text-align:center;margin-top:16px;font-size:14px">How to get your invoices</div>
+        </div>
+      </div>
+      <div class="note"><b>No fake numbers</b> on a real account: the turning plate waits for its first PDF. The guide link opens screen 4.</div></div>
+
+      <div class="cell"><div class="lbl"><b>Home · error</b> · the read failed</div>
+      <div class="phone">
+        <div class="sb"></div>
+        <div class="pad">
+          <div class="row"><div class="cap">December</div><div class="ibtn glass"><svg class="ic mu"><use href="#i-settings"/></svg></div></div>
+          <div class="errart" style="margin-top:70px">
+            <svg viewBox="0 0 260 170"><path d="M10 130 C40 126,52 104,72 108 S110 132,128 104" fill="none" stroke="#3A3D43" stroke-width="3" stroke-linecap="round"/>
+              <path d="M150 86 S196 54,214 64 S240 40,250 34" fill="none" stroke="#3A3D43" stroke-width="3" stroke-linecap="round" stroke-dasharray="2 8"/>
+              <circle cx="128" cy="104" r="7" fill="#FF4D5E" class="pulse"/><circle cx="128" cy="104" r="16" fill="none" stroke="#FF4D5E" stroke-opacity=".35" stroke-width="1.5"/></svg>
+          </div>
+          <div class="t-h2" style="text-align:center;margin-top:18px">Couldn't load your orders</div>
+          <div class="mu" style="text-align:center;margin-top:8px;font-size:14px;line-height:1.5">Something went wrong on our side. Your data is safe.</div>
+          <div class="spacer"></div>
+          <div class="btn"><svg class="ic"><use href="#i-retry"/></svg>Try again</div>
+        </div>
+      </div>
+      <div class="note"><b>No request ID:</b> Home reads straight from Supabase, not our API. Only failed API calls (upload, consent, export, delete, corrections, reports, PDF) show the API's <span class="mono">request_id</span>.</div></div>
+
+      <div class="cell"><div class="lbl"><b>Home · offline</b> · cached data, one banner</div>
+      <div class="phone">
+        <div class="sb"></div>
+        <div class="pad">
+          <div class="offline"><svg class="ic s"><use href="#i-wifioff"/></svg><span>Offline. Showing what you saw at 9:12 PM.</span></div>
+          <div class="row" style="align-items:flex-start;margin-top:14px">
+            <div><div class="cap">December so far</div>
+              <div class="num t-hero" style="margin-top:6px">₹7,184</div>
+              <div class="hs" style="gap:8px;margin-top:8px"><span class="chip c-warn num">+18% vs Nov</span><span class="chip c-busy num">₹864 in fees</span></div></div>
+            <div class="ibtn glass"><svg class="ic mu"><use href="#i-settings"/></svg></div>
+          </div>
+          <div class="chart">
+            <svg viewBox="0 0 320 132" preserveAspectRatio="none">
+              <defs><linearGradient id="gb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2EE59D" stop-opacity=".36"/><stop offset="1" stop-color="#2EE59D" stop-opacity="0"/></linearGradient></defs>
+              <path d="M0 98 C34 94,48 76,64 80 S112 102,128 78 S176 46,192 58 S240 64,256 44 S300 20,320 16 L320 132 L0 132Z" fill="url(#gb)"/>
+              <line x1="0" y1="66" x2="320" y2="66" stroke="#8B8F96" stroke-dasharray="3 6" stroke-width="1.4" opacity=".8"/>
+              <path d="M0 98 C34 94,48 76,64 80 S112 102,128 78 S176 46,192 58 S240 64,256 44 S300 20,320 16" fill="none" stroke="#2EE59D" stroke-width="2.6" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+            </svg>
+          </div>
+          <div class="row fa num" style="font-size:11px;margin-top:6px"><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span><span style="color:var(--tx);font-weight:650">Dec</span></div>
+          <div class="row" style="margin-top:18px"><div class="cap">Top dishes</div></div>
+          <div class="hs" data-scroll style="gap:10px;margin-top:10px;overflow:hidden;margin-right:-20px">
+            <div class="dcard photo" style="background-image:url(https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=300&q=65&auto=format&fit=crop)"><div class="rank">#1</div><div class="t"><div style="font-size:12.5px;font-weight:600">Biryani</div><div class="num" style="font-size:18px;font-weight:800">₹1,940</div></div></div>
+            <div class="dcard photo" style="background-image:url(https://images.unsplash.com/photo-1631452180519-c014fe946bc7?w=300&q=65&auto=format&fit=crop)"><div class="rank">#2</div><div class="t"><div style="font-size:12.5px;font-weight:600">Paneer</div><div class="num" style="font-size:18px;font-weight:800">₹1,120</div></div></div>
+            <div class="dcard photo" style="background-image:url(https://images.unsplash.com/photo-1461023058943-07fcbe16d735?w=300&q=65&auto=format&fit=crop)"><div class="rank">#3</div><div class="t"><div style="font-size:12.5px;font-weight:600">Cold Coffee</div><div class="num" style="font-size:18px;font-weight:800">₹680</div></div></div>
+          </div>
+        </div>
+        <div class="btn fab"><svg class="ic" style="width:24px;height:24px"><use href="#i-upload"/></svg></div>
+      </div>
+      <div class="note"><b>Neutral, not red:</b> offline is not an error. Uploads picked now wait in the queue and start when the connection returns. The banner slides away on reconnect.</div></div>
+
+    </div>
+  </section>
+
+  <!-- ============================== ORDER DETAIL ============================== -->
+  <section class="sec">
+    <div class="sec-h"><h2>Order detail</h2><span>loading · gone · error · offline</span></div>
+    <div class="wrap">
+
+      <div class="cell"><div class="lbl"><b>Order · loading</b></div>
+      <div class="phone">
+        <div class="fx"><div class="sk" style="position:absolute;top:0;left:0;right:0;height:236px;border-radius:0;opacity:.7"></div></div>
+        <div class="sb"></div>
+        <div class="pad">
+          <div class="ibtn" style="background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.12)"><svg class="ic"><use href="#i-back"/></svg></div>
+          <div class="sk" style="width:210px;height:26px;margin-top:126px;border-radius:9px"></div>
+          <div class="sk" style="width:160px;height:11px;margin-top:10px"></div>
+          <div class="sk" style="width:130px;height:40px;margin-top:18px;border-radius:12px"></div>
+          <div class="sk" style="height:36px;margin-top:14px;border-radius:12px"></div>
+          <div class="hs" style="gap:16px;margin-top:14px"><div class="sk grow" style="height:11px"></div><div class="sk grow" style="height:11px"></div></div>
+          <div class="hs" style="gap:16px;margin-top:10px"><div class="sk grow" style="height:11px"></div><div class="sk grow" style="height:11px"></div></div>
+          <div class="hs" style="gap:10px;margin-top:22px"><div class="sk grow" style="height:112px;border-radius:18px"></div><div class="sk grow" style="height:112px;border-radius:18px"></div></div>
+          <div class="spacer"></div>
+          <div class="hs" style="gap:10px"><div class="sk grow" style="height:52px;border-radius:17px"></div><div class="sk grow" style="height:52px;border-radius:17px"></div></div>
+        </div>
+      </div>
+      <div class="note"><b>From the list</b> the row's photo, name and total are passed in, so the hero and title show at once and only the bill shimmers. This frame is the cold start (opened from a link).</div></div>
+
+      <div class="cell"><div class="lbl"><b>Order · gone</b> · <span class="mono">not_found</span>, deleted elsewhere</div>
+      <div class="phone">
+        <div class="sb"></div>
+        <div class="pad">
+          <div class="ibtn glass"><svg class="ic"><use href="#i-back"/></svg></div>
+          <div style="position:relative;height:300px;perspective:900px;margin-top:20px">
+            <div class="eplate" style="width:200px;height:200px;margin:-100px 0 0 -100px;top:60%"></div>
+            <div class="ghost" style="border-color:rgba(255,255,255,.28);background:rgba(255,255,255,.03)"><svg class="ic" style="color:#8B8F96"><use href="#i-file"/></svg></div>
+          </div>
+          <div class="t-h2" style="text-align:center">This order is no longer here</div>
+          <div class="mu" style="text-align:center;margin-top:8px;font-size:14px;line-height:1.5">It was deleted, maybe from another phone. Your other orders are fine.</div>
+          <div class="spacer"></div>
+          <div class="btn">Back to orders</div>
+        </div>
+      </div></div>
+
+      <div class="cell"><div class="lbl"><b>Order · error</b> · the read failed</div>
+      <div class="phone">
+        <div class="fx"><div class="hero photo" style="background-image:url(https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=760&q=72&auto=format&fit=crop);filter:grayscale(.85) brightness(.55)"></div></div>
+        <div class="sb"></div>
+        <div class="pad">
+          <div class="ibtn" style="background:rgba(0,0,0,.45);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.12)"><svg class="ic"><use href="#i-back"/></svg></div>
+          <div style="margin-top:118px"><div class="t-h1" style="font-size:27px">Dum Pukht House</div><div class="mu t-sm num" style="margin-top:4px">18 Dec 2026 · ₹486</div></div>
+          <div class="glass" style="margin-top:22px;padding:22px 18px;text-align:center">
+            <div style="width:52px;height:52px;border-radius:18px;margin:0 auto;background:rgba(255,77,94,.12);display:grid;place-items:center"><svg class="ic r" style="width:24px;height:24px"><use href="#i-alert"/></svg></div>
+            <div class="t-h3" style="margin-top:14px">Couldn't load the bill</div>
+            <div class="mu t-sm" style="margin-top:6px;line-height:1.5">We couldn't reach your data.<br>Your order is safe.</div>
+          </div>
+          <div class="spacer"></div>
+          <div class="btn"><svg class="ic"><use href="#i-retry"/></svg>Try again</div>
+        </div>
+      </div>
+      <div class="note"><b>The photo goes grey</b> while the bill is missing, so colour only ever means real money. No request ID: the order is read from Supabase.</div></div>
+
+      <div class="cell"><div class="lbl"><b>Order · offline</b> · readable, PDF waits</div>
+      <div class="phone">
+        <div class="fx"><div class="hero photo" style="background-image:url(https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=760&q=72&auto=format&fit=crop)"></div></div>
+        <div class="sb"></div>
+        <div class="pad">
+          <div class="offline" style="background:rgba(22,24,27,.82);backdrop-filter:blur(14px)"><svg class="ic s"><use href="#i-wifioff"/></svg><span>Offline. Saved copy of this order.</span></div>
+          <div style="margin-top:76px"><div class="t-h1" style="font-size:27px">Dum Pukht House</div>
+            <div class="mu t-sm num" style="margin-top:4px">18 Dec 2026 · 9:12 PM · Zomato</div></div>
+          <div class="row" style="margin-top:14px;align-items:flex-end"><div class="num t-hero">₹486</div><span class="chip c-warn num" style="margin-bottom:6px">11% went to fees</span></div>
+          <div class="bar4">
+            <div style="width:83%;background:linear-gradient(90deg,#1FC47F,#3BF0A8)"></div>
+            <div style="width:10.3%;background:#FF4D5E"></div>
+            <div style="width:6.7%;background:#6B7079"></div>
+          </div>
+          <div class="legend">
+            <span><i class="sw" style="background:#2EE59D"></i>Food<b class="num">₹437</b></span>
+            <span><i class="sw" style="background:#FF4D5E"></i>Fees<b class="num r">₹53.60</b></span>
+            <span><i class="sw" style="background:#6B7079"></i>Tax<b class="num">₹35.40</b></span>
+            <span><i class="sw" style="background:repeating-linear-gradient(45deg,#0A0A0B 0 2px,#2EE59D 2px 4px)"></i>Discount<b class="num g">−₹40</b></span>
+          </div>
+          <div class="items">
+            <div class="it photo" style="background-image:url(https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=320&q=65&auto=format&fit=crop)"><div><b style="font-weight:650">Chicken Dum Biryani</b><div class="num mu">Half · ₹339</div></div></div>
+            <div class="it photo" style="background-image:url(https://images.unsplash.com/photo-1601050690597-df0568f70950?w=320&q=65&auto=format&fit=crop)"><div><b style="font-weight:650">Veg Samosa</b><div class="num mu">×2 · ₹98</div></div></div>
+          </div>
+          <div class="spacer"></div>
+          <div class="hs" style="gap:10px">
+            <div class="btn-2 grow" style="font-size:13.5px;color:#8B8F96;border-color:rgba(255,255,255,.08)"><svg class="ic s"><use href="#i-wifioff"/></svg>PDF offline</div>
+            <div class="btn-2 grow" style="font-size:13.5px;color:#8B8F96;border-color:rgba(255,255,255,.08)"><svg class="ic s"><use href="#i-flag"/></svg>Something's wrong</div>
+          </div>
+        </div>
+      </div>
+      <div class="note"><b>Write actions</b> (open PDF, report, correct, delete) need the API, so they say why they're off instead of failing later.</div></div>
+
+    </div>
+  </section>
+
+  <!-- ============================== SIGN IN + CONSENT ============================== -->
+  <section class="sec">
+    <div class="sec-h"><h2>Sign in and consent</h2><span>sending · wrong code · sign-in failed · offline · notice updated · consent not saved · consent offline</span></div>
+    <div class="wrap">
+
+      <div class="cell"><div class="lbl"><b>Sign in · sending the code</b> · loading</div>
+      <div class="phone">
+        <div class="fx"><div class="glow" style="width:340px;height:340px;background:#1FC47F;top:-120px;left:10px;opacity:.3"></div></div>
+        <div class="sb"></div>
+        <div class="pad">
+          <div class="ibtn glass"><svg class="ic mu"><use href="#i-back"/></svg></div>
+          <div class="fan">
+            <div class="a photo" style="background-image:url(https://images.unsplash.com/photo-1513104890138-7c749659a591?w=260&q=70&auto=format&fit=crop)"></div>
+            <div class="c photo" style="background-image:url(https://images.unsplash.com/photo-1461023058943-07fcbe16d735?w=260&q=70&auto=format&fit=crop)"></div>
+            <div class="b photo" style="background-image:url(https://images.unsplash.com/photo-1631452180519-c014fe946bc7?w=260&q=70&auto=format&fit=crop)"></div>
+          </div>
+          <div class="t-h1" style="margin-top:20px">Sign in</div>
+          <div class="mu" style="margin-top:6px;font-size:14.5px">One account for all your invoices.</div>
+          <div class="btn-g dimmed" style="margin-top:24px"><svg width="20" height="20"><use href="#g-logo"/></svg>Continue with Google</div>
+          <div class="hs" style="margin:20px 0;gap:12px"><div class="grow hr"></div><span class="fa t-sm">or with email</span><div class="grow hr"></div></div>
+          <div class="field"><svg class="ic mu"><use href="#i-mail"/></svg><span>rahul.s@example.com</span></div>
+          <div class="spacer"></div>
+          <div class="btn btnload"><span>Sending code</span></div>
+          <div class="fa t-xs" style="text-align:center;margin-top:12px">We send a 6-digit code. No password to remember.</div>
+        </div>
+      </div>
+      <div class="note"><b>Busy button,</b> not a spinner: a light sweep runs across it and the other way in is paused until the request ends.</div></div>
+
+      <div class="cell"><div class="lbl"><b>Sign in · wrong code</b> · expected error</div>
+      <div class="phone">
+        <div class="sb"></div>
+        <div class="pad">
+          <div class="ibtn glass"><svg class="ic mu"><use href="#i-back"/></svg></div>
+          <div class="t-h1" style="margin-top:16px">Check your email</div>
+          <div class="mu" style="margin-top:8px;font-size:14.5px;line-height:1.5">We sent a code to <span style="color:var(--tx);font-weight:600">rahul.s@example.com</span></div>
+          <div class="otp num shake"><div class="bad">4</div><div class="bad">8</div><div class="bad">2</div><div class="bad">9</div><div class="bad">1</div><div class="bad">6</div></div>
+          <div class="hs" style="gap:8px;margin-top:14px;font-size:13.5px;color:#FF8A95"><svg class="ic s r"><use href="#i-alert"/></svg>That code didn't work. Check it, or get a new one.</div>
+          <div class="row" style="margin-top:16px;font-size:13px"><span class="link">Send a new code</span><span class="mu">Change email</span></div>
+          <div class="btn off" style="margin-top:22px">Verify</div>
+        </div>
+        <div class="kbd num"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span class="k2"></span><span>0</span><span class="k2"><svg class="ic" style="width:24px;height:24px"><use href="#i-del"/></svg></span></div>
+      </div>
+      <div class="note"><b>Expired code</b> uses the same frame: “That code has expired. Get a new one.” Boxes shake once, then clear on the next digit.</div></div>
+
+      <div class="cell"><div class="lbl"><b>Sign in · failed</b> · unexpected</div>
+      <div class="phone">
+        <div class="sb"></div>
+        <div class="pad">
+          <div class="ibtn glass"><svg class="ic mu"><use href="#i-back"/></svg></div>
+          <div class="t-h1" style="margin-top:16px">Sign in</div>
+          <div class="mu" style="margin-top:6px;font-size:14.5px">One account for all your invoices.</div>
+          <div class="glass-r rise" style="margin-top:22px;padding:14px 16px">
+            <div class="hs" style="gap:10px"><svg class="ic r"><use href="#i-alert"/></svg><b style="font-weight:700">Couldn't sign in with Google</b></div>
+            <div style="font-size:13.5px;line-height:1.5;margin-top:6px;color:#E4E5E7">Try again, or use a code by email instead.</div>
+          </div>
+          <div class="btn-g" style="margin-top:16px"><svg width="20" height="20"><use href="#g-logo"/></svg>Try Google again</div>
+          <div class="hs" style="margin:20px 0;gap:12px"><div class="grow hr"></div><span class="fa t-sm">or with email</span><div class="grow hr"></div></div>
+          <div class="field"><svg class="ic mu"><use href="#i-mail"/></svg><span class="fa">you@example.com</span></div>
+          <div class="spacer"></div>
+          <div class="btn off">Email me a code</div>
+        </div>
+      </div>
+      <div class="note"><b>No request ID here:</b> sign-in talks to Supabase Auth, not our API. A cancelled Google sheet is not an error and shows nothing.</div></div>
+
+      <div class="cell"><div class="lbl"><b>Sign in · offline</b></div>
+      <div class="phone">
+        <div class="sb"></div>
+        <div class="pad">
+          <div class="offline"><svg class="ic s"><use href="#i-wifioff"/></svg><span>Offline. Connect to sign in.</span></div>
+          <div class="fan dimmed" style="filter:grayscale(.7)">
+            <div class="a photo" style="background-image:url(https://images.unsplash.com/photo-1513104890138-7c749659a591?w=260&q=70&auto=format&fit=crop)"></div>
+            <div class="c photo" style="background-image:url(https://images.unsplash.com/photo-1461023058943-07fcbe16d735?w=260&q=70&auto=format&fit=crop)"></div>
+            <div class="b photo" style="background-image:url(https://images.unsplash.com/photo-1631452180519-c014fe946bc7?w=260&q=70&auto=format&fit=crop)"></div>
+          </div>
+          <div class="t-h1" style="margin-top:14px">Sign in</div>
+          <div class="mu" style="margin-top:6px;font-size:14.5px">One account for all your invoices.</div>
+          <div class="btn-g dimmed" style="margin-top:24px"><svg width="20" height="20"><use href="#g-logo"/></svg>Continue with Google</div>
+          <div class="hs" style="margin:20px 0;gap:12px"><div class="grow hr"></div><span class="fa t-sm">or with email</span><div class="grow hr"></div></div>
+          <div class="field"><svg class="ic mu"><use href="#i-mail"/></svg><span>rahul.s@example.com</span></div>
+          <div class="spacer"></div>
+          <div class="btn off">Email me a code</div>
+        </div>
+      </div>
+      <div class="note"><b>Picks up on its own:</b> the buttons light up when the connection returns; what was typed stays.</div></div>
+
+      <div class="cell"><div class="lbl"><b>Consent · notice updated</b> · <span class="mono">consent_required</span></div>
+      <div class="phone">
+        <div class="sb"></div>
+        <div class="pad">
+          <div style="position:relative;height:250px;margin-top:20px;perspective:900px">
+            <div class="glass" style="position:absolute;left:44px;top:34px;width:150px;height:186px;border-radius:20px;transform:rotate(-8deg);padding:18px 16px">
+              <div class="cap">Notice</div><div class="num" style="font-size:30px;font-weight:800;color:#8B8F96;margin-top:4px"><span class="strike">v1</span></div>
+              <div class="ln" style="margin-top:16px;width:90%"></div><div class="ln" style="margin-top:8px;width:70%"></div><div class="ln" style="margin-top:8px;width:80%"></div></div>
+            <div class="pop" style="position:absolute;right:40px;top:58px;width:150px;height:186px;border-radius:20px;transform:rotate(6deg);padding:18px 16px;background:linear-gradient(160deg,#2A2C31,#1A1B1F);border:1px solid rgba(255,255,255,.28);box-shadow:0 24px 50px rgba(0,0,0,.6);animation-delay:.3s">
+              <div class="cap">Notice</div><div class="num" style="font-size:30px;font-weight:800;margin-top:4px">v2</div>
+              <div class="ln" style="margin-top:16px;width:90%;background:#4A4D54"></div><div class="ln" style="margin-top:8px;width:60%;background:#3A3D43"></div><div class="ln" style="margin-top:8px;width:76%;background:#3A3D43"></div></div>
+          </div>
+          <div class="t-h1" style="margin-top:8px">We updated our<br>privacy notice</div>
+          <div class="mu" style="margin-top:10px;font-size:14px;line-height:1.5">Read what changed and agree to keep using the app. Nothing you uploaded is affected.</div>
+          <div class="glass" style="margin-top:16px;padding:4px 16px">
+            <div class="srow" style="padding:12px 0"><span class="hs" style="gap:10px;font-size:14px"><svg class="ic g"><use href="#i-shield"/></svg>Read the new notice</span><svg class="ic s fa" style="margin-left:auto"><use href="#i-chev"/></svg></div>
+          </div>
+          <div class="spacer"></div>
+          <div class="hs" style="gap:12px;margin-bottom:16px"><div class="box"></div><span style="font-size:14px">I have read the new notice and I agree</span></div>
+          <div class="btn off">Agree and continue</div>
+        </div>
+      </div>
+      <div class="note"><b>Shown whenever</b> the API answers <span class="mono">consent_required</span> (a new notice, or a changed email); the blocked request retries after agreeing. Unchecked box keeps the button off.</div></div>
+
+      <div class="cell"><div class="lbl"><b>Consent · not saved</b> · unexpected, after sign-in</div>
+      <div class="phone">
+        <div class="sb"></div>
+        <div class="pad">
+          <div class="errart" style="margin-top:60px;width:200px;height:200px">
+            <div style="position:absolute;inset:30px;border-radius:40px;background:linear-gradient(160deg,rgba(255,255,255,.08),rgba(255,255,255,.02));border:1px solid rgba(255,255,255,.1);display:grid;place-items:center" class="pop"><svg class="ic" style="width:56px;height:56px;stroke-width:1.3;color:#C9CCD1"><use href="#i-shield"/></svg></div>
+            <div style="position:absolute;right:24px;top:22px;width:40px;height:40px;border-radius:14px;background:#FF4D5E;display:grid;place-items:center;box-shadow:0 10px 24px rgba(255,77,94,.4)" class="pop"><svg class="ic" style="color:#0A0A0B;stroke-width:2.4"><use href="#i-x"/></svg></div>
+          </div>
+          <div class="t-h2" style="text-align:center;margin-top:20px">Couldn't save your consent</div>
+          <div class="mu" style="text-align:center;margin-top:8px;font-size:14px;line-height:1.5">You're signed in, but we couldn't record that you agreed. Nothing uploads until we do.</div>
+          <div class="spacer"></div>
+          <div class="btn"><svg class="ic"><use href="#i-retry"/></svg>Try again</div>
+          <div class="rid" style="margin-top:14px">Request ID <span class="mono">0e44f9c2-58d1-47b3</span><svg class="ic xs"><use href="#i-copy"/></svg></div>
+        </div>
+      </div></div>
+
+      <div class="cell"><div class="lbl"><b>Consent · offline</b> · works, saved on the phone</div>
+      <div class="phone">
+        <div class="sb"></div>
+        <div class="pad">
+          <div class="offline"><svg class="ic s"><use href="#i-wifioff"/></svg><span>Offline. You can still agree now.</span></div>
+          <div class="t-h1" style="margin-top:18px;font-size:28px">Your data,<br>your call.</div>
+          <div class="glass" style="margin-top:18px;padding:4px 16px">
+            <div class="srow" style="padding:13px 0"><span class="grow">Dishes, prices, fees</span><span class="chip c-ok">Kept</span></div>
+            <div class="srow" style="padding:13px 0"><span class="grow">Original PDF, encrypted</span><span class="chip c-busy num">30 days</span></div>
+            <div class="srow" style="padding:13px 0"><span class="grow">Name, address, phone</span><span class="chip c-warn">Never</span></div>
+            <div class="srow" style="padding:13px 0"><span class="grow">Export or delete</span><span class="chip c-busy">Any time</span></div>
+          </div>
+          <div class="row" style="margin-top:12px;padding:12px 2px;border-bottom:1px solid var(--line)"><span class="hs" style="gap:10px;font-size:14px"><svg class="ic g"><use href="#i-shield"/></svg>Read the full privacy notice</span><svg class="ic fa"><use href="#i-chev"/></svg></div>
+          <div class="spacer"></div>
+          <div class="hs" style="gap:12px;margin-bottom:12px"><div class="check"><svg class="ic"><use href="#i-check"/></svg></div><span style="font-size:14px">I am 18 or older</span></div>
+          <div class="hs" style="gap:12px;margin-bottom:16px"><div class="check"><svg class="ic"><use href="#i-check"/></svg></div><span style="font-size:14px">I have read the notice and I agree</span></div>
+          <div class="btn">Agree and continue</div>
+        </div>
+      </div>
+      <div class="note"><b>Works offline:</b> the choice and the notice hash are saved on the phone and posted right after sign-in, which then shows its own offline state. Loading and empty: none, the notice is bundled. Sign-in's empty state is its email step (screens page, 3).</div></div>
+
+    </div>
+  </section>
+
+  <!-- ============================== UPLOAD ============================== -->
+  <section class="sec">
+    <div class="sec-h"><h2>Upload</h2><span>nothing to upload · paused · offline · failed · partly done · nothing new</span></div>
+    <div class="wrap">
+
+      <div class="cell"><div class="lbl"><b>Upload · empty</b> · the share had no PDF</div>
+      <div class="phone">
+        <div class="sb"></div>
+        <div class="pad" style="filter:blur(2px)"><div class="cap">December so far</div><div class="num t-hero" style="margin-top:6px">₹7,184</div></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <div style="position:relative;height:150px">
+            <div class="ghost" style="top:50%;margin-top:-60px;border-color:rgba(255,255,255,.28);background:rgba(255,255,255,.03)"><svg class="ic" style="color:#8B8F96"><use href="#i-file"/></svg></div>
+          </div>
+          <div class="t-h2" style="text-align:center">No invoice in what you shared</div>
+          <div class="mu" style="text-align:center;margin-top:8px;font-size:14px;line-height:1.5">Share the invoice PDF from Zomato, or choose PDFs here.</div>
+          <div class="btn" style="margin-top:22px"><svg class="ic"><use href="#i-upload"/></svg>Choose PDFs</div>
+          <div class="link" style="text-align:center;margin-top:16px;font-size:14px">How to get your invoices</div>
+        </div>
+      </div>
+      <div class="note"><b>Also covers</b> a picker closed with nothing chosen (the sheet just closes) and a file that isn't a PDF (“Not a PDF” on its row).</div></div>
+
+      <div class="cell"><div class="lbl"><b>Upload · paused</b> · <span class="mono">rate_limited</span></div>
+      <div class="phone">
+        <div class="sb"></div>
+        <div class="pad" style="filter:blur(2px)"><div class="cap">December so far</div><div class="num t-hero" style="margin-top:6px">₹7,184</div></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <div class="row"><div><div class="t-h2">Adding 40 invoices</div><div class="mu t-sm num" style="margin-top:4px">31 of 40 done</div></div><div class="ibtn" style="background:rgba(255,255,255,.06)"><svg class="ic mu"><use href="#i-x"/></svg></div></div>
+          <div style="height:6px;border-radius:6px;background:#24262A;margin-top:14px;overflow:hidden"><div class="grow-x" style="width:77.5%;height:100%;background:linear-gradient(90deg,#1FC47F,#3BF0A8)"></div></div>
+          <div class="glass hs" style="gap:14px;margin-top:16px;padding:14px 16px">
+            <div class="dring" style="background:conic-gradient(#C9CCD1 0 35%,#26292E 35%)"><i><svg class="ic s" style="color:#C9CCD1"><use href="#i-clock"/></svg></i></div>
+            <div class="grow"><div style="font-weight:650">Paused until <span class="num">10:42 PM</span></div><div class="mu t-sm" style="line-height:1.45">That's a lot at once. We'll carry on by ourselves.</div></div>
+          </div>
+          <div style="margin-top:8px">
+            <div class="uprow"><div class="ficon"><svg class="ic mu"><use href="#i-file"/></svg></div><div class="grow"><div class="ell" style="font-weight:600;font-size:14px">Order_7690412.pdf</div><div class="fa t-sm">Waiting</div></div></div>
+            <div class="uprow"><div class="ficon"><svg class="ic mu"><use href="#i-file"/></svg></div><div class="grow"><div class="ell" style="font-weight:600;font-size:14px">Order_7688309.pdf</div><div class="fa t-sm">Waiting</div></div></div>
+            <div class="uprow"><div class="ficon"><svg class="ic mu"><use href="#i-file"/></svg></div><div class="grow"><div class="ell" style="font-weight:600;font-size:14px">+ 7 more</div><div class="fa t-sm">Waiting</div></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="note"><b>Time</b> comes from <span class="mono">Retry-After</span>; the ring fills as it nears. Resumes while the app is open, and the queue survives a restart.</div></div>
+
+      <div class="cell"><div class="lbl"><b>Upload · offline</b> · waiting for a connection</div>
+      <div class="phone">
+        <div class="sb"></div>
+        <div class="pad" style="filter:blur(2px)"><div class="cap">December so far</div><div class="num t-hero" style="margin-top:6px">₹7,184</div></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <div class="row"><div><div class="t-h2">4 invoices ready</div><div class="mu t-sm" style="margin-top:4px">Saved on this phone</div></div><div class="ibtn" style="background:rgba(255,255,255,.06)"><svg class="ic mu"><use href="#i-x"/></svg></div></div>
+          <div class="offline" style="margin-top:16px"><svg class="ic s"><use href="#i-wifioff"/></svg><span>Offline. Uploads start when you're back.</span></div>
+          <div style="margin-top:8px">
+            <div class="uprow"><div class="ficon"><svg class="ic mu"><use href="#i-file"/></svg></div><div class="grow"><div class="ell" style="font-weight:600;font-size:14px">Order_7741129.pdf</div><div class="fa t-sm num">212 KB · waiting</div></div></div>
+            <div class="uprow"><div class="ficon"><svg class="ic mu"><use href="#i-file"/></svg></div><div class="grow"><div class="ell" style="font-weight:600;font-size:14px">Order_7739802.pdf</div><div class="fa t-sm num">198 KB · waiting</div></div></div>
+            <div class="uprow"><div class="ficon"><svg class="ic mu"><use href="#i-file"/></svg></div><div class="grow"><div class="ell" style="font-weight:600;font-size:14px">Order_7731566.pdf</div><div class="fa t-sm num">204 KB · waiting</div></div></div>
+            <div class="uprow"><div class="ficon"><svg class="ic mu"><use href="#i-file"/></svg></div><div class="grow"><div class="ell" style="font-weight:600;font-size:14px">Order_7729010.pdf</div><div class="fa t-sm num">221 KB · waiting</div></div></div>
+          </div>
+          <div class="btn-2" style="margin-top:14px">Done</div>
+        </div>
+      </div></div>
+
+      <div class="cell"><div class="lbl"><b>Upload · failed</b> · unexpected, per file</div>
+      <div class="phone">
+        <div class="sb"></div>
+        <div class="pad" style="filter:blur(2px)"><div class="cap">December so far</div><div class="num t-hero" style="margin-top:6px">₹7,184</div></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <div class="row"><div><div class="t-h2">Adding 3 invoices</div><div class="mu t-sm num" style="margin-top:4px">2 added · 1 failed</div></div><div class="ibtn" style="background:rgba(255,255,255,.06)"><svg class="ic mu"><use href="#i-x"/></svg></div></div>
+          <div class="segs"><i style="background:var(--g)"></i><i style="background:var(--g)"></i><i style="background:var(--r)"></i></div>
+          <div style="margin-top:10px">
+            <div class="uprow"><div class="ficon" style="background:rgba(46,229,157,.12)"><svg class="ic g"><use href="#i-check"/></svg></div><div class="grow"><div class="ell" style="font-weight:600;font-size:14px">Order_7741129.pdf</div><div class="mu t-sm num ell">Dum Pukht House · ₹486</div></div><span class="chip c-ok">Added</span></div>
+            <div class="uprow"><div class="ficon" style="background:rgba(46,229,157,.12)"><svg class="ic g"><use href="#i-check"/></svg></div><div class="grow"><div class="ell" style="font-weight:600;font-size:14px">Order_7739802.pdf</div><div class="mu t-sm num ell">Brew Lab · ₹212</div></div><span class="chip c-ok">Added</span></div>
+            <div class="uprow" style="align-items:flex-start"><div class="ficon" style="background:rgba(255,77,94,.12)"><svg class="ic r"><use href="#i-alert"/></svg></div><div class="grow"><div class="ell" style="font-weight:600;font-size:14px">Order_7731566.pdf</div><div class="t-sm" style="color:#FF8A95;line-height:1.4">Couldn't upload. Something went wrong on our side.</div><div class="fa t-xs" style="margin-top:4px">Request ID <span class="mono" style="font-size:11.5px;color:#B4B8BE">3f9a77d0-c1e2-4b6a</span></div></div><span class="chip c-busy" style="padding:7px 11px"><svg class="ic"><use href="#i-retry"/></svg>Retry</span></div>
+          </div>
+          <div class="btn-2" style="margin-top:14px">Done</div>
+        </div>
+      </div></div>
+
+      <div class="cell"><div class="lbl"><b>Upload done · partly</b> · some files couldn't be read</div>
+      <div class="phone">
+        <div class="fx"><div class="glow" style="width:320px;height:320px;background:#1FC47F;top:0;left:20px"></div></div>
+        <div class="sb"></div>
+        <div class="pad">
+          <div class="burst" style="margin-top:14px;width:190px;height:190px">
+            <div class="ringA"></div><div class="ringA b"></div>
+            <div class="core" style="inset:48px"><svg class="ic"><use href="#i-check"/></svg></div>
+          </div>
+          <div style="text-align:center;margin-top:22px">
+            <div class="num" style="font-size:56px;font-weight:900;letter-spacing:-2.4px;line-height:1">+8</div>
+            <div style="font-size:18px;font-weight:700;margin-top:6px">orders added</div>
+            <div class="mu num t-sm" style="margin-top:6px">₹2,644 · 19 dishes · ₹268 in fees</div>
+          </div>
+          <div class="glass-r" style="margin-top:22px;padding:6px 16px">
+            <div class="uprow"><div class="grow"><div class="ell" style="font-weight:600;font-size:14px">Order_7702214.pdf</div><div class="t-sm" style="color:#FF8A95">Has a password</div></div></div>
+            <div class="uprow" style="border-color:rgba(255,77,94,.2)"><div class="grow"><div class="ell" style="font-weight:600;font-size:14px">Scan_0012.pdf</div><div class="t-sm" style="color:#FF8A95">Scanned image, can't read</div></div></div>
+          </div>
+          <div class="spacer"></div>
+          <div class="btn">See my spending</div>
+        </div>
+      </div>
+      <div class="note"><b>Still a reward:</b> the win leads, the two misses sit below with their reasons; each opens the file's row to choose another.</div></div>
+
+      <div class="cell"><div class="lbl"><b>Upload done · nothing new</b> · all already added</div>
+      <div class="phone">
+        <div class="sb"></div>
+        <div class="pad" style="align-items:center;text-align:center">
+          <div style="position:relative;width:200px;height:200px;margin-top:84px">
+            <div class="ringA" style="border-color:rgba(255,255,255,.16)"></div>
+            <div style="position:absolute;inset:50px;border-radius:32px;background:#16181B;border:1px solid rgba(255,255,255,.12);display:grid;place-items:center;transform:rotate(-6deg)" class="pop"><svg class="ic" style="width:48px;height:48px;stroke-width:2.2;color:#2EE59D"><use href="#i-check"/></svg></div>
+          </div>
+          <div class="t-h1" style="margin-top:26px">Already up to date</div>
+          <div class="mu" style="margin-top:10px;font-size:14.5px;line-height:1.5;max-width:290px">All 3 invoices were already in your account. Nothing was added twice.</div>
+          <div class="spacer"></div>
+          <div class="btn" style="width:100%">See my spending</div>
+        </div>
+      </div></div>
+
+    </div>
+  </section>
+
+  <!-- ============================== SETTINGS + ACCOUNT ============================== -->
+  <section class="sec">
+    <div class="sec-h"><h2>Settings and account delete</h2><span>loading · counts failed · export · export failed · offline · delete offline · delete failed</span></div>
+    <div class="wrap">
+
+      <div class="cell"><div class="lbl"><b>Settings · loading</b></div>
+      <div class="phone">
+        <div class="sb"></div>
+        <div class="pad">
+          <div class="ibtn glass"><svg class="ic mu"><use href="#i-back"/></svg></div>
+          <div class="t-h1" style="margin-top:14px">Settings</div>
+          <div class="glass hs" style="gap:14px;margin-top:18px;padding:14px 16px"><div class="sk" style="width:48px;height:48px;border-radius:16px;flex:none"></div><div class="grow"><div class="sk" style="width:70%;height:13px"></div><div class="sk" style="width:46%;height:10px;margin-top:9px"></div></div></div>
+          <div class="hs" style="gap:8px;margin-top:10px"><div class="sk grow" style="height:62px;border-radius:16px"></div><div class="sk grow" style="height:62px;border-radius:16px"></div><div class="sk grow" style="height:62px;border-radius:16px"></div></div>
+          <div class="cap" style="margin-top:22px">Your data</div>
+          <div style="margin-top:4px">
+            <div class="srow"><div class="sico"><svg class="ic s"><use href="#i-shield"/></svg></div><div class="grow">Privacy notice</div><svg class="ic s fa"><use href="#i-chev"/></svg></div>
+            <div class="srow"><div class="sico"><svg class="ic s"><use href="#i-download"/></svg></div><div class="grow"><div>Export my data</div><div class="fa t-xs">One file with everything we hold</div></div><svg class="ic s fa"><use href="#i-chev"/></svg></div>
+            <div class="srow"><div class="sico"><svg class="ic s"><use href="#i-file"/></svg></div><div class="grow">How to get invoices</div><svg class="ic s fa"><use href="#i-chev"/></svg></div>
+          </div>
+          <div class="cap" style="margin-top:16px">Account</div>
+          <div style="margin-top:4px">
+            <div class="srow"><div class="sico"><svg class="ic s"><use href="#i-logout"/></svg></div><div class="grow">Sign out</div><svg class="ic s fa"><use href="#i-chev"/></svg></div>
+            <div class="srow"><div class="sico" style="background:rgba(255,77,94,.12);color:var(--r)"><svg class="ic s"><use href="#i-trash"/></svg></div><div class="grow"><div class="r" style="font-weight:600">Delete account</div><div class="fa t-xs">Removes everything, for good</div></div><svg class="ic s r"><use href="#i-chev"/></svg></div>
+          </div>
+        </div>
+      </div>
+      <div class="note"><b>Only the account card and counts</b> wait for data; every row works at once. Empty: none, a signed-in account always has its card.</div></div>
+
+      <div class="cell"><div class="lbl"><b>Export · preparing</b> · loading</div>
+      <div class="phone">
+        <div class="sb"></div>
+        <div class="pad" style="filter:blur(2px)"><div class="t-h1" style="margin-top:62px">Settings</div><div class="glass" style="height:76px;margin-top:18px"></div></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <div style="position:relative;height:150px;perspective:800px">
+            <div class="glass" style="position:absolute;left:50%;top:14px;width:104px;height:128px;margin-left:-52px;border-radius:18px;transform:rotate(-7deg) translateX(-18px)"></div>
+            <div style="position:absolute;left:50%;top:8px;width:104px;height:128px;margin-left:-52px;border-radius:18px;background:linear-gradient(160deg,#2A2C31,#1A1B1F);border:1px solid rgba(255,255,255,.28);display:grid;place-items:center;transform:rotate(5deg) translateX(14px);box-shadow:0 20px 40px rgba(0,0,0,.6)" class="pop"><svg class="ic" style="color:#E4E5E7;width:36px;height:36px;stroke-width:1.5"><use href="#i-download"/></svg></div>
+          </div>
+          <div class="t-h2" style="text-align:center;margin-top:6px">Preparing your export</div>
+          <div class="mu t-sm num" style="text-align:center;margin-top:6px">62 orders · 64 invoices · your corrections</div>
+          <div class="pbar" style="height:6px;margin-top:18px"><i></i></div>
+          <div class="fa t-xs" style="text-align:center;margin-top:12px;line-height:1.5">When it's ready, the share menu opens so you can save or send the file.</div>
+          <div class="btn-2" style="margin-top:18px">Cancel</div>
+        </div>
+      </div>
+      <div class="note"><b>Streams to a file</b> in app cache, never held in memory, then hands it to Android's share menu; the cached copy is deleted on return.</div></div>
+
+      <div class="cell"><div class="lbl"><b>Export · failed</b> · unexpected</div>
+      <div class="phone">
+        <div class="sb"></div>
+        <div class="pad" style="filter:blur(2px)"><div class="t-h1" style="margin-top:62px">Settings</div><div class="glass" style="height:76px;margin-top:18px"></div></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <div style="width:60px;height:60px;border-radius:20px;background:rgba(255,77,94,.13);display:grid;place-items:center;margin:8px auto 0;box-shadow:0 0 0 1px rgba(255,77,94,.3)" class="pop"><svg class="ic r" style="width:28px;height:28px"><use href="#i-alert"/></svg></div>
+          <div class="t-h2" style="text-align:center;margin-top:16px">Couldn't prepare your export</div>
+          <div class="mu" style="text-align:center;margin-top:8px;font-size:14px;line-height:1.5">Something went wrong on our side. Nothing was shared.</div>
+          <div class="btn" style="margin-top:22px"><svg class="ic"><use href="#i-retry"/></svg>Try again</div>
+          <div class="rid" style="margin-top:14px">Request ID <span class="mono">a81c3e55-0d9f-4e27</span><svg class="ic xs"><use href="#i-copy"/></svg></div>
+        </div>
+      </div></div>
+
+      <div class="cell"><div class="lbl"><b>Settings · offline</b></div>
+      <div class="phone">
+        <div class="sb"></div>
+        <div class="pad">
+          <div class="offline"><svg class="ic s"><use href="#i-wifioff"/></svg><span>Offline. Some settings need internet.</span></div>
+          <div class="t-h1" style="margin-top:16px">Settings</div>
+          <div class="glass hs" style="gap:14px;margin-top:16px;padding:14px 16px">
+            <div class="avatar">R</div>
+            <div class="grow"><div style="font-weight:650" class="ell">rahul.s@example.com</div><div class="mu t-sm hs" style="gap:6px;margin-top:2px"><svg width="13" height="13"><use href="#g-logo"/></svg>Signed in with Google</div></div>
+          </div>
+          <div class="cap" style="margin-top:22px">Your data</div>
+          <div style="margin-top:4px">
+            <div class="srow"><div class="sico"><svg class="ic s"><use href="#i-shield"/></svg></div><div class="grow">Privacy notice</div><svg class="ic s fa"><use href="#i-chev"/></svg></div>
+            <div class="srow"><div class="sico" style="opacity:.5"><svg class="ic s"><use href="#i-download"/></svg></div><div class="grow"><div class="fa">Export my data</div><div class="fa t-xs">Needs internet</div></div></div>
+            <div class="srow"><div class="sico"><svg class="ic s"><use href="#i-file"/></svg></div><div class="grow">How to get invoices</div><svg class="ic s fa"><use href="#i-chev"/></svg></div>
+          </div>
+          <div class="cap" style="margin-top:16px">Account</div>
+          <div style="margin-top:4px">
+            <div class="srow"><div class="sico"><svg class="ic s"><use href="#i-logout"/></svg></div><div class="grow">Sign out</div><svg class="ic s fa"><use href="#i-chev"/></svg></div>
+            <div class="srow"><div class="sico" style="opacity:.5;background:rgba(255,77,94,.12);color:var(--r)"><svg class="ic s"><use href="#i-trash"/></svg></div><div class="grow"><div class="fa" style="font-weight:600">Delete account</div><div class="fa t-xs">Needs internet</div></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="note"><b>Sign out</b> works offline (it clears this phone). Export and delete say why they're off.</div></div>
+
+      <div class="cell"><div class="lbl"><b>Settings · counts didn't load</b> · a read failed</div>
+      <div class="phone">
+        <div class="sb"></div>
+        <div class="pad">
+          <div class="ibtn glass"><svg class="ic mu"><use href="#i-back"/></svg></div>
+          <div class="t-h1" style="margin-top:14px">Settings</div>
+          <div class="glass hs" style="gap:14px;margin-top:18px;padding:14px 16px">
+            <div class="avatar">R</div>
+            <div class="grow"><div style="font-weight:650" class="ell">rahul.s@example.com</div><div class="mu t-sm hs" style="gap:6px;margin-top:2px"><svg width="13" height="13"><use href="#g-logo"/></svg>Signed in with Google</div></div>
+          </div>
+          <div class="hs" style="gap:8px;margin-top:10px">
+            <div class="glass stat"><div class="num mu" style="font-weight:800;font-size:19px">–</div><div class="fa t-xs">orders</div></div>
+            <div class="glass stat"><div class="num mu" style="font-weight:800;font-size:19px">–</div><div class="fa t-xs">invoices</div></div>
+            <div class="glass stat"><div class="num mu" style="font-weight:800;font-size:19px">–</div><div class="fa t-xs">PDFs held</div></div>
+          </div>
+          <div class="row t-sm" style="margin-top:10px"><span class="mu">Couldn't load your counts.</span><span class="link hs" style="gap:6px"><svg class="ic xs"><use href="#i-retry"/></svg>Retry</span></div>
+          <div class="cap" style="margin-top:20px">Your data</div>
+          <div style="margin-top:4px">
+            <div class="srow"><div class="sico"><svg class="ic s"><use href="#i-shield"/></svg></div><div class="grow">Privacy notice</div><svg class="ic s fa"><use href="#i-chev"/></svg></div>
+            <div class="srow"><div class="sico"><svg class="ic s"><use href="#i-download"/></svg></div><div class="grow"><div>Export my data</div><div class="fa t-xs">One file with everything we hold</div></div><svg class="ic s fa"><use href="#i-chev"/></svg></div>
+            <div class="srow"><div class="sico"><svg class="ic s"><use href="#i-file"/></svg></div><div class="grow">How to get invoices</div><svg class="ic s fa"><use href="#i-chev"/></svg></div>
+          </div>
+          <div class="cap" style="margin-top:16px">Account</div>
+          <div style="margin-top:4px">
+            <div class="srow"><div class="sico"><svg class="ic s"><use href="#i-logout"/></svg></div><div class="grow">Sign out</div><svg class="ic s fa"><use href="#i-chev"/></svg></div>
+            <div class="srow"><div class="sico" style="background:rgba(255,77,94,.12);color:var(--r)"><svg class="ic s"><use href="#i-trash"/></svg></div><div class="grow"><div class="r" style="font-weight:600">Delete account</div><div class="fa t-xs">Removes everything, for good</div></div><svg class="ic s r"><use href="#i-chev"/></svg></div>
+          </div>
+        </div>
+      </div>
+      <div class="note"><b>No full-screen error for a card:</b> the rows still work. No request ID, the counts are a Supabase read. Settings has no empty state.</div></div>
+
+      <div class="cell"><div class="lbl"><b>Delete account · offline</b></div>
+      <div class="phone">
+        <div class="sb"></div>
+        <div class="pad" style="filter:blur(2px)"><div class="t-h1" style="margin-top:62px">Settings</div><div class="glass" style="height:76px;margin-top:18px"></div></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <div class="offline"><svg class="ic s"><use href="#i-wifioff"/></svg><span>Offline. Deleting needs internet.</span></div>
+          <div class="t-h2" style="margin-top:18px">Delete your account?</div>
+          <div class="mu" style="margin-top:6px;font-size:14px;line-height:1.5">Everything is deleted, for good. It can't be undone.</div>
+          <div class="btn off" style="margin-top:20px">Connect to delete your account</div>
+          <div class="btn-2" style="margin-top:10px;border-color:transparent">Keep my account</div>
+        </div>
+      </div>
+      <div class="note"><b>Nothing is queued:</b> a delete never starts in the background. The button turns red again when the connection returns.</div></div>
+
+      <div class="cell"><div class="lbl"><b>Delete account · failed</b> · the API call failed</div>
+      <div class="phone">
+        <div class="sb"></div>
+        <div class="pad">
+          <div class="ibtn glass"><svg class="ic mu"><use href="#i-x"/></svg></div>
+          <div style="width:72px;height:72px;border-radius:24px;background:rgba(255,77,94,.13);display:grid;place-items:center;margin-top:60px;box-shadow:0 0 0 1px rgba(255,77,94,.3),0 18px 40px rgba(255,77,94,.2)" class="pop"><svg class="ic r" style="width:32px;height:32px"><use href="#i-alert"/></svg></div>
+          <div class="t-h1" style="margin-top:22px">We couldn't finish<br>deleting your account</div>
+          <div class="mu" style="margin-top:10px;font-size:14.5px;line-height:1.5">Try again. If it keeps failing, send us the request ID below.</div>
+          <div class="spacer"></div>
+          <div class="btn-red"><svg class="ic"><use href="#i-retry"/></svg>Try again</div>
+          <div class="rid" style="margin-top:14px">Request ID <span class="mono">5d20be81-7a4c-49f0</span><svg class="ic xs"><use href="#i-copy"/></svg></div>
+        </div>
+      </div>
+      <div class="note"><b>No claim about what is gone:</b> <span class="mono">DELETE /v1/me</span> is one call. The deleting state itself is on the screens page (Delete account · 3). The retry stays red: it deletes.</div></div>
+
+    </div>
+  </section>
+
+  <!-- ============================== STATIC SCREENS ============================== -->
+  <section class="sec">
+    <div class="sec-h"><h2>Screens with no data states</h2><span>why they have none</span></div>
+    <div class="wrap" style="gap:20px">
+      <div class="na" style="width:300px"><div class="card"><h4>Welcome</h4><p>Bundled, no network: no loading, empty or error. Offline it looks the same; “Get started” leads to consent, which works offline.</p></div></div>
+      <div class="na" style="width:300px"><div class="card"><h4>Invoice guide</h4><p>Bundled drawings and text. Offline it works; “Choose invoices” queues files for later.</p></div></div>
+      <div class="na" style="width:300px"><div class="card"><h4>Privacy notice</h4><p>Bundled with the app and pinned by a hash test, so it never loads or fails. Offline it reads the same.</p></div></div>
+      <div class="na" style="width:300px"><div class="card"><h4>Update required</h4><p>It is itself the state for <span class="mono">app_update_required</span>. Offline, the Play button still opens the Play Store app.</p></div></div>
+    </div>
+  </section>
+  <footer class="foot" style="grid-template-columns:1fr">
+    <div class="card">
+      <h3>Checks</h3>
+      <ul>
+        <li>Same tokens, photos and rules as <a href="v3-screens.html" style="color:#2EE59D">v3-screens.html</a>; its footer lists every contrast pair and photo id. Pairs that appear only here: offline banner #D6D8DC on #1A1C1F 11.97; request ID #B4B8BE on black 9.93; red text #FF8A95 on black 8.78; muted #8B8F96 on the sheet 5.72.</li>
+        <li>Money is stored in paise; paise show only when they are not zero (₹53.60), with Indian grouping, and negatives as −₹40.</li>
+        <li>Request IDs appear only when an API call fails (upload, consent, export, delete, corrections, reports, PDF). Reads go straight to Supabase and show a plain retry.</li>
+        <li>No stock spinners: skeletons, a sweep in a busy button, or an indeterminate sweep bar.</li>
+      </ul>
+    </div>
+  </footer>
+</div>
+<script src="v3-kit.js"></script>
+</body>
+</html>

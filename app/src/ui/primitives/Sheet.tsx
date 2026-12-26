@@ -1,0 +1,157 @@
+import { useIsFocused } from 'expo-router';
+import { useEffect, useState, type ReactNode } from 'react';
+import {
+  BackHandler,
+  KeyboardAvoidingView,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
+
+import { spring, timing } from '../motion/presets';
+import { useMotionPolicy } from '../motion/useMotionPolicy';
+import { alpha, tokens } from '../tokens';
+import { useKeyboardVisible } from '../useKeyboardVisible';
+import { useLayoutSize } from '../useLayoutSize';
+import { GradientFill } from './GradientFill';
+
+export type SheetProps = {
+  open: boolean;
+  /** Called on the scrim, the Android back button, or by the content's own close action. */
+  onClose: () => void;
+  children: ReactNode;
+};
+
+/**
+ * A bottom sheet over a dimmed scrim (v3 `.sheet`). It slides up with the gentle spring and back
+ * down when closed; with Reduce motion on it appears and goes at once. Content taller than the
+ * screen scrolls, and the sheet stands on the keyboard while typing.
+ *
+ * It is drawn inside the screen, not in a `Modal`: a Modal is a window of its own, which hears
+ * nothing of the keyboard and would cover the consent screen. So render it last in a view that
+ * fills the screen, with what is behind it hidden from screen readers while it is open.
+ */
+export function Sheet({ open, onClose, children }: SheetProps) {
+  const { reduced } = useMotionPolicy();
+  const insets = useSafeAreaInsets();
+  const typing = useKeyboardVisible();
+  const focused = useIsFocused();
+  const { height: windowHeight } = useWindowDimensions();
+  // The sheet slides up from just below the screen: its own height once measured, the window's
+  // before that, so no part of it shows on the first frame.
+  const [{ height: sheetHeight }, onSheetLayout] = useLayoutSize();
+  const slideFrom = sheetHeight > 0 ? sheetHeight : windowHeight;
+  const [mounted, setMounted] = useState(open);
+  const shown = useSharedValue(open && reduced ? 1 : 0);
+
+  // Mount as soon as it opens; unmount at once under Reduce motion, otherwise after sliding out.
+  if (open && !mounted) setMounted(true);
+  if (!open && mounted && reduced) setMounted(false);
+
+  useEffect(() => {
+    if (!mounted) return;
+    cancelAnimation(shown);
+    if (reduced) {
+      shown.value = open ? 1 : 0;
+      return;
+    }
+    if (open) {
+      shown.value = withSpring(1, spring('gentle'));
+    } else {
+      shown.value = withTiming(0, timing('base'), (finished) => {
+        if (finished) scheduleOnRN(setMounted, false);
+      });
+    }
+  }, [open, mounted, reduced, shown]);
+
+  // Android's back button closes the sheet before it leaves the screen.
+  useEffect(() => {
+    if (!open || !focused) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [open, focused, onClose]);
+
+  const scrim = useAnimatedStyle(() => ({ opacity: shown.value }));
+  const panel = useAnimatedStyle(() => ({
+    transform: [{ translateY: (1 - shown.value) * slideFrom }],
+  }));
+
+  if (!mounted) return null;
+  return (
+    <KeyboardAvoidingView
+      behavior="padding"
+      accessibilityViewIsModal
+      style={[styles.window, { paddingTop: insets.top + tokens.space.xl }]}
+    >
+      <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, scrim]}>
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+        />
+      </Animated.View>
+      <Animated.View
+        testID="sheet-panel"
+        onLayout={onSheetLayout}
+        // Above the navigation bar, which the keyboard covers.
+        style={[
+          styles.sheet,
+          { paddingBottom: typing ? tokens.space.md : insets.bottom + tokens.space.xxl },
+          panel,
+        ]}
+      >
+        <GradientFill colors={[tokens.color.sheetFrom, tokens.color.sheetTo]} />
+        <View style={styles.grabber} />
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          style={styles.scroll}
+          contentContainerStyle={styles.content}
+        >
+          {children}
+        </ScrollView>
+      </Animated.View>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  scrim: { backgroundColor: alpha(tokens.color.black, 0.62) },
+  window: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end' },
+  /** As tall as its content, up to the room there is. */
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  /** The margin is in here, so that scrolling does not cut a button's glow off at the sides. */
+  content: { paddingHorizontal: tokens.space.lg },
+  sheet: {
+    flexShrink: 1,
+    overflow: 'hidden',
+    borderTopLeftRadius: tokens.radius.sheet,
+    borderTopRightRadius: tokens.radius.sheet,
+    borderTopWidth: tokens.size.hairline,
+    borderColor: alpha(tokens.color.white, 0.1),
+    paddingTop: tokens.space.sm,
+  },
+  grabber: {
+    alignSelf: 'center',
+    width: tokens.size.grabber.width,
+    height: tokens.size.grabber.height,
+    borderRadius: tokens.radius.xs,
+    backgroundColor: tokens.color.grabber,
+    marginBottom: tokens.space.md,
+  },
+});
