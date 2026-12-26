@@ -182,7 +182,9 @@ Branch `feat/m2c2-jobs`. Quality gate (`bash scripts/check`) passes: format, lin
 ## 2026-12-26 - M3 code complete (Android app); phone checks open
 Branch `feat/m3-android-app`, with Task 12 part A on `feat/m3-task-12`. Every screen is built and reviewed. What was measured, and what was not, is listed below.
 
-**Last full gate** (`bash scripts/check`, 26 December, on the finished code at 43db83d): 2013 Python tests passed and 3 skipped (POSIX-only), 480 pgTAP tests, no schema drift, the scorecard at 100%. It stopped at the generated-types check, because the Supabase CLI could not reach the local database in time; b46e1d3 lets it try three times. That check and the rest of the gate were then run by hand: 1197 app tests in 71 suites (97.27% statements, 93.46% branches), no leaks. The pre-push hook runs the whole gate again before anything reaches GitHub.
+**Last full gate** (`bash scripts/check` by the pre-push hook, 26 December, at 87b414d): passed in 44 minutes; 2013 Python tests and 3 skipped, 1267 app tests in 73 suites (97.35% statements, 93.9% branches), no leaks. CI passed as well.
+
+**The full gate before it** (`bash scripts/check`, 26 December, on the finished code at 43db83d): 2013 Python tests passed and 3 skipped (POSIX-only), 480 pgTAP tests, no schema drift, the scorecard at 100%. It stopped at the generated-types check, because the Supabase CLI could not reach the local database in time; b46e1d3 lets it try three times. That check and the rest of the gate were then run by hand: 1197 app tests in 71 suites (97.27% statements, 93.46% branches), no leaks. The pre-push hook runs the whole gate again before anything reaches GitHub.
 
 **Delivered**
 - `app/`: an Expo 58 Android app (React Native 0.88, TypeScript strict) that reads Supabase directly under row-level security and writes only through the API.
@@ -206,6 +208,7 @@ Branch `feat/m3-android-app`, with Task 12 part A on `feat/m3-task-12`. Every sc
 - Export (complete, opens the share sheet), sign-out (nothing left on the phone), a second account (sees nothing of the first), account delete with a fresh and with an old sign-in (403, a new code, then deleted).
 - The original PDF: it loads, reaches the phone's "Open with", and its copy is gone on return. No order rows in the HTTP cache; the built manifest has the backup and transfer rules.
 - Settings, the guide and Upload at font scales 1.3 and 2.0; Settings, Upload done and Home at 411x891; no moving visual on Upload done under Reduce motion. No crash.
+- The Spendish build (87b414d) at 360x792: the logo on the splash screen, the new name in Settings, the guide and the "Can't reach Spendish" messages, and a share handed over again by Android after it had closed the app (no second order, "A PDF was shared before, so it wasn't added again.").
 - Account delete took 17 s once: the local Storage container answers its first calls after idling in seconds (4.6 s each). Warm, the whole call takes 1.0 s. To be timed on the hosted project (M4).
 
 **Not measured or not seen yet**
@@ -215,7 +218,6 @@ Branch `feat/m3-android-app`, with Task 12 part A on `feat/m3-task-12`. Every sc
 - The packed 3D frames loading in a release APK: _not checked_
 - Low-RAM mode and TalkBack; Order and sign-in at larger fonts: _not checked_
 - The original PDF open in a viewer app; the system file picker; several files in one share from a real app; airplane mode: _not checked_
-- The name Spendish and the lines for files shared before: _not seen on the phone_ (they need the new APK)
 
 **Known limitations** (owners in `docs/M2-backlog.md` and the threat model)
 - Zomato only. The notice is a draft; the name's trademark is not checked; there is no hosted environment yet.
