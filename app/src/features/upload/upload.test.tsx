@@ -17,6 +17,8 @@ import { ApiError } from '@/lib/errors';
 import type { ShareNews } from '@/lib/shareIntake';
 import type { Batch, QueueState } from '@/lib/uploadQueue';
 
+import { tokens } from '@/ui/tokens';
+
 import type { BatchResult } from './batchResult';
 import { doneItem, queueItem } from './testing/queueItem';
 import { UploadDoneScreen } from './UploadDoneScreen';
@@ -37,7 +39,10 @@ const mockPaper = jest.fn((_: object) => null);
 jest.mock('@/ui/visuals/InvoicePaper', () => ({
   InvoicePaper: (props: object) => mockPaper(props),
 }));
-jest.mock('@/ui/visuals/SuccessTile', () => ({ SuccessTile: () => null }));
+const mockTile = jest.fn((_: { height: number }) => null);
+jest.mock('@/ui/visuals/SuccessTile', () => ({
+  SuccessTile: (props: { height: number }) => mockTile(props),
+}));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
 jest.mock('@/features/orders/queries', () =>
   jest
@@ -248,6 +253,25 @@ describe('UploadScreen', () => {
     expect(navigation.router.replace).not.toHaveBeenCalled();
   });
 
+  it('gives the picture no room once there are only files that failed', async () => {
+    await show({ items: [failedItem('network'), failedItem('password_protected_pdf')] });
+    expect(mockPaper).not.toHaveBeenCalled();
+    await screen.unmount();
+    await show({ items: [failedItem('network'), queueItem()] });
+    expect(mockPaper).toHaveBeenCalled();
+  });
+
+  it('has the same margins for words, files and buttons', async () => {
+    await show({ items: [queueItem({ name: 'a.pdf' })] });
+    const margin = { paddingHorizontal: tokens.space.xl };
+    expect(screen.getByTestId('screen-footer')).toHaveStyle(margin);
+    const title = screen.getByRole('header', { name: 'Adding 1 invoice' });
+    expect(title.parent?.parent).toHaveStyle(margin);
+    const close = screen.getByRole('button', { name: 'Close' });
+    expect(close.parent).toHaveStyle({ right: tokens.space.xl });
+    expect(screen.getByLabelText('a.pdf, Waiting').parent?.parent).toHaveStyle(margin);
+  });
+
   it('offers another try only where it can help', async () => {
     const items = [failedItem('internal_error'), failedItem('password_protected_pdf')];
     await show({ items });
@@ -311,22 +335,42 @@ describe('UploadDoneScreen', () => {
     expect(screen.getByLabelText('₹3,912.50 spent')).toBeTruthy();
     expect(screen.getByLabelText('31 dishes')).toBeTruthy();
     expect(screen.getByLabelText('₹402 in fees')).toBeTruthy();
-    expect(screen.getByText(/deleted after 30 days/)).toBeTruthy();
+    expect(screen.getByText('Encrypted, and deleted after 30 days.')).toBeTruthy();
     expect(Haptics.impactAsync).toHaveBeenCalledTimes(1);
     expect(Haptics.impactAsync).toHaveBeenCalledWith('light');
+    const count = screen.getByRole('header', { name: '12 orders added' });
+    expect(count.parent).toHaveStyle({ paddingHorizontal: tokens.space.xl });
     await press('See my spending');
     expect(mockDismissTo).toHaveBeenCalledWith('/');
   });
 
-  it('names the files that were not added, and leads to them', async () => {
+  it('makes the picture smaller when it has failed files to tell of too', async () => {
+    mockResult.mockResolvedValue(RESULT);
+    await open({ done: [doneItem(1)] });
+    const alone = mockTile.mock.lastCall?.[0].height ?? 0;
+    await screen.unmount();
+    await open({ done: [doneItem(1)], failed: [failedItem('password_protected_pdf')] });
+    expect(mockTile.mock.lastCall?.[0].height).toBeLessThan(alone);
+  });
+
+  it('counts the files that were not added, and leads to them', async () => {
     mockResult.mockResolvedValue({ ...RESULT, orders: 1, dishes: 1 });
     const failed = Array.from({ length: 5 }, () => failedItem('password_protected_pdf'));
     await open({ done: [doneItem(1)], failed });
     expect(screen.getByRole('header', { name: '1 order added' })).toBeTruthy();
     expect(screen.getByRole('header', { name: '5 files couldn’t be added' })).toBeTruthy();
-    expect(screen.getByText('and 2 more')).toBeTruthy();
+    // Their names and reasons are behind the link: the reward has no room for them.
+    expect(screen.queryByText(/This PDF has a password/)).toBeNull();
     await press('Go to those files');
     expect(navigation.router.replace).toHaveBeenCalledWith('/upload');
+  });
+
+  it('names them, and why, when there is nothing to celebrate', async () => {
+    mockResult.mockResolvedValue({ ...RESULT, orders: 0 });
+    const failed = Array.from({ length: 5 }, () => failedItem('password_protected_pdf'));
+    await open({ done: [doneItem(1, { duplicate: true })], failed });
+    expect(screen.getAllByText(/This PDF has a password/)).toHaveLength(3);
+    expect(screen.getByText('and 2 more')).toBeTruthy();
   });
 
   it('says which shared files were left out', async () => {
@@ -334,6 +378,16 @@ describe('UploadDoneScreen', () => {
     mockResult.mockResolvedValue(RESULT);
     await open({ done: [doneItem(1)] });
     expect(screen.getByText(/2 files you shared were left out/)).toBeTruthy();
+  });
+
+  it('leaves a share that comes in meanwhile for the upload screen to tell of', async () => {
+    mockStore.news = { added: 1, skipped: 1, unusable: 0 };
+    mockResult.mockResolvedValue(RESULT);
+    await open({ done: [doneItem(1)] });
+    const more = { added: 1, skipped: 1, unusable: 1 };
+    mockStore.news = more;
+    await screen.unmount();
+    expect(mockStore.news).toEqual(more);
   });
 
   it.each([

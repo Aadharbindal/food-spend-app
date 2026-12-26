@@ -27,7 +27,7 @@ import { usePicker } from './pickInvoices';
 import { ShareNotice } from './ShareNotice';
 import { UploadNotice } from './UploadNotice';
 import { UploadRow } from './UploadRow';
-import { settledCount, uploadHeading } from './uploadText';
+import { isAllFailed, settledCount, uploadHeading } from './uploadText';
 import { useShareNews } from './useShareNews';
 import { isServerDown } from './whyStopped';
 
@@ -63,7 +63,7 @@ export function UploadScreen() {
         extraData={renderRow}
         ListHeaderComponent={
           <View style={{ paddingTop: insets.top }}>
-            <PaperStage items={items} />
+            {isAllFailed(queue) ? <View style={styles.noStage} /> : <PaperStage items={items} />}
             <View style={styles.header}>
               <UploadTitle nothingShared={nothingShared} />
               {busy && <UploadNotice {...queue} />}
@@ -152,10 +152,12 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: tokens.color.ink },
   header: {
     gap: tokens.space.md,
-    paddingHorizontal: tokens.space.lg,
+    paddingHorizontal: tokens.space.xl,
     paddingBottom: tokens.space.md,
   },
+  /** Nothing goes in any more: only the room the close button needs. */
+  noStage: { height: tokens.size.touchTarget + tokens.space.xs * 2 },
   title: { gap: tokens.space.xs },
   centred: { textAlign: 'center' },
-  close: { position: 'absolute', right: tokens.space.lg },
+  close: { position: 'absolute', right: tokens.space.xl },
 });

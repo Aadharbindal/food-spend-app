@@ -81,7 +81,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: tokens.space.sm,
     paddingVertical: tokens.space.xs,
-    paddingHorizontal: tokens.space.lg,
+    paddingHorizontal: tokens.space.xl,
   },
   tile: {
     width: tokens.size.touchTarget,

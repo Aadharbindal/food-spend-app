@@ -42,21 +42,23 @@ function BatchSummary({ batch }: { batch: Batch }) {
       />
     );
   }
+  const celebrates = result.orders > 0;
+  const someFailed = batch.failed.length > 0;
   const leftOut = (
     <>
       <ShareNotice news={news} />
-      {batch.failed.length > 0 && <NotAdded items={batch.failed} />}
+      {someFailed && <NotAdded items={batch.failed} short={celebrates} />}
     </>
   );
   const footer = (
     <>
       <Button kind="primary" label="See my spending" onPress={seeSpending} />
-      {batch.failed.length > 0 && <TextLink label="Go to those files" onPress={openFiles} />}
+      {someFailed && <TextLink label="Go to those files" onPress={openFiles} />}
     </>
   );
-  if (result.orders > 0) {
+  if (celebrates) {
     return (
-      <Added result={result} footer={footer}>
+      <Added result={result} footer={footer} crowded={someFailed}>
         {leftOut}
       </Added>
     );

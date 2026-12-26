@@ -10,16 +10,23 @@ import { notAddedTitle, rowText } from './uploadText';
 /** As many as are named here; the upload screen has them all. */
 const SHOWN = 3;
 
+export type NotAddedProps = {
+  items: readonly QueueItem[];
+  /** Only how many, where there is no room: the link under it leads to them. */
+  short: boolean;
+};
+
 /** The files of the batch that could not be added, and why. */
-export function NotAdded({ items }: { items: readonly QueueItem[] }) {
-  const more = items.length - SHOWN;
+export function NotAdded({ items, short }: NotAddedProps) {
+  const shown = short ? 0 : SHOWN;
+  const more = short ? 0 : items.length - SHOWN;
   return (
     <GlassCard tone="fee">
       <View style={styles.list}>
         <Text variant="h3" accessibilityRole="header">
           {notAddedTitle(items.length)}
         </Text>
-        {items.slice(0, SHOWN).map((item) => (
+        {items.slice(0, shown).map((item) => (
           <View key={item.id} accessible>
             <Text weight="medium" numberOfLines={1}>
               {item.name}

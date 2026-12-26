@@ -15,14 +15,21 @@ import { SuccessTile } from '@/ui/visuals/SuccessTile';
 
 import type { BatchResult } from './batchResult';
 
-export type AddedProps = { result: BatchResult; footer: ReactNode; children: ReactNode };
+export type AddedProps = {
+  result: BatchResult;
+  footer: ReactNode;
+  /** There is more on the screen than the reward, so the picture gives up height. */
+  crowded: boolean;
+  children: ReactNode;
+};
 
 /** The reward: the tile lands, and what the batch added stands under it. */
-export function Added({ result, footer, children }: AddedProps) {
+export function Added({ result, footer, crowded, children }: AddedProps) {
   const { orders, spent, dishes, fees, photos } = result;
   const insets = useSafeAreaInsets();
   const { height: window } = useWindowDimensions();
-  const { height, least, share } = tokens.size.successTile;
+  const { height } = tokens.size.successTile;
+  const { least, share } = crowded ? tokens.size.successTile.crowded : tokens.size.successTile;
   const images = useMemo(() => photos.map(dishImage), [photos]);
   useEffect(() => {
     // A phone without a vibrator has nothing to say about it.
@@ -53,7 +60,7 @@ export function Added({ result, footer, children }: AddedProps) {
           </View>
           {children}
           <Text variant="small" tone="muted" style={styles.centred}>
-            Your PDFs are encrypted, and deleted after 30 days.
+            Encrypted, and deleted after 30 days.
           </Text>
         </View>
       </ScrollView>
@@ -90,10 +97,10 @@ function Fact({ value, format, step, label, tone = 'neutral' }: FactProps) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: tokens.color.ink },
   body: {
-    gap: tokens.space.xl,
-    paddingHorizontal: tokens.space.lg,
+    gap: tokens.space.lg,
+    paddingHorizontal: tokens.space.xl,
+    // Under it the footer keeps its own distance.
     paddingTop: tokens.space.lg,
-    paddingBottom: tokens.space.lg,
   },
   count: { alignItems: 'center' },
   centred: { textAlign: 'center' },
