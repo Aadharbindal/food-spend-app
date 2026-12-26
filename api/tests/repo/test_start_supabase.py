@@ -75,7 +75,9 @@ def test_it_waits_for_this_project_at_its_own_address() -> None:
     port = re.search(r'"api": \{.*?"port": (\d+)', config, re.DOTALL)
     assert project and port
     assert f"PROJECT={project.group(1)} " in script
-    assert f"GATEWAY=http://127.0.0.1:{port.group(1)}/" in script
+    assert f"GATEWAY=http://127.0.0.1:{port.group(1)}/rest/v1/ " in script
+    # A gateway that is up answers 502 for a PostgREST that is not: that must not count.
+    assert re.search(r"curl [^\n]*--fail\b", script)
 
 
 @dataclass
@@ -90,7 +92,11 @@ def _containers(states: dict[str, str]) -> str:
 
 
 def _run(
-    tmp_path: Path, *docker: dict[str, str], up: bool = False, gateway: bool = True, limit: int = 0
+    tmp_path: Path,
+    *docker: dict[str, str],
+    up: bool = False,
+    gateway: bool = True,
+    limit: int | str = 0,
 ) -> Run:
     """Runs the script; `docker` is what `docker ps` shows, first and then after a wait."""
     assert BASH is not None
@@ -151,9 +157,20 @@ def test_at_the_limit_it_names_what_is_not_ready(
 
 
 @needs_bash
+@pytest.mark.parametrize("limit", ["3m", "-1", "1.5"])
+def test_a_limit_that_is_not_a_number_is_refused_before_anything_starts(
+    tmp_path: Path, limit: str
+) -> None:
+    (tmp_path / "npx.log").touch()
+    run = _run(tmp_path, HEALTHY, limit=limit)
+    assert (run.returncode, run.started) == (2, False)
+    assert f"not '{limit}'" in run.stderr
+
+
+@needs_bash
 def test_a_missing_container_and_a_silent_gateway_are_not_ready(tmp_path: Path) -> None:
     missing = {name: state for name, state in HEALTHY.items() if name != "auth"}
     run = _run(tmp_path, missing, gateway=False)
     assert run.returncode == 1
     assert "auth: no container" in run.stderr
-    assert "gateway: no answer" in run.stderr
+    assert "gateway: no good answer" in run.stderr

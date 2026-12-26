@@ -14,8 +14,12 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 PROJECT=food-spend-app # project_id in supabase/config.jsonc
 SERVICES=(db kong auth rest storage)
-GATEWAY=http://127.0.0.1:54321/
+GATEWAY=http://127.0.0.1:54321/rest/v1/ # PostgREST has no health check, so it is asked itself
 LIMIT_SECONDS="${SUPABASE_READY_LIMIT_SECONDS:-180}"
+if ! [[ "$LIMIT_SECONDS" =~ ^[0-9]+$ ]]; then
+  echo "ERROR: SUPABASE_READY_LIMIT_SECONDS must be whole seconds, not '$LIMIT_SECONDS'" >&2
+  exit 2
+fi
 
 # Prints a line for everything that is not ready yet: nothing means that the stack is. A service
 # without a health check of its own (rest) only has to run.
@@ -32,13 +36,14 @@ not_ready() {
       *) echo "$service: ${status#*|}" ;;
     esac
   done
-  # Any HTTP answer will do; only no answer at all is a failure.
-  curl --silent --output /dev/null --max-time 5 "$GATEWAY" || echo "gateway: no answer at $GATEWAY"
+  curl --silent --fail --output /dev/null --max-time 5 "$GATEWAY" ||
+    echo "gateway: no good answer from $GATEWAY"
 }
 
 if ! npx --no-install supabase status >/dev/null 2>&1; then
   # The CLI gives a service only a short time to become healthy and then stops the whole stack,
-  # which is too soon on a laptop with little free memory. So it does not wait; the loop below does.
+  # which is too soon on a laptop with little free memory. With this flag it leaves everything
+  # running and exits 0, whatever is not healthy yet; the loop below then decides.
   npx --no-install supabase start --agent no --ignore-health-check \
     -x realtime,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
 fi
