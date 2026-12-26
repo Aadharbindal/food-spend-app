@@ -381,6 +381,25 @@ describe('Home', () => {
     expect(rows.length).toBeLessThan(60);
   });
 
+  it('keeps room above the month only for a notice', async () => {
+    await renderScreen(<HomeScreen />);
+    const room = () => StyleSheet.flatten(notices().parent?.props.style).paddingVertical;
+    const notices = () => screen.getByTestId('home-notices');
+    const measure = (height: number) =>
+      act(async () =>
+        notices().props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 336, height } } }),
+      );
+    await measure(0);
+    expect(room()).toBeUndefined();
+    await measure(48);
+    expect(room()).toBeGreaterThan(0);
+  });
+
+  it('shows no scroll bar', async () => {
+    await renderScreen(<HomeScreen />);
+    expect(screen.getByTestId('home-list').props.showsVerticalScrollIndicator).toBe(false);
+  });
+
   it('reads everything again when pulled down', async () => {
     await renderScreen(<HomeScreen />);
     const { refreshControl } = screen.getByTestId('home-list').props;

@@ -73,7 +73,7 @@ export function GuideScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: tokens.color.ink },
-  back: { position: 'absolute', left: tokens.space.md },
+  back: { position: 'absolute', left: tokens.space.corner },
   steps: { marginVertical: tokens.space.xs },
   step: {
     flexDirection: 'row',

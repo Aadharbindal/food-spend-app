@@ -76,18 +76,8 @@ const color = {
   },
   /** The spend chart: the bright thread inside the curve, and the marker's gloss and edge. */
   chart: { core: '#C9FFE8', marker: '#7BFFCB', markerEdge: '#14A56B' },
-  /**
-   * The money bar. The first four are the material before the shader lights it; the swatches are
-   * what food and tax look like once lit (fees and discount use red and emerald).
-   */
-  moneyBar: {
-    food: '#E6DECC',
-    fees: '#FF2133',
-    tax: '#545E6E',
-    discount: '#0A9E5C',
-    foodSwatch: '#EDE8DC',
-    taxSwatch: '#7B838F',
-  },
+  /** The money bar and its legend; fees and the discount are `red` and `emerald`. */
+  moneyBar: { food: '#EDE8DC', tax: '#7B838F' },
   /** Calendar days: an empty day, then more and more spent. A heavy day is `red`. */
   heat: { empty: '#121315', low: '#12784D', middle: '#1FAF74' },
   /** Google's sign-in button, in the colours its branding rules fix. */
@@ -189,7 +179,7 @@ const size = {
    */
   chart: {
     height: 262,
-    padX: 30,
+    padX: 12,
     top: 40,
     bottom: 216,
     base: 232,
@@ -213,7 +203,8 @@ const size = {
    * which its key is also moved up.
    */
   heatCell: { height: 38, lift: [0, 3, 5, 7, 11], rise: 0.35 },
-  moneyBar: 78,
+  /** The money bar: how thick it is, and the height it can be tapped on. */
+  moneyBar: { thick: 18, height: 48 },
   /** Swatches in legends. */
   swatch: 10,
   /**
@@ -271,6 +262,10 @@ const space = {
   xl: 24,
   xxl: 32,
   xxxl: 48,
+  /** From the side of every screen and sheet to what is on it. */
+  screen: 12,
+  /** The same for a button with only an icon: its icon, not its larger touch area, is on `screen`. */
+  corner: 0,
 } as const;
 
 /** Corner radii (dp). */

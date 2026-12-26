@@ -33,6 +33,7 @@ export function StageScreen({ stage, stageLeast, banner, footer, children }: Sta
   return (
     <KeyboardAvoidingView behavior="padding" style={styles.screen}>
       <ScrollView
+        showsVerticalScrollIndicator={false}
         testID="screen-scroll"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[styles.content, { paddingTop: insets.top }]}
@@ -66,6 +67,6 @@ const styles = StyleSheet.create({
    * goes; not `display: 'none'`, which its clock cannot measure, so it would go on drawing.
    */
   away: { position: 'absolute', left: 0, right: 0, bottom: '100%' },
-  banner: { paddingHorizontal: tokens.space.xl, paddingTop: tokens.space.sm },
-  body: { paddingHorizontal: tokens.space.xl, paddingTop: tokens.space.md },
+  banner: { paddingHorizontal: tokens.space.screen, paddingTop: tokens.space.sm },
+  body: { paddingHorizontal: tokens.space.screen, paddingTop: tokens.space.md },
 });

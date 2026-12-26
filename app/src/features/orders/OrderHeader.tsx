@@ -87,9 +87,10 @@ const styles = StyleSheet.create({
   /** The words start on the faded foot of the photo. */
   text: {
     marginTop: -tokens.space.xxxl,
-    paddingHorizontal: tokens.space.lg,
+    paddingHorizontal: tokens.space.screen,
     gap: tokens.space.xxs,
   },
   total: { marginTop: tokens.space.sm },
-  back: { position: 'absolute', left: tokens.space.md },
+  /** Its dark circle shows on the photo, so it keeps clear of the screen's edge. */
+  back: { position: 'absolute', left: tokens.space.xxs },
 });

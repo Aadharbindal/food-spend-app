@@ -1,30 +1,25 @@
-import { LinearGradient, RoundedRect, vec } from '@shopify/react-native-skia';
 import { StyleSheet, View } from 'react-native';
 
-import { DensityCanvas } from '../DensityCanvas';
-import { useLayoutSize } from '../useLayoutSize';
-
-/** A gradient direction as fractions of the box: (0,0) is top-left, (1,1) bottom-right. */
-export type GradientDirection = { from: [number, number]; to: [number, number] };
-
 /** Top to bottom. */
-export const VERTICAL: GradientDirection = { from: [0, 0], to: [0, 1] };
+export const VERTICAL = 'to bottom';
 /** Left to right. */
-export const HORIZONTAL: GradientDirection = { from: [0, 0], to: [1, 0] };
-/** CSS `linear-gradient(160deg, ...)`, the glass cards' angle: mostly downwards, a little right. */
-export const GLASS: GradientDirection = { from: [0.33, 0], to: [0.67, 1] };
+export const HORIZONTAL = 'to right';
+/** The glass cards' angle: mostly downwards, a little right. */
+export const GLASS = '160deg';
 
 export type GradientFillProps = {
   colors: string[];
   /** Where each colour sits, 0-1; spread evenly when left out. */
   positions?: number[];
-  direction?: GradientDirection;
+  /** A CSS gradient direction. */
+  direction?: typeof VERTICAL | typeof HORIZONTAL | typeof GLASS;
   radius?: number;
 };
 
 /**
- * A Skia gradient that fills its parent (absolutely positioned, behind the content). It measures
- * itself first, so it draws nothing on the very first frame. Hidden from screen readers.
+ * A gradient that fills its parent (absolutely positioned, behind the content). The system draws it
+ * together with the view: a Skia canvas could stay empty on a first start, and text on a photo
+ * then lost the shade it needs. Hidden from screen readers.
  */
 export function GradientFill({
   colors,
@@ -32,28 +27,23 @@ export function GradientFill({
   direction = VERTICAL,
   radius = 0,
 }: GradientFillProps) {
-  const [{ width, height }, onLayout] = useLayoutSize();
+  const stops = colors.map((color, index) => {
+    const at = positions?.[index];
+    return at === undefined ? color : `${color} ${at * 100}%`;
+  });
   return (
     <View
       testID="gradient-fill"
-      style={StyleSheet.absoluteFill}
-      onLayout={onLayout}
+      style={[
+        StyleSheet.absoluteFill,
+        {
+          borderRadius: radius,
+          backgroundImage: `linear-gradient(${direction}, ${stops.join(', ')})`,
+        },
+      ]}
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-    >
-      {width > 0 && height > 0 && (
-        <DensityCanvas style={StyleSheet.absoluteFill}>
-          <RoundedRect x={0} y={0} width={width} height={height} r={radius}>
-            <LinearGradient
-              start={vec(direction.from[0] * width, direction.from[1] * height)}
-              end={vec(direction.to[0] * width, direction.to[1] * height)}
-              colors={colors}
-              positions={positions}
-            />
-          </RoundedRect>
-        </DensityCanvas>
-      )}
-    </View>
+    />
   );
 }

@@ -6,7 +6,7 @@ import { Dimensions, StyleSheet, type ViewStyle } from 'react-native';
 import { getAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
 import type { MotionPolicy } from '../motion/useMotionPolicy';
-import { GradientFill } from '../primitives/GradientFill';
+import { GLASS, GradientFill } from '../primitives/GradientFill';
 import { alpha, tokens } from '../tokens';
 import { DishRail } from './DishRail';
 import { Heatmap } from './Heatmap';
@@ -103,7 +103,6 @@ describe('a change of the screen while the app is open', () => {
     ['the kadhai', <Kadhai3D key="" />, 'kadhai-3d'],
     ['the paper', <InvoicePaper key="" scene="drop" />, 'invoice-paper-drop'],
     ['the tile', <SuccessTile key="" images={[]} playKey={1} />, 'success-stage'],
-    ['a gradient', <GradientFill key="" colors={['red', 'blue']} />, 'gradient-fill'],
   ])('%s makes up for the density Skia goes on drawing by', async (_, visual, testID) => {
     await show(visual, testID);
     // The first group in a canvas is the one around the whole drawing.
@@ -119,6 +118,21 @@ describe('a change of the screen while the app is open', () => {
     await nextFrame();
     const { uniforms } = nodes('skShader')[0]?.props as { uniforms: SharedValue<{ px: number }> };
     expect(uniforms.value.px).toBeCloseTo(1 / (window.scale * 2));
+  });
+});
+
+describe('GradientFill', () => {
+  it('is drawn by the system at once, so text on a photo never waits for its shade', async () => {
+    await render(<GradientFill colors={['red', 'blue']} positions={[0.42, 0.92]} />);
+    expect(styleOf('gradient-fill').backgroundImage).toBe(
+      'linear-gradient(to bottom, red 42%, blue 92%)',
+    );
+    expect(nodes('skGroup')).toHaveLength(0);
+  });
+
+  it('spreads its colours evenly when it is not told where they sit', async () => {
+    await render(<GradientFill colors={['red', 'blue']} direction={GLASS} />);
+    expect(styleOf('gradient-fill').backgroundImage).toBe('linear-gradient(160deg, red, blue)');
   });
 });
 
@@ -176,7 +190,7 @@ describe('SpendChart', () => {
   it('keeps the first and last month and the average on the screen margins', async () => {
     await show(<SpendChart months={MONTHS} average={583133} />, 'spend-chart');
     const styleOf = (text: string) => StyleSheet.flatten(screen.getByText(text).props.style);
-    const margin = tokens.space.lg;
+    const margin = tokens.space.screen;
     expect(styleOf('Oct')).toMatchObject({ left: margin, textAlign: 'left' });
     expect(styleOf('Dec')).toMatchObject({ right: margin, textAlign: 'right' });
     expect(styleOf('Average ₹5,831')).toMatchObject({ left: margin });

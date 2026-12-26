@@ -107,11 +107,13 @@ function HomeList({ orders, query }: HomeListProps) {
   // The one primary action, in reach of the thumb, and out of the way while reading down.
   const bottom = insets.bottom + tokens.space.md;
   const [button, onButtonLayout] = useLayoutSize();
+  const [notices, onNoticesLayout] = useLayoutSize();
   const floating = useHideOnScroll(button.height + bottom + tokens.space.xl);
   return (
     // The list starts below the status bar, and so does the spinner of a pull.
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <FlashList
+        showsVerticalScrollIndicator={false}
         testID="home-list"
         data={rows}
         renderItem={renderRow}
@@ -120,9 +122,11 @@ function HomeList({ orders, query }: HomeListProps) {
         refreshControl={pull}
         onScroll={floating.onScroll}
         ListHeaderComponent={
-          <View style={styles.listTop}>
-            <View style={styles.banner}>
-              <Notices query={query} />
+          <View>
+            <View style={[styles.banner, notices.height > 0 && styles.bannerShown]}>
+              <View testID="home-notices" onLayout={onNoticesLayout}>
+                <Notices query={query} />
+              </View>
             </View>
             <HomeSummary
               orders={orders}
@@ -179,7 +183,7 @@ function HomeLoading() {
       style={[
         styles.screen,
         {
-          paddingTop: insets.top + tokens.space.md,
+          paddingTop: insets.top,
           paddingBottom: insets.bottom + tokens.space.md,
         },
       ]}
@@ -220,33 +224,36 @@ const UNDER_LIST = tokens.size.button + tokens.space.xxl;
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: tokens.color.ink },
-  corner: { position: 'absolute', right: tokens.space.lg },
-  banner: { paddingHorizontal: tokens.space.lg, marginBottom: tokens.space.md },
+  corner: { position: 'absolute', right: tokens.space.corner },
+  banner: { paddingHorizontal: tokens.space.screen },
+  /** Only with a notice in it: the month is at the very top otherwise. */
+  bannerShown: { paddingVertical: tokens.space.xs },
   notices: { gap: tokens.space.xs },
-  listTop: { paddingTop: tokens.space.md },
-  listTitle: { paddingHorizontal: tokens.space.lg, marginTop: tokens.space.xxl },
+  listTitle: { paddingHorizontal: tokens.space.screen, marginTop: tokens.space.xxl },
   month: {
-    paddingHorizontal: tokens.space.lg,
+    paddingHorizontal: tokens.space.screen,
     paddingTop: tokens.space.md,
     paddingBottom: tokens.space.xxs,
   },
-  upload: { position: 'absolute', right: tokens.space.lg },
+  upload: { position: 'absolute', right: tokens.space.screen },
   loading: {
     flex: 1,
     gap: tokens.space.sm,
-    paddingHorizontal: tokens.space.lg,
+    paddingHorizontal: tokens.space.screen,
     overflow: 'hidden',
   },
   loadingTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: tokens.space.lg,
+    paddingLeft: tokens.space.screen,
+    // Where the settings button is once the orders are there.
+    paddingRight: tokens.space.corner,
   },
   loadingUpload: {
     alignSelf: 'flex-end',
     paddingTop: tokens.space.xs,
-    paddingHorizontal: tokens.space.lg,
+    paddingHorizontal: tokens.space.screen,
   },
   loadingRail: { flexDirection: 'row', gap: tokens.space.sm },
 });

@@ -54,6 +54,7 @@ export function OrderScreen({ id }: { id: string }) {
         importantForAccessibility={sheet === null ? 'auto' : 'no-hide-descendants'}
       >
         <ScrollView
+          showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingBottom: insets.bottom + tokens.space.xxl }}
           refreshControl={pull}
         >
@@ -120,7 +121,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: tokens.color.ink },
   body: {
     gap: tokens.space.xxl,
-    paddingHorizontal: tokens.space.lg,
+    paddingHorizontal: tokens.space.screen,
     paddingTop: tokens.space.lg,
   },
 });

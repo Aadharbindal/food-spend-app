@@ -1,6 +1,6 @@
 /**
  * The live-drawn parts of the realistic look (spec 5.2), as SkSL: steam over hot food, the water
- * under the upload-done tile, the glossy money bar, and the table of the opening film. Ported from the approved sample
+ * under the upload-done tile, the money bar, and the table of the opening film. Ported from the approved sample
  * (docs/design/m3/render3d/), whose numbers they keep.
  *
  * Positions are in dp, y down (Skia's canvas); each `main` turns them into the sample's own space.
@@ -206,56 +206,38 @@ half4 main(float2 p) {
 const MONEY_BAR = `
 uniform float2 R;    // canvas size
 uniform float px;    // one device pixel, in dp
+uniform float thick; // how thick the bar is, in the middle of its canvas
 uniform float4 ends; // right ends of food, fees, tax and discount, 0..1
-uniform float pick;  // the lifted part's index, or -1
+uniform float pick;  // the picked part's index, or -1
 uniform float4 food, fees, tax, discount;
-half4 main(float2 xy) {
-  float2 p = float2(xy.x, R.y - xy.y);
-  float H = R.y * .27, cy = R.y * .60, x0 = R.x * .012, x1 = R.x * .988, L = x1 - x0;
-  float X = (p.x - x0) / L;
-  float gap = 3.5 * R.x / 500.;
+float box(float2 p, float2 half_, float r) {
+  float2 q = abs(p) - half_ + r;
+  return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r;
+}
+// How far p is from the part between a and b: cut straight, except where the whole bar is round.
+float part(float2 p, float a, float b) {
+  float H = thick * .5, all = ends.w * R.x, gap = 1.25;
+  float l = a * R.x + (a > 0. ? gap : 0.), r = b * R.x - (b < ends.w ? gap : 0.);
+  float hw = (r - l) * .5;
+  if (hw < px) return 1e3;
+  float cut = box(p - float2((l + r) * .5, R.y * .5), float2(hw, H), min(2.5, hw));
+  return max(cut, box(p - float2(all * .5, R.y * .5), float2(all * .5, H), min(H, all * .5)));
+}
+half4 main(float2 p) {
+  float X = p.x / R.x;
   float a = 0., b = ends.x, id = 0.;
   float3 c = food.rgb;
   if (X > ends.x) { a = ends.x; b = ends.y; id = 1.; c = fees.rgb; }
   if (X > ends.y) { a = ends.y; b = ends.z; id = 2.; c = tax.rgb; }
   if (X > ends.z) { a = ends.z; b = ends.w; id = 3.; c = discount.rgb; }
-  float l = x0 + a * L + (id > 0. ? gap * .5 : 0.), r = x0 + b * L - (id < 3. ? gap * .5 : 0.);
-  float hw = (r - l) * .5, mx = (l + r) * .5, rc = max(min(H * .62, hw), 1e-3);
-  float up = step(abs(id - pick), .1);
-  float hh = H * (1. + .16 * up);
-  float yy = (p.y - cy) / hh;
-  float2 q = abs(float2(p.x - mx, p.y - cy)) - float2(hw, hh) + rc;
-  float d = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - rc;
-  float m = (1. - smoothstep(-px, px, d)) * step(px, hw);
-  float ex = clamp((abs(p.x - mx) - (hw - rc)) / rc, 0., 1.);
-  ex = ex * ex * sign(p.x - mx);
-  float3 N = normalize(float3(ex * .8, yy * .96, sqrt(max(.05, 1. - yy * yy * .92))));
-  float3 r3 = reflect(float3(0, 0, -1), N);
-  if (id > 2.5) {
-    float st = smoothstep(.42, .58, abs(fract((p.x + p.y) / (R.x * .018)) - .5) * 2.);
-    c = mix(c * .28, c * 1.35, st);
-  }
-  float dif = .30 + .70 * max(0., dot(N, normalize(float3(-.2, .75, .6))));
-  float3 col = c * c * dif * 1.05;
-  float soft = smoothstep(.50, .60, r3.y) * (1. - smoothstep(.84, .93, r3.y));
-  col += soft * float3(1., .98, .95) * (.62 + .2 * sin(p.x / R.x * 3.));
-  float rim = 1. - smoothstep(-.9, -.72, r3.y);
-  col += c * rim * .35;
-  col += pow(max(0., dot(r3, normalize(float3(-.3, .62, .72)))), 60.) * .5;
-  col = pow(max(col, 0.), float3(.4545));
-  // The reflection in the dark surface below.
-  float sy = cy - H * 1.16, ry = (sy - p.y) / (R.y * .32), ra = 0.;
-  float3 rf = float3(0);
-  if (p.y < sy && p.x > x0 && p.x < x0 + ends.w * L) {
-    // No edge anywhere: it comes in under the bar, is gone before the canvas ends, and thins out
-    // to both sides.
-    float side = smoothstep(0., H, min(p.x - x0, x0 + ends.w * L - p.x));
-    ra = smoothstep(0., .3, ry) * pow(max(0., 1. - ry / .9), 2.) * side * .22;
-    rf = c;
-  }
-  float A = max(m, ra * .6);
-  float3 o = mix(rf * ra, col, m);
-  return half4(half3(min(o, float3(A))), A);
+  float m = 1. - smoothstep(-px, px, part(p, a, b));
+  if (id > 2.5) c *= mix(.55, 1., smoothstep(.40, .60, abs(fract((p.x + p.y) / 7.) - .5) * 2.));
+  // Satin, lit from above: a little lighter at the top, a little darker at the foot.
+  float v = (p.y - R.y * .5) / (thick * .5);
+  float3 col = c * (1. - .20 * smoothstep(-.3, 1., v));
+  col += (1. - col) * .22 * (1. - smoothstep(-1., -.1, v));
+  col *= abs(id - pick) < .1 || pick < 0. ? 1. : .8;
+  return half4(half3(col * m), m);
 }`;
 
 /** The fine grain of paper: a faint random darkening, one speck per pixel. */

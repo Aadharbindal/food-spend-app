@@ -173,10 +173,16 @@ function Fact({ value, label }: { value: string; label: string }) {
 
 const styles = StyleSheet.create({
   sections: { gap: tokens.space.xxl },
-  padded: { paddingHorizontal: tokens.space.lg },
-  monthRow: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.xs },
+  padded: { paddingHorizontal: tokens.space.screen },
+  /** Reaches into the margin, so that the settings icon itself is on it. */
+  monthRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.space.xs,
+    marginRight: tokens.space.corner - tokens.space.screen,
+  },
   month: { flex: 1 },
-  section: { paddingHorizontal: tokens.space.lg, gap: tokens.space.sm },
+  section: { paddingHorizontal: tokens.space.screen, gap: tokens.space.sm },
   sectionGap: { gap: tokens.space.sm },
   chips: {
     flexDirection: 'row',
@@ -187,7 +193,7 @@ const styles = StyleSheet.create({
   rail: {
     flexDirection: 'row',
     gap: tokens.space.sm,
-    paddingHorizontal: tokens.space.lg,
+    paddingHorizontal: tokens.space.screen,
     overflow: 'hidden',
   },
   facts: { flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space.xl },

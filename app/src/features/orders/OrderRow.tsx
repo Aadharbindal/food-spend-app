@@ -61,7 +61,7 @@ const styles = StyleSheet.create({
     gap: tokens.space.sm,
     minHeight: tokens.size.thumb + tokens.space.md,
     paddingVertical: tokens.space.xs,
-    paddingHorizontal: tokens.space.lg,
+    paddingHorizontal: tokens.space.screen,
   },
   columns: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: tokens.space.sm },
   stacked: { flex: 1, gap: tokens.space.xxs },

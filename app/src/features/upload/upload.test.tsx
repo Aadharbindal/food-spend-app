@@ -274,12 +274,12 @@ describe('UploadScreen', () => {
 
   it('has the same margins for words, files and buttons', async () => {
     await show({ items: [queueItem({ name: 'a.pdf' })] });
-    const margin = { paddingHorizontal: tokens.space.xl };
+    const margin = { paddingHorizontal: tokens.space.screen };
     expect(screen.getByTestId('screen-footer')).toHaveStyle(margin);
     const title = screen.getByRole('header', { name: 'Adding 1 invoice' });
     expect(title.parent?.parent).toHaveStyle(margin);
     const close = screen.getByRole('button', { name: 'Close' });
-    expect(close.parent).toHaveStyle({ right: tokens.space.xl });
+    expect(close.parent).toHaveStyle({ right: tokens.space.corner });
     expect(screen.getByLabelText('a.pdf, Waiting').parent?.parent).toHaveStyle(margin);
   });
 
@@ -350,7 +350,7 @@ describe('UploadDoneScreen', () => {
     expect(Haptics.impactAsync).toHaveBeenCalledTimes(1);
     expect(Haptics.impactAsync).toHaveBeenCalledWith('light');
     const count = screen.getByRole('header', { name: '12 orders added' });
-    expect(count.parent).toHaveStyle({ paddingHorizontal: tokens.space.xl });
+    expect(count.parent).toHaveStyle({ paddingHorizontal: tokens.space.screen });
     await press('See my spending');
     expect(mockDismissTo).toHaveBeenCalledWith('/');
   });

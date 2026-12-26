@@ -240,3 +240,9 @@ Branch `feat/m3-android-app`, with Task 12 part A on `feat/m3-task-12`. Every sc
 - "Veg Thali", "Paneer Roll", meat-free pasta, "Veg Burger" and "Veg Noodles" show the plain plate until those photos are replaced.
 
 **Next:** the open checks above, then the pull request for M3. Hand-offs for M4 are in `docs/M2-backlog.md`.
+
+## 2026-12-26 - Tighter screens, after the owner used the app
+- One side margin of 12 on every screen and sheet (it was 20 or 24); corner icons sit on it. On Home the month stands right under the status bar, and the chart runs from margin to margin.
+- No scroll bars. The money bar is one slim bar instead of glossy pieces.
+- Gradients are drawn by the system, no longer by Skia: once, in a debug build, a dish card had come up without the shade under its name. The cause inside Skia is not known; the shade was there in the starts looked at since.
+- Seen on the owner's phone (debug build): Home, Order, Settings, the notice, Upload and the guide with the margin of 12; Welcome, sign-in, consent and the sheets not yet.

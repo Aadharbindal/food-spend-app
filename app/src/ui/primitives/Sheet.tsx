@@ -136,7 +136,7 @@ const styles = StyleSheet.create({
   /** As tall as its content, up to the room there is. */
   scroll: { flexGrow: 0, flexShrink: 1 },
   /** The margin is in here, so that scrolling does not cut a button's glow off at the sides. */
-  content: { paddingHorizontal: tokens.space.lg },
+  content: { paddingHorizontal: tokens.space.screen },
   sheet: {
     flexShrink: 1,
     overflow: 'hidden',

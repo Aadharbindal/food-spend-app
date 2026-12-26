@@ -68,9 +68,9 @@ export function describeSpendChart(months: Summary['months'], average: number | 
 
 /** Under its point, except the first and last of several: those keep to the screen margins. */
 function monthPlace(index: number, points: ChartGeometry['points']): TextStyle {
-  if (points.length > 1 && index === 0) return { left: tokens.space.lg, textAlign: 'left' };
+  if (points.length > 1 && index === 0) return { left: tokens.space.screen, textAlign: 'left' };
   if (points.length > 1 && index === points.length - 1) {
-    return { right: tokens.space.lg, textAlign: 'right' };
+    return { right: tokens.space.screen, textAlign: 'right' };
   }
   return { left: (points[index]?.x ?? 0) - chart.label / 2 };
 }
@@ -264,6 +264,6 @@ export function SpendChart({ months, average, onScrub }: SpendChartProps) {
 
 const styles = StyleSheet.create({
   chart: { height: chart.height },
-  average: { position: 'absolute', left: tokens.space.lg, top: tokens.space.xs },
+  average: { position: 'absolute', left: tokens.space.screen, top: tokens.space.xs },
   month: { position: 'absolute', bottom: 0, width: chart.label, textAlign: 'center' },
 });

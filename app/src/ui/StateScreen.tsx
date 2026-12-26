@@ -32,6 +32,7 @@ export function StateScreen({
   return (
     <View style={styles.screen}>
       <ScrollView
+        showsVerticalScrollIndicator={false}
         testID="screen-scroll"
         refreshControl={refreshControl}
         contentContainerStyle={[styles.content, { paddingTop: insets.top + tokens.space.xl }]}
@@ -54,7 +55,7 @@ export function StateScreen({
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: tokens.color.ink },
-  content: { flexGrow: 1, paddingHorizontal: tokens.space.xl },
+  content: { flexGrow: 1, paddingHorizontal: tokens.space.screen },
   message: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: tokens.space.sm },
   centred: { textAlign: 'center' },
 });

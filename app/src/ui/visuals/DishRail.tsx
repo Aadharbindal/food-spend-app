@@ -31,5 +31,5 @@ export function DishRail({ dishes }: DishRailProps) {
 }
 
 const styles = StyleSheet.create({
-  rail: { gap: tokens.space.sm, paddingHorizontal: tokens.space.lg },
+  rail: { gap: tokens.space.sm, paddingHorizontal: tokens.space.screen },
 });

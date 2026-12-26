@@ -23,7 +23,11 @@ describe('shaders', () => {
       launchEffect,
       ['size', 'R', 'box', 'ground', 'bg', 'light', 'mirror', 'glow', 'land', 'sheen', 'shown'],
     ],
-    ['money bar', moneyBarEffect, ['R', 'px', 'ends', 'pick', 'food', 'fees', 'tax', 'discount']],
+    [
+      'money bar',
+      moneyBarEffect,
+      ['R', 'px', 'thick', 'ends', 'pick', 'food', 'fees', 'tax', 'discount'],
+    ],
   ])('the %s shader compiles with the uniforms its component sets', (_, effect, uniforms) => {
     const names = Array.from({ length: effect.getUniformCount() }, (_unused, index) =>
       effect.getUniformName(index),

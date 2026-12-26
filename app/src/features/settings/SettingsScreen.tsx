@@ -54,6 +54,7 @@ export function SettingsScreen() {
   return (
     <ScreenWithSheet sheet={sheet} onCloseSheet={closeSheet}>
       <ScrollView
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={{
           paddingTop: insets.top + tokens.space.xs,
           paddingBottom: insets.bottom + tokens.space.xxl,
@@ -116,10 +117,10 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 }
 
 const styles = StyleSheet.create({
-  back: { paddingHorizontal: tokens.space.md },
+  back: { paddingHorizontal: tokens.space.corner },
   body: {
     gap: tokens.space.xl,
-    paddingHorizontal: tokens.space.lg,
+    paddingHorizontal: tokens.space.screen,
     paddingTop: tokens.space.sm,
   },
 });

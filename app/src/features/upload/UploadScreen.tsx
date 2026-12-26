@@ -58,6 +58,7 @@ export function UploadScreen() {
   return (
     <View style={styles.screen}>
       <FlashList
+        showsVerticalScrollIndicator={false}
         testID="upload-list"
         data={items}
         renderItem={renderRow}
@@ -154,12 +155,12 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: tokens.color.ink },
   header: {
     gap: tokens.space.md,
-    paddingHorizontal: tokens.space.xl,
+    paddingHorizontal: tokens.space.screen,
     paddingBottom: tokens.space.md,
   },
   /** Nothing goes in any more: only the room the close button needs. */
   noStage: { height: tokens.size.touchTarget + tokens.space.xs * 2 },
   title: { gap: tokens.space.xs },
   centred: { textAlign: 'center' },
-  close: { position: 'absolute', right: tokens.space.xl },
+  close: { position: 'absolute', right: tokens.space.corner },
 });
