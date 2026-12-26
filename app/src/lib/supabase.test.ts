@@ -74,6 +74,17 @@ describe('supabase', () => {
     expect(fetchMock.mock.calls[1]?.[1].signal).toBe(own);
   });
 
+  it('keeps every answer out of the HTTP cache on the disk, and the headers of the request', async () => {
+    const fetchMock = jest.fn().mockResolvedValue(new Response());
+    globalThis.fetch = fetchMock;
+    const send = jest.mocked(createClient).mock.calls[0]?.[2]?.global?.fetch;
+    await send?.('http://127.0.0.1/rest/v1/orders', { headers: { Authorization: 'Bearer token' } });
+    await send?.('http://127.0.0.1/rest/v1/orders');
+    const sent = fetchMock.mock.calls.map(([, init]) => new Headers(init.headers));
+    expect(sent.map((headers) => headers.get('Cache-Control'))).toEqual(['no-store', 'no-store']);
+    expect(sent[0]?.get('Authorization')).toBe('Bearer token');
+  });
+
   it('takes the stored session off the phone', async () => {
     await forgetStoredSession();
     expect(mockRemoveItem).toHaveBeenCalledWith('thaali-session');

@@ -5,6 +5,7 @@ import type { components } from '@/types/api';
 import { appGate } from './appGate';
 import { config } from './config';
 import { ApiError, isApiErrorCode, type ApiErrorCode } from './errors';
+import { withNoStore } from './noStore';
 import { signedInUserId } from './session';
 import { supabase } from './supabase';
 import { signalOrTimeout } from './timeout';
@@ -173,7 +174,8 @@ async function send(
   token: string | null,
   transport: Transport,
 ): Promise<Response> {
-  const headers = new Headers(request.headers);
+  // The API says `no-store` with the user's data, but not with its errors.
+  const headers = withNoStore(request.headers);
   headers.set('Accept', 'application/json');
   headers.set('X-App-Version', config.appVersion);
   if (token !== null) headers.set('Authorization', `Bearer ${token}`);

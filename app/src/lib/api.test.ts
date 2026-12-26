@@ -89,6 +89,7 @@ describe('apiFetch', () => {
     expect(headers.get('Authorization')).toBe('Bearer token-1');
     expect(headers.get('X-App-Version')).toBe(config.appVersion);
     expect(headers.get('Accept')).toBe('application/json');
+    expect(headers.get('Cache-Control')).toBe('no-store');
   });
 
   it('keeps the caller’s method, body and headers', async () => {

@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { Database } from '@/types/database';
 
 import { config } from './config';
+import { withNoStore } from './noStore';
 import { LargeSecureStore } from './sessionStore';
 import { signalOrTimeout } from './timeout';
 
@@ -20,7 +21,7 @@ const sessionStorage = new LargeSecureStore();
  * deprecated but still honours it; sign-out and the offline start rely on it, so it stays until
  * version 3 removes it (docs/M2-backlog.md). There is no URL to read a
  * session from: sign-in is OTP and Google ID token. Every request gives up after a while, so a
- * dead connection ends in an error a screen can show.
+ * dead connection ends in an error a screen can show, and none leaves its answer on the disk.
  */
 export const supabase = createClient<Database>(config.supabaseUrl, config.supabaseAnonKey, {
   auth: {
@@ -35,7 +36,12 @@ export const supabase = createClient<Database>(config.supabaseUrl, config.supaba
   // most of a minute.
   db: { retry: false },
   global: {
-    fetch: (input, init) => fetch(input, { ...init, signal: signalOrTimeout(init?.signal) }),
+    fetch: (input, init) =>
+      fetch(input, {
+        ...init,
+        headers: withNoStore(init?.headers),
+        signal: signalOrTimeout(init?.signal),
+      }),
   },
 });
 
