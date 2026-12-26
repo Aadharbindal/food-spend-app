@@ -107,7 +107,7 @@ Before testers get a build, or with the first hosted deploy (M4):
 | Hosted `max_rows` | Hosted PostgREST settings, `PAGE_SIZE` in `app/src/features/orders/queries.ts` | The app reads orders in pages of 1000 and takes a shorter page for the last one. A hosted `max_rows` under 1000 would silently cut the list: keep it at 1000 or more. |
 | Privacy notice | `docs/legal/privacy-notice-v1.md`, `cd app && bash scripts/sync-notice.sh` | Still `v1-draft`. The owner finalises it; then the version, both hashes and the app's copy change together. |
 | App name | `app/app.config.ts` (`name`, `slug`, `scheme`, `package`), copy in the app | "Thaali" is a working name. The owner decides; the package name cannot change after the first Play Store release. |
-| Release build on the phone | `.github/workflows/`, `app/app.config.ts` | The release build in CI is a compile check: debug key, emulator addresses, no artifact. Measuring one on the owner's phone needs the opt-in build proposed in Task 12's report. |
+| Release build on the phone | `.github/workflows/`, `app/app.config.ts` | The release build in CI is a compile check: debug key, emulator addresses, no artifact. `android-measure-apk.yml` builds one for the owner's phone (`docs/ops/measure-release-build.md`). A real release still needs its own signing key and the hosted addresses (M4). |
 
 Later:
 
@@ -122,7 +122,7 @@ Later:
 | Dish library page | `docs/design/m3/dish-library.html` | Copied by hand from the category rules and the photo manifest. Generate it, or drop it, the next time photos change. |
 | Dish count and combos (M-7) | `app/src/lib/summary.ts` | The dish count would include the parts of a combo. No parser produces parts yet; decide with the Swiggy parser (SP2). |
 | supabase-js v3 | `app/src/lib/supabase.ts` (`lock: processLock`) | v2 marks the option deprecated but still honours it, and sign-out and the offline start were built and checked with it. v3 removes it: drop it with that upgrade, then repeat the sign-out and expired-token checks on a phone. |
-| `expo-build-properties` | `app/app.config.ts` | Listed without options, so it changes nothing. Remove it with the next native change, unless the measuring build uses it. |
+| `expo-build-properties` | `app/app.config.ts` | Listed without options, so it changes nothing. Remove it with the next native change; the measuring build does not use it either. |
 | Colour-literal rule | `app/eslint.config.js` | It finds hex, `rgb()` and `hsl()` strings, not named colours ("red") or a colour inside a longer string. Widen it if one slips through. |
 
 ## Spec leftovers (`docs/superpowers/specs/2026-12-06-foundation-zomato-parser-design.md`)

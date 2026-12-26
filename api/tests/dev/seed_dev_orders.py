@@ -4,7 +4,8 @@
 
 For looking at the app with real-sized data. The user must have signed in and accepted the
 privacy notice in the app once. The invoices come from the tests' generator, spread over the last
-six months; running it again on the same day changes nothing (the API knows the files).
+six months; running it again on the same day changes nothing (the API knows the files). For more
+than one hour's worth, run it again an hour later with ``--first 100``, then ``--first 200``, ...
 
 Local only: it signs in as the user with the service role key of ``api/.env``, so it refuses to
 run unless both the API and Supabase are on this machine.
@@ -15,6 +16,7 @@ from __future__ import annotations
 import argparse
 import sys
 from collections import Counter
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -39,6 +41,7 @@ from app.parsers.timeutil import IST  # noqa: E402
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 DAYS_BACK = 180
 MAX_COUNT = 100  # one hour's uploads are capped at 120 (BUCKETS in app/db/rate_limit.py)
+MAX_FIRST = 900  # an order ID has room for three digits of the index
 TIMEOUT_SECONDS = 60
 # Every so many orders one does not add up, so it needs a review in the app.
 SKEW_EVERY = 13
@@ -77,10 +80,11 @@ def require_local(url: str) -> str:
     return url.rstrip("/")
 
 
-def dev_invoices(count: int, today: date) -> list[SynthInvoice]:
-    """``count`` different orders, newest first, evenly spread over the last six months."""
+def dev_invoices(count: int, today: date, first: int = 0) -> list[SynthInvoice]:
+    """``count`` different orders, newest first, evenly spread over the last six months. They are
+    numbered from ``first``, so runs with other numbers add other orders."""
     return [
-        _dev_invoice(index, today - timedelta(days=index * DAYS_BACK // count))
+        _dev_invoice(first + index, today - timedelta(days=index * DAYS_BACK // count))
         for index in range(count)
     ]
 
@@ -124,17 +128,22 @@ def upload_all(api: httpx.Client, invoices: list[SynthInvoice]) -> Counter[str]:
     return results
 
 
-def _count(text: str) -> int:
-    count = int(text)
-    if not 1 <= count <= MAX_COUNT:
-        raise argparse.ArgumentTypeError(f"must be from 1 to {MAX_COUNT}")
-    return count
+def _between(low: int, high: int) -> Callable[[str], int]:
+    def number(text: str) -> int:
+        if not low <= int(text) <= high:
+            raise argparse.ArgumentTypeError(f"must be from {low} to {high}")
+        return int(text)
+
+    return number
 
 
 def main(argv: list[str] | None = None, settings: Settings | None = None) -> int:
     parser = argparse.ArgumentParser(description="Fill a local account with synthetic orders.")
     parser.add_argument("--email", required=True, help="an account of the local stack")
-    parser.add_argument("--count", type=_count, default=40)
+    parser.add_argument("--count", type=_between(1, MAX_COUNT), default=40)
+    parser.add_argument(
+        "--first", type=_between(0, MAX_FIRST), default=0, help="the first order's number"
+    )
     parser.add_argument("--api-url", default="http://127.0.0.1:8000")
     args = parser.parse_args(argv)
     settings = settings or get_settings()
@@ -156,7 +165,8 @@ def main(argv: list[str] | None = None, settings: Settings | None = None) -> int
             "X-App-Version": settings.min_app_version,
         }
         with httpx.Client(base_url=api_url, headers=api_headers, timeout=TIMEOUT_SECONDS) as api:
-            results = upload_all(api, dev_invoices(args.count, datetime.now(IST).date()))
+            today = datetime.now(IST).date()
+            results = upload_all(api, dev_invoices(args.count, today, args.first))
     except LookupError as error:
         print(error, file=sys.stderr)
         return 1

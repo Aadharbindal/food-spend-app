@@ -1,5 +1,11 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
-import { AndroidConfig, type ConfigPlugin, withAndroidManifest } from 'expo/config-plugins';
+import {
+  AndroidConfig,
+  type ConfigPlugin,
+  withAndroidManifest,
+  withDangerousMod,
+  XML,
+} from 'expo/config-plugins';
 
 import { version } from './package.json';
 
@@ -22,6 +28,59 @@ const withSingleTaskLaunchMode: ConfigPlugin = (config) =>
   });
 
 /**
+ * The measuring build (docs/ops/measure-release-build.md): a release build that the owner's phone
+ * runs against the laptop, over `adb reverse`. Android refuses plain http in a release build, so
+ * this one allows it, to the phone's own address only. It has a package of its own: it installs
+ * next to the app and can never be taken for it, nor be released as it.
+ */
+const isMeasureBuild = () => process.env.THAALI_MEASURE_BUILD === '1';
+
+const NETWORK_SECURITY = 'network_security_config';
+
+/** Android's network security config: http to these two names, https to everything else. */
+export const LOCAL_HTTP_ONLY = {
+  'network-security-config': {
+    'base-config': [{ $: { cleartextTrafficPermitted: 'false' } }],
+    'domain-config': [
+      {
+        $: { cleartextTrafficPermitted: 'true' },
+        domain: ['127.0.0.1', 'localhost'].map((host) => ({
+          $: { includeSubdomains: 'false' },
+          _: host,
+        })),
+      },
+    ],
+  },
+};
+
+export function setNetworkSecurityConfig(
+  manifest: AndroidConfig.Manifest.AndroidManifest,
+): AndroidConfig.Manifest.AndroidManifest {
+  const application = AndroidConfig.Manifest.getMainApplicationOrThrow(manifest);
+  application.$['android:networkSecurityConfig'] = `@xml/${NETWORK_SECURITY}`;
+  return manifest;
+}
+
+const withLocalHttp: ConfigPlugin = (config) =>
+  withDangerousMod(
+    withAndroidManifest(config, (manifestConfig) => {
+      manifestConfig.modResults = setNetworkSecurityConfig(manifestConfig.modResults);
+      return manifestConfig;
+    }),
+    [
+      'android',
+      async (modConfig) => {
+        const resources = await AndroidConfig.Paths.getResourceFolderAsync(
+          modConfig.modRequest.projectRoot,
+        );
+        const path = `${resources}/xml/${NETWORK_SECURITY}.xml`;
+        await XML.writeXMLAsync({ path, xml: LOCAL_HTTP_ONLY });
+        return modConfig;
+      },
+    ],
+  );
+
+/**
  * The native config is loaded by Node before any bundling, so it cannot import src/ui/tokens.ts
  * (a TypeScript module). The two values it needs are repeated here; app.config.test.ts pins them
  * to the tokens so they cannot drift.
@@ -38,11 +97,12 @@ const GEIST_FACES = [
   { file: 'Geist-ExtraBold.ttf', weight: 800 },
 ] as const;
 
-export default ({ config }: ConfigContext): ExpoConfig =>
-  withSingleTaskLaunchMode({
+export default ({ config }: ConfigContext): ExpoConfig => {
+  const measuring = isMeasureBuild();
+  const app = withSingleTaskLaunchMode({
     ...config,
     // "Thaali" is the mockups' placeholder; the owner names the app before M4 (spec 8).
-    name: 'Thaali',
+    name: measuring ? 'Thaali Measure' : 'Thaali',
     slug: 'thaali',
     // The single app version: X-App-Version sends it and the API compares it with MIN_APP_VERSION.
     version,
@@ -56,7 +116,7 @@ export default ({ config }: ConfigContext): ExpoConfig =>
     backgroundColor: INK,
     runtimeVersion: { policy: 'fingerprint' },
     android: {
-      package: 'app.thaali.dev',
+      package: measuring ? 'app.thaali.dev.measure' : 'app.thaali.dev',
       // Invoices and the session never leave the phone through Android backup (foundation 7.8).
       allowBackup: false,
       // NetInfo asks for it, to tell the Wi-Fi's name. The app only asks whether it is connected.
@@ -114,3 +174,5 @@ export default ({ config }: ConfigContext): ExpoConfig =>
     ],
     experiments: { typedRoutes: true },
   });
+  return measuring ? withLocalHttp(app) : app;
+};

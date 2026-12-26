@@ -1,0 +1,59 @@
+name: android-measure-apk
+
+# Builds the measuring APK: the release build, for the owner's phone, against the local stack on
+# the laptop (docs/ops/measure-release-build.md). It is never a release: it has its own package,
+# allows http to the phone's own address only, and is signed with the template's public debug key.
+#
+# A push to a measure/** branch builds it. A manual start would need this file on the default
+# branch. api/tests/repo/test_measure_workflow.py pins the trigger and that no other workflow sets
+# the flag.
+
+on:
+  push:
+    branches: ["measure/**"]
+
+concurrency:
+  group: android-measure-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  THAALI_MEASURE_BUILD: "1"
+  # The phone's own ports, which `adb reverse` leads to the laptop.
+  EXPO_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+  EXPO_PUBLIC_API_URL: http://127.0.0.1:8000
+  # Not a secret: the fixed key every local Supabase stack has, built into the CLI. A db test
+  # compares it with the running stack.
+  EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH # gitleaks:allow
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - run: npm ci --no-audit --no-fund
+      - run: npx expo prebuild --platform android --no-install
+      - run: ./gradlew assembleRelease -x lint -PreactNativeArchitectures=arm64-v8a
+        working-directory: app/android
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: thaali-measure-arm64
+          path: app/android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 7
+          if-no-files-found: error

@@ -8,7 +8,8 @@ name: android-debug-apk
 on:
   workflow_dispatch:
   push:
-    branches-ignore: [main]
+    # measure/** builds its own APK (android-measure-apk.yml).
+    branches-ignore: [main, 'measure/**']
     paths:
       - app/package.json
       - app/package-lock.json

@@ -63,6 +63,23 @@ def test_the_orders_differ_and_cover_six_months_without_the_future() -> None:
     assert seed.dev_invoices(40, TODAY) == invoices  # so a second run uploads the same files
 
 
+def test_a_second_hundred_adds_other_orders() -> None:
+    first = seed.dev_invoices(100, TODAY)
+    second = seed.dev_invoices(100, TODAY, first=100)
+    assert len({invoice.order_id for invoice in [*first, *second]}) == 200
+    last = seed.dev_invoices(seed.MAX_COUNT, TODAY, first=seed.MAX_FIRST)[-1]
+    assert len(last.order_id) == len(first[0].order_id)
+
+
+@pytest.mark.parametrize(
+    ("option", "value"), [("--count", "0"), ("--count", "101"), ("--first", "901")]
+)
+def test_a_number_out_of_range_is_refused(option: str, value: str) -> None:
+    with pytest.raises(SystemExit) as exited:
+        seed.main(["--email", "a@example.com", option, value], Settings.placeholder())
+    assert exited.value.code == 2
+
+
 @pytest.mark.parametrize(
     ("index", "status"),
     [(0, "parsed"), (1, "parsed"), (3, "parsed"), (seed.SKEW_EVERY - 1, "needs_review")],
