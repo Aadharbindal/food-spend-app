@@ -1,7 +1,8 @@
 /**
  * The upload queue on the phone: a copy of each PDF under a random name and one record of the
- * list, in the app's own storage, which no other app can read and no backup takes along. Not in
- * its cache, which Android may empty at any time.
+ * list, in the app's own storage, which no other app can read and which stays out of Android's
+ * backup and of a move to a new phone (app.config.ts). Not in its cache, which Android may empty at
+ * any time.
  */
 import { CryptoDigestAlgorithm, digest } from 'expo-crypto';
 import { Directory, File, FileMode, Paths } from 'expo-file-system';

@@ -1,13 +1,20 @@
 import type { ExpoConfig } from 'expo/config';
-import { AndroidConfig, type ExportedConfig, XML } from 'expo/config-plugins';
+import { AndroidConfig, type ExportedConfig } from 'expo/config-plugins';
 
-import appConfig, {
-  LOCAL_HTTP_ONLY,
-  setNetworkSecurityConfig,
-  setSingleTaskLaunchMode,
-} from './app.config';
+import appConfig, { setSingleTaskLaunchMode } from './app.config';
 import { version } from './package.json';
 import { tokens } from './src/ui/tokens';
+
+// The app has no Node types, and its code must not use Node: what this test needs is named here.
+const { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } = jest.requireActual<{
+  mkdirSync: (path: string) => void;
+  mkdtempSync: (prefix: string) => string;
+  readdirSync: (path: string) => string[];
+  readFileSync: (path: string, encoding: 'utf8') => string;
+  rmSync: (path: string, options: { recursive: boolean }) => void;
+}>('node:fs');
+const { tmpdir } = jest.requireActual<{ tmpdir: () => string }>('node:os');
+const { join } = jest.requireActual<{ join: (...parts: string[]) => string }>('node:path');
 
 const buildConfig = (): ExpoConfig => appConfig({ config: {} } as Parameters<typeof appConfig>[0]);
 const config = buildConfig();
@@ -35,6 +42,29 @@ const templateManifest = (): AndroidConfig.Manifest.AndroidManifest => ({
     ],
   },
 });
+
+/** What our own steps of a prebuild make: `<application>`'s attributes and the XML files. */
+async function prebuild({ mods }: ExportedConfig) {
+  const projectRoot = mkdtempSync(join(tmpdir(), 'thaali-prebuild-'));
+  try {
+    mkdirSync(join(projectRoot, 'android'));
+    const modRequest = { projectRoot };
+    const manifest = templateManifest();
+    await mods?.android?.manifest?.({ modRequest, modResults: manifest } as never);
+    await mods?.android?.dangerous?.({ modRequest, modResults: {} } as never);
+    const folder = join(projectRoot, 'android/app/src/main/res/xml');
+    const files = readdirSync(folder).map((name): [string, string] => [
+      name,
+      readFileSync(join(folder, name), 'utf8').replace(/>\s+</g, '><'),
+    ]);
+    return {
+      attributes: AndroidConfig.Manifest.getMainApplicationOrThrow(manifest).$,
+      files: Object.fromEntries(files),
+    };
+  } finally {
+    rmSync(projectRoot, { recursive: true });
+  }
+}
 
 type PluginEntry = NonNullable<ExpoConfig['plugins']>[number];
 function pluginOptions(name: string): Record<string, unknown> {
@@ -96,6 +126,23 @@ describe('app.config', () => {
     // The config itself carries the change: prebuild runs it on the real manifest.
     expect((config as ExportedConfig).mods?.android?.manifest).toEqual(expect.any(Function));
   });
+
+  it('leaves everything out of the backup and of the move to a new phone', async () => {
+    const { attributes, files } = await prebuild(config);
+    expect(attributes['android:dataExtractionRules']).toBe('@xml/data_extraction_rules');
+    const nothing = [
+      ...['root', 'file', 'database', 'sharedpref', 'external'],
+      ...['device_root', 'device_file', 'device_database', 'device_sharedpref'],
+    ]
+      .map((domain) => `<exclude domain="${domain}" path="."/>`)
+      .join('');
+    expect(files['data_extraction_rules.xml']).toContain(
+      `<data-extraction-rules><cloud-backup>${nothing}</cloud-backup>` +
+        `<device-transfer>${nothing}</device-transfer></data-extraction-rules>`,
+    );
+    // It would put rules of its own in their place.
+    expect(pluginOptions('expo-secure-store')).toEqual({ configureAndroidBackup: false });
+  });
 });
 
 describe('the measuring build', () => {
@@ -109,12 +156,13 @@ describe('the measuring build', () => {
     configWith(before);
   });
 
-  it.each([undefined, '', '0', 'true'])('is off when the flag is %p', (flag) => {
-    const { name, android, mods } = configWith(flag);
-    expect(name).toBe('Thaali');
-    expect(android?.package).toBe('app.thaali.dev');
-    // The step that writes the file which allows http.
-    expect(mods?.android?.dangerous).toBeUndefined();
+  it.each([undefined, '', '0', 'true'])('is off when the flag is %p', async (flag) => {
+    const normal = configWith(flag);
+    expect(normal.name).toBe('Thaali');
+    expect(normal.android?.package).toBe('app.thaali.dev');
+    const { attributes, files } = await prebuild(normal);
+    expect(attributes['android:networkSecurityConfig']).toBeUndefined();
+    expect(Object.keys(files)).toEqual(['data_extraction_rules.xml']);
   });
 
   it('has its own package and name, and differs in nothing else', () => {
@@ -126,18 +174,14 @@ describe('the measuring build', () => {
       name: 'Thaali Measure',
       android: { ...normal.android, package: 'app.thaali.dev.measure' },
     });
-    expect(measuring.mods?.android?.dangerous).toEqual(expect.any(Function));
   });
 
-  it('allows http to the phone itself and to nothing else', () => {
-    const application = AndroidConfig.Manifest.getMainApplicationOrThrow(
-      setNetworkSecurityConfig(templateManifest()),
-    );
-    expect(application.$['android:networkSecurityConfig']).toBe('@xml/network_security_config');
-    expect(application.$['android:usesCleartextTraffic']).toBeUndefined();
-
-    const xml = XML.format(LOCAL_HTTP_ONLY).replace(/>\s+</g, '><');
-    expect(xml).toContain(
+  it('allows http to the phone itself and to nothing else', async () => {
+    const { attributes, files } = await prebuild(configWith('1'));
+    expect(attributes['android:networkSecurityConfig']).toBe('@xml/network_security_config');
+    expect(attributes['android:usesCleartextTraffic']).toBeUndefined();
+    expect(attributes['android:dataExtractionRules']).toBe('@xml/data_extraction_rules');
+    expect(files['network_security_config.xml']).toContain(
       '<network-security-config><base-config cleartextTrafficPermitted="false"/>' +
         '<domain-config cleartextTrafficPermitted="true">' +
         '<domain includeSubdomains="false">127.0.0.1</domain>' +

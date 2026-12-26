@@ -27,44 +27,14 @@ const withSingleTaskLaunchMode: ConfigPlugin = (config) =>
     return manifestConfig;
   });
 
-/**
- * The measuring build (docs/ops/measure-release-build.md): a release build that the owner's phone
- * runs against the laptop, over `adb reverse`. Android refuses plain http in a release build, so
- * this one allows it, to the phone's own address only. It has a package of its own: it installs
- * next to the app and can never be taken for it, nor be released as it.
- */
-const isMeasureBuild = () => process.env.THAALI_MEASURE_BUILD === '1';
+/** An XML file among the Android resources and the attribute of `<application>` that names it. */
+type XmlResource = { attribute: `android:${string}`; name: string; content: XML.XMLObject };
 
-const NETWORK_SECURITY = 'network_security_config';
-
-/** Android's network security config: http to these two names, https to everything else. */
-export const LOCAL_HTTP_ONLY = {
-  'network-security-config': {
-    'base-config': [{ $: { cleartextTrafficPermitted: 'false' } }],
-    'domain-config': [
-      {
-        $: { cleartextTrafficPermitted: 'true' },
-        domain: ['127.0.0.1', 'localhost'].map((host) => ({
-          $: { includeSubdomains: 'false' },
-          _: host,
-        })),
-      },
-    ],
-  },
-};
-
-export function setNetworkSecurityConfig(
-  manifest: AndroidConfig.Manifest.AndroidManifest,
-): AndroidConfig.Manifest.AndroidManifest {
-  const application = AndroidConfig.Manifest.getMainApplicationOrThrow(manifest);
-  application.$['android:networkSecurityConfig'] = `@xml/${NETWORK_SECURITY}`;
-  return manifest;
-}
-
-const withLocalHttp: ConfigPlugin = (config) =>
+const withXmlResource: ConfigPlugin<XmlResource> = (config, { attribute, name, content }) =>
   withDangerousMod(
     withAndroidManifest(config, (manifestConfig) => {
-      manifestConfig.modResults = setNetworkSecurityConfig(manifestConfig.modResults);
+      const { getMainApplicationOrThrow } = AndroidConfig.Manifest;
+      getMainApplicationOrThrow(manifestConfig.modResults).$[attribute] = `@xml/${name}`;
       return manifestConfig;
     }),
     [
@@ -73,12 +43,55 @@ const withLocalHttp: ConfigPlugin = (config) =>
         const resources = await AndroidConfig.Paths.getResourceFolderAsync(
           modConfig.modRequest.projectRoot,
         );
-        const path = `${resources}/xml/${NETWORK_SECURITY}.xml`;
-        await XML.writeXMLAsync({ path, xml: LOCAL_HTTP_ONLY });
+        await XML.writeXMLAsync({ path: `${resources}/xml/${name}.xml`, xml: content });
         return modConfig;
       },
     ],
   );
+
+/** Every place Android can copy an app's data from. `device_` is storage open before the unlock. */
+const DATA_DOMAINS = ['root', 'file', 'database', 'sharedpref', 'external'].concat(
+  ['root', 'file', 'database', 'sharedpref'].map((domain) => `device_${domain}`),
+);
+const NO_DATA = [{ exclude: DATA_DOMAINS.map((domain) => ({ $: { domain, path: '.' } })) }];
+
+/**
+ * From Android 12 on, `allowBackup: false` stops the backup to Google, but on some phones not the
+ * move to a new phone. These rules leave everything out of both.
+ */
+const DATA_STAYS_HERE: XmlResource = {
+  attribute: 'android:dataExtractionRules',
+  name: 'data_extraction_rules',
+  content: { 'data-extraction-rules': { 'cloud-backup': NO_DATA, 'device-transfer': NO_DATA } },
+};
+
+/**
+ * The measuring build (docs/ops/measure-release-build.md): a release build that the owner's phone
+ * runs against the laptop, over `adb reverse`. Android refuses plain http in a release build, so
+ * this one allows it, to the phone's own address only. It has a package of its own: it installs
+ * next to the app and can never be taken for it, nor be released as it.
+ */
+const isMeasureBuild = () => process.env.THAALI_MEASURE_BUILD === '1';
+
+/** Android's network security config: http to these two names, https to everything else. */
+const LOCAL_HTTP_ONLY: XmlResource = {
+  attribute: 'android:networkSecurityConfig',
+  name: 'network_security_config',
+  content: {
+    'network-security-config': {
+      'base-config': [{ $: { cleartextTrafficPermitted: 'false' } }],
+      'domain-config': [
+        {
+          $: { cleartextTrafficPermitted: 'true' },
+          domain: ['127.0.0.1', 'localhost'].map((host) => ({
+            $: { includeSubdomains: 'false' },
+            _: host,
+          })),
+        },
+      ],
+    },
+  },
+};
 
 /**
  * The native config is loaded by Node before any bundling, so it cannot import src/ui/tokens.ts
@@ -99,7 +112,7 @@ const GEIST_FACES = [
 
 export default ({ config }: ConfigContext): ExpoConfig => {
   const measuring = isMeasureBuild();
-  const app = withSingleTaskLaunchMode({
+  const base = withSingleTaskLaunchMode({
     ...config,
     // "Thaali" is the mockups' placeholder; the owner names the app before M4 (spec 8).
     name: measuring ? 'Thaali Measure' : 'Thaali',
@@ -117,7 +130,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     runtimeVersion: { policy: 'fingerprint' },
     android: {
       package: measuring ? 'app.thaali.dev.measure' : 'app.thaali.dev',
-      // Invoices and the session never leave the phone through Android backup (foundation 7.8).
+      // Invoices and the session never leave the phone through Android's backup (foundation 7.8);
+      // DATA_STAYS_HERE adds the move to a new phone.
       allowBackup: false,
       // NetInfo asks for it, to tell the Wi-Fi's name. The app only asks whether it is connected.
       blockedPermissions: ['android.permission.ACCESS_WIFI_STATE'],
@@ -156,7 +170,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
           },
         },
       ],
-      // allowBackup is false, so there are no backup rules for SecureStore to write.
+      // The app's own rules (DATA_STAYS_HERE) leave everything out: SecureStore writes none.
       ['expo-secure-store', { configureAndroidBackup: false }],
       // Receives shared invoices: the intent filters of the main activity. Many apps share a PDF as
       // plain bytes, so those are let in too and looked at (src/lib/queueFiles.ts).
@@ -174,5 +188,6 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ],
     experiments: { typedRoutes: true },
   });
-  return measuring ? withLocalHttp(app) : app;
+  const app = withXmlResource(base, DATA_STAYS_HERE);
+  return measuring ? withXmlResource(app, LOCAL_HTTP_ONLY) : app;
 };
