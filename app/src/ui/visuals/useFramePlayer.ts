@@ -71,6 +71,7 @@ function useLoadedPack(
       // The still stays up: the picture is right, it only does not turn.
       .catch(() => {
         if (gone) return;
+        // eslint-disable-next-line no-console -- for the developer; never in a release build
         if (__DEV__) console.warn('The frames of a 3D visual did not load; it shows its still.');
         setFailed(true);
       });

@@ -1,5 +1,5 @@
 import type { ExpoConfig } from 'expo/config';
-import { AndroidConfig } from 'expo/config-plugins';
+import { AndroidConfig, type ExportedConfig } from 'expo/config-plugins';
 
 import appConfig, { setSingleTaskLaunchMode } from './app.config';
 import { version } from './package.json';
@@ -86,5 +86,7 @@ describe('app.config', () => {
       setSingleTaskLaunchMode(manifest),
     );
     expect(activity.$['android:launchMode']).toBe('singleTask');
+    // The config itself carries the change: prebuild runs it on the real manifest.
+    expect((config as ExportedConfig).mods?.android?.manifest).toEqual(expect.any(Function));
   });
 });

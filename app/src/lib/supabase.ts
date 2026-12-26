@@ -16,7 +16,9 @@ const sessionStorage = new LargeSecureStore();
  * session (spec 7.3); writes go through the API (`apiFetch`).
  *
  * The session is kept encrypted by `LargeSecureStore`. `processLock` serialises auth work
- * inside this JS process (React Native has no Web Locks API). There is no URL to read a
+ * inside this JS process (React Native has no Web Locks API). supabase-js 2 calls the option
+ * deprecated but still honours it; sign-out and the offline start rely on it, so it stays until
+ * version 3 removes it (docs/M2-backlog.md). There is no URL to read a
  * session from: sign-in is OTP and Google ID token. Every request gives up after a while, so a
  * dead connection ends in an error a screen can show.
  */

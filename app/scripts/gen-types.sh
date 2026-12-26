@@ -14,15 +14,17 @@ mkdir -p "$out_dir"
 
 # Runs a generator (from directory $2) whose stdout is the file $1. Output goes through shell
 # redirection so no tool has to open a Git Bash path on Windows. Some generators report errors on
-# stdout, so a failure prints what was written instead of leaving it silently in the file.
+# stdout, so a failure prints what was written, and the file it would replace stays as it was.
 generate() {
   local target="$1" dir="$2"
   shift 2
-  if ! (cd "$dir" && "$@") >"$target"; then
+  if ! (cd "$dir" && "$@") >"$target.tmp"; then
     echo "ERROR: generating $(basename "$target") failed. Its output:" >&2
-    cat "$target" >&2
+    cat "$target.tmp" >&2
+    rm -f "$target.tmp"
     return 1
   fi
+  mv "$target.tmp" "$target"
 }
 
 # The Supabase CLI is pinned in the repo root's package.json; --no-install never fetches another.

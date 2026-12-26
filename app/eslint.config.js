@@ -30,6 +30,11 @@ module.exports = defineConfig([
     },
   },
   {
+    // Any app with the right to read the phone's log could read it there (threat model 2.14).
+    files: ['src/**/*.ts', 'src/**/*.tsx'],
+    rules: { 'no-console': 'error' },
+  },
+  {
     // The one place colour values are written down, its test (which pins the approved palette),
     // and the native config, which Node loads before bundling and so cannot import the tokens
     // (app.config.test.ts pins its copies).
