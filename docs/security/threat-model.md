@@ -733,7 +733,9 @@ All app data is in the app's own storage, which Android keeps from other apps.
     without end", "leaves no user id on the phone after a sign-out, also during a share").
   - **The next user.** Leaving, in any of its ways, removes cached rows, the pending consent, the
     PDF and export copies, and the chosen Google account: `src/features/auth/authGate.test.tsx`
-    ("nothing of the last user stays on the phone"), `src/features/auth/googleButton.test.tsx`,
+    ("nothing of the last user stays on the phone", with "%s deletes the opened PDF and the export
+    file" for a sign-out, a session that ends and a change of user),
+    `src/features/auth/googleButton.test.tsx`,
     `src/features/settings/settingsScreen.test.tsx` ("after account delete the session, the queue,
     the pending consent and the caches are wiped and the app shows Welcome").
   - **Requests for the right user.** A request that is sent again after a 401, 403 or 426 goes out
@@ -758,8 +760,8 @@ All app data is in the app's own storage, which Android keeps from other apps.
     the sandbox and the phone's own storage encryption.
   - **A public scheme.** Another app can open `thaali://` links. They only open screens: no link
     carries a session or changes data.
-  - Seen in tests only so far, not on a phone: share intake, export, account delete and the
-    wipe. Task 12 part B checks them.
+  - Seen in tests only so far, not on a phone: share intake, an opened PDF in a viewer, export,
+    account delete and the wipe. Task 12 part B checks them.
 
 ## 3. Residual risks (summary)
 
