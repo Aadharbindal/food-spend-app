@@ -30,7 +30,8 @@ const MONTHS = [
 /** Every month's short name is its first three letters. */
 const SHORT_NAME = 3;
 /** An ISO 8601 timestamp that names its time zone (`Z` or `±hh:mm`), as Postgres timestamptz does. */
-const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+const ISO_WITH_ZONE =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|([+-])(\d{2}):(\d{2}))$/;
 
 export type DatePrecision = 'date' | 'minute';
 /** `with-year`: a page about one order; `no-year`: rows that stand near their month. */
@@ -99,6 +100,29 @@ function groupIndian(digits: string): string {
 }
 
 /**
+ * The instant of an ISO timestamp with a time zone, to the second, or null when it is not one.
+ * Read digit by digit: JavaScript engines differ on Postgres's microseconds, and some take
+ * 30 February for 2 March.
+ */
+function parseInstant(iso: string): number | null {
+  const match = ISO_WITH_ZONE.exec(iso);
+  if (!match) return null;
+  const [year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0] = match
+    .slice(1, 7)
+    .map((digits) => Number(digits ?? 0));
+  const wallClock = Date.UTC(year, month - 1, day, hour, minute, second);
+  const read = new Date(wallClock);
+  const exists =
+    read.getUTCMonth() === month - 1 &&
+    read.getUTCDate() === day &&
+    read.getUTCHours() === hour &&
+    read.getUTCMinutes() === minute;
+  if (!exists) return null;
+  const offset = (Number(match[8] ?? 0) * 60 + Number(match[9] ?? 0)) * 60 * 1000;
+  return match[7] === '-' ? wallClock + offset : wallClock - offset;
+}
+
+/**
  * Formats a timestamp in India time: `18 Dec` (precision `date`) or `18 Dec · 9:12 PM`
  * (precision `minute`), with the year after the month if asked for. The input must carry its time
  * zone, so it is never read as device time.
@@ -108,8 +132,8 @@ export function formatDate(
   precision: DatePrecision,
   style: DateStyle = 'no-year',
 ): string {
-  const instant = ISO_WITH_ZONE.test(iso) ? Date.parse(iso) : Number.NaN;
-  if (Number.isNaN(instant)) {
+  const instant = parseInstant(iso);
+  if (instant === null) {
     throw new RangeError('formatDate expects an ISO timestamp with a time zone');
   }
   const india = toIndiaClock(instant);
@@ -152,6 +176,7 @@ export function formatPercent(ratio: number): string {
   if (!Number.isFinite(ratio)) {
     throw new RangeError('formatPercent expects a finite ratio');
   }
+  // Halves round up: 0.5% is 1%, and −0.5% is 0%.
   const percent = Math.round(ratio * 100);
   // Math.round(-0.4) is -0: show it as plain 0%.
   return percent < 0 ? `${MINUS}${-percent}%` : `${Math.abs(percent)}%`;

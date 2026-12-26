@@ -97,14 +97,20 @@ describe('formatDate', () => {
   it('honours an explicit offset in the input', () => {
     expect(formatDate('2026-12-18T21:12:00+05:30', 'minute')).toBe('18 Dec · 9:12 PM');
     expect(formatDate('2026-12-18T15:42:00.123456+00:00', 'minute')).toBe('18 Dec · 9:12 PM');
+    expect(formatDate('2026-12-18T10:12:00-05:30', 'minute')).toBe('18 Dec · 9:12 PM');
   });
 
-  it.each(['', 'not a date', '2026-12-18T15:42:00', '2026-12-18', '2026-13-40T00:00:00Z'])(
-    'refuses %p, which is not a timestamp with a time zone',
-    (value) => {
-      expect(() => formatDate(value, 'minute')).toThrow(RangeError);
-    },
-  );
+  it.each([
+    '',
+    'not a date',
+    '2026-12-18T15:42:00',
+    '2026-12-18',
+    '2026-13-40T00:00:00Z',
+    '2026-02-30T00:00:00Z',
+    '2026-12-18T24:10:00Z',
+  ])('refuses %p, which is not a timestamp with a time zone', (value) => {
+    expect(() => formatDate(value, 'minute')).toThrow(RangeError);
+  });
 });
 
 describe('parseMonth', () => {
@@ -142,6 +148,8 @@ describe('formatPercent', () => {
   it('writes a negative ratio with a minus sign', () => {
     expect(formatPercent(-0.25)).toBe('−25%');
     expect(formatPercent(-0.004)).toBe('0%');
+    // Halves round up, so a half percent below zero is none.
+    expect(formatPercent(-0.005)).toBe('0%');
   });
 
   it.each([NaN, Infinity, -Infinity])('refuses %p', (value) => {
