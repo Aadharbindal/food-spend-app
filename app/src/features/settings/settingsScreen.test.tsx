@@ -7,6 +7,7 @@ import { AuthRetryableFetchError } from '@supabase/supabase-js';
 import { onlineManager, QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
+import { BackHandler, DeviceEventEmitter } from 'react-native';
 import { z } from 'zod';
 
 import { fake } from '@/features/auth/testing/fakeSupabase';
@@ -309,6 +310,44 @@ describe('Delete account', () => {
     await act(() => router.back());
     await press('Keep my account');
     expect(deletes).not.toHaveBeenCalled();
+  });
+
+  it('shows the way out whole or not at all: not over the keyboard', async () => {
+    answers = [REAUTH];
+    await openDelete();
+    await press('Delete everything');
+    await press('Email me a code instead');
+    const keyboard = (event: 'keyboardDidShow' | 'keyboardDidHide') =>
+      act(async () => DeviceEventEmitter.emit(event, { endCoordinates: { height: 300 } }));
+    await keyboard('keyboardDidShow');
+    expect(header('Check your email')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Keep my account' })).toBeNull();
+    // The scrim behind the sheet.
+    expect(button('Close')).toBeTruthy();
+    await keyboard('keyboardDidHide');
+    await press('Keep my account');
+    expect(screen.queryByText('Check your email')).toBeNull();
+    expect(deletes).toHaveBeenCalledTimes(1);
+  });
+
+  it('Back cancels while the keyboard hides the button', async () => {
+    const listen = jest.spyOn(BackHandler, 'addEventListener');
+    answers = [REAUTH];
+    await openDelete();
+    await press('Delete everything');
+    await press('Email me a code instead');
+    await act(async () =>
+      DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height: 300 } }),
+    );
+    expect(screen.queryByRole('button', { name: 'Keep my account' })).toBeNull();
+    // Android asks the newest listener first.
+    const onBack = listen.mock.calls.at(-1)?.[1] as (() => boolean) | undefined;
+    await act(async () => expect(onBack?.()).toBe(true));
+    await settle();
+    expect(screen.queryByText('Check your email')).toBeNull();
+    expect(screen).toHavePathname('/settings');
+    expect(deletes).toHaveBeenCalledTimes(1);
+    listen.mockRestore();
   });
 
   it('offers the export first', async () => {

@@ -9,6 +9,7 @@ import { Text } from '@/ui/primitives/Text';
 import { TextLink } from '@/ui/primitives/TextLink';
 import { SectionTitle } from '@/ui/SectionTitle';
 import { tokens } from '@/ui/tokens';
+import { useKeyboardVisible } from '@/ui/useKeyboardVisible';
 
 import { ConfirmItsYou } from './ConfirmItsYou';
 import type { AccountCounts } from './queries';
@@ -35,6 +36,7 @@ export function DeleteAccountSheet(props: DeleteAccountSheetProps) {
 function Step({ deletion, email, counts, onExportFirst }: DeleteAccountSheetProps) {
   const { state, confirm, signedInAgain, alreadyGone, close } = deletion;
   const online = useOnline();
+  const typing = useKeyboardVisible();
   const keep = <Button kind="secondary" label="Keep my account" onPress={close} />;
   const tryAgain = (
     <Button
@@ -77,7 +79,9 @@ function Step({ deletion, email, counts, onExportFirst }: DeleteAccountSheetProp
       return (
         <>
           <ConfirmItsYou email={email} onConfirmed={signedInAgain} onGone={alreadyGone} />
-          {keep}
+          {/* Over a keyboard there is seldom room for all of it, and half a button looks broken.
+              Meanwhile Back and the scrim lead out, and without the keyboard it is here again. */}
+          {!typing && keep}
         </>
       );
     case 'deleting':

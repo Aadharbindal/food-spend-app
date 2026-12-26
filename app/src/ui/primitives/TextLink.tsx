@@ -31,7 +31,11 @@ export function TextLink({
       accessibilityState={{ disabled }}
       style={(state) => [styles.link, align === 'start' && styles.start, dimmed(state)]}
     >
-      <Text weight="medium" tone={disabled ? 'muted' : 'bone'} style={styles.label}>
+      <Text
+        weight="medium"
+        tone={disabled ? 'muted' : 'bone'}
+        style={[styles.label, align === 'center' && styles.centred]}
+      >
         {label}
       </Text>
     </Pressable>
@@ -48,4 +52,5 @@ const styles = StyleSheet.create({
   },
   start: { alignSelf: 'flex-start' },
   label: { textDecorationLine: 'underline' },
+  centred: { textAlign: 'center' },
 });
