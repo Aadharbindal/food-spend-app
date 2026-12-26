@@ -31,6 +31,24 @@ const CHARGE_NAMES: Record<Exclude<Charge['kind'], 'other'>, string> = {
   round_off: 'Round-off',
 };
 
+const TAX_NAMES: Record<NonNullable<Charge['tax_component']>, string> = {
+  cgst: 'Central tax (CGST)',
+  sgst: 'State tax (SGST)',
+  igst: 'Integrated tax (IGST)',
+  cess: 'Extra tax (cess)',
+};
+
+/** A tax by itself, with its printed short name to find it on the invoice, and what it is on. */
+export function taxName({
+  tax_component,
+  taxed_charge_kind,
+}: Pick<Charge, 'tax_component' | 'taxed_charge_kind'>): string {
+  const tax = tax_component === null ? 'Tax' : TAX_NAMES[tax_component];
+  if (taxed_charge_kind === null) return `${tax} on food`;
+  if (taxed_charge_kind === 'other') return `${tax} on another charge`;
+  return `${tax} on ${CHARGE_NAMES[taxed_charge_kind].toLowerCase()}`;
+}
+
 /** A charge we do not know keeps the name printed on the invoice. */
 export function chargeName({ kind, label_raw }: Pick<Charge, 'kind' | 'label_raw'>): string {
   return kind === 'other' ? label_raw : CHARGE_NAMES[kind];

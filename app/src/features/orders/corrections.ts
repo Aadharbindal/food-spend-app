@@ -3,7 +3,7 @@
  * does to the order's total. Pure; amounts are integer paise.
  */
 import type { OrderPatch } from './mutations';
-import { chargeName } from './orderText';
+import { chargeName, taxName } from './orderText';
 import type { OrderDetail } from './queries';
 
 /** The most the API takes for one amount: ₹1 crore (`MAX_AMOUNT_PAISE` in app/db/corrections.py). */
@@ -41,7 +41,7 @@ export function editableLines({ items, charges }: OrderDetail): EditableLine[] {
       id: charge.id,
       type: 'charge',
       // Each tax by its own name: "Taxes" is their sum.
-      name: charge.kind === 'tax' ? charge.label_raw : chargeName(charge),
+      name: charge.kind === 'tax' ? taxName(charge) : chargeName(charge),
       amount: Math.abs(charge.amount),
       sign: charge.kind === 'discount' || charge.amount < 0 ? -1 : 1,
       quantity: null,

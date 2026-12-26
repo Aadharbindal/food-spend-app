@@ -22,8 +22,8 @@ describe('editableLines', () => {
       ['Delivery fee', 2900],
       ['Platform fee', 1000],
       ['Packaging', 1460],
-      ['CGST', 1770],
-      ['SGST', 1770],
+      ['Central tax (CGST) on food', 1770],
+      ['State tax (SGST) on food', 1770],
       ['Discount', 4000],
     ]);
   });

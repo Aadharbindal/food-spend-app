@@ -7,6 +7,7 @@ import {
   itemNote,
   needsCheck,
   reviewText,
+  taxName,
 } from './orderText';
 import { invoice, orderDetail } from './testing/orderRows';
 
@@ -22,6 +23,18 @@ describe('itemNote', () => {
   it('names the variant, the count and its unit', () => {
     expect(itemNote({ ...one, variant_raw: 'Half', quantity: 2 })).toBe('Half · ×2');
     expect(itemNote({ ...one, quantity: 1.5, quantity_unit: 'kg' })).toBe('×1.5 kg');
+  });
+});
+
+describe('taxName', () => {
+  it.each([
+    ['cgst', null, 'Central tax (CGST) on food'],
+    ['sgst', 'platform', 'State tax (SGST) on platform fee'],
+    ['igst', 'packaging', 'Integrated tax (IGST) on packaging'],
+    ['cess', 'other', 'Extra tax (cess) on another charge'],
+    [null, null, 'Tax on food'],
+  ] as const)('says %s on %s in plain words', (tax_component, taxed_charge_kind, name) => {
+    expect(taxName({ tax_component, taxed_charge_kind })).toBe(name);
   });
 });
 
