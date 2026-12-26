@@ -264,6 +264,10 @@ Current at the time of writing (checked on npm 2026-12-22; pinned exactly at bui
 - The kadhai and the tile are rendered offline from real 3D models and played by the app; steam,
   water, paper and the money bar are drawn live with Skia. *(call: a phone cannot path-trace, and
   live drawing alone was the look the owner rejected)*
+- The app opens with a film of about a second and a half *(owner, 26 December)*: the plate of the
+  splash screen turns, is cut and becomes the logo's S on a dark, mirroring table, while the app
+  gets ready under it. Once per run of the app; a touch ends it. With Reduce motion, on a phone low
+  on RAM, or when its frames do not load in time, the app opens straight from the splash screen.
 - Hero cards follow the gyroscope gently; charts draw themselves; numbers
   count up; sheets spring; key taps give light haptics.
 - `Reduce motion` on → every animation is replaced by its end state. A phone with less than

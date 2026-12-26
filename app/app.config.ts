@@ -148,8 +148,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       [
         'expo-splash-screen',
         {
+          // The first frame of the opening film, in the film's size (tokens.size.launch.from).
           image: './assets/splash-icon.png',
-          imageWidth: 160,
+          imageWidth: 220,
           backgroundColor: INK,
         },
       ],

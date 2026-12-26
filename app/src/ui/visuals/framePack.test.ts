@@ -1,4 +1,5 @@
 import { aheadOf, parseFramePack, wrapFrame } from './framePack';
+import { FILM_FRAMES } from './launchMotion';
 
 const { readFileSync } = jest.requireActual<{ readFileSync: (path: string) => Uint8Array }>('fs');
 
@@ -56,6 +57,7 @@ describe('parseFramePack', () => {
   it.each([
     ['kadhai', 120, { width: 900, height: 750 }],
     ['tile', 288, { width: 560, height: 560 }],
+    ['launch', FILM_FRAMES, { width: 720, height: 720 }],
   ])('reads the bundled %s pack', (name, count, size) => {
     // Jest runs from the app's root.
     const pack = parseFramePack(new Uint8Array(readFileSync(`assets/visuals/${name}.frames`)));

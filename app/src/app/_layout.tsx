@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 
 import { AuthGateProvider, useAuthGate, type GatePhase } from '@/features/auth/AuthGate';
 import { AppError } from '@/features/errors/ErrorScreens';
+import { LaunchFilm } from '@/features/launch/LaunchFilm';
 import { keepExportsClear } from '@/features/settings/dataExport';
 import { useShareIntake } from '@/features/upload/useShareIntake';
 import { watchConnection } from '@/lib/connection';
@@ -16,7 +17,7 @@ import { SCREEN_OPTIONS } from '@/ui/screenOptions';
 export { AppError as ErrorBoundary };
 
 // The splash stays until the app knows which screen to open (Geist is embedded at build time, so
-// nothing else has to load).
+// nothing else has to load); then the opening film takes over from it (LaunchFilm).
 void SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
@@ -57,10 +58,6 @@ function RootNavigator() {
   const [started, setStarted] = useState(false);
   if (!started && phase !== 'starting' && phase !== 'checking') setStarted(true);
 
-  useEffect(() => {
-    if (started) SplashScreen.hide();
-  }, [started]);
-
   const reviewing = HOME[phase] === 'review-consent';
   // Over the app's own screens the consent is opened on top, so they are still there after it.
   useEffect(() => {
@@ -72,26 +69,29 @@ function RootNavigator() {
     if (toSignIn) router.navigate('/sign-in');
   }, [toSignIn]);
 
-  if (!started) return null;
   const home = { name: HOME[phase] };
   return (
-    <Stack screenOptions={SCREEN_OPTIONS}>
-      <Stack.Protected guard={mainOpen} redirectTo={home}>
-        <Stack.Screen name="(main)" />
-      </Stack.Protected>
-      {/* Also while a new sign-in is being checked: its screen shows that it is busy. */}
-      <Stack.Protected guard={HOME[phase] === '(onboarding)'} redirectTo={home}>
-        <Stack.Screen name="(onboarding)" />
-      </Stack.Protected>
-      {/* Accepted over the app's own screens, it only goes away. */}
-      <Stack.Protected guard={reviewing} redirectTo={mainOpen ? undefined : home}>
-        <Stack.Screen name="review-consent" options={{ gestureEnabled: false }} />
-      </Stack.Protected>
-      <Stack.Protected guard={phase === 'update'} redirectTo={home}>
-        <Stack.Screen name="update-required" />
-      </Stack.Protected>
-      {/* Always: whoever may read nothing else can still read what we keep of theirs. */}
-      <Stack.Screen name="notice" />
-    </Stack>
+    <LaunchFilm ready={started}>
+      {started && (
+        <Stack screenOptions={SCREEN_OPTIONS}>
+          <Stack.Protected guard={mainOpen} redirectTo={home}>
+            <Stack.Screen name="(main)" />
+          </Stack.Protected>
+          {/* Also while a new sign-in is being checked: its screen shows that it is busy. */}
+          <Stack.Protected guard={HOME[phase] === '(onboarding)'} redirectTo={home}>
+            <Stack.Screen name="(onboarding)" />
+          </Stack.Protected>
+          {/* Accepted over the app's own screens, it only goes away. */}
+          <Stack.Protected guard={reviewing} redirectTo={mainOpen ? undefined : home}>
+            <Stack.Screen name="review-consent" options={{ gestureEnabled: false }} />
+          </Stack.Protected>
+          <Stack.Protected guard={phase === 'update'} redirectTo={home}>
+            <Stack.Screen name="update-required" />
+          </Stack.Protected>
+          {/* Always: whoever may read nothing else can still read what we keep of theirs. */}
+          <Stack.Screen name="notice" />
+        </Stack>
+      )}
+    </LaunchFilm>
   );
 }

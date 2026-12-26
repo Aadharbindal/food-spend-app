@@ -107,6 +107,10 @@ describe('app.config', () => {
     });
   });
 
+  it('shows the splash screen in the size the opening film begins with', () => {
+    expect(pluginOptions('expo-splash-screen').imageWidth).toBe(tokens.size.launch.from);
+  });
+
   it('does not ask for the Wi-Fi state, which NetInfo would add', () => {
     expect(config.android?.blockedPermissions).toEqual(['android.permission.ACCESS_WIFI_STATE']);
   });

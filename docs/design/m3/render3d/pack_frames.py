@@ -3,6 +3,7 @@
     uv run --no-project --with opencv-python-headless --with numpy --with pillow \
         python pack_frames.py kadhai <folder of bowl_*.png> ../../../../app/assets/visuals
         python pack_frames.py tile <folder of atile_* and btile_*.png> ../../../../app/assets/visuals
+        python pack_frames.py launch <folder of open_*.png> ../../../../app/assets/visuals
 
 One frame is also written alone, as <name>-still.webp, for before the pack has loaded.
 Only truly rendered frames are kept. Under each picture lies a small motion map: how far every
@@ -19,6 +20,7 @@ import glob
 import io
 import struct
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
 
@@ -83,6 +85,27 @@ def tile_frames(folder):
     return [frame(i) for i in range(288)]
 
 
+def launch_frames(folder):
+    """The opening film, with transparency (logo.html, `film`)."""
+
+    def frame(file):
+        image = cv2.imread(file, cv2.IMREAD_UNCHANGED)
+        # The black around the object must not be smoothed into its edge.
+        solid = cv2.erode((image[..., 3] > 250).astype(np.uint8), np.ones((3, 3), np.uint8))
+        colour = cv2.inpaint(image[..., :3], 1 - solid, 3, cv2.INPAINT_TELEA)
+        colour = cv2.fastNlMeansDenoisingColored(colour, None, 5, 5, 5, 13)
+        return np.dstack([sharpen(colour, 0.3, 1.2), image[..., 3:]])
+
+    with ThreadPoolExecutor() as threads:
+        return list(threads.map(frame, sorted(glob.glob(f"{folder}/open_*.png"))))
+
+
+def no_maps(frames):
+    """No motion between frames: a film at the screen's own pace, with its blur in the frames."""
+    height, width = frames[0].shape[:2]
+    return [np.zeros((height // CELL, width // CELL, 2), np.float32)] * len(frames)
+
+
 def flow_maps(frames):
     """By optical flow, for each frame, where to look in it (px) to see what lies one frame ahead."""
     count = len(frames)
@@ -105,7 +128,7 @@ def flow_maps(frames):
 
 
 def pack(frames, maps, quality):
-    reach = float(np.ceil(max(np.abs(m).max() for m in maps)))
+    reach = max(1.0, float(np.ceil(max(np.abs(m).max() for m in maps))))
     height, width = frames[0].shape[:2]
     map_height, map_width = maps[0].shape[:2]
     map_top = -(-height // 16) * 16  # on a WebP block edge, so the two do not bleed together
@@ -141,6 +164,7 @@ def tile_maps(frames):
 KINDS = {
     "kadhai": (kadhai_frames, flow_maps, 74, 0),
     "tile": (tile_frames, tile_maps, 78, 21),
+    "launch": (launch_frames, no_maps, 80, 0),
 }
 
 

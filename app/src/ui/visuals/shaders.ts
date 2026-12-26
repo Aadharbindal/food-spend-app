@@ -1,6 +1,6 @@
 /**
  * The live-drawn parts of the realistic look (spec 5.2), as SkSL: steam over hot food, the water
- * under the upload-done tile, and the glossy money bar. Ported from the approved sample
+ * under the upload-done tile, the glossy money bar, and the table of the opening film. Ported from the approved sample
  * (docs/design/m3/render3d/), whose numbers they keep.
  *
  * Positions are in dp, y down (Skia's canvas); each `main` turns them into the sample's own space.
@@ -160,6 +160,49 @@ half4 main(float2 p) {
   return half4(half3(clamp(col, 0., 1.)), 1);
 }`;
 
+const LAUNCH = `
+uniform float2 size;  // the picture, in pixels
+uniform shader sheet;
+uniform float2 R;     // canvas size
+uniform float3 box;   // the picture's centre and half size
+uniform float ground; // how far under the centre the table begins to mirror
+uniform float4 bg, light;
+uniform float mirror, glow, land, sheen, shown; // land: seconds since the S stands, under 0 before
+float4 plate(float2 p) {
+  float2 u = (p - box.xy) / box.z * .5 + .5;
+  if (u.x < 0. || u.y < 0. || u.x > 1. || u.y > 1.) return float4(0);
+  return float4(sheet.eval(clamp(u * size, float2(.5), size - .5)));
+}
+half4 main(float2 p) {
+  float2 d = p - R * .5;
+  float3 col = bg.rgb + light.rgb * .075 * glow * shown * exp(-dot(d / float2(166, 140), d / float2(166, 140)));
+  float under = d.y - ground;
+  if (under > -60.) {
+    // The rings the landing sends over the table, seen from slightly above.
+    float r = length(float2(d.x, (under - 17.) / .24));
+    for (int i = 0; i < 3; i++) {
+      float late = float(i) * .09, q = (land + .03 - late) / .62;
+      if (q <= 0. || q >= 1.) continue;
+      float out1 = 1. - q, x = (r - (27. + 200. * (1. - out1 * out1 * out1))) / (3.3 + 6. * q);
+      col += light.rgb * exp(-x * x) * .34 * pow(out1, 1.6) * (1. - late * 2.5) * shown;
+    }
+  }
+  if (under > 0.) {
+    // The mirror image: soft, and gone a little way down.
+    float2 m = float2(p.x, 2. * (R.y * .5 + ground) - p.y);
+    float4 a = (plate(m) * 2. + plate(m + float2(1.3, .8)) + plate(m - float2(1.3, .8))) * .25;
+    a *= .30 * exp(-under / 52.) * mirror * shown;
+    col = col * (1. - a.a) + a.rgb;
+  }
+  float4 a = plate(p);
+  // A band of light crosses the glaze; bright glaze has less room for it.
+  float x = dot((p - box.xy) / box.z * .5 + .5, float2(.55, .84)) - (.15 + 1.25 * sheen);
+  float3 lit = (exp(-x * x / .002) * .30 + exp(-x * x / .017) * .05) * float3(.96, 1., .94);
+  a.rgb += lit * max(float3(a.a) - a.rgb, 0.) * step(0., land) * 1.6;
+  a *= shown;
+  return half4(half3(clamp(col * (1. - a.a) + a.rgb, 0., 1.)), 1);
+}`;
+
 const MONEY_BAR = `
 uniform float2 R;    // canvas size
 uniform float px;    // one device pixel, in dp
@@ -237,3 +280,4 @@ export const waterEffect = compile('water', WATER);
 export const moneyBarEffect = compile('money bar', MONEY_BAR);
 export const grainEffect = compile('grain', GRAIN);
 export const bowlEffect = compile('bowl', BOWL);
+export const launchEffect = compile('launch', LAUNCH);

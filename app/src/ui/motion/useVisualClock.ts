@@ -2,7 +2,7 @@
  * The clock behind every live visual: seconds of running time, for shaders and worklets to read.
  *
  * It stands still, so nothing redraws, whenever the visual cannot be seen: its screen is not
- * focused, the app is in the background, or the view is scrolled out of the window. With Reduce
+ * focused, the app is in the background or still behind its opening film, or the view is scrolled out of the window. With Reduce
  * motion on it never runs and holds `still`, the moment that shows the finished picture.
  */
 import { useIsFocused } from 'expo-router';
@@ -18,6 +18,7 @@ import {
 } from 'react-native-reanimated';
 
 import { tokens } from '../tokens';
+import { useCovered } from './curtain';
 import { useMotionPolicy } from './useMotionPolicy';
 
 /** Whether the app is in front of the user. */
@@ -37,7 +38,7 @@ export type VisualClock = {
   ref: AnimatedRef<View>;
   /** Running time in seconds, or `still`. */
   seconds: SharedValue<number>;
-  /** Whether the visual may move at all: focused, in front, and motion allowed. */
+  /** Whether the visual may move at all: focused, in front, uncovered, and motion allowed. */
   running: boolean;
   /** Whether it can be seen right now: `running`, and not scrolled out of the window. */
   visible: SharedValue<boolean>;
@@ -47,8 +48,9 @@ export function useVisualClock(still = 0): VisualClock {
   const { reduced, lowRam } = useMotionPolicy();
   const focused = useIsFocused();
   const foreground = useForeground();
+  const covered = useCovered();
   const { height } = useWindowDimensions();
-  const running = focused && foreground && !reduced;
+  const running = focused && foreground && !covered && !reduced;
 
   const ref = useAnimatedRef<View>();
   const seconds = useSharedValue(reduced ? still : 0);

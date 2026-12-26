@@ -14,7 +14,8 @@ Offline tools behind the look approved on 2026-12-25 (spec 5.2). Not part of the
 - `tile_motion.py`: how the tile moves between two frames, worked out from its shape for
   `pack_frames.py`.
 - `logo.html` + `logo.py`: the Spendish logo (approved 2026-12-26) and the app's icon files from it.
-  The commands are at the top of `logo.py`.
+  The commands are at the top of `logo.py`. `logo.html` also renders the film the app opens with
+  (`film()`, approved 2026-12-26), whose first frame is the splash screen.
 - `sample2.src.html` + `parts.html`: the ten screens; `build3.py` and `pack2.py` pack them, the
   media and the photos into `all-screens-sample.html` (gitignored: 12 MB).
 

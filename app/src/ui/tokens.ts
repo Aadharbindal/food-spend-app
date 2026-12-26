@@ -175,6 +175,11 @@ const size = {
   },
   /** The line that shows how far the privacy notice has been read. */
   readingLine: 4,
+  /**
+   * The opening film: its picture as it starts (as wide as the splash screen's, app.config.ts) and
+   * once the S stands, how much it grows as it leaves, and the height of what is drawn.
+   */
+  launch: { from: 220, to: 267, leaving: 347, stage: 560 },
   /** The large tile of a full-screen message, and the badge on its corner. */
   stateTile: { tile: 132, badge: 40 },
   /**
@@ -348,6 +353,31 @@ const motion = {
   kadhai: { turn: 16000, turnDrag: 620 },
   /** The chart marker's halo breathes this fast (radians a second). */
   halo: { pace: 2 },
+  /**
+   * The film the app opens with, in ms from its first frame: how long it waits for its frames before
+   * the app opens without it, and how long a ready app waits for them, how fast they run (a second), when the S stands, how long the camera
+   * takes to come nearer and from when, and when the film makes way for the app and over how long.
+   */
+  launch: {
+    patience: 900,
+    readyPatience: 400,
+    fps: 60,
+    lands: 800,
+    camera: { from: 450, takes: 550 },
+    /** The table begins to mirror. */
+    mirror: 260,
+    glow: { from: 700, takes: 300 },
+    sheen: 460,
+    ends: 1200,
+    leaves: 340,
+    /** The S goes first, gone at this share of it; from this share on the app comes. */
+    logoGone: 0.65,
+    appComes: 0.35,
+    /** The splash screen shows the film's first frame; it goes over the film this fast. */
+    splash: 90,
+    /** The size the app grows from as the film makes way. */
+    appFrom: 0.955,
+  },
   /** The upload-done tile. Times in ms; turns are whole turns of the tile. */
   tile: {
     /** How long the landing waits for the frames before it lands without a spin. */

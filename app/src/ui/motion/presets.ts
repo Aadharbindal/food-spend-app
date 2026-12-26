@@ -20,6 +20,7 @@ import {
 } from 'react-native-reanimated';
 
 import { tokens } from '../tokens';
+import { useCovered } from './curtain';
 import { useMotionPolicy } from './useMotionPolicy';
 
 type Motion = typeof tokens.motion;
@@ -39,7 +40,8 @@ export function spring(name: keyof Motion['spring']): WithSpringConfig {
 }
 
 /**
- * Progress from 0 to 1, once, when the component mounts: after `delay` ms, over the duration
+ * Progress from 0 to 1, once, when the component mounts (behind the opening film: as the film
+ * makes way): after `delay` ms, over the duration
  * token, on the token curve. With Reduce motion on it is 1 from the first frame.
  */
 export function useEntrance(
@@ -47,6 +49,7 @@ export function useEntrance(
   { delay = 0, curve = 'standard' }: { delay?: number; curve?: CurveToken } = {},
 ): SharedValue<number> {
   const { reduced } = useMotionPolicy();
+  const covered = useCovered();
   const progress = useSharedValue(reduced ? 1 : 0);
   useEffect(() => {
     cancelAnimation(progress);
@@ -54,8 +57,9 @@ export function useEntrance(
       progress.value = 1;
       return;
     }
+    if (covered) return;
     progress.value = withDelay(delay, withTiming(1, timing(duration, curve)));
-  }, [reduced, delay, duration, curve, progress]);
+  }, [reduced, covered, delay, duration, curve, progress]);
   return progress;
 }
 

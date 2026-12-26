@@ -1,5 +1,5 @@
 /** @jest-environment ./jest.skia-env.js */
-import { bowlEffect, moneyBarEffect, steamEffect, waterEffect } from './shaders';
+import { bowlEffect, launchEffect, moneyBarEffect, steamEffect, waterEffect } from './shaders';
 
 jest.mock('@shopify/react-native-skia', () =>
   jest.requireActual<{ skiaMock: () => unknown }>('../testing/skiaMock').skiaMock(),
@@ -17,6 +17,11 @@ describe('shaders', () => {
       'water',
       waterEffect,
       [...LOOK, ...LAST_LOOK, 'R', 'box', 'bg', 't', 'land', 'al', 'sheen', 'rich'],
+    ],
+    [
+      'launch',
+      launchEffect,
+      ['size', 'R', 'box', 'ground', 'bg', 'light', 'mirror', 'glow', 'land', 'sheen', 'shown'],
     ],
     ['money bar', moneyBarEffect, ['R', 'px', 'ends', 'pick', 'food', 'fees', 'tax', 'discount']],
   ])('the %s shader compiles with the uniforms its component sets', (_, effect, uniforms) => {

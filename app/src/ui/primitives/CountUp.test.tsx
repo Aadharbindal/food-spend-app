@@ -2,6 +2,7 @@ import { act, render, screen } from '@testing-library/react-native';
 
 import { formatMoney } from '@/lib/format';
 
+import { CurtainContext } from '../motion/curtain';
 import { tokens } from '../tokens';
 import { CountUp } from './CountUp';
 
@@ -28,6 +29,20 @@ describe('CountUp', () => {
     expect(shown()).not.toBe('₹391.25');
     await after(tokens.motion.duration.count);
     expect(shown()).toBe('₹391.25');
+  });
+
+  it('waits for the opening film to make way', async () => {
+    const behind = (covered: boolean) => (
+      <CurtainContext value={covered}>
+        <CountUp to={12} format={String} />
+      </CurtainContext>
+    );
+    const { rerender } = await render(behind(true));
+    await after(2 * tokens.motion.duration.count);
+    expect(shown()).toBe('0');
+    await rerender(behind(false));
+    await after(tokens.motion.duration.count + 100);
+    expect(shown()).toBe('12');
   });
 
   it('is there at once with Reduce motion on', async () => {

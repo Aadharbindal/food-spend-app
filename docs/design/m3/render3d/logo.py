@@ -3,7 +3,8 @@
     python serve.py                      # in this folder, with an empty out/ beside it
     http://127.0.0.1:8791/logo.html      # then, in the console:
         await render({name:'logo-icon'}); await render({name:'logo-cutout', cutout:true, spp:1800})
-    python logo.py                       # needs Pillow
+        await render({name:'splash', cutout:true, time:0, shutter:0}); await film()
+    python logo.py                       # needs Pillow; the film: pack_frames.py launch
 
 The mark is a plate cut in half with one half moved, which makes an S.
 """
@@ -63,9 +64,11 @@ def one_colour() -> Image.Image:
 def main() -> None:
     icon = Image.open(OUT / "logo-icon.png").convert("RGB")
     cutout = Image.open(OUT / "logo-cutout.png").convert("RGBA")
+    # The opening film's first frame, so that the film goes on from the splash screen.
+    splash = Image.open(OUT / "splash.png").convert("RGBA")
     files = {
         "icon.png": icon,
-        "splash-icon.png": cutout,
+        "splash-icon.png": splash,
         "android-icon-foreground.png": centred(cutout, VISIBLE),
         "android-icon-monochrome.png": centred(one_colour(), VISIBLE),
     }

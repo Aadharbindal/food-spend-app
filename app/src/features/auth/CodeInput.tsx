@@ -8,6 +8,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { useCovered } from '@/ui/motion/curtain';
 import { useMotionPolicy } from '@/ui/motion/useMotionPolicy';
 import { Text } from '@/ui/primitives/Text';
 import { alpha, tokens } from '@/ui/tokens';
@@ -34,6 +35,7 @@ const BOXES = Array.from({ length: CODE_LENGTH }, (_, index) => index);
  */
 export function CodeInput({ value, onChange, rejected }: CodeInputProps) {
   const { reduced } = useMotionPolicy();
+  const covered = useCovered();
   const offset = useSharedValue(0);
   useEffect(() => {
     if (rejected === null || reduced) return;
@@ -81,11 +83,13 @@ export function CodeInput({ value, onChange, rejected }: CodeInputProps) {
         ))}
       </View>
       <TextInput
+        // A new field once the opening film is gone: the keyboard must not come up over the film.
+        key={covered ? 'covered' : 'open'}
         accessibilityLabel={`${CODE_LENGTH}-digit code`}
         value={value}
         // No maxLength: it would cut a pasted "123 456" before the space is taken out.
         onChangeText={(text) => onChange(digitsOf(text))}
-        autoFocus
+        autoFocus={!covered}
         inputMode="numeric"
         autoComplete="one-time-code"
         caretHidden

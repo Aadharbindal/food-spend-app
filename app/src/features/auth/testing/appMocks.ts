@@ -3,6 +3,8 @@
  * Supabase client and the phone's storage become in-memory ones, and what draws with Skia draws
  * nothing (those components have their own tests).
  */
+import type { ReactNode } from 'react';
+
 jest.mock(
   '@/lib/supabase',
   () => jest.requireActual<typeof import('./fakeSupabase')>('./fakeSupabase').supabaseModule,
@@ -23,6 +25,9 @@ jest.mock('@react-native-google-signin/google-signin', () => ({
     signOut: jest.fn(() => Promise.resolve(null)),
   },
 }));
+jest.mock('@/features/launch/LaunchFilm', () => ({
+  LaunchFilm: jest.fn(({ children }: { children: ReactNode }) => children),
+}));
 jest.mock('@/ui/visuals/Kadhai3D', () => ({ Kadhai3D: () => null }));
 jest.mock('@/ui/visuals/InvoicePaper', () => ({ InvoicePaper: () => null }));
 jest.mock('@/ui/visuals/SpendChart', () => ({ SpendChart: () => null }));
@@ -34,5 +39,3 @@ jest.mock('@/ui/primitives/GradientFill', () => ({ GradientFill: () => null }));
 
 // The first test of a file loads every route.
 jest.setTimeout(60_000);
-
-export {};

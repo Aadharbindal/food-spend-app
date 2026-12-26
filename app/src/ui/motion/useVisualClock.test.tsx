@@ -2,6 +2,7 @@ import { act, render } from '@testing-library/react-native';
 import { AppState, type AppStateStatus } from 'react-native';
 import { measure, useFrameCallback } from 'react-native-reanimated';
 
+import { CurtainContext } from './curtain';
 import type { MotionPolicy } from './useMotionPolicy';
 import { useVisualClock, type VisualClock } from './useVisualClock';
 
@@ -92,6 +93,18 @@ describe('useVisualClock', () => {
     expect(play(500)).toBe(before);
     await act(async () => appState('active'));
     expect(play(500)).toBeCloseTo(before + 0.5, 1);
+  });
+
+  it('stands still behind the opening film', async () => {
+    const behind = (covered: boolean) => (
+      <CurtainContext value={covered}>
+        <Probe />
+      </CurtainContext>
+    );
+    const { rerender } = await render(behind(true));
+    expect(play(500)).toBe(0);
+    await rerender(behind(false));
+    expect(play(500)).toBeCloseTo(0.5, 1);
   });
 
   it('stops while scrolled out of the window', async () => {
