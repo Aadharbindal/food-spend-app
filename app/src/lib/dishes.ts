@@ -13,7 +13,8 @@
  *   "Paneer Tikka Pizza" is pizza), so containers and named dishes come before the generic
  *   protein rules ("paneer", "chicken", "mutton") near the end;
  * - cold drinks come before desserts ("Brownie Shake" is a shake), and desserts before tea, hot
- *   coffee, dal and rice ("Coffee Cake", "Green Tea Ice Cream", "Moong Dal Halwa", "Rice Kheer");
+ *   coffee, dal and rice ("Coffee Cake", "Green Tea Ice Cream", "Moong Dal Halwa", "Rice Kheer"). A word that only
+ *   names a drink comes before desserts too ("Brownie Latte");
  * - a combo maps to its highest-priority rule, not to the dish named first: "Butter Naan with
  *   Paneer Butter Masala" is paneer_curry, because named curries come before breads;
  * - a form with no fitting photo stops with null instead of falling through to a later rule (a
@@ -21,9 +22,12 @@
  * - a longer phrase always comes before a shorter one it contains ("paneer tikka masala" before
  *   "paneer tikka" before "paneer"); the tests fail on any phrase an earlier one shadows.
  *
- * Meat, fish and egg categories show meat, fish or egg, so they match only names that say so
- * ("chicken tikka", not a bare "tikka"), and a name with a vegetarian marker ("veg", "paneer",
- * "soya", "hara bhara", ...) never lands on one of them.
+ * The rule that matches may still give no photo; no later rule is tried then:
+ * - meat, fish and egg photos are for names that say so ("chicken tikka", not a bare "tikka"),
+ *   and never for a name with a vegetarian marker ("veg", "paneer", "soya", "hara bhara", ...);
+ * - photos of a vegetarian dish are never for a name that says meat, fish or egg ("Dal Gosht");
+ * - three dishes made with or without meat have a photo that shows meat (`MEAT_IN_PHOTO`): it is
+ *   for names that say meat or fish.
  *
  * Phrases are written in normalised form (lower case, single spaces, letters and digits only)
  * and match whole words, with an optional plural "s" or "es" on the last word.
@@ -203,6 +207,14 @@ const DISH_RULES = [
     ],
   },
 
+  // Words that only name a drink, before desserts: "Brownie Latte" is a coffee. "Coffee", "mocha"
+  // and "tea" also name a flavour ("Coffee Cake"), so they come after.
+  { category: 'tea', phrases: ['chai latte', 'tea latte'] },
+  {
+    category: 'coffee_hot',
+    phrases: ['cappuccino', 'latte', 'espresso', 'americano', 'macchiato', 'coffee with'],
+  },
+
   // Desserts, before tea and hot coffee ("Mocha Cake", "Coffee Kulfi", "Green Tea Ice Cream")
   // and before dal and rice ("Moong Dal Halwa", "Rice Kheer").
   { category: 'gulab_jamun', phrases: ['gulab jamun', 'gulabjamun', 'kala jamun'] },
@@ -218,13 +230,9 @@ const DISH_RULES = [
     phrases: ['cake', 'pastry', 'brownie', 'cheesecake', 'muffin', 'cupcake'],
   },
 
-  // Tea and hot coffee, after desserts and soft drinks ("Iced Tea"); tea before coffee
-  // ("Chai Latte").
+  // Tea and hot coffee, after desserts and soft drinks ("Iced Tea").
   { category: 'tea', phrases: ['tea', 'chai'] },
-  {
-    category: 'coffee_hot',
-    phrases: ['coffee', 'cappuccino', 'latte', 'espresso', 'americano', 'mocha', 'macchiato'],
-  },
+  { category: 'coffee_hot', phrases: ['coffee', 'mocha'] },
 
   // South Indian and breakfast.
   { category: 'dosa', phrases: ['dosa', 'dosai', 'uttapam', 'uthappam', 'uttappam'] },
@@ -424,6 +432,27 @@ export const NON_VEG_CATEGORIES: ReadonlySet<DishCategory> = new Set<DishCategor
   'omelette',
 ]);
 
+/** Categories whose photo shows a vegetarian dish: never shown for a name that says meat. */
+const VEG_CATEGORIES: ReadonlySet<DishCategory> = new Set<DishCategory>([
+  'chilli_paneer',
+  'chole',
+  'dal_makhani',
+  'dal_tadka',
+  'manchurian',
+  'pakora',
+  'paneer_curry',
+  'paneer_tikka',
+  'rajma',
+  'veg_curry',
+]);
+
+/**
+ * Dishes made with or without meat whose photo shows it: chicken in the roll, mince in the pasta,
+ * fried fish on the thali.
+ */
+const MEAT_IN_PHOTO: ReadonlySet<DishCategory> = new Set<DishCategory>(['pasta', 'roll', 'thali']);
+const EGG_CATEGORIES: ReadonlySet<DishCategory> = new Set<DishCategory>(['egg_curry', 'omelette']);
+
 /** Every dish phrase with its category (null: no photo), in the order they are tried. */
 export const DISH_RULE_PHRASES: readonly { phrase: string; category: DishCategory | null }[] =
   DISH_RULES.flatMap((rule) => rule.phrases.map((phrase) => ({ phrase, category: rule.category })));
@@ -439,11 +468,18 @@ function wholeWords(phrase: string): RegExp {
 const NO_PHOTO_PATTERNS = [...NOT_A_DISH_PHRASES, ...LOOK_ALIKE_PHRASES].map(wholeWords);
 const VEG_MARKER_PATTERNS = VEG_MARKER_PHRASES.map(wholeWords);
 /** "Non veg" names a non-vegetarian dish, so its "veg" is not a marker. */
-const NON_VEG_WORDS = /(?:^| )non veg(?= |$)/g;
+const NON_VEG_WORDS = /(?:^| )non veg(?= |$)/;
 const DISH_MATCHERS = DISH_RULE_PHRASES.map(({ phrase, category }) => ({
   pattern: wholeWords(phrase),
   category,
 }));
+
+const NON_VEG_MATCHERS = DISH_MATCHERS.filter(
+  ({ category }) => category !== null && NON_VEG_CATEGORIES.has(category),
+);
+const MEAT_MATCHERS = NON_VEG_MATCHERS.filter(
+  ({ category }) => category !== null && !EGG_CATEGORIES.has(category),
+);
 
 /** Combining accents (U+0300 to U+036F), left behind by NFKD: "Crème" becomes "Creme". */
 const COMBINING_MARKS = /[\u0300-\u036f]/g;
@@ -464,24 +500,32 @@ export function normaliseDishName(rawName: string): string {
     .trim();
 }
 
+const isVegetarian = (name: string): boolean => {
+  const withoutNonVeg = name.replace(NON_VEG_WORDS, ' ');
+  return VEG_MARKER_PATTERNS.some((pattern) => pattern.test(withoutNonVeg));
+};
+const names = (name: string, matchers: typeof DISH_MATCHERS): boolean =>
+  NON_VEG_WORDS.test(name) || matchers.some(({ pattern }) => pattern.test(name));
+
+/** Whether the category's photo may stand for the name: a wrong photo is worse than none. */
+function photoFits(category: DishCategory, name: string): boolean {
+  if (NON_VEG_CATEGORIES.has(category)) return !isVegetarian(name);
+  if (VEG_CATEGORIES.has(category)) return !names(name, NON_VEG_MATCHERS);
+  if (MEAT_IN_PHOTO.has(category)) return names(name, MEAT_MATCHERS);
+  return true;
+}
+
 /**
- * The category of an invoice item name, or null for a charge line, a look-alike, a form with no
- * fitting photo or a name no rule knows. A vegetarian name skips the non-vegetarian categories.
+ * The category of an invoice item name, or null for a charge line, a look-alike, a name no rule
+ * knows, or one whose category has no photo that fits it.
  */
 export function dishCategory(rawName: string): DishCategory | null {
   const name = normaliseDishName(rawName);
   if (name === '' || NO_PHOTO_PATTERNS.some((pattern) => pattern.test(name))) {
     return null;
   }
-  const withoutNonVeg = name.replace(NON_VEG_WORDS, ' ');
-  const vegetarian = VEG_MARKER_PATTERNS.some((pattern) => pattern.test(withoutNonVeg));
-  return (
-    DISH_MATCHERS.find(
-      ({ pattern, category }) =>
-        !(vegetarian && category !== null && NON_VEG_CATEGORIES.has(category)) &&
-        pattern.test(name),
-    )?.category ?? null
-  );
+  const category = DISH_MATCHERS.find(({ pattern }) => pattern.test(name))?.category ?? null;
+  return category !== null && photoFits(category, name) ? category : null;
 }
 
 /**

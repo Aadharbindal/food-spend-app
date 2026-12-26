@@ -95,13 +95,13 @@ const EXAMPLES: readonly [string, DishCategory][] = [
   ['Papdi Chaat', 'chaat'],
   ['Dahi Vada', 'chaat'],
   ['Onion Pakoda', 'pakora'],
-  ['Veg Thali', 'thali'],
+  ['Chicken Thali', 'thali'],
   ['Jeera Rice', 'rice'],
   ['Moong Dal Khichdi', 'khichdi'],
   ['Poha', 'poha'],
   ['Chicken Momos (Steamed)', 'momos'],
   ['Veg Spring Roll', 'spring_roll'],
-  ['Paneer Kathi Roll', 'roll'],
+  ['Chicken Kathi Roll', 'roll'],
   ['Chicken Shawarma Roll', 'shawarma'],
   ['Veg Hakka Noodles', 'noodles'],
   ['Egg Fried Rice', 'fried_rice'],
@@ -112,7 +112,7 @@ const EXAMPLES: readonly [string, DishCategory][] = [
   ['Paneer Tikka Pizza', 'pizza'],
   ['Chicken Burger', 'burger'],
   ['Grilled Cheese Sandwich', 'sandwich'],
-  ['Penne Arrabbiata', 'pasta'],
+  ['Chicken Alfredo Pasta', 'pasta'],
   ['Peri Peri Fries', 'fries'],
   ['Chicken Wings', 'fried_chicken'],
   ['Greek Salad', 'salad'],
@@ -230,6 +230,10 @@ describe('dishCategory', () => {
     ['Chana Dal Fry', 'dal_tadka'],
     ['Chana Masala', 'chole'],
     ['Veg Biryani', 'biryani'],
+    ['Paneer Tikka Pizza', 'pizza'],
+    ['Paneer Kathi Roll', null],
+    ['Veg Thali', null],
+    ['Veg Pasta', null],
   ];
 
   it.each(VEGETARIAN)('maps the vegetarian %s to %s', (name, category) => {
@@ -245,6 +249,36 @@ describe('dishCategory', () => {
 
   it('still maps a "non veg" name to its non-vegetarian category', () => {
     expect(dishCategory('Non Veg Chicken Seekh Kebab')).toBe('kebab');
+  });
+
+  it.each([
+    'Dal Gosht',
+    'Dal Chicken',
+    'Aloo Gosht',
+    'Palak Chicken',
+    'Chole Chicken',
+    'Chicken Dal Makhani',
+    'Fish Manchurian',
+    'Egg Pakora',
+    'Non Veg Kofta',
+  ])('shows no vegetarian photo, and no other, for %s', (name) => {
+    expect(dishCategory(name)).toBeNull();
+  });
+
+  // These three photos show meat, though the dish is as often made without.
+  it.each(['Gujarati Thali', 'Penne Arrabbiata', 'Kathi Roll', 'Egg Roll'])(
+    'shows no meat for %s, which does not name any',
+    (name) => {
+      expect(dishCategory(name)).toBeNull();
+    },
+  );
+
+  it.each([
+    ['Non Veg Thali', 'thali'],
+    ['Mutton Roll', 'roll'],
+    ['Chicken Penne', 'pasta'],
+  ] as const)('shows the photo with meat for %s: %s', (name, category) => {
+    expect(dishCategory(name)).toBe(category);
   });
 
   it.each([
@@ -303,6 +337,12 @@ describe('dishCategory', () => {
     ['Fresh Lime Soda', 'juice'],
     ['Cold Coffee with Ice Cream', 'coffee_cold'],
     ['Mango Lassi', 'lassi'],
+    ['Brownie Latte', 'coffee_hot'],
+    ['Cappuccino with Brownie', 'coffee_hot'],
+    ['Coffee with Ice Cream', 'coffee_hot'],
+    ['Iced Latte with Ice Cream', 'coffee_cold'],
+    ['Green Tea Latte', 'tea'],
+    ['Mocha Brownie', 'cake'],
   ] as const)('maps %s to its own dish form: %s', (name, category) => {
     expect(dishCategory(name)).toBe(category);
   });
