@@ -161,6 +161,8 @@ const size = {
   /** Component dimensions from the v3 mockups (dp). */
   button: 50,
   field: 50,
+  /** The search box on Orders; its touch area reaches `touchTarget`. */
+  search: 42,
   checkbox: 26,
   /** One digit of the sign-in code, and how far a complete code's boxes rise. */
   codeBox: {
@@ -232,7 +234,7 @@ const size = {
     gap: 2,
   },
   /** The 3D gear on Account. */
-  gear: 54,
+  gear: 40,
   /** A filter to press; its touch area reaches `touchTarget`. */
   pill: 36,
   /** A month in the picker, and the share of it that the costliest month fills. */
