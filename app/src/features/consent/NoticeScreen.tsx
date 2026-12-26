@@ -1,4 +1,3 @@
-import { router } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
 import { useMemo } from 'react';
 import {
@@ -12,6 +11,7 @@ import {
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { leave } from '@/lib/leave';
 import { NOTICE } from '@/lib/notice';
 import { Icon } from '@/ui/primitives/Icon';
 import { dimmed } from '@/ui/primitives/pressed';
@@ -66,12 +66,6 @@ export function NoticeScreen() {
       </ScrollView>
     </View>
   );
-}
-
-/** Back to where the notice was opened, or to the start if the app was opened on it. */
-function leave(): void {
-  if (router.canGoBack()) router.back();
-  else router.replace('/');
 }
 
 const READING = { variant: 'reading', tone: 'reading' } as const;

@@ -44,10 +44,11 @@ export function OrderHeader({ heading }: { heading: OrderHeading | null }) {
         {photo === null ? <PlainPlate /> : <Photo source={dishImage(photo)} />}
         <GradientFill colors={SHADE} positions={SHADE_AT} />
       </View>
-      <View style={styles.text}>{heading ? <Heading {...heading} /> : <HeadingLoading />}</View>
+      {/* Before the words, as screen readers go through it. */}
       <View style={[styles.back, { top: insets.top + tokens.space.xs }]}>
         <IconButton icon={ArrowLeft} label="Back" onPress={leave} />
       </View>
+      <View style={styles.text}>{heading ? <Heading {...heading} /> : <HeadingLoading />}</View>
     </View>
   );
 }

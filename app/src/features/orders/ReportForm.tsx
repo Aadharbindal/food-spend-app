@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Switch, View } from 'react-native';
 import { describeError } from '@/lib/errors';
 import { Button } from '@/ui/primitives/Button';
 import { ProblemText } from '@/ui/primitives/ProblemText';
+import { ROW_RIPPLE } from '@/ui/primitives/ripple';
 import { Text } from '@/ui/primitives/Text';
 import { TextField } from '@/ui/primitives/TextField';
 import { SectionTitle } from '@/ui/SectionTitle';
@@ -72,24 +73,7 @@ export function ReportForm({ invoice, write, onSent }: ReportFormProps) {
         multiline
         editable={!write.busy}
       />
-      {hasPdf && (
-        <View style={styles.keep}>
-          <View style={styles.fill}>
-            <Text>Keep the PDF for checking</Text>
-            <Text variant="small" tone="muted">
-              If on, we keep it until we’ve checked your report, at most 60 days.
-            </Text>
-          </View>
-          <Switch
-            value={keepPdf}
-            onValueChange={setKeepPdf}
-            disabled={write.busy}
-            accessibilityLabel="Keep the PDF for checking"
-            trackColor={{ false: tokens.color.dim, true: tokens.color.emeraldDeep }}
-            thumbColor={tokens.color.bone}
-          />
-        </View>
-      )}
+      {hasPdf && <KeepPdf kept={keepPdf} disabled={write.busy} onChange={setKeepPdf} />}
       {write.error && <ProblemText>{describeError(write.error)}</ProblemText>}
       <Button
         kind="primary"
@@ -99,6 +83,45 @@ export function ReportForm({ invoice, write, onSent }: ReportFormProps) {
         onPress={send}
       />
     </View>
+  );
+}
+
+const KEEP = 'Keep the PDF for checking';
+const KEEP_NOTE = 'If on, we keep it until we’ve checked your report, at most 60 days.';
+
+type KeepPdfProps = { kept: boolean; disabled: boolean; onChange: (kept: boolean) => void };
+
+/** The whole row is the switch: the one Android draws is smaller than a touch target. */
+function KeepPdf({ kept, disabled, onChange }: KeepPdfProps) {
+  return (
+    <Pressable
+      onPress={() => onChange(!kept)}
+      disabled={disabled}
+      accessibilityRole="switch"
+      accessibilityLabel={`${KEEP}, ${KEEP_NOTE}`}
+      accessibilityState={{ checked: kept, disabled }}
+      android_ripple={ROW_RIPPLE}
+      style={styles.keep}
+    >
+      <View style={styles.fill}>
+        <Text>{KEEP}</Text>
+        <Text variant="small" tone="muted">
+          {KEEP_NOTE}
+        </Text>
+      </View>
+      <View
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        <Switch
+          value={kept}
+          disabled={disabled}
+          trackColor={{ false: tokens.color.dim, true: tokens.color.emeraldDeep }}
+          thumbColor={tokens.color.bone}
+        />
+      </View>
+    </Pressable>
   );
 }
 
@@ -142,5 +165,10 @@ const styles = StyleSheet.create({
     borderColor: tokens.color.emerald,
     backgroundColor: alpha(tokens.color.emerald, 0.13),
   },
-  keep: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.md },
+  keep: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.space.md,
+    minHeight: tokens.size.touchTarget,
+  },
 });

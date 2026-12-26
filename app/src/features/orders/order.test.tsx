@@ -5,6 +5,7 @@ import { act, fireEvent, screen } from '@testing-library/react-native';
 import { apiFetch } from '@/lib/api';
 import { ApiError } from '@/lib/errors';
 import { NoPdfViewer, openOriginalPdf } from '@/lib/pdfCache';
+import { tokens } from '@/ui/tokens';
 
 import { OrderScreen } from './OrderScreen';
 import { orderQueryKey, ORDERS_QUERY_KEY } from './queries';
@@ -343,7 +344,7 @@ describe('changing the order', () => {
   it('sends a report without keeping the PDF, unless the user turns that on', async () => {
     await renderScreen(ORDER);
     await press('Something’s wrong');
-    expect(screen.getByLabelText('Keep the PDF for checking').props.value).toBe(false);
+    expect(screen.getByRole('switch', { name: /^Keep the PDF for checking/ })).not.toBeChecked();
     await press('Fees', 'radio');
     await press('Send report');
     expect(sent().body).toEqual({
@@ -360,9 +361,11 @@ describe('changing the order', () => {
     expect(screen.getByRole('button', { name: 'Send report' })).toBeDisabled();
     await press('Fees', 'radio');
     await fireEvent.changeText(screen.getByLabelText('Add a note (optional)'), '  Fee is ₹5  ');
-    await fireEvent(screen.getByLabelText('Keep the PDF for checking'), 'change', {
-      nativeEvent: { value: true },
-    });
+    // The whole row takes the tap: a switch alone is smaller than a touch target.
+    const keep = screen.getByRole('switch', { name: /^Keep the PDF for checking/ });
+    expect(keep).toHaveStyle({ minHeight: tokens.size.touchTarget });
+    await fireEvent.press(keep);
+    expect(keep).toBeChecked();
     await press('Send report');
     expect(sent()).toEqual({
       path: '/v1/feedback',
