@@ -200,18 +200,24 @@ Branch `feat/m3-android-app`, with Task 12 part A on `feat/m3-task-12`. Every sc
 
 **Seen on the owner's phone (debug build):** onboarding and sign-in (Task 8), Home and Order (Task 9), the design system and the 3D visuals (Tasks 7 and 13). Cold starts, three of each, in a development build that loads its code from Metro (so slower than a release): offline with an expired token 5.8 to 6.6 s in all (2.1 to 2.6 s until the JavaScript runs, then 3.6 to 3.9 s to the first screen); online with a valid token 4.3 to 5.7 s (2.2 to 2.4 s, then 2.1 to 3.3 s). Graphics memory went from 54 to about 160 MB over 13 visits to the gallery and then stayed level; the whole app used 952 to 1,049 MB in visits 7 to 13, and 968 MB 20 s after the last.
 
-**Not measured or not seen yet (Task 12 part B)**
+**Seen on the owner's phone, 26 December (Task 12 part B, debug build, invented accounts and invoices):**
+- Upload and shares: one and eight shares at human pace, a closed app opened by a share, files shared before sign-in, the same file twice (no second order), files that are not a PDF, a connection cut in the middle with the app force-stopped (it went on by itself).
+- Export (complete, opens the share sheet), sign-out (nothing left on the phone), a second account (sees nothing of the first), account delete with a fresh and with an old sign-in (403, a new code, then deleted).
+- The original PDF: it loads, reaches the phone's "Open with", and its copy is gone on return. No order rows in the HTTP cache; the built manifest has the backup and transfer rules.
+- Settings, the guide and Upload at font scales 1.3 and 2.0; Settings, Upload done and Home at 411x891; no moving visual on Upload done under Reduce motion. No crash.
+- Account delete took 17 s once: the local Storage container answers its first calls after idling in seconds (4.6 s each). Warm, the whole call takes 1.0 s. To be timed on the hosted project (M4).
+
+**Not measured or not seen yet**
 - Cold start of a release build with 200 orders (target: under 2 s): _not measured_
 - Scrolling Home in a release build, frames per second: _not measured_
 - Memory of a release build: _not measured_
 - The packed 3D frames loading in a release APK: _not checked_
-- Low-RAM mode, TalkBack, a 411x891 screen, font scale 1.3: _not checked_
-- The original PDF: its "opening" state, and the PDF open in a viewer app: _not checked_
-- Upload, share intake, Settings, export, account delete and offline on the phone: _not checked_
-- No order rows in the phone's HTTP cache after Home has loaded, and the transfer rules in the built manifest: _not checked_
+- Low-RAM mode and TalkBack; Order and sign-in at larger fonts: _not checked_
+- The original PDF open in a viewer app; the system file picker; several files in one share from a real app; airplane mode: _not checked_
+- The name Spendish and the lines for files shared before: _not seen on the phone_ (they need the new APK)
 
 **Known limitations** (owners in `docs/M2-backlog.md` and the threat model)
-- Zomato only. The notice is a draft; the app's name is a working name; there is no hosted environment yet.
+- Zomato only. The notice is a draft; the name's trademark is not checked; there is no hosted environment yet.
 - "Veg Thali", "Paneer Roll", meat-free pasta, "Veg Burger" and "Veg Noodles" show the plain plate until those photos are replaced.
 
-**Next:** part B on the phone, then the pull request for M3. Hand-offs for M4 are in `docs/M2-backlog.md`.
+**Next:** the open checks above, then the pull request for M3. Hand-offs for M4 are in `docs/M2-backlog.md`.
