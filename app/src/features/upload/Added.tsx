@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { dishImage } from '@/lib/dishes';
 import { formatMoney } from '@/lib/format';
+import { CountUp } from '@/ui/primitives/CountUp';
 import { GlassCard } from '@/ui/primitives/GlassCard';
 import { Text } from '@/ui/primitives/Text';
 import { ScreenFooter } from '@/ui/ScreenFooter';
@@ -42,13 +43,13 @@ export function Added({ result, footer, children }: AddedProps) {
             accessibilityLabel={`${orders} ${orders === 1 ? 'order' : 'orders'} added`}
             style={styles.count}
           >
-            <Text variant="hero" tabular>{`+${orders}`}</Text>
+            <CountUp variant="hero" to={orders} format={(count) => `+${count}`} />
             <Text variant="h3">{orders === 1 ? 'order added' : 'orders added'}</Text>
           </View>
           <View style={styles.facts}>
-            <Fact value={formatMoney(spent)} label="spent" />
-            <Fact value={String(dishes)} label={dishes === 1 ? 'dish' : 'dishes'} />
-            <Fact value={formatMoney(fees)} label="in fees" tone={fees > 0 ? 'fee' : 'neutral'} />
+            <Fact {...MONEY} value={spent} label="spent" />
+            <Fact {...COUNT} value={dishes} label={dishes === 1 ? 'dish' : 'dishes'} />
+            <Fact {...MONEY} value={fees} label="in fees" tone={fees > 0 ? 'fee' : 'neutral'} />
           </View>
           {children}
           <Text variant="small" tone="muted" style={styles.centred}>
@@ -61,13 +62,23 @@ export function Added({ result, footer, children }: AddedProps) {
   );
 }
 
-function Fact({ value, label, tone = 'neutral' }: { value: string; label: string; tone?: Tone }) {
+/** How a fact is written, and the steps it counts up in: whole rupees for money. */
+const MONEY = { format: formatMoney, step: 100 };
+const COUNT = { format: String, step: 1 };
+
+type FactProps = typeof MONEY & { value: number; label: string; tone?: Tone };
+
+function Fact({ value, format, step, label, tone = 'neutral' }: FactProps) {
   return (
     <GlassCard tone={tone} style={styles.fact}>
-      <View accessible accessibilityLabel={`${value} ${label}`} style={styles.factText}>
-        <Text variant="h3" tone={tone === 'fee' ? 'red' : 'bone'} tabular>
-          {value}
-        </Text>
+      <View accessible accessibilityLabel={`${format(value)} ${label}`} style={styles.factText}>
+        <CountUp
+          variant="h3"
+          tone={tone === 'fee' ? 'red' : 'bone'}
+          to={value}
+          step={step}
+          format={format}
+        />
         <Text variant="small" tone="muted">
           {label}
         </Text>
