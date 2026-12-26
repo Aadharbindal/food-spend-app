@@ -13,8 +13,8 @@
  *   "Paneer Tikka Pizza" is pizza), so containers and named dishes come before the generic
  *   protein rules ("paneer", "chicken", "mutton") near the end;
  * - cold drinks come before desserts ("Brownie Shake" is a shake), and desserts before tea, hot
- *   coffee, dal and rice ("Coffee Cake", "Green Tea Ice Cream", "Moong Dal Halwa", "Rice Kheer"). A word that only
- *   names a drink comes before desserts too ("Brownie Latte");
+ *   coffee, dal and rice ("Coffee Cake", "Green Tea Ice Cream", "Moong Dal Halwa", "Rice Kheer").
+ *   Phrases that only name a drink come before desserts too ("Brownie Latte");
  * - a combo maps to its highest-priority rule, not to the dish named first: "Butter Naan with
  *   Paneer Butter Masala" is paneer_curry, because named curries come before breads;
  * - a form with no fitting photo stops with null instead of falling through to a later rule (a
@@ -27,7 +27,8 @@
  *   and never for a name with a vegetarian marker ("veg", "paneer", "soya", "hara bhara", ...);
  * - photos of a vegetarian dish are never for a name that says meat, fish or egg ("Dal Gosht");
  * - three dishes made with or without meat have a photo that shows meat (`MEAT_IN_PHOTO`): it is
- *   for names that say meat or fish.
+ *   for names that say meat or fish;
+ * - on two photos one cannot tell (`MAYBE_MEAT_IN_PHOTO`): they are never for a vegetarian name.
  *
  * Phrases are written in normalised form (lower case, single spaces, letters and digits only)
  * and match whole words, with an optional plural "s" or "es" on the last word.
@@ -207,13 +208,10 @@ const DISH_RULES = [
     ],
   },
 
-  // Words that only name a drink, before desserts: "Brownie Latte" is a coffee. "Coffee", "mocha"
-  // and "tea" also name a flavour ("Coffee Cake"), so they come after.
+  // Phrases that only name a drink, before desserts: "Brownie Latte" is a coffee. The other coffee
+  // words also name a flavour ("Coffee Cake", "Espresso Brownie"), so they come after.
   { category: 'tea', phrases: ['chai latte', 'tea latte'] },
-  {
-    category: 'coffee_hot',
-    phrases: ['cappuccino', 'latte', 'espresso', 'americano', 'macchiato', 'coffee with'],
-  },
+  { category: 'coffee_hot', phrases: ['latte', 'coffee with', 'cappuccino with'] },
 
   // Desserts, before tea and hot coffee ("Mocha Cake", "Coffee Kulfi", "Green Tea Ice Cream")
   // and before dal and rice ("Moong Dal Halwa", "Rice Kheer").
@@ -232,7 +230,10 @@ const DISH_RULES = [
 
   // Tea and hot coffee, after desserts and soft drinks ("Iced Tea").
   { category: 'tea', phrases: ['tea', 'chai'] },
-  { category: 'coffee_hot', phrases: ['coffee', 'mocha'] },
+  {
+    category: 'coffee_hot',
+    phrases: ['coffee', 'mocha', 'cappuccino', 'espresso', 'americano', 'macchiato'],
+  },
 
   // South Indian and breakfast.
   { category: 'dosa', phrases: ['dosa', 'dosai', 'uttapam', 'uthappam', 'uttappam'] },
@@ -451,6 +452,10 @@ const VEG_CATEGORIES: ReadonlySet<DishCategory> = new Set<DishCategory>([
  * fried fish on the thali.
  */
 const MEAT_IN_PHOTO: ReadonlySet<DishCategory> = new Set<DishCategory>(['pasta', 'roll', 'thali']);
+
+/** Photos on which one cannot tell what is in the patty, or among the noodles. */
+const MAYBE_MEAT_IN_PHOTO: ReadonlySet<DishCategory> = new Set<DishCategory>(['burger', 'noodles']);
+
 const EGG_CATEGORIES: ReadonlySet<DishCategory> = new Set<DishCategory>(['egg_curry', 'omelette']);
 
 /** Every dish phrase with its category (null: no photo), in the order they are tried. */
@@ -509,7 +514,9 @@ const names = (name: string, matchers: typeof DISH_MATCHERS): boolean =>
 
 /** Whether the category's photo may stand for the name: a wrong photo is worse than none. */
 function photoFits(category: DishCategory, name: string): boolean {
-  if (NON_VEG_CATEGORIES.has(category)) return !isVegetarian(name);
+  if (NON_VEG_CATEGORIES.has(category) || MAYBE_MEAT_IN_PHOTO.has(category)) {
+    return !isVegetarian(name);
+  }
   if (VEG_CATEGORIES.has(category)) return !names(name, NON_VEG_MATCHERS);
   if (MEAT_IN_PHOTO.has(category)) return names(name, MEAT_MATCHERS);
   return true;
