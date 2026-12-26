@@ -224,10 +224,16 @@ Branch `feat/m3-android-app`, with Task 12 part A on `feat/m3-task-12`. Every sc
 - No leak: over 40 orders opened and left, the allocated native memory stayed at 117 to 124 MB.
 - The packed 3D frames load in the release build (Welcome, Upload done, the film). The film goes on from the splash screen without a jump. A shared PDF was added in it, end to end.
 
+**Checked by the owner on the phone, 26 December** (the release build at d80969a, made-up invoices; each confirmed in the API's log):
+- Four PDFs in one share from the phone's file app: three new orders, one known file. The same share again made no second order.
+- The system file picker: the chosen PDFs became orders.
+- The original PDF: opened in a viewer app from its order, and Back led to the app.
+- Airplane mode, with no network at all: a chosen PDF waited, and went by itself once the server could be reached again.
+
 **Not measured or not seen yet**
 - The start against a hosted server (M4); a phone with 3 GB of RAM: _not measured_
 - Low-RAM mode and TalkBack; Order and sign-in at larger fonts: _not checked_
-- The original PDF open in a viewer app; the system file picker; several files in one share from a real app; airplane mode: _not checked_
+- The connection coming back by itself after airplane mode, with real internet (over USB the test server can be reached in airplane mode too): _covered by a test, not seen on a phone_
 
 **Known limitations** (owners in `docs/M2-backlog.md` and the threat model)
 - Zomato only. The notice is a draft; the name's trademark is not checked; there is no hosted environment yet.
