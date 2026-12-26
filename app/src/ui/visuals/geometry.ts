@@ -45,6 +45,22 @@ function round(value: number): number {
 }
 
 /**
+ * The slope through a month: along its two neighbours, but level at a peak, a dip or the end of a
+ * flat run, and never over 3 times the gentler side. Within that a cubic stays between its two
+ * points (Fritsch and Carlson), so the line shows no spending that was not there.
+ */
+function slopeAt(points: readonly Point[], index: number): number {
+  const [before, here, after] = [points[index - 1], points[index], points[index + 1]];
+  if (!before || !here || !after) return 0;
+  const arriving = here.y - before.y;
+  const leaving = after.y - here.y;
+  if (arriving * leaving <= 0) return 0;
+  const steepest = 3 * Math.min(Math.abs(arriving), Math.abs(leaving));
+  const natural = ((arriving + leaving) / 2) * ROUNDNESS;
+  return Math.sign(natural) * Math.min(Math.abs(natural), steepest);
+}
+
+/**
  * The spend curve for month totals (oldest first) and the average, on one scale. The scale covers
  * the range of the values rather than starting at zero, as approved, so that months can be told
  * apart; the amounts are always given as text next to it. Null when there are no months.
@@ -71,11 +87,7 @@ export function spendChartGeometry(
     x: last === 0 ? box.width / 2 : round(box.padX + index * step),
     y: y(total),
   }));
-  const slopes = points.map((_, index) => {
-    const before = points[index - 1];
-    const after = points[index + 1];
-    return before && after ? ((after.y - before.y) / 2) * ROUNDNESS : 0;
-  });
+  const slopes = points.map((_, index) => slopeAt(points, index));
 
   if (last === 0) return { points, slopes, line: '', area: '', averageY };
   const first = points[0] as Point;

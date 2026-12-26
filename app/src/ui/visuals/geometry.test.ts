@@ -51,6 +51,34 @@ describe('spendChartGeometry', () => {
     }
   });
 
+  it.each([
+    ['flat, then a rise', [0, 0, 0, 0, 0, 205533]],
+    ['a rise, then flat', [0, 205533, 205533, 205533]],
+    ['a single peak', [0, 0, 205533, 0, 0]],
+    ['a small step before a large one', [100, 110, 5000, 4900]],
+  ])('never runs past the two months it is between: %s', (_, totals) => {
+    const chart = chartOf(totals);
+    const { points, line } = chart;
+    points.slice(1).forEach((to, index) => {
+      const from = points[index] ?? to;
+      const [high, low] = [Math.min(from.y, to.y) - 0.01, Math.max(from.y, to.y) + 0.01];
+      for (let share = 0; share <= 1; share += 0.02) {
+        expect(curveY(chart, index + share)).toBeGreaterThanOrEqual(high);
+        expect(curveY(chart, index + share)).toBeLessThanOrEqual(low);
+      }
+      // The drawn line: a cubic lies between its control points.
+      const control =
+        line
+          .split(' C')
+          [index + 1]?.match(/-?[\d.]+/g)
+          ?.map(Number) ?? [];
+      for (const y of [control[1], control[3]]) {
+        expect(y).toBeGreaterThanOrEqual(high);
+        expect(y).toBeLessThanOrEqual(low);
+      }
+    });
+  });
+
   it('draws a line that starts on the first month and an area closed along the base', () => {
     const { points, line, area } = chartOf([100, 300, 200]);
     expect(line.startsWith(`M${points[0]?.x} ${points[0]?.y} C`)).toBe(true);
