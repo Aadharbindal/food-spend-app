@@ -4,9 +4,12 @@ import { act, screen } from '@testing-library/react-native';
 import { Dimensions, StyleSheet, type ViewStyle } from 'react-native';
 import { getAnimatedStyle } from 'react-native-reanimated';
 
+import { doneItem, queueItem } from '@/features/upload/testing/queueItem';
 import { ApiError } from '@/lib/errors';
 import { refetchOnForeground } from '@/lib/foreground';
 import { mockAppState } from '@/lib/testing/appState';
+import type { ShareNews } from '@/lib/shareIntake';
+import type { QueueState } from '@/lib/uploadQueue';
 
 import { HomeScreen } from './HomeScreen';
 import { ORDERS_QUERY_KEY } from './queries';
@@ -33,6 +36,21 @@ jest.mock('@/ui/motion/useMotionPolicy', () => ({
   useMotionPolicy: () => ({ reduced: true, lowRam: true, gyro: false }),
 }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
+const mockUploads = { state: {} as Partial<QueueState> };
+jest.mock('@/lib/uploadQueue', () => ({
+  useUploadQueue: () => ({
+    items: [],
+    adding: false,
+    pausedUntil: null,
+    stoppedBy: null,
+    ...mockUploads.state,
+  }),
+}));
+const mockShare = { news: null as ShareNews | null };
+jest.mock('@/lib/shareIntake', () => ({
+  readShareNews: () => mockShare.news,
+  subscribeShareNews: () => () => undefined,
+}));
 jest.mock('./queries', () =>
   jest
     .requireActual<typeof import('./testing/renderScreen')>('./testing/renderScreen')
@@ -64,6 +82,8 @@ const setFontScale = (fontScale: number) =>
   Dimensions.set({ window: { ...Dimensions.get('window'), fontScale } });
 
 beforeEach(() => {
+  mockUploads.state = {};
+  mockShare.news = null;
   setFontScale(1);
   jest.spyOn(Date, 'now').mockReturnValue(NOW.getTime());
   resetScreen();
@@ -279,6 +299,69 @@ describe('Home', () => {
     expect(screen.getByText('Same as November')).toBeOnTheScreen();
     expect(screen.queryByText('Top dishes')).toBeNull();
     expect(header('November 2026')).toBeOnTheScreen();
+  });
+
+  describe('the files on the upload list', () => {
+    const failed = queueItem({ state: 'failed' });
+    const waiting = [queueItem(), queueItem(), queueItem({ state: 'uploading' })];
+    const offline = new ApiError('network', 0);
+
+    it.each<[string, Partial<QueueState>]>([
+      ['Adding 3 invoices.', { items: waiting }],
+      ['3 invoices waiting. Can’t reach Thaali.', { items: waiting, stoppedBy: offline }],
+      [
+        '3 invoices waiting. Our server isn’t answering.',
+        { items: waiting, stoppedBy: new ApiError('unexpected', 502) },
+      ],
+      [
+        '3 invoices waiting. Paused until 25 Dec · 10:42 PM.',
+        { items: waiting, pausedUntil: new Date('2026-12-25T17:12:00Z') },
+      ],
+      ['Adding 3 invoices. 1 file couldn’t be added.', { items: [...waiting, failed] }],
+      ['1 file couldn’t be added.', { items: [failed] }],
+      ['Getting your files ready.', { adding: true }],
+    ])('says “%s” and leads to them', async (text, state) => {
+      mockUploads.state = state;
+      await renderScreen(<HomeScreen />);
+      const name = `${text} See`;
+      await press(name);
+      expect(navigation.router.navigate).toHaveBeenCalledWith('/upload');
+      // In the page, so never over the button.
+      expect(floats(screen.getByRole('button', { name }))).toBe(false);
+    });
+
+    it('says it on the empty plate too, and when the orders cannot be loaded', async () => {
+      mockUploads.state = { items: waiting, stoppedBy: offline };
+      const name = '3 invoices waiting. Can’t reach Thaali. See';
+      reads.orders.mockResolvedValue([]);
+      await renderScreen(<HomeScreen />);
+      expect(header('Your plate is empty')).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name })).toBeOnTheScreen();
+      await screen.unmount();
+      reads.orders.mockRejectedValue(offline);
+      await renderScreen(<HomeScreen />);
+      expect(header('Couldn’t load your orders')).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name })).toBeOnTheScreen();
+    });
+
+    it.each([
+      [1, {}, 'A file you shared was left out. See'],
+      [3, {}, '3 files you shared were left out. See'],
+      [1, { items: [failed] }, '1 file couldn’t be added. A file you shared was left out. See'],
+    ])('says when shared files were left out (%s), and leads on', async (skipped, state, name) => {
+      mockShare.news = { added: 0, skipped, unusable: 0 };
+      mockUploads.state = state;
+      await renderScreen(<HomeScreen />);
+      expect(navigation.router.navigate).not.toHaveBeenCalled();
+      await press(name);
+      expect(navigation.router.navigate).toHaveBeenCalledWith('/upload');
+    });
+
+    it('says nothing when every file is in', async () => {
+      mockUploads.state = { items: [doneItem(1)] };
+      await renderScreen(<HomeScreen />);
+      expect(screen.queryByText(/waiting|Adding|couldn’t be added/)).toBeNull();
+    });
   });
 
   it('draws only some of hundreds of orders', async () => {

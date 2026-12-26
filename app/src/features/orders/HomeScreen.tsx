@@ -7,6 +7,7 @@ import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GuideLink } from '@/features/settings/GuideLink';
+import { UploadsLine } from '@/features/upload/UploadsLine';
 import { useNow } from '@/lib/foreground';
 import { useHideOnScroll } from '@/ui/motion/useHideOnScroll';
 import { Button } from '@/ui/primitives/Button';
@@ -42,7 +43,9 @@ export function HomeScreen() {
         busy={orders.isFetching}
         onRetry={() => void orders.refetch()}
         other={toSettings}
-      />
+      >
+        <UploadsLine onPress={openUpload} />
+      </LoadFailed>
     ) : (
       <HomeLoading />
     );
@@ -73,11 +76,21 @@ function HomeEmpty({ query }: HomeEmptyProps) {
           </>
         }
       >
-        <StaleBanner query={query} />
+        <Notices query={query} />
       </StateScreen>
       <View style={[styles.corner, { top: insets.top + tokens.space.xs }]}>
         <SettingsButton />
       </View>
+    </View>
+  );
+}
+
+/** What Home has to say above its numbers, or under its empty plate; often nothing. */
+function Notices({ query }: HomeEmptyProps) {
+  return (
+    <View style={styles.notices}>
+      <StaleBanner query={query} />
+      <UploadsLine onPress={openUpload} />
     </View>
   );
 }
@@ -109,7 +122,7 @@ function HomeList({ orders, query }: HomeListProps) {
         ListHeaderComponent={
           <View style={styles.listTop}>
             <View style={styles.banner}>
-              <StaleBanner query={query} />
+              <Notices query={query} />
             </View>
             <HomeSummary
               orders={orders}
@@ -209,6 +222,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: tokens.color.ink },
   corner: { position: 'absolute', right: tokens.space.lg },
   banner: { paddingHorizontal: tokens.space.lg, marginBottom: tokens.space.md },
+  notices: { gap: tokens.space.xs },
   listTop: { paddingTop: tokens.space.md },
   listTitle: { paddingHorizontal: tokens.space.lg, marginTop: tokens.space.xxl },
   month: {

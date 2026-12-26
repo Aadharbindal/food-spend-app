@@ -16,6 +16,7 @@ import { Icon } from './Icon';
 import { Money } from './Money';
 import { Sheet } from './Sheet';
 import { Skeleton } from './Skeleton';
+import { TextLink } from './TextLink';
 
 // Skia's official Jest mock, backed by the CanvasKit the environment above loads.
 jest.mock('@shopify/react-native-skia', () =>
@@ -145,6 +146,30 @@ describe('the other primitives', () => {
     expect(StyleSheet.flatten(screen.getByText('Check').props.style).color).toBe(
       tokens.color.redOnTint,
     );
+  });
+
+  it('a banner to press is one button, and not announced again at every change', async () => {
+    const onPress = jest.fn();
+    await render(<Banner message="Adding 3 invoices." action={{ label: 'See', onPress }} />);
+    const button = screen.getByRole('button', { name: 'Adding 3 invoices. See' });
+    expect(screen.getByText('See')).toHaveStyle({ textDecorationLine: 'underline' });
+    await fireEvent.press(button);
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+    const inside = JSON.stringify(screen.toJSON());
+    expect(inside).not.toContain('polite');
+    expect(inside.match(/"accessible":true/g)).toHaveLength(1);
+  });
+
+  it('centres a link that wraps, unless it starts at the side', async () => {
+    await render(
+      <>
+        <TextLink label="In the middle" onPress={jest.fn()} />
+        <TextLink label="At the side" align="start" onPress={jest.fn()} />
+      </>,
+    );
+    expect(screen.getByText('In the middle')).toHaveStyle({ textAlign: 'center' });
+    expect(screen.getByText('At the side')).not.toHaveStyle({ textAlign: 'center' });
   });
 
   it('opens a sheet with a close control and closes it from the scrim', async () => {

@@ -1,4 +1,5 @@
 import { CloudOff } from 'lucide-react-native';
+import type { ReactNode } from 'react';
 
 import { errorCopy, toApiError, type ErrorCode } from '@/lib/errors';
 import { Button } from '@/ui/primitives/Button';
@@ -14,13 +15,15 @@ export type LoadFailedProps = {
   onRetry: () => void;
   /** The lesser way out. */
   other: { label: string; onPress: () => void };
+  /** More to say, under the message. */
+  children?: ReactNode;
 };
 
 /** Failures with nothing for the user to put right. */
 const OUR_FAULT: readonly ErrorCode[] = ['internal_error', 'unexpected'];
 
 /** Nothing to show, because it could not be read. */
-export function LoadFailed({ title, error, busy, onRetry, other }: LoadFailedProps) {
+export function LoadFailed({ title, error, busy, onRetry, other, children }: LoadFailedProps) {
   const cause = toApiError(error);
   const why = OUR_FAULT.includes(cause.code)
     ? 'Something went wrong on our side.'
@@ -36,6 +39,8 @@ export function LoadFailed({ title, error, busy, onRetry, other }: LoadFailedPro
           <TextLink {...other} />
         </>
       }
-    />
+    >
+      {children}
+    </StateScreen>
   );
 }

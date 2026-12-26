@@ -27,8 +27,9 @@ import { usePicker } from './pickInvoices';
 import { ShareNotice } from './ShareNotice';
 import { UploadNotice } from './UploadNotice';
 import { UploadRow } from './UploadRow';
-import { isServerDown, settledCount, uploadHeading } from './uploadText';
+import { settledCount, uploadHeading } from './uploadText';
 import { useShareNews } from './useShareNews';
+import { isServerDown } from './whyStopped';
 
 /** Upload (screen 7): choosing invoices, and how each file is getting on. */
 export function UploadScreen() {

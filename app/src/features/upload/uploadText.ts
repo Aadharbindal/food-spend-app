@@ -5,24 +5,52 @@ import { formatCount, formatMoney } from '@/lib/format';
 import type { Batch, QueueItem, QueueState } from '@/lib/uploadQueue';
 import type { Tone } from '@/ui/tones';
 
+import { whyStopped } from './whyStopped';
+
 export const notAddedTitle = (files: number): string =>
   `${formatCount(files, 'file')} couldn’t be added`;
 
+const leftOut = (files: number): string =>
+  files === 1 ? 'A file you shared was left out' : `${files} files you shared were left out`;
+
 export const skippedText = (files: number): string =>
   files === 1
-    ? 'A file you shared was left out: it was already shared before, or can’t be opened any more. To add it, use “Choose PDFs”.'
-    : `${files} files you shared were left out: they were already shared before, or can’t be opened any more. To add them, use “Choose PDFs”.`;
+    ? `${leftOut(files)}: it was already shared before, or can’t be opened any more. To add it, use “Choose PDFs”.`
+    : `${leftOut(files)}: they were already shared before, or can’t be opened any more. To add them, use “Choose PDFs”.`;
 
 /** When the title does not say it already. */
 export const UNUSABLE_TEXT =
   'There was no invoice PDF in what you shared. Share the PDF from Zomato, or use “Choose PDFs”.';
 
-/** The server fails, rather than the connection or one file. */
-export const isServerDown = ({ stoppedBy }: QueueState): boolean =>
-  stoppedBy !== null && stoppedBy.status >= 500;
-
 const isSettled = ({ state }: QueueItem) => state === 'done' || state === 'failed';
 export const settledCount = (items: readonly QueueItem[]): number => items.filter(isSettled).length;
+const failedCount = (items: readonly QueueItem[]): number =>
+  items.filter(({ state }) => state === 'failed').length;
+
+/** Whether the list holds nothing but files that could not be added. */
+export const isAllFailed = ({ items, adding }: QueueState): boolean =>
+  !adding && items.length > 0 && failedCount(items) === items.length;
+
+/**
+ * For Home: the files that wait, are being added or failed, and how many shared ones were left
+ * out; null when there are none.
+ */
+export function uploadsText(queue: QueueState, skipped: number): string | null {
+  const { items, adding } = queue;
+  const open = items.length - settledCount(items);
+  const failed = failedCount(items);
+  const parts: string[] = [];
+  if (open > 0) {
+    const stop = whyStopped(queue);
+    const files = formatCount(open, 'invoice');
+    parts.push(stop === null ? `Adding ${files}.` : `${files} waiting. ${stop.why}`);
+  } else if (adding) {
+    parts.push('Getting your files ready.');
+  }
+  if (failed > 0) parts.push(`${notAddedTitle(failed)}.`);
+  if (skipped > 0) parts.push(`${leftOut(skipped)}.`);
+  return parts.length === 0 ? null : parts.join(' ');
+}
 
 /** The title of the list, and the line under it. */
 export function uploadHeading({ items, adding, stoppedBy }: QueueState): {
@@ -34,7 +62,7 @@ export function uploadHeading({ items, adding, stoppedBy }: QueueState): {
     return { title: adding ? 'Getting your files ready' : 'Add your invoices', progress: null };
   }
   if (!adding && settled === items.length) {
-    const failed = items.filter(({ state }) => state === 'failed').length;
+    const failed = failedCount(items);
     return {
       title: failed === 0 ? 'All done' : notAddedTitle(failed),
       progress: null,
