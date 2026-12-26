@@ -15,7 +15,7 @@ import { Text } from '@/ui/primitives/Text';
 import { alpha, tokens } from '@/ui/tokens';
 import { PlainPlate } from '@/ui/visuals/PlainPlate';
 
-import { orderPhoto, PLATFORM_NAMES, restaurantName } from './orderText';
+import { orderPhoto, platformName, restaurantName } from './orderText';
 import type { OrderListRow } from './queries';
 
 /** What the top of the page needs: Home knows it before the bill is read. */
@@ -62,7 +62,7 @@ function Heading(order: OrderHeading) {
         {restaurantName(order.merchant_name)}
       </Text>
       <Text variant="small" tone="reading">
-        {when} · {PLATFORM_NAMES[order.platform]}
+        {when} · {platformName(order.platform)}
       </Text>
       <Money paise={order.grand_total} size="hero" style={styles.total} />
       {feeShare > 0 && (

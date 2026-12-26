@@ -6,6 +6,7 @@ import {
   daysLeftText,
   itemNote,
   needsCheck,
+  platformName,
   reviewText,
   taxName,
 } from './orderText';
@@ -35,6 +36,29 @@ describe('taxName', () => {
     [null, null, 'Tax on food'],
   ] as const)('says %s on %s in plain words', (tax_component, taxed_charge_kind, name) => {
     expect(taxName({ tax_component, taxed_charge_kind })).toBe(name);
+  });
+});
+
+describe('a value the server learned after this version of the app', () => {
+  it('gets a plain name', () => {
+    expect(platformName('zomato')).toBe('Zomato');
+    expect(platformName('swiggy')).toBe('Another app');
+    expect(chargeName({ kind: 'rain_fee', label_raw: 'Rain fee' })).toBe('Rain fee');
+    expect(taxName({ tax_component: 'cgst', taxed_charge_kind: 'rain_fee' })).toBe(
+      'Central tax (CGST) on another charge',
+    );
+    expect(taxName({ tax_component: 'utgst', taxed_charge_kind: null })).toBe('Tax on food');
+  });
+
+  it('does not break the bill or the list of copies', () => {
+    const detail = orderDetail();
+    const charge = { ...detail.charges[0], kind: 'rain_fee', label_raw: 'Rain fee' };
+    const newer = { ...detail, charges: [charge] } as unknown as typeof detail;
+    expect(billLines(newer)).toContainEqual(expect.objectContaining({ name: 'Rain fee' }));
+    const copy = { ...invoice({ held_until: null }), status: 'archived' };
+    expect(copyStatus(copy as unknown as ReturnType<typeof invoice>, NOW)).toBe(
+      'Saved · PDF deleted',
+    );
   });
 });
 

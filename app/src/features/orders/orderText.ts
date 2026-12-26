@@ -1,6 +1,6 @@
 /** What the order screens call things, in one place. */
 import { dishCategory, type DishCategory } from '@/lib/dishes';
-import { formatDate, formatMoney } from '@/lib/format';
+import { formatCount, formatDate, formatMoney, parseInstant } from '@/lib/format';
 
 import type { InvoiceState, OrderDetail, OrderListRow } from './queries';
 
@@ -8,7 +8,17 @@ type Item = OrderDetail['items'][number];
 type Charge = OrderDetail['charges'][number];
 type ReviewReason = InvoiceState['review_reasons'][number];
 
-export const PLATFORM_NAMES: Record<OrderListRow['platform'], string> = { zomato: 'Zomato' };
+/**
+ * What each value of a database type is called. The type makes sure none we know is missing. The
+ * server may know newer ones than this version of the app, so a lookup can find nothing.
+ */
+type Names<Known extends string> = Readonly<Record<Known, string>> & {
+  readonly [newer: string]: string | undefined;
+};
+
+const PLATFORM_NAMES: Names<OrderListRow['platform']> = { zomato: 'Zomato' };
+
+export const platformName = (platform: string): string => PLATFORM_NAMES[platform] ?? 'Another app';
 
 export const restaurantName = (name: string | null): string => name ?? 'Unknown place';
 
@@ -17,7 +27,7 @@ export function orderPhoto(firstItem: string | null): DishCategory | null {
   return firstItem === null ? null : dishCategory(firstItem);
 }
 
-const CHARGE_NAMES: Record<Exclude<Charge['kind'], 'other'>, string> = {
+const CHARGE_NAMES: Names<Exclude<Charge['kind'], 'other'>> = {
   delivery: 'Delivery fee',
   platform: 'Platform fee',
   payment_fee: 'Payment fee',
@@ -31,7 +41,7 @@ const CHARGE_NAMES: Record<Exclude<Charge['kind'], 'other'>, string> = {
   round_off: 'Round-off',
 };
 
-const TAX_NAMES: Record<NonNullable<Charge['tax_component']>, string> = {
+const TAX_NAMES: Names<NonNullable<Charge['tax_component']>> = {
   cgst: 'Central tax (CGST)',
   sgst: 'State tax (SGST)',
   igst: 'Integrated tax (IGST)',
@@ -42,16 +52,18 @@ const TAX_NAMES: Record<NonNullable<Charge['tax_component']>, string> = {
 export function taxName({
   tax_component,
   taxed_charge_kind,
-}: Pick<Charge, 'tax_component' | 'taxed_charge_kind'>): string {
-  const tax = tax_component === null ? 'Tax' : TAX_NAMES[tax_component];
+}: {
+  tax_component: string | null;
+  taxed_charge_kind: string | null;
+}): string {
+  const tax = TAX_NAMES[tax_component ?? ''] ?? 'Tax';
   if (taxed_charge_kind === null) return `${tax} on food`;
-  if (taxed_charge_kind === 'other') return `${tax} on another charge`;
-  return `${tax} on ${CHARGE_NAMES[taxed_charge_kind].toLowerCase()}`;
+  return `${tax} on ${CHARGE_NAMES[taxed_charge_kind]?.toLowerCase() ?? 'another charge'}`;
 }
 
 /** A charge we do not know keeps the name printed on the invoice. */
-export function chargeName({ kind, label_raw }: Pick<Charge, 'kind' | 'label_raw'>): string {
-  return kind === 'other' ? label_raw : CHARGE_NAMES[kind];
+export function chargeName({ kind, label_raw }: { kind: string; label_raw: string }): string {
+  return CHARGE_NAMES[kind] ?? label_raw;
 }
 
 /** `Half`, `×2` or `Half · ×2 kg`: what there is to say about a dish next to its name. */
@@ -134,14 +146,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Whole days until `heldUntil`, the last one counting as 1. */
 export function daysLeft(heldUntil: string, now: Date): number {
-  return Math.max(0, Math.ceil((Date.parse(heldUntil) - now.getTime()) / DAY_MS));
+  return Math.max(0, Math.ceil((parseInstant(heldUntil) - now.getTime()) / DAY_MS));
 }
 
 export function daysLeftText(days: number): string {
-  return days === 1 ? '1 day left' : `${days} days left`;
+  return `${formatCount(days, 'day')} left`;
 }
 
-const COPY_STATUS: Record<InvoiceState['status'], string> = {
+const COPY_STATUS: Names<InvoiceState['status']> = {
   parsed: 'Read',
   needs_review: 'Needs review',
   processing: 'Being read',
@@ -156,7 +168,7 @@ export function copyStatus(invoice: InvoiceState, now: Date): string {
       : invoice.pinned_for_feedback
         ? 'Kept for your report'
         : daysLeftText(daysLeft(invoice.held_until, now));
-  return `${COPY_STATUS[invoice.status]} · ${pdf}`;
+  return `${COPY_STATUS[invoice.status] ?? 'Saved'} · ${pdf}`;
 }
 
 /** `₹31 fees`, or nothing without fees. */
