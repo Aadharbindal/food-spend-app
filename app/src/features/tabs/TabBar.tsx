@@ -13,7 +13,7 @@ import { useKeyboardVisible } from '@/ui/useKeyboardVisible';
 
 export type Tab = 'home' | 'orders' | 'insights' | 'account';
 
-const ORB = require('../../../assets/visuals/orb.webp');
+const BALL = require('../../../assets/visuals/plus-ball.webp');
 const PLUS = require('../../../assets/visuals/plus.webp');
 
 type Entry = {
@@ -147,7 +147,7 @@ function AddButton() {
       accessibilityLabel="Add invoices"
       style={(state) => [styles.add, dimmed(state)]}
     >
-      <Image source={ORB} style={styles.orb} fadeDuration={0} />
+      <Image source={BALL} style={styles.ball} fadeDuration={0} />
       <Image source={PLUS} style={styles.plus} fadeDuration={0} />
     </Pressable>
   );
@@ -181,6 +181,6 @@ const styles = StyleSheet.create({
     // A dark edge, so that it stands clear of the bar.
     boxShadow: `0 0 0 5px ${tokens.color.ink}, ${shadow('button', tokens.color.emerald)}`,
   },
-  orb: { position: 'absolute', width: tabBar.add, height: tabBar.add },
+  ball: { position: 'absolute', width: tabBar.add, height: tabBar.add },
   plus: { width: tabBar.plus, height: tabBar.plus },
 });

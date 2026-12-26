@@ -1,8 +1,9 @@
 """Packs the menu's 3D icons into app/assets/visuals.
 
-Usage: python pack_icons.py <folder with gear2.png home2.png receipt2.png bars2.png plus2.png orb.png>
-The icons come out of icons.html (render at w 512, spp 1100, cutout), the ball out of orb.html
-(a 400 px picture with a transparent background). Each menu icon also gets a quiet copy, for a tab
+Usage: python pack_icons.py <folder with gear2.png home2.png receipt2.png bars2.png plus2.png orb.png
+plus-ball.png>
+The icons come out of icons.html (render at w 512, spp 1100, cutout), the balls out of orb.html
+(orb.png) and orb.html#plain (plus-ball.png), 400 px pictures with a transparent background. Each menu icon also gets a quiet copy, for a tab
 that is not open.
 """
 
@@ -53,6 +54,7 @@ def main(folder: Path) -> None:
     orb = Image.open(folder / "orb.png").convert("RGBA")
     save(orb, "orb")
     save(quiet(orb), "orb-off")
+    save(Image.open(folder / "plus-ball.png").convert("RGBA"), "plus-ball")
 
 
 if __name__ == "__main__":

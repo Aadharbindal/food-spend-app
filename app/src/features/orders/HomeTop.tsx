@@ -53,7 +53,7 @@ const styles = StyleSheet.create({
     gap: tokens.space.sm,
     paddingHorizontal: tokens.space.screen,
     paddingTop: tokens.space.xxs,
-    paddingBottom: tokens.space.md,
+    paddingBottom: tokens.space.sm,
   },
   who: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: tokens.space.sm },
   words: { flex: 1 },

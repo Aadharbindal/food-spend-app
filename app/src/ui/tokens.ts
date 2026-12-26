@@ -134,22 +134,22 @@ const font = {
  */
 const size = {
   /** The one big number of a screen. */
-  hero: { fontSize: 40, lineHeight: 44, letterSpacing: -1.8 },
+  hero: { fontSize: 36, lineHeight: 40, letterSpacing: -1.6 },
   /** The Welcome headline. */
-  display: { fontSize: 34, lineHeight: 40, letterSpacing: -1.2 },
+  display: { fontSize: 30, lineHeight: 36, letterSpacing: -1.1 },
   /** A screen's title. */
-  h1: { fontSize: 30, lineHeight: 36, letterSpacing: -1.2 },
+  h1: { fontSize: 26, lineHeight: 32, letterSpacing: -1 },
   /** Sums, section titles. */
-  h2: { fontSize: 22, lineHeight: 28, letterSpacing: -0.7 },
+  h2: { fontSize: 19, lineHeight: 24, letterSpacing: -0.6 },
   /** Row titles, buttons. */
-  h3: { fontSize: 16, lineHeight: 22, letterSpacing: -0.25 },
+  h3: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2 },
   /** Long text to read through: the privacy notice. */
   readingTitle: { fontSize: 20, lineHeight: 26, letterSpacing: -0.4 },
   reading: { fontSize: 16, lineHeight: 26, letterSpacing: 0 },
   /** Anything meant to be read, and what is typed into fields. */
-  body: { fontSize: 16, lineHeight: 24, letterSpacing: 0 },
+  body: { fontSize: 15, lineHeight: 22, letterSpacing: 0 },
   /** Supporting text, labels under numbers, field errors. */
-  small: { fontSize: 14, lineHeight: 20, letterSpacing: 0 },
+  small: { fontSize: 13, lineHeight: 18, letterSpacing: 0 },
   /** Dates, chart labels: never needed to complete a task. */
   caption: { fontSize: 12, lineHeight: 16, letterSpacing: 0 },
   /** Uppercase section labels. */
@@ -159,8 +159,8 @@ const size = {
   /** Icon sizes: thin line icons, stroke 1.75. */
   icon: { small: 16, medium: 20, large: 24, hero: 54, stroke: 1.75 },
   /** Component dimensions from the v3 mockups (dp). */
-  button: 54,
-  field: 56,
+  button: 50,
+  field: 50,
   checkbox: 26,
   /** One digit of the sign-in code, and how far a complete code's boxes rise. */
   codeBox: {
@@ -183,11 +183,11 @@ const size = {
    * breathes, and the width of a month's label.
    */
   chart: {
-    height: 262,
+    height: 208,
     padX: 12,
-    top: 40,
-    bottom: 216,
-    base: 232,
+    top: 30,
+    bottom: 168,
+    base: 182,
     line: 3.5,
     glow: 8,
     dot: 7.5,
@@ -199,43 +199,43 @@ const size = {
     stem: 1.5,
   },
   /** An order's photo on Home and a dish's on its order, and the photo an order opens with. */
-  thumb: 58,
-  orderPhoto: 300,
+  thumb: 50,
+  orderPhoto: 270,
   /** A top dish, and how far its photo reaches past each edge (a share of the card). */
-  dishCard: { width: 176, height: 226, bleed: 0.07 },
+  dishCard: { width: 156, height: 198, bleed: 0.07 },
   /**
    * A calendar day, how far each level (0 to 4) stands off the page, and the share of that by
    * which its key is also moved up.
    */
-  heatCell: { height: 38, lift: [0, 3, 5, 7, 11], rise: 0.35 },
+  heatCell: { height: 34, lift: [0, 3, 5, 7, 11], rise: 0.35 },
   /** The money bar: how thick it is, and the height it can be tapped on. */
-  moneyBar: { thick: 18, height: 48 },
+  moneyBar: { thick: 16, height: 48 },
   /** The same chart where it is not the page's main picture (the price of a plate). */
   chartSmall: { height: 156, top: 26, bottom: 112, base: 126 },
   /**
    * The menu at the bottom of every tab: its bar, the 3D icons in it, the round "+" and how far that
    * stands out of the bar, and the distance to the navigation bar.
    */
-  tabBar: { height: 68, icon: 34, add: 62, plus: 34, lift: 26, gap: 8 },
+  tabBar: { height: 62, icon: 30, add: 54, plus: 29, lift: 22, gap: 8 },
   /** The user's initial on the emerald ball: in the menu, on Home, on Account. */
   avatar: {
-    tab: { ball: 28, text: { fontSize: 13, lineHeight: 18, letterSpacing: 0 } },
-    small: { ball: 42, text: { fontSize: 19, lineHeight: 24, letterSpacing: 0 } },
-    large: { ball: 104, text: { fontSize: 46, lineHeight: 54, letterSpacing: -1 } },
+    tab: { ball: 24, text: { fontSize: 12, lineHeight: 16, letterSpacing: 0 } },
+    small: { ball: 36, text: { fontSize: 17, lineHeight: 22, letterSpacing: 0 } },
+    large: { ball: 88, text: { fontSize: 39, lineHeight: 46, letterSpacing: -1 } },
     /** The porcelain ring, and the dark gap between it and the ball. */
     ring: 2,
     gap: 2,
   },
   /** The 3D gear on Account. */
-  gear: 64,
+  gear: 54,
   /** A filter to press; its touch area reaches `touchTarget`. */
-  pill: 40,
+  pill: 36,
   /** A month in the picker, and the share of it that the costliest month fills. */
-  monthTile: { height: 104, fill: 0.44 },
+  monthTile: { height: 92, fill: 0.44 },
   /** The slider on Insights: its track, its thumb. */
-  slider: { track: 12, thumb: 30 },
+  slider: { track: 10, thumb: 26 },
   /** The bars of the weekdays on Insights: the highest, and what a day without orders keeps. */
-  weekdays: { height: 72, least: 6 },
+  weekdays: { height: 64, least: 6 },
   /** The emerald light from above on Home and Account. */
   glow: 380,
   /** Swatches in legends. */

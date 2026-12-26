@@ -212,7 +212,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: tokens.space.xs,
-    marginTop: tokens.space.md,
+    marginTop: tokens.space.sm,
   },
   tile: {
     flexGrow: 1,

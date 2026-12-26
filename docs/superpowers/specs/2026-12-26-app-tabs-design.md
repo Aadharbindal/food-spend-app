@@ -43,6 +43,9 @@ of every month in one long list. The user should choose what to see.
   are listed with their whole amount and are not in that sum.
 - **The menu is drawn by each tab's screen** (`TabScreen`), so a bottom sheet covers it.
 - **The 3D icons stand upright**, seen from the front (owner, 2026-12-26; the sample's were tilted).
+- **About a tenth smaller than the sample** (owner, 2026-12-27): text, buttons, photos, the chart and
+  the menu; nothing under 12. Home's top dishes fit above the menu on the owner's phone.
+- **The "+" has no white shine; the name's ball keeps its own** (owner, 2026-12-27).
 - The sample's "PDFs kept for 30 days" row on Account is left out: it led nowhere, and Settings
   already has the count.
 

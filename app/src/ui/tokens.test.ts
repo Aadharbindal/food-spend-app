@@ -141,15 +141,15 @@ describe('tokens', () => {
 
   it('has the type roles of spec 5.3 (size/line height)', () => {
     const roles = {
-      hero: [40, 44],
-      display: [34, 40],
-      h1: [30, 36],
-      h2: [22, 28],
+      hero: [36, 40],
+      display: [30, 36],
+      h1: [26, 32],
+      h2: [19, 24],
       readingTitle: [20, 26],
-      h3: [16, 22],
-      body: [16, 24],
+      h3: [15, 20],
+      body: [15, 22],
       reading: [16, 26],
-      small: [14, 20],
+      small: [13, 18],
       caption: [12, 16],
       overline: [12, 16],
     } as const;

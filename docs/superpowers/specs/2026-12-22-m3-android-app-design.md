@@ -120,14 +120,14 @@ overrides the sizes in the v3 mockups; the look of 5.2 stays.
 
 | Role              | Value        | Used for                                                             |
 | ----------------- | ------------ | -------------------------------------------------------------------- |
-| hero              | 40/44        | the one big number of a screen                                       |
-| display           | 34/40        | the Welcome headline                                                 |
-| h1                | 30/36        | a screen's title, one per screen                                     |
-| h2                | 22/28        | sums, section titles                                                 |
+| hero              | 36/40        | the one big number of a screen                                       |
+| display           | 30/36        | the Welcome headline                                                 |
+| h1                | 26/32        | a screen's title, one per screen                                     |
+| h2                | 19/24        | sums, section titles                                                 |
 | readingTitle      | 20/26        | headings inside long text                                            |
-| h3                | 16/22 bold   | row titles, buttons                                                  |
-| body, reading     | 16/24, 16/26 | anything meant to be read; what is typed into fields                 |
-| small             | 14/20        | supporting text, labels under numbers, field errors                  |
+| h3                | 15/20 bold   | row titles, buttons                                                  |
+| body, reading     | 15/22, 16/26 | anything meant to be read; what is typed into fields                 |
+| small             | 13/18        | supporting text, labels under numbers, field errors                  |
 | caption, overline | 12/16        | dates, chart labels, section labels; never needed to complete a task |
 
 **Placement**
