@@ -10,7 +10,8 @@ from tests.api.support import CURRENT_VERSION
 from app.api import app as app_module
 from app.api import openapi_dump
 from app.api.app import create_app
-from app.api.errors import ApiErrorCode
+from app.api.auth import deletion_caller
+from app.api.errors import ApiErrorCode, error_for
 from app.api.openapi_dump import OPENAPI_PATH, render_openapi
 from app.config import Settings
 
@@ -31,6 +32,26 @@ def test_health_needs_app_version(client: TestClient, headers: dict[str, str]) -
     response = client.get("/v1/health", headers=headers)
     assert response.status_code == 426
     assert response.json()["error"]["code"] == "app_update_required"
+
+
+def test_every_route_but_the_account_deletion_needs_app_version(settings: Settings) -> None:
+    """An app too old for everything else still deletes the account (the privacy notice promises
+    it at any time). The deletion's own guards stay: here its caller check answers."""
+    app = create_app(settings)
+
+    def refuse() -> None:
+        raise error_for(ApiErrorCode.UNAUTHORIZED)
+
+    app.dependency_overrides[deletion_caller] = refuse
+    client = TestClient(app)
+    answers = {
+        (method, path): client.request(method, path).status_code
+        for path, operations in app.openapi()["paths"].items()
+        for method in operations
+    }
+    assert answers.pop(("delete", "/v1/me")) == 401
+    assert len(answers) > 5
+    assert set(answers.values()) == {426}
 
 
 def test_create_app_without_settings_loads_them(monkeypatch: pytest.MonkeyPatch) -> None:

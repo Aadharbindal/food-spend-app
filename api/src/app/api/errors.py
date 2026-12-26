@@ -164,9 +164,7 @@ def error_responses(*codes: ApiErrorCode) -> dict[int | str, dict[str, Any]]:
 
 
 # Documented on every /v1 route; also replaces FastAPI's default 422 schema.
-ERROR_RESPONSES = error_responses(
-    ApiErrorCode.VALIDATION_ERROR, ApiErrorCode.APP_UPDATE_REQUIRED, ApiErrorCode.INTERNAL_ERROR
-)
+ERROR_RESPONSES = error_responses(ApiErrorCode.VALIDATION_ERROR, ApiErrorCode.INTERNAL_ERROR)
 
 
 class ApiError(Exception):

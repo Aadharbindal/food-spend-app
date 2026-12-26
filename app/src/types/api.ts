@@ -149,7 +149,8 @@ export interface paths {
          * Delete My Account
          * @description Deletes the account and everything it holds: every order, invoice, stored PDF, report and
          *     correction, the encryption key and the sign-in itself. It cannot be undone. The last
-         *     sign-in must be at most 5 minutes old (`reauth_required` otherwise). Consent is not needed.
+         *     sign-in must be at most 5 minutes old (`reauth_required` otherwise). Neither consent nor a
+         *     current version of the app is needed.
          *     If a deletion was interrupted, calling this again finishes it; once the account is gone,
          *     calling it again answers 204 and changes nothing.
          */
@@ -1081,10 +1082,7 @@ export interface operations {
     delete_my_account_v1_me_delete: {
         parameters: {
             query?: never;
-            header?: {
-                /** @description The app's version, MAJOR.MINOR.PATCH. */
-                "x-app-version"?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -1117,15 +1115,6 @@ export interface operations {
             };
             /** @description The request is not valid (`validation_error`). */
             422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description The app is too old or sent no version (`app_update_required`). */
-            426: {
                 headers: {
                     [name: string]: unknown;
                 };

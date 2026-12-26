@@ -207,6 +207,33 @@ def test_a_ledger_put_failure_answers_500_and_the_retry_writes_it(
     assert deleted_events(stack, stack_settings, user) == 1
 
 
+# --- an old app ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("version", ["0.0.1", None])
+def test_an_app_of_any_version_deletes_the_account(
+    stack: Stack,
+    stack_settings: Settings,
+    api_client: TestClient,
+    uploader: Uploader,
+    clock: FakeClock,
+    version: str | None,
+) -> None:
+    """Every other route answers 426 to it. The recent sign-in is asked for all the same."""
+    user = uploader()
+    headers = auth_headers(user)
+    del headers["X-App-Version"]
+    if version is not None:
+        headers["X-App-Version"] = version
+
+    assert_error(api_client.get(f"{ME_PATH}/export", headers=headers), 426, "app_update_required")
+    clock.advance(timedelta(minutes=6))
+    assert_error(api_client.delete(ME_PATH, headers=headers), 403, "reauth_required")
+    clock.advance(timedelta(minutes=-6))
+    assert api_client.delete(ME_PATH, headers=headers).status_code == 204
+    assert_gone(stack, stack_settings, user)
+
+
 # --- recent sign-in and resuming -----------------------------------------------------------
 
 

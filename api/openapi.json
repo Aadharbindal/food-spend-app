@@ -1635,28 +1635,8 @@
     },
     "/v1/me": {
       "delete": {
-        "description": "Deletes the account and everything it holds: every order, invoice, stored PDF, report and\ncorrection, the encryption key and the sign-in itself. It cannot be undone. The last\nsign-in must be at most 5 minutes old (`reauth_required` otherwise). Consent is not needed.\nIf a deletion was interrupted, calling this again finishes it; once the account is gone,\ncalling it again answers 204 and changes nothing.",
+        "description": "Deletes the account and everything it holds: every order, invoice, stored PDF, report and\ncorrection, the encryption key and the sign-in itself. It cannot be undone. The last\nsign-in must be at most 5 minutes old (`reauth_required` otherwise). Neither consent nor a\ncurrent version of the app is needed.\nIf a deletion was interrupted, calling this again finishes it; once the account is gone,\ncalling it again answers 204 and changes nothing.",
         "operationId": "delete_my_account_v1_me_delete",
-        "parameters": [
-          {
-            "description": "The app's version, MAJOR.MINOR.PATCH.",
-            "in": "header",
-            "name": "x-app-version",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The app's version, MAJOR.MINOR.PATCH.",
-              "title": "X-App-Version"
-            }
-          }
-        ],
         "responses": {
           "204": {
             "description": "The account and everything it held are deleted."
@@ -1690,16 +1670,6 @@
               }
             },
             "description": "The request is not valid (`validation_error`)."
-          },
-          "426": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The app is too old or sent no version (`app_update_required`)."
           },
           "429": {
             "content": {
