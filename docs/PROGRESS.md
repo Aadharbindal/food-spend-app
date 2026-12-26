@@ -178,3 +178,35 @@ Branch `feat/m2c2-jobs`. Quality gate (`bash scripts/check`) passes: format, lin
 - CI has not run yet (no push so far).
 
 **M2 is complete.** **Next:** M3 (the Android app). Open items, deploy checks and owner placeholders are in `docs/M2-backlog.md`.
+
+## 2026-12-26 - M3 code complete (Android app); phone checks open
+Branch `feat/m3-android-app`, with Task 12 part A on `feat/m3-task-12`. Every screen is built and reviewed. What was measured, and what was not, is listed below.
+
+**Last full gate** (`bash scripts/check` at 4d9fc6d, 26 December, 46 minutes): 1975 Python tests passed and 3 skipped (POSIX-only), 480 pgTAP tests, no schema drift, 1024 app tests, no leaks. CI passed on the same commit, including the Android release build. Settings, export, account delete, the guide, offline (Task 11) and Task 12 came after it: for them the app's own checks ran (Jest 1163 passed in 70 suites, 97.28% statements and 93.42% branches; `tsc`, ESLint and Prettier clean), not the full gate.
+
+**Delivered**
+- `app/`: an Expo 58 Android app (React Native 0.88, TypeScript strict) that reads Supabase directly under row-level security and writes only through the API.
+- Welcome, "Your data" with the bundled privacy notice, sign-in with a 6-digit email code (Google is built, and hidden until a client id is set).
+- Home (month total, spend chart, dishes, calendar, orders) and Order (the bill, corrections, a problem report that keeps the PDF only on request, the original PDF, delete).
+- Upload: a queue that goes through many files one at a time, survives restarts, waits out rate limits and lost connections and never sends a file under another account; PDFs shared from other apps; the Upload done summary.
+- Settings: export, account delete with a fresh sign-in, sign-out, the notice, the guide for getting invoices. Orders already loaded stay readable offline while the app is open.
+- The approved look: path-traced 3D frames, Skia visuals and 64 licensed dish photos (1.49 MB). Every animation follows Reduce motion and the low-memory switch.
+- API: the upload limit went from 30 to 120 per user per hour, because first uploads bring 100 or more invoices.
+- CI: the Android release build, and a debug APK for the owner's phone.
+- Task 12 part A: numbers that count up on Upload done, plain names for taxes in the correction list, no photo with meat for a name that does not say meat, whole-row switch in the report form, the development gallery removed, one list of Supabase services for CI and the local gate, Dependabot for `app/`, threat model section 2.14.
+
+**Seen on the owner's phone (debug build):** onboarding and sign-in (Task 8), Home and Order (Task 9), the design system and the 3D visuals (Tasks 7 and 13). An offline start with an expired token took 3.6 to 3.9 s, an online start 2.1 to 3.3 s. Graphics memory went from 54 to about 160 MB over 13 visits to the gallery and then stayed level; the whole app used about 900 MB.
+
+**Not measured or not seen yet (Task 12 part B)**
+- Cold start of a release build with 200 orders (target: under 2 s): _not measured_
+- Scrolling Home in a release build, frames per second: _not measured_
+- Memory of a release build: _not measured_
+- The packed 3D frames loading in a release APK: _not checked_
+- Low-RAM mode, TalkBack, a 411x891 screen, font scale 1.3, the "opening" state of the PDF: _not checked_
+- Upload, share intake, Settings, export, account delete and offline on the phone: _not checked_
+
+**Known limitations** (owners in `docs/M2-backlog.md` and the threat model)
+- Zomato only. The notice is a draft; the app's name is a working name; there is no hosted environment yet.
+- "Veg Thali", "Paneer Roll" and meat-free pasta show the plain plate until those photos are replaced.
+
+**Next:** part B on the phone, then the pull request for M3. Hand-offs for M4 are in `docs/M2-backlog.md`.

@@ -1,4 +1,4 @@
-# Threat model: upload pipeline (M2b), data rights (M2c-1) and jobs (M2c-2)
+# Threat model: upload pipeline (M2b), data rights (M2c-1), jobs (M2c-2) and the Android app (M3)
 
 Scope: the FastAPI service (`api/src/app/api`), its configuration (`app.config`), identity
 helpers (`app.identity`: the verified caller, the subject hash, the Auth admin client), its
@@ -9,12 +9,13 @@ database writes (`app.db`), envelope encryption (`app.crypto`), invoice storage
 `GET /v1/invoices/{id}/pdf`, `DELETE /v1/invoices/{id}`, `PATCH /v1/orders/{id}`,
 `DELETE /v1/orders/{id}` and `POST /v1/feedback` (M2c-1, section 2.11), the email-change
 re-consent (M2c-2, section 2.12) and the maintenance jobs, `fsa-jobs` in `app.jobs`, with the
-`fsa_jobs` database role and the deletion ledger (M2c-2, section 2.13). The app (M3) and the
-hosted environments (M4) get their own sections when they are built. The breach procedure is
+`fsa_jobs` database role and the deletion ledger (M2c-2, section 2.13), and what the Android app
+keeps on the phone (M3, section 2.14). The hosted environments (M4) get their own section when
+they are built. The breach procedure is
 `docs/security/breach-runbook.md`; the jobs' operating guide is `docs/ops/jobs-runbook.md`.
 
 Each control names the test that pins it. Test paths are under `api/tests/` unless they start
-with `supabase/tests/` (pgTAP). Residual risks are listed per threat and collected at the end.
+with `supabase/tests/` (pgTAP); in section 2.14 they are under `app/`. Residual risks are listed per threat and collected at the end.
 
 ## 1. Assets
 
@@ -31,6 +32,7 @@ with `supabase/tests/` (pgTAP). Residual risks are listed per threat and collect
 | Deletion ledger | Storage bucket `deletion-ledger` (private, JSON only, at most 256 bytes an object, no client policy): one object `{user_id}` per deleted account, body `{"deleted_at"}` | No email or hash; kept for `BACKUP_WINDOW_DAYS` + 30 days. Meant to survive a database restore, but Supabase keeps Storage metadata (`storage.objects`) in the same database, so a restore most likely rewinds it too: M4 moves it to a store outside the Supabase project (section 2.13, Residual) |
 | The data export (in transit) | `GET /v1/me/export` response: every row the account holds, its decrypted snapshots, the merchants its orders name, its own consent rows and the account email | Not stored by the API; TLS in transit (M4), `Cache-Control: no-store`, sent as an attachment; never logged; no key material, `invoices.layout_fingerprint` or `invoices.storage_path` in it |
 | A decrypted invoice PDF (in transit) | `GET /v1/invoices/{id}/pdf` response (the API opens the sealed blob with the user's DEK) | Not stored by the API in plaintext; no signed URL is ever issued (the DEK never leaves the API); `Cache-Control: no-store`, `Content-Disposition: attachment; filename="invoice.pdf"`; never logged |
+| What the app keeps on the phone | The app's private storage: the session, an email address and code time during a sign-in, a pending consent, queued invoice copies, an opened PDF, an export file, fingerprints of shared files | Android's app sandbox, no backup; the session and the sign-in address are also encrypted with keys in the Android Keystore. Section 2.14 lists each with its lifetime |
 
 ## 2. Actors and controls
 
@@ -680,6 +682,85 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
   - **Inactivity.** `inactivity-report` only counts; the 48-hour warning email and the deletion
     after 3 years of inactivity come at M4, so the notice's inactivity row is not enforced yet.
 
+### 2.14 The phone: a lost phone, a shared phone, another app (M3)
+
+The app holds a copy of what the user sees. The threats are somebody else with the phone, the
+next user of the same phone, another app on it, and a request that goes out for the wrong user.
+All app data is in the app's own storage, which Android keeps from other apps.
+
+- **Controls**
+  - **Session at rest.** The Supabase session is encrypted with AES-256 (CTR, a fresh IV for
+    every write); the key is in SecureStore (Android Keystore) and is deleted with the session.
+    A blob that cannot be read counts as no session.
+    `src/lib/sessionStore.test.ts` ("stores the session encrypted and the key in SecureStore",
+    "the stored blob is not the plain JSON", "removes both the blob and its key"),
+    `src/lib/supabase.test.ts` ("creates the client with the encrypted session store and no URL
+    session").
+  - **No backup.** `allowBackup` is false, so neither the session nor an invoice leaves the phone
+    through Android's backup: `app.config.test.ts` ("keeps the Android settings the foundation
+    spec requires").
+  - **An opened PDF.** The copy has a random folder and a plain name, is given to one viewer as a
+    read-only content URI, and is deleted at every start, every return to the app and every
+    sign-out. Nothing is written once the screen is gone: `src/lib/pdfCache.test.ts` ("writes the
+    PDF to cache, opens it through a content URI, and clearPdfCache deletes it", "never names the
+    cached file after the original file name", "clears at once and on every return to the
+    foreground, until stopped", "writes and opens nothing once the screen is gone or the app is in
+    the background").
+  - **Queued copies.** Each has a random name, belongs to one user, and is deleted once it is
+    uploaded or cancelled, on sign-out, and after 24 hours: `src/lib/uploadQueue.test.ts`
+    ("deletes each file's copy after done or cancel", "deletes the queue and its files on
+    sign-out", "deletes what was abandoned for 24 hours", "keeps no original name in a path",
+    "never uploads a file under another account").
+  - **Whose files.** Picking and sharing take time, and the user can change meanwhile. The owner
+    is taken before the first wait and checked before a file is kept:
+    `src/lib/queueOwner.test.ts`, `src/lib/shareIntake.test.ts` ("the user changes while a share
+    is being taken"), `src/features/upload/pickInvoices.test.ts`.
+  - **The export file.** Private cache, a name without the user in it, deleted when it cannot be
+    shared, when a new one replaces it, at the next start, on a return to the app after 10
+    minutes, and at once when the user leaves: `src/features/settings/settings.test.ts`
+    ("exportMyData", "keepExportsClear").
+  - **Share intake.** Any app can send the app a file. Only `application/pdf` and
+    `application/octet-stream` are accepted, the content must start with `%PDF-`, at most 5 MB is
+    kept, and the parser's sandbox (section 2.3) still has the last word; the share's own copies
+    are cleared whatever happens: `app.config.test.ts` ("receives shared PDFs, one or many, and
+    nothing else"), `src/lib/shareIntake.test.ts` ("rejects a shared file without the %PDF- magic
+    and deletes its cache copy", "clears the cache after a copy that failed").
+  - **Shared-file fingerprints.** Android can hand over an old share again. The SHA-256 of the
+    last 500 shared files stays on the phone, also after a sign-out, so that an old share never
+    goes to the next user. No name and no content is kept. The list of files that did not fit
+    holds an account id and is deleted on sign-out: `src/lib/shareIntake.test.ts` ("when Android
+    hands it over again after a restart, and says so", "remembers hashes and nothing else, and not
+    without end", "leaves no user id on the phone after a sign-out, also during a share").
+  - **The next user.** Leaving, in any of its ways, removes cached rows, the pending consent, the
+    PDF and export copies, and the chosen Google account: `src/features/auth/authGate.test.tsx`
+    ("nothing of the last user stays on the phone"), `src/features/auth/googleButton.test.tsx`,
+    `src/features/settings/settingsScreen.test.tsx` ("after account delete the session, the queue,
+    the pending consent and the caches are wiped and the app shows Welcome").
+  - **Requests for the right user.** A request that is sent again after a 401, 403 or 426 goes out
+    only for the user who made it: `src/lib/api.test.ts` ("a 401 that comes after %s is not sent
+    again" and its neighbours). An account delete is never sent as another user:
+    `src/features/settings/settings.test.ts` ("is never sent as another user").
+  - **No logs.** The app sends no analytics and no crash reports, and ESLint refuses `console` in
+    `src/`: `src/lib/analytics.test.ts` ("sends nothing in M3: no fetch, no return value"),
+    `eslint.config.js` (`no-console`, run by the gate). An error screen shows the API's request ID
+    and nothing of the request.
+  - **Shared text is plain text.** Restaurant and dish names are drawn by React Native `Text`,
+    which runs no markup, so a hostile merchant name (section 2.4) is only a wrong name.
+- **Residual**
+  - **An unlocked phone** shows everything the user sees: there is no app lock. Deleting the
+    account needs a sign-in from the last 5 minutes (section 2.11).
+  - **A rooted or compromised phone** can read the app's storage and use its Keystore keys.
+  - **AES-CTR has no authentication**: someone who can already write to the app's storage could
+    change the stored session unnoticed. The server checks every token, so a changed one is
+    refused.
+  - **Files handed to other apps** (an opened PDF, a shared export) are theirs once they copy them.
+  - **Queued PDFs are not encrypted by the app** while they wait (24 hours at most); they rely on
+    the sandbox and the phone's own storage encryption.
+  - **A public scheme.** Another app can open `thaali://` links. They only open screens: no link
+    carries a session or changes data.
+  - Seen in tests only so far, not on a phone: share intake, export, account delete and the
+    wipe. Task 12 part B checks them.
+
 ## 3. Residual risks (summary)
 
 | Risk | Where it is handled next |
@@ -689,7 +770,9 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
 | No OS network sandbox for the parser worker | Before launch (M4): container or seccomp/namespaces, no egress |
 | Each bad token costs one `auth_failed` insert; no auth-failure rate limit | M4: edge rate limiting; cap or sample the event |
 | R21 name squatting by two colluding accounts | Owner clears it with `fsa-jobs clear-merchant-name` (M2c-2, audited); one report can land just after a clear but cannot publish alone |
-| Homoglyph and fabricated-GSTIN merchant names | Render as plain text (M3); revisit if abuse appears |
+| Homoglyph and fabricated-GSTIN merchant names | Rendered as plain text (M3, section 2.14); revisit if abuse appears |
+| No app lock: an unlocked phone shows the user's orders | Accepted for M3 (section 2.14); an optional lock is a product decision |
+| Queued PDFs, an opened PDF and a fresh export are plain files in the app's storage | Accepted: short lives, Android's sandbox, no backup (section 2.14) |
 | A stolen access token works until it expires (and can delete the account within 5 minutes of its sign-in) | Supabase token lifetime; `DELETE /v1/me` needs a recent `amr` sign-in |
 | Plaintext order history in database backups | M4: encrypted, access-controlled hosted backups |
 | No per-IP or per-network upload limit | M4: edge rate limiting |

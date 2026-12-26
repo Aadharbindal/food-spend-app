@@ -1,4 +1,4 @@
-# M2 backlog: items still open after M2 (M2c-2)
+# Backlog: items still open after M2 and M3
 
 The M1 final review (branch `feat/m1-parser`) sorted every open finding into (a) fix now,
 (b) carry to M2, (c) drop. M2a (branch `feat/m2a-data-foundation`) closed most of the (b) items
@@ -93,14 +93,43 @@ first hosted deploy (M4).
 | Tests assume no xdist | `api/tests/` (jobs and db tests: advisory locks, bucket listings) | The jobs tests take the commands' advisory locks and list whole buckets, so two test processes would interfere. The suite runs single-process; do not add `pytest-xdist` without isolating them. |
 | Jobs scheduling (M4) | API host or a hosted scheduler | Schedule the jobs as `docs/ops/jobs-runbook.md` says (hourly, daily, weekly), each with its own `fsa_jobs` login, and alert on exit 1 or 2. |
 | Inactivity deletion (M4) | `fsa-jobs inactivity-report`, SMTP | The report counts accounts idle for 3 years; the 48-hour warning email and the deletion come with SMTP at M4. |
-| Re-parse limits shown in the app (M3) | The app | An invoice with neither a held PDF nor a snapshot cannot be re-parsed (`reparse` counts it `no_source`). The notice says so; the app should show which invoices are affected. |
+| Re-parse limits shown in the app | The app (not built in M3) | An invoice with neither a held PDF nor a snapshot cannot be re-parsed (`reparse` counts it `no_source`). The notice says so; the app should show which invoices are affected. |
 | Notice placeholders (before staging) | `docs/legal/privacy-notice-v1.md`, `docs/legal/processors.md`, `docs/security/breach-runbook.md` | The owner fills every PLACEHOLDER (grievance address, legal name, backup window, contacts), accepts each processor's terms, has the notice reviewed, gives it a final version label, adds the Hindi version before launch, and bumps `CONSENT_NOTICE_VERSION` and `CONSENT_NOTICE_SHA256`. |
+
+## M3 hand-offs (the Android app)
+
+Before testers get a build, or with the first hosted deploy (M4):
+
+| ID | Where | Recommendation |
+|---|---|---|
+| API before app (deploy order) | Hosted API, Play Store release | Deploy the API first, then the app that needs it, for every release. The notice row above is one case of it. |
+| Google sign-in | `app/src/features/auth/google.ts`, `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`, hosted Supabase Auth | The owner creates the OAuth client in their Google Cloud project (web client, plus an Android client for the package and each signing key) and enables the provider. Without a client id the app shows no Google button. Never tried with a real account. |
+| Hosted `max_rows` | Hosted PostgREST settings, `PAGE_SIZE` in `app/src/features/orders/queries.ts` | The app reads orders in pages of 1000 and takes a shorter page for the last one. A hosted `max_rows` under 1000 would silently cut the list: keep it at 1000 or more. |
+| Privacy notice | `docs/legal/privacy-notice-v1.md`, `cd app && bash scripts/sync-notice.sh` | Still `v1-draft`. The owner finalises it; then the version, both hashes and the app's copy change together. |
+| App name | `app/app.config.ts` (`name`, `slug`, `scheme`, `package`), copy in the app | "Thaali" is a working name. The owner decides; the package name cannot change after the first Play Store release. |
+| Release build on the phone | `.github/workflows/`, `app/app.config.ts` | The release build in CI is a compile check: debug key, emulator addresses, no artifact. Measuring one on the owner's phone needs the opt-in build proposed in Task 12's report. |
+
+Later:
+
+| ID | Where | Recommendation |
+|---|---|---|
+| Analytics | `app/src/lib/analytics.ts`, `POST /v1/events` | `track` does nothing. Events need the notice change and a new consent first (M4). |
+| Maestro flows | `app/` | No end-to-end flow runs on a device yet. Start with sign-in, upload, correct and delete, against the local stack. |
+| Round-off counts as a fee | `order_children` (`fee_total`) | A round-off is a charge that is no tax and no discount, so `fee_total` includes it and the fees shown are off by that round-off. Decide before the fee X-ray (SP4). |
+| "Unknown place" | Parser privacy rule (R21), `app/src/features/orders/` | A restaurant that shares a word with the customer's name is not stored, so the app shows "Unknown place". Ask testers how often; naming it by hand would be a correction field. |
+| Guide wording | `app/src/features/settings/` (the guide) | The steps are in general words on purpose, because Zomato's menu names were not checked. Look them up in the current Zomato app with a tester and use its real names where they help. |
+| Photos that show meat | `app/assets/dishes/` (`roll`, `thali`, `pasta`), `MEAT_IN_PHOTO` in `app/src/lib/dishes.ts` | These three photos show chicken, fish or mince, so only names that say so get them; "Veg Thali", "Paneer Roll" and "Penne Arrabbiata" get the plain plate. Add meat-free photos (with licence records) and the rule can go. |
+| Dish library page | `docs/design/m3/dish-library.html` | Copied by hand from the category rules and the photo manifest. Generate it, or drop it, the next time photos change. |
+| Dish count and combos (M-7) | `app/src/lib/summary.ts` | The dish count would include the parts of a combo. No parser produces parts yet; decide with the Swiggy parser (SP2). |
+| supabase-js v3 | `app/src/lib/supabase.ts` (`lock: processLock`) | v2 marks the option deprecated but still honours it, and sign-out and the offline start were built and checked with it. v3 removes it: drop it with that upgrade, then repeat the sign-out and expired-token checks on a phone. |
+| `expo-build-properties` | `app/app.config.ts` | Listed without options, so it changes nothing. Remove it with the next native change, unless the measuring build uses it. |
+| Colour-literal rule | `app/eslint.config.js` | It finds hex, `rgb()` and `hsl()` strings, not named colours ("red") or a colour inside a longer string. Widen it if one slips through. |
 
 ## Spec leftovers (`docs/superpowers/specs/2026-12-06-foundation-zomato-parser-design.md`)
 
 | ID | Where | Recommendation |
 |---|---|---|
-| Spec / pipeline | `parse_document` in `api/src/app/parsers/pipeline.py` | Decided (M2 design 7.4 and 8, foundation A8): "no snapshot implies needs_review" is not a rule. M2a records the reason in `snapshot_status`, and a `skipped_wrapped_name` invoice stays `parsed`. What stays open is only how the app (M3) shows a skipped snapshot to the user. |
+| Spec / pipeline | `parse_document` in `api/src/app/parsers/pipeline.py` | Decided (M2 design 7.4 and 8, foundation A8): "no snapshot implies needs_review" is not a rule. M2a records the reason in `snapshot_status`, and a `skipped_wrapped_name` invoice stays `parsed`. What stays open is only how the app shows a skipped snapshot to the user (not built in M3). |
 
 ## Operations and tooling hand-offs from M2a
 
@@ -109,7 +138,7 @@ first hosted deploy (M4).
 | Hosted login role | Hosted Supabase project (M4 ops step) | `fsa_api` is a NOLOGIN group role. Each hosted environment needs its own member login role (`create role ... login in role fsa_api` with a strong password), created outside the migrations. Never reuse the local `fsa_api_local` role. The jobs need a second login in `fsa_jobs` (M2c-2: `create role ... login in role fsa_jobs`), never the API's: only `fsa_jobs` may run the audit purges, and the API's login must stay out of it. Never reuse `fsa_jobs_local`. |
 | Seed on hosted | `supabase/seed.sql`, `supabase db push` | Never run `--include-seed` (or the seed) against a hosted project: the seed creates a login role with a published password. The seed refuses to run unless TLS is off and the JWT secret is the CLI's local default, but do not rely on that guard. |
 | Branch protection | GitHub repository settings (before the first merge) | `scripts/check-migrations-immutable` compares against the merge-base with `origin/main`, so a direct push to `main` cannot be checked. Turn on branch protection on `main` (pull requests required, CI required) so applied migrations stay immutable. |
-| Gate needs Docker | `scripts/check`, `.github/workflows/ci.yml`, lefthook pre-push | The gate now runs the database section (reset, pgTAP, drift diff, immutability) and needs Docker Desktop running; a full run takes about 20 minutes (M2c-1). CI starts the database, auth (gotrue), storage, the HTTP gateway (Kong, which the db-marked API tests reach for the JWKS, the Auth admin API, Storage and PostgREST) and PostgREST, and excludes every other service (`api/tests/repo/test_ci_workflow.py` pins this). CI is unverified until the first push. The drift diff is scoped to `public,storage,auth`, so role attributes are covered by pgTAP 001 only. |
+| Gate needs Docker | `scripts/check`, `.github/workflows/ci.yml`, lefthook pre-push | The gate now runs the database section (reset, pgTAP, drift diff, immutability) and needs Docker Desktop running; the run on 2026-12-26 took 46 minutes on the owner's laptop. CI and the gate start the same services through `scripts/start-supabase`: the database, auth (gotrue), storage, the HTTP gateway (Kong, which the db-marked API tests reach for the JWKS, the Auth admin API, Storage and PostgREST) and PostgREST, and excludes every other service (`api/tests/repo/test_ci_workflow.py` pins this). The full stack fails its health check on a laptop with about 1 GB of free memory. The drift diff is scoped to `public,storage,auth`, so role attributes are covered by pgTAP 001 only. |
 | API docs on hosted (M4 ops step) | Hosted API environment | `/docs`, `/redoc` and `/openapi.json` are served only when `EXPOSE_API_DOCS` is true. Leave it unset (false) on every hosted environment. |
 | Auth-failure flood (M4) | `api/src/app/api/auth.py` (`auth_failed` events) | Each rejected token costs one `security_events` insert and there is no auth-failure rate limit. Before launch: rate limiting at the edge or proxy, and a cap or sampling on the event. |
 | Parser network sandbox (M4) | `api/src/app/parsers/sandbox.py`, the API host | The worker gets no secrets, but no OS sandbox blocks its network or filesystem. Before launch: run it in a container or under seccomp/namespaces with no egress. |
