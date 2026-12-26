@@ -28,6 +28,15 @@ generate() {
 }
 
 # The Supabase CLI is pinned in the repo root's package.json; --no-install never fetches another.
-generate "$out_dir/database.ts" "$repo_root" \
-  npx --no-install supabase gen types typescript --local --schema public
+# The CLI gives up after a few seconds without a database connection, which a laptop with little free
+# memory can need. So it gets three tries; a stack that is down still fails.
+for attempt in 1 2 3; do
+  if generate "$out_dir/database.ts" "$repo_root" \
+    npx --no-install supabase gen types typescript --local --schema public; then
+    break
+  fi
+  if [ "$attempt" -eq 3 ]; then exit 1; fi
+  echo "Trying again ($attempt of 3 tries failed)" >&2
+  sleep 3
+done
 generate "$out_dir/api.ts" "$app_dir" npx --no-install openapi-typescript ../api/openapi.json
