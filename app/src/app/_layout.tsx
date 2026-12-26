@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 
 import { AuthGateProvider, useAuthGate, type GatePhase } from '@/features/auth/AuthGate';
+import { AppError } from '@/features/errors/ErrorScreens';
 import { keepExportsClear } from '@/features/settings/dataExport';
 import { useShareIntake } from '@/features/upload/useShareIntake';
 import { watchConnection } from '@/lib/connection';
@@ -11,6 +12,8 @@ import { refetchOnForeground } from '@/lib/foreground';
 import { keepPdfCacheClear } from '@/lib/pdfCache';
 import { createQueryClient } from '@/lib/queryClient';
 import { SCREEN_OPTIONS } from '@/ui/screenOptions';
+
+export { AppError as ErrorBoundary };
 
 // The splash stays until the app knows which screen to open (Geist is embedded at build time, so
 // nothing else has to load).
@@ -87,9 +90,8 @@ function RootNavigator() {
       <Stack.Protected guard={phase === 'update'} redirectTo={home}>
         <Stack.Screen name="update-required" />
       </Stack.Protected>
-      <Stack.Protected guard={phase !== 'update'} redirectTo={home}>
-        <Stack.Screen name="notice" />
-      </Stack.Protected>
+      {/* Always: whoever may read nothing else can still read what we keep of theirs. */}
+      <Stack.Screen name="notice" />
     </Stack>
   );
 }

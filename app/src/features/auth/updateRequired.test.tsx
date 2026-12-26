@@ -16,6 +16,11 @@ jest.mock('expo-constants', () => {
   };
 });
 
+// What a signed-in user can do here is tested on the real routes (settingsScreen.test.tsx).
+jest.mock('./AuthGate', () => ({
+  useAuthGate: () => ({ signedIn: false, accountDeleted: false }),
+}));
+
 const METRICS = {
   frame: { x: 0, y: 0, width: 360, height: 792 },
   insets: { top: 0, left: 0, right: 0, bottom: 0 },

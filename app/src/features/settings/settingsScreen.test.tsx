@@ -132,6 +132,47 @@ afterEach(async () => {
   await act(async () => onlineManager.setOnline(true));
 });
 
+describe('the update screen', () => {
+  async function openTooOld(): Promise<void> {
+    await renderApp();
+    await act(async () => appGate.requireUpdate());
+    await settle();
+    expect(screen).toHavePathname('/update-required');
+  }
+
+  it('still deletes the account, after a fresh sign-in', async () => {
+    answers = [REAUTH, DELETED];
+    await openTooOld();
+    await press('Delete account');
+    // The API gives this version no export.
+    expect(screen.queryByText('Export my data first')).toBeNull();
+    await press('Delete everything');
+    await signInAgainByCode();
+    expect(deletes.mock.calls).toEqual([['DELETE /v1/me'], ['DELETE /v1/me']]);
+    expect(screen).toHavePathname('/update-required');
+    expect(screen.getByText(/^Your account is deleted\./)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Delete account' })).toBeNull();
+    expect(fake.session).toBeNull();
+  });
+
+  it('still signs out, and then offers neither again', async () => {
+    await openTooOld();
+    await press('Sign out');
+    expect(fake.session).toBeNull();
+    expect(screen.getByRole('header', { name: 'Time to update' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete account' })).toBeNull();
+  });
+
+  it('keeps the privacy notice open', async () => {
+    await openTooOld();
+    await press('Read the privacy notice', 'link');
+    expect(screen).toHavePathname('/notice');
+    await press('Back');
+    expect(screen).toHavePathname('/update-required');
+  });
+});
+
 describe('Settings', () => {
   it('is opened from Home, and shows the account, what it holds and the versions', async () => {
     fake.provider = 'google';

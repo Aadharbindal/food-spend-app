@@ -1,14 +1,19 @@
 import Constants from 'expo-constants';
-import { useState } from 'react';
+import { router } from 'expo-router';
+import { useState, type ReactNode } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 
+import { WayOutScreen } from '@/features/settings/WayOutScreen';
 import { config } from '@/lib/config';
 import { Button } from '@/ui/primitives/Button';
 import { GlassCard } from '@/ui/primitives/GlassCard';
 import { ProblemText } from '@/ui/primitives/ProblemText';
 import { Text } from '@/ui/primitives/Text';
+import { TextLink } from '@/ui/primitives/TextLink';
 import { StateScreen } from '@/ui/StateScreen';
 import { tokens } from '@/ui/tokens';
+
+import { useAuthGate } from './AuthGate';
 
 const PACKAGE = Constants.expoConfig?.android?.package ?? '';
 
@@ -21,8 +26,21 @@ async function openStore(): Promise<void> {
   }
 }
 
-/** The API no longer serves this version of the app, or serves a notice it does not hold. */
+/**
+ * The API no longer serves this version of the app, or serves a notice it does not hold. A phone may
+ * be too old for the update, so the notice, signing out and deleting the account need none.
+ */
 export function UpdateRequiredScreen() {
+  const { signedIn } = useAuthGate();
+  return signedIn ? (
+    <WayOutScreen>{(wayOut) => <Update wayOut={wayOut} />}</WayOutScreen>
+  ) : (
+    <Update />
+  );
+}
+
+function Update({ wayOut }: { wayOut?: ReactNode }) {
+  const { accountDeleted } = useAuthGate();
   const [failed, setFailed] = useState(false);
   const update = () => {
     setFailed(false);
@@ -32,7 +50,11 @@ export function UpdateRequiredScreen() {
     <StateScreen
       art={<Versions />}
       title="Time to update"
-      body="This version can’t upload or sync any more. Update to keep going. Your data is safe."
+      body={
+        accountDeleted
+          ? 'Your account is deleted. To use Thaali again, update it first.'
+          : 'This version can’t upload or sync any more. Update to keep going. Your data is safe.'
+      }
       footer={
         <>
           {failed && (
@@ -41,6 +63,12 @@ export function UpdateRequiredScreen() {
             </ProblemText>
           )}
           <Button kind="primary" label="Update on Google Play" onPress={update} />
+          <TextLink
+            role="link"
+            label="Read the privacy notice"
+            onPress={() => router.navigate('/notice')}
+          />
+          {wayOut}
           <Text variant="caption" tone="muted" style={styles.version}>
             You have version {config.appVersion}
           </Text>
