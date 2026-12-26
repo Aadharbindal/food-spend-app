@@ -1,14 +1,16 @@
 import {
+  formatCount,
   formatDate,
   formatMoney,
+  formatMonthLong,
   formatMonthShort,
   formatPercent,
-  parseMonth,
   fromIndiaClock,
   nextIndiaMidnight,
-  toIndiaClock,
-  formatMonthLong,
+  parseInstant,
   parseMoney,
+  parseMonth,
+  toIndiaClock,
 } from './format';
 
 it('nextIndiaMidnight is the start of the next day in India', () => {
@@ -111,6 +113,27 @@ describe('formatDate', () => {
   ])('refuses %p, which is not a timestamp with a time zone', (value) => {
     expect(() => formatDate(value, 'minute')).toThrow(RangeError);
   });
+});
+
+describe('parseInstant', () => {
+  it('reads what Postgres sends, microseconds and all, to the second', () => {
+    const second = Date.UTC(2026, 11, 18, 15, 42, 7);
+    expect(parseInstant('2026-12-18T15:42:07.123456+00:00')).toBe(second);
+    expect(parseInstant('2026-12-18T21:12:07+05:30')).toBe(second);
+  });
+
+  it('refuses a time without a zone', () => {
+    expect(() => parseInstant('2026-12-18T15:42:07')).toThrow(RangeError);
+  });
+});
+
+it('formatCount says one and many', () => {
+  expect([0, 1, 62].map((n) => formatCount(n, 'order'))).toEqual([
+    '0 orders',
+    '1 order',
+    '62 orders',
+  ]);
+  expect(formatCount(2, 'dish', 'dishes')).toBe('2 dishes');
 });
 
 describe('parseMonth', () => {

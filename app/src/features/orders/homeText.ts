@@ -1,5 +1,5 @@
 /** What Home says about its months, and the rows of its list. Pure. */
-import { formatMoney, formatMonthLong, toIndiaClock } from '@/lib/format';
+import { formatMoney, formatMonthLong, parseInstant, toIndiaClock } from '@/lib/format';
 import type { Summary } from '@/lib/summary';
 import type { TextTone } from '@/ui/primitives/Text';
 
@@ -9,7 +9,7 @@ type Months = Summary['months'];
 
 /** The month in India of an order, as `YYYY-MM`. */
 const monthOf = ({ ordered_at }: Pick<OrderListRow, 'ordered_at'>): string =>
-  toIndiaClock(Date.parse(ordered_at)).toISOString().slice(0, 'YYYY-MM'.length);
+  toIndiaClock(parseInstant(ordered_at)).toISOString().slice(0, 'YYYY-MM'.length);
 
 /** The month of the oldest order, which may be long before the months shown. */
 export function firstMonth(orders: readonly OrderListRow[]): string | null {

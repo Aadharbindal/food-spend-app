@@ -1,14 +1,12 @@
 /** What the upload screens say, in one place. */
 import { restaurantName } from '@/features/orders/orderText';
 import { describeError } from '@/lib/errors';
-import { formatMoney } from '@/lib/format';
+import { formatCount, formatMoney } from '@/lib/format';
 import type { Batch, QueueItem, QueueState } from '@/lib/uploadQueue';
 import type { Tone } from '@/ui/tones';
 
-export const count = (n: number, one: string, many = `${one}s`): string =>
-  `${n} ${n === 1 ? one : many}`;
-
-export const notAddedTitle = (files: number): string => `${count(files, 'file')} couldn’t be added`;
+export const notAddedTitle = (files: number): string =>
+  `${formatCount(files, 'file')} couldn’t be added`;
 
 export const skippedText = (files: number): string =>
   files === 1
@@ -44,8 +42,8 @@ export function uploadHeading({ items, adding, stoppedBy }: QueueState): {
   }
   const title =
     stoppedBy === null
-      ? `Adding ${count(items.length, 'invoice')}`
-      : `${count(items.length - settled, 'invoice')} ready`;
+      ? `Adding ${formatCount(items.length, 'invoice')}`
+      : `${formatCount(items.length - settled, 'invoice')} ready`;
   return { title, progress: `${settled} of ${items.length} done` };
 }
 
@@ -95,7 +93,7 @@ export function nothingNew({ done }: Batch): { title: string; body: string } {
   if (known === 0) {
     return {
       title: 'No order found',
-      body: `${count(withoutOrder, 'invoice was', 'invoices were')} saved, but no order could be read from ${withoutOrder === 1 ? 'it' : 'them'}.`,
+      body: `${formatCount(withoutOrder, 'invoice was', 'invoices were')} saved, but no order could be read from ${withoutOrder === 1 ? 'it' : 'them'}.`,
     };
   }
   const already =
@@ -105,6 +103,6 @@ export function nothingNew({ done }: Batch): { title: string; body: string } {
   const unread =
     withoutOrder === 0
       ? ''
-      : ` No order could be read from ${count(withoutOrder, 'other invoice')}, which ${withoutOrder === 1 ? 'was' : 'were'} saved.`;
+      : ` No order could be read from ${formatCount(withoutOrder, 'other invoice')}, which ${withoutOrder === 1 ? 'was' : 'were'} saved.`;
   return { title: 'Already up to date', body: `${already} Nothing was added twice.${unread}` };
 }

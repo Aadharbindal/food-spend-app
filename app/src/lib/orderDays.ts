@@ -2,7 +2,7 @@
  * What the calendar on Home says about the days a user orders on. Days and weekdays are those in
  * India, as everywhere (see format.ts); amounts stay integer paise.
  */
-import { parseMonth, toIndiaClock } from './format';
+import { parseInstant, parseMonth, toIndiaClock } from './format';
 import { summaryWindowStart, type OrderRow, type Summary } from './summary';
 
 type DatedOrder = Pick<OrderRow, 'ordered_at'>;
@@ -25,7 +25,7 @@ export function heavyDayAbove(
   const days = new Set<string>();
   let spent = 0;
   for (const { ordered_at, grand_total } of orders) {
-    const orderedAt = Date.parse(ordered_at);
+    const orderedAt = parseInstant(ordered_at);
     if (orderedAt < windowStart) continue;
     days.add(toIndiaClock(orderedAt).toISOString().slice(0, 'YYYY-MM-DD'.length));
     spent += grand_total;
@@ -50,7 +50,7 @@ export function heaviestDay(
 export function busiestWeekday(orders: readonly DatedOrder[]): string | null {
   const counts = WEEKDAYS.map(() => 0);
   for (const { ordered_at } of orders) {
-    const weekday = toIndiaClock(Date.parse(ordered_at)).getUTCDay();
+    const weekday = toIndiaClock(parseInstant(ordered_at)).getUTCDay();
     counts[weekday] = (counts[weekday] ?? 0) + 1;
   }
   const most = Math.max(...counts);

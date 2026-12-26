@@ -26,7 +26,6 @@ function item(
 describe('summarise', () => {
   it('summarises zero and one order without NaN', () => {
     const empty = summarise([], [], NOW);
-    expect(empty.changeRatio).toBeNull();
     expect(empty.average).toBeNull();
     expect(empty.months).toEqual([
       { month: '2026-07', total: 0 },
@@ -38,33 +37,17 @@ describe('summarise', () => {
     ]);
     expect(empty.heat).toHaveLength(31);
     expect(empty.heat.every((cell) => cell.total === 0)).toBe(true);
-    expect(empty).toMatchObject({ monthTotal: 0, lastMonthTotal: 0, feeTotal: 0, orderCount: 0 });
+    expect(empty).toMatchObject({ monthTotal: 0, feeTotal: 0, orderCount: 0 });
     expect(empty.topDishes).toEqual([]);
 
     const only = order('2026-12-18T15:42:00Z', 48650, 5400);
     const one = summarise([only], [item(only.id, 'Paneer Tikka', 32000)], NOW);
-    // JSON.stringify turns NaN and Infinity into null: only the two nullable fields may be null.
-    const { changeRatio, average, ...rest } = one;
+    // JSON.stringify turns NaN and Infinity into null: only the average may be null.
+    const { average, ...rest } = one;
     expect(JSON.stringify(rest)).not.toContain('null');
-    expect(changeRatio).toBeNull();
     expect(average).toBe(48650);
     expect(one).toMatchObject({ monthTotal: 48650, feeTotal: 5400, orderCount: 1 });
     expect(one.topDishes).toEqual([{ name: 'Paneer Tikka', total: 32000, count: 1 }]);
-  });
-
-  it('changeRatio is null when last month is 0', () => {
-    const summary = summarise([order('2026-12-02T10:00:00Z', 30000)], [], NOW);
-    expect(summary.lastMonthTotal).toBe(0);
-    expect(summary.changeRatio).toBeNull();
-  });
-
-  it('compares the month with the last one', () => {
-    const summary = summarise(
-      [order('2026-12-02T10:00:00Z', 30000), order('2026-11-20T10:00:00Z', 20000)],
-      [],
-      NOW,
-    );
-    expect(summary).toMatchObject({ monthTotal: 30000, lastMonthTotal: 20000, changeRatio: 0.5 });
   });
 
   it("groups 'Chicken Dum Biryani' and 'chicken  dum biryani' as one dish", () => {
@@ -182,7 +165,7 @@ describe('summarise', () => {
   it('puts an order in its Asia/Kolkata month', () => {
     // 19:00Z on 30 Nov is 00:30 on 1 Dec in India.
     const summary = summarise([order('2026-11-30T19:00:00Z', 30000)], [], NOW);
-    expect(summary).toMatchObject({ monthTotal: 30000, lastMonthTotal: 0 });
+    expect(summary).toMatchObject({ monthTotal: 30000 });
   });
 
   it('reads the current month in Asia/Kolkata too', () => {

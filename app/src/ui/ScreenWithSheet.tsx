@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Sheet } from './primitives/Sheet';
 import { tokens } from './tokens';
+import { useLastShown } from './useLastShown';
 
 export type ScreenWithSheetProps = {
   /** What the bottom sheet holds; null while it is closed. */
@@ -17,15 +18,14 @@ export type ScreenWithSheetProps = {
  */
 export function ScreenWithSheet({ sheet, onCloseSheet, children }: ScreenWithSheetProps) {
   const open = sheet !== null;
-  const [shown, setShown] = useState(sheet);
-  if (open && sheet !== shown) setShown(sheet);
+  const shown = useLastShown(sheet);
   return (
     <View style={styles.fill}>
       <View style={styles.fill} importantForAccessibility={open ? 'no-hide-descendants' : 'auto'}>
         {children}
       </View>
       <Sheet open={open} onClose={onCloseSheet}>
-        {open ? sheet : shown}
+        {shown}
       </Sheet>
     </View>
   );

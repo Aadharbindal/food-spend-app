@@ -10,6 +10,7 @@
 import { useQuery } from '@tanstack/react-query';
 
 import { ApiError } from '@/lib/errors';
+import { parseInstant } from '@/lib/format';
 import { summaryWindowStart, type ItemRow } from '@/lib/summary';
 import { storedUserId, supabase } from '@/lib/supabase';
 import type { Tables } from '@/types/database';
@@ -52,7 +53,7 @@ export function isPinnedForFeedback(feedback: readonly Feedback[], now: Date): b
 function activePins(feedback: readonly Feedback[], now: Date): number[] {
   const capStart = now.getTime() - FEEDBACK_PIN_CAP_MS;
   return feedback.flatMap(({ status, pinned_at }) => {
-    const start = status === 'open' && pinned_at !== null ? Date.parse(pinned_at) : -Infinity;
+    const start = status === 'open' && pinned_at !== null ? parseInstant(pinned_at) : -Infinity;
     return start > capStart ? [start] : [];
   });
 }
@@ -70,7 +71,7 @@ export function pdfHeldUntil(
   if (invoice.pdf_expires_at === null || invoice.pdf_deleted_at !== null) return null;
   const pins = activePins(feedback, now);
   const pinEnd = pins.length === 0 ? -Infinity : Math.min(...pins) + FEEDBACK_PIN_CAP_MS;
-  const until = Math.max(Date.parse(invoice.pdf_expires_at), pinEnd);
+  const until = Math.max(parseInstant(invoice.pdf_expires_at), pinEnd);
   return until > now.getTime() ? new Date(until).toISOString() : null;
 }
 
@@ -154,7 +155,7 @@ async function readAllPages<Row>(
 const INVOICES_EMBED =
   'invoices!invoices_order_fk(id, status, review_reasons, uploaded_at, pdf_expires_at, pdf_deleted_at, parse_feedback(status, pinned_at))';
 
-const ORDER_LIST_COLUMNS = `id, platform, ordered_at, ordered_at_precision, grand_total, fee_total, discount_total, corrected_at, merchant_name_raw, merchants(name_raw), order_items(raw_name, source_invoice_id), order_charges(source_invoice_id), ${INVOICES_EMBED}`;
+const ORDER_LIST_COLUMNS = `id, platform, ordered_at, ordered_at_precision, grand_total, fee_total, corrected_at, merchant_name_raw, merchants(name_raw), order_items(raw_name, source_invoice_id), order_charges(source_invoice_id), ${INVOICES_EMBED}`;
 
 export type OrderListRow = Pick<
   Tables<'orders'>,
@@ -164,7 +165,6 @@ export type OrderListRow = Pick<
   | 'ordered_at_precision'
   | 'grand_total'
   | 'fee_total'
-  | 'discount_total'
   | 'corrected_at'
 > & {
   merchant_name: string | null;
@@ -198,7 +198,6 @@ export async function fetchOrders(now: Date): Promise<OrderListRow[]> {
       ordered_at_precision: row.ordered_at_precision,
       grand_total: row.grand_total,
       fee_total: row.fee_total,
-      discount_total: row.discount_total,
       corrected_at: row.corrected_at,
       first_item: row.order_items[0]?.raw_name ?? null,
       source_invoice: source === null ? null : invoiceState(source, now),
@@ -206,7 +205,7 @@ export async function fetchOrders(now: Date): Promise<OrderListRow[]> {
   });
 }
 
-const ORDER_DETAIL_COLUMNS = `id, platform, ordered_at, ordered_at_precision, item_total, fee_total, tax_total, discount_total, grand_total, completeness, corrected_at, merchant_name_raw, merchants(name_raw), order_items(id, line_no, line_kind, parent_item_id, raw_name, variant_raw, is_veg, quantity, quantity_unit, unit_price, line_total, source_invoice_id), order_charges(id, kind, label_raw, amount, discount_funder, tax_component, tax_rate_bp, taxed_charge_kind, source_invoice_id), ${INVOICES_EMBED}`;
+const ORDER_DETAIL_COLUMNS = `id, platform, ordered_at, ordered_at_precision, item_total, fee_total, tax_total, discount_total, grand_total, corrected_at, merchant_name_raw, merchants(name_raw), order_items(id, line_no, line_kind, parent_item_id, raw_name, variant_raw, quantity, quantity_unit, unit_price, line_total, source_invoice_id), order_charges(id, kind, label_raw, amount, discount_funder, tax_component, taxed_charge_kind, source_invoice_id), ${INVOICES_EMBED}`;
 
 type DetailQueryRow = NonNullable<Awaited<ReturnType<typeof detailQuery>>['data']>;
 

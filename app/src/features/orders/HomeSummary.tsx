@@ -2,7 +2,13 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { dishCategory } from '@/lib/dishes';
-import { formatMoney, formatMonthLong, formatMonthShort, toIndiaClock } from '@/lib/format';
+import {
+  formatCount,
+  formatMoney,
+  formatMonthLong,
+  formatMonthShort,
+  toIndiaClock,
+} from '@/lib/format';
 import { busiestWeekday, heaviestDay, heavyDayAbove } from '@/lib/orderDays';
 import { summarise, type Summary } from '@/lib/summary';
 import { Chip } from '@/ui/primitives/Chip';
@@ -78,7 +84,7 @@ function Spending({ summary, first, corner }: SpendingProps) {
         {feeTotal > 0 && (
           <Chip label={`${formatMoney(feeTotal)} fees ${when}`} tone="fee" tabular />
         )}
-        <Chip label={`${orderCount} ${orderCount === 1 ? 'order' : 'orders'} ${when}`} tabular />
+        <Chip label={`${formatCount(orderCount, 'order')} ${when}`} tabular />
       </View>
     </View>
   );

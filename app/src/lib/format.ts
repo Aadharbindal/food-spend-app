@@ -100,13 +100,14 @@ function groupIndian(digits: string): string {
 }
 
 /**
- * The instant of an ISO timestamp with a time zone, to the second, or null when it is not one.
- * Read digit by digit: JavaScript engines differ on Postgres's microseconds, and some take
- * 30 February for 2 March.
+ * The instant (epoch ms) of a server time, an ISO timestamp with a time zone, to the second.
+ * Throws a `RangeError` for anything else. For every time the server sends, never `Date.parse`:
+ * JavaScript engines differ on Postgres's microseconds, and some take 30 February for 2 March.
+ * Read digit by digit.
  */
-function parseInstant(iso: string): number | null {
+export function parseInstant(iso: string): number {
   const match = ISO_WITH_ZONE.exec(iso);
-  if (!match) return null;
+  if (!match) throw notAnInstant();
   const [year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0] = match
     .slice(1, 7)
     .map((digits) => Number(digits ?? 0));
@@ -117,10 +118,12 @@ function parseInstant(iso: string): number | null {
     read.getUTCDate() === day &&
     read.getUTCHours() === hour &&
     read.getUTCMinutes() === minute;
-  if (!exists) return null;
+  if (!exists) throw notAnInstant();
   const offset = (Number(match[8] ?? 0) * 60 + Number(match[9] ?? 0)) * 60 * 1000;
   return match[7] === '-' ? wallClock + offset : wallClock - offset;
 }
+
+const notAnInstant = () => new RangeError('Expected an ISO timestamp with a time zone');
 
 /**
  * Formats a timestamp in India time: `18 Dec` (precision `date`) or `18 Dec · 9:12 PM`
@@ -132,11 +135,7 @@ export function formatDate(
   precision: DatePrecision,
   style: DateStyle = 'no-year',
 ): string {
-  const instant = parseInstant(iso);
-  if (instant === null) {
-    throw new RangeError('formatDate expects an ISO timestamp with a time zone');
-  }
-  const india = toIndiaClock(instant);
+  const india = toIndiaClock(parseInstant(iso));
   const year = style === 'with-year' ? ` ${india.getUTCFullYear()}` : '';
   const day = `${india.getUTCDate()} ${monthName(india.getUTCMonth()).slice(0, SHORT_NAME)}${year}`;
   if (precision === 'date') return day;
@@ -169,6 +168,11 @@ export function formatMonthShort(key: string): string {
 /** The full name of a `YYYY-MM` month: `2026-12` -> `December`. */
 export function formatMonthLong(key: string): string {
   return monthName(parseMonth(key).month - 1);
+}
+
+/** `1 order`, `62 orders`; `many` when the plural is not `one` with an s. */
+export function formatCount(count: number, one: string, many = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`;
 }
 
 /** Formats a ratio as a whole percent: `0.111` -> `11%`, `-0.25` -> `−25%`. */

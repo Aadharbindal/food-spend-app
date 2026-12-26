@@ -1,7 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 
 import { dishCategory } from '@/lib/dishes';
-import { formatMoney } from '@/lib/format';
+import { formatCount, formatMoney } from '@/lib/format';
 import { Money } from '@/ui/primitives/Money';
 import { Skeleton } from '@/ui/primitives/Skeleton';
 import { Text, type TextTone } from '@/ui/primitives/Text';
@@ -26,7 +26,7 @@ export function OrderBill({ detail }: { detail: OrderDetail }) {
       />
       {items.length > 0 && (
         <View style={styles.section}>
-          <SectionTitle>{items.length === 1 ? '1 dish' : `${items.length} dishes`}</SectionTitle>
+          <SectionTitle>{formatCount(items.length, 'dish', 'dishes')}</SectionTitle>
           {items.map((item) => (
             <DishRow key={item.id} item={item} />
           ))}

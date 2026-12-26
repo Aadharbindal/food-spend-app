@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { readFailed } from '@/features/orders/queries';
 import { DISH_CATEGORIES, dishCategory, type DishCategory } from '@/lib/dishes';
+import { parseInstant } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
 import type { QueueItem } from '@/lib/uploadQueue';
 
@@ -43,7 +44,8 @@ type Row = Awaited<ReturnType<typeof readOrders>>[number];
 function broughtIn(item: QueueItem, uploadedAt: string): boolean {
   if (!item.duplicate) return true;
   return (
-    item.unansweredSince !== null && Date.parse(uploadedAt) >= item.unansweredSince - CLOCK_SLACK_MS
+    item.unansweredSince !== null &&
+    parseInstant(uploadedAt) >= item.unansweredSince - CLOCK_SLACK_MS
   );
 }
 

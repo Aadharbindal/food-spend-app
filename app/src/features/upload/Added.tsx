@@ -4,7 +4,7 @@ import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { dishImage } from '@/lib/dishes';
-import { formatMoney } from '@/lib/format';
+import { formatCount, formatMoney } from '@/lib/format';
 import { CountUp } from '@/ui/primitives/CountUp';
 import { GlassCard } from '@/ui/primitives/GlassCard';
 import { Text } from '@/ui/primitives/Text';
@@ -40,7 +40,7 @@ export function Added({ result, footer, children }: AddedProps) {
           <View
             accessible
             accessibilityRole="header"
-            accessibilityLabel={`${orders} ${orders === 1 ? 'order' : 'orders'} added`}
+            accessibilityLabel={`${formatCount(orders, 'order')} added`}
             style={styles.count}
           >
             <CountUp variant="hero" to={orders} format={(count) => `+${count}`} />

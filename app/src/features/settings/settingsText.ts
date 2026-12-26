@@ -1,11 +1,8 @@
 /** The words of Settings that depend on the account. */
 import { describeError, toApiError } from '@/lib/errors';
+import { formatCount } from '@/lib/format';
 
 import type { AccountCounts } from './queries';
-
-export function counted(count: number, one: string): string {
-  return `${count} ${count === 1 ? one : `${one}s`}`;
-}
 
 /** What deleting the account removes; in general words while the numbers are not known. */
 export function whatGoes(counts: AccountCounts | undefined): string {
@@ -13,9 +10,9 @@ export function whatGoes(counts: AccountCounts | undefined): string {
     counts === undefined
       ? 'Your orders, invoices and PDFs'
       : [
-          counted(counts.orders, 'order'),
-          counted(counts.invoices, 'invoice'),
-          counted(counts.pdfs, 'PDF'),
+          formatCount(counts.orders, 'order'),
+          formatCount(counts.invoices, 'invoice'),
+          formatCount(counts.pdfs, 'PDF'),
         ].join(', ');
   return `${things}, your corrections and your sign-in go for good. This can’t be undone.`;
 }

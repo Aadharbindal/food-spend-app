@@ -7,7 +7,7 @@
  */
 import type { Tables } from '@/types/database';
 
-import { fromIndiaClock, toIndiaClock } from './format';
+import { fromIndiaClock, parseInstant, toIndiaClock } from './format';
 
 /** The order columns the summary reads. */
 export type OrderRow = Pick<Tables<'orders'>, 'id' | 'ordered_at' | 'grand_total' | 'fee_total'>;
@@ -21,9 +21,6 @@ export type ItemRow = Pick<
 export type Summary = {
   /** Spent this month. */
   monthTotal: number;
-  lastMonthTotal: number;
-  /** (this month - last month) / last month; null when last month is 0. */
-  changeRatio: number | null;
   /** The last six months, oldest first, zero-filled; `month` is `YYYY-MM`. */
   months: { month: string; total: number }[];
   /**
@@ -113,7 +110,6 @@ export function summarise(orders: OrderRow[], items: ItemRow[], now: Date): Summ
   );
   const windowStart = summaryWindowStart(now).getTime();
   const thisMonth = monthKey(today.year, today.month);
-  const lastMonth = monthKey(today.year, today.month - 1);
 
   const monthTotals = new Map<string, number>();
   const monthsWithOrders = new Set<string>();
@@ -123,7 +119,7 @@ export function summarise(orders: OrderRow[], items: ItemRow[], now: Date): Summ
   let feeTotal = 0;
 
   for (const order of orders) {
-    const orderedAt = Date.parse(order.ordered_at);
+    const orderedAt = parseInstant(order.ordered_at);
     if (orderedAt >= windowStart) windowOrderIds.add(order.id);
     const day = indiaDay(orderedAt);
     const key = monthKey(day.year, day.month);
@@ -136,14 +132,10 @@ export function summarise(orders: OrderRow[], items: ItemRow[], now: Date): Summ
     }
   }
 
-  const monthTotal = monthTotals.get(thisMonth) ?? 0;
-  const lastMonthTotal = monthTotals.get(lastMonth) ?? 0;
   const months = windowKeys.map((month) => ({ month, total: monthTotals.get(month) ?? 0 }));
 
   return {
-    monthTotal,
-    lastMonthTotal,
-    changeRatio: lastMonthTotal === 0 ? null : (monthTotal - lastMonthTotal) / lastMonthTotal,
+    monthTotal: monthTotals.get(thisMonth) ?? 0,
     months,
     average: averageFromFirstOrder(months, monthsWithOrders),
     feeTotal,

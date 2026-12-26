@@ -1,8 +1,8 @@
 import { useNavigation } from 'expo-router';
-import { useState } from 'react';
 
 import { leave } from '@/lib/leave';
 import { Sheet } from '@/ui/primitives/Sheet';
+import { useLastShown } from '@/ui/useLastShown';
 
 import { CorrectionForm } from './CorrectionForm';
 import { DeleteForm } from './DeleteForm';
@@ -34,8 +34,7 @@ export function OrderSheets({ detail, open, onClose, onDone }: OrderSheetsProps)
   const source = sourceInvoiceOf(detail);
 
   // The form stays drawn while the sheet slides away.
-  const [shown, setShown] = useState(open);
-  if (open !== null && open !== shown) setShown(open);
+  const shown = useLastShown(open);
 
   const close = () => {
     // What is being sent cannot be taken back, and its answer shows here.
