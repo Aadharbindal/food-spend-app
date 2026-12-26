@@ -182,7 +182,7 @@ Branch `feat/m2c2-jobs`. Quality gate (`bash scripts/check`) passes: format, lin
 ## 2026-12-26 - M3 code complete (Android app); phone checks open
 Branch `feat/m3-android-app`, with Task 12 part A on `feat/m3-task-12`. Every screen is built and reviewed. What was measured, and what was not, is listed below.
 
-**Last full gate** (`bash scripts/check` at 4d9fc6d, 26 December, 46 minutes): 1975 Python tests passed and 3 skipped (POSIX-only), 480 pgTAP tests, no schema drift, 1024 app tests, no leaks. CI passed on the same commit, including the Android release build. Settings, export, account delete, the guide, offline (Task 11) and Task 12 came after it: for them the app's own checks ran (Jest 1197 passed in 71 suites, 97.25% statements and 93.42% branches; `tsc`, ESLint and Prettier clean), not the full gate.
+**Last full gate** (`bash scripts/check`, 26 December, on the finished code at 43db83d): 2013 Python tests passed and 3 skipped (POSIX-only), 480 pgTAP tests, no schema drift, the scorecard at 100%. It stopped at the generated-types check, because the Supabase CLI could not reach the local database in time; b46e1d3 lets it try three times. That check and the rest of the gate were then run by hand: 1197 app tests in 71 suites (97.27% statements, 93.46% branches), no leaks. The pre-push hook runs the whole gate again before anything reaches GitHub.
 
 **Delivered**
 - `app/`: an Expo 58 Android app (React Native 0.88, TypeScript strict) that reads Supabase directly under row-level security and writes only through the API.
