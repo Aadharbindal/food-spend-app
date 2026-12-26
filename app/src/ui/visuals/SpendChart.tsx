@@ -1,14 +1,4 @@
-import {
-  BlurMask,
-  Circle,
-  DashPathEffect,
-  Group,
-  LinearGradient,
-  Path,
-  RadialGradient,
-  Rect,
-  vec,
-} from '@shopify/react-native-skia';
+import { DashPathEffect, Path } from '@shopify/react-native-skia';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View, type AccessibilityActionEvent, type TextStyle } from 'react-native';
 import Animated, { useDerivedValue, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -24,6 +14,8 @@ import { useVisualClock } from '../motion/useVisualClock';
 import { Text } from '../primitives/Text';
 import { alpha, tokens } from '../tokens';
 import { useLayoutSize } from '../useLayoutSize';
+import { GlossyMarker } from './GlossyMarker';
+import { GlowCurve } from './GlowCurve';
 import {
   curveY,
   nearestIndex,
@@ -37,25 +29,18 @@ export type SpendChartProps = {
   months: Summary['months'];
   /** The monthly average (paise), drawn as a dashed line; null when there is none. */
   average: number | null;
-  /** The month marked while no finger is on the chart, as an index into `months`: the newest. */
-  rest?: number;
   /** What the values are, for screen readers. */
   label?: string;
-  /** Lower, where it is not the page's main picture. */
-  small?: boolean;
   /** The month under the finger, as an index into `months`; null once it is let go. */
   onScrub?: (monthIndex: number | null) => void;
 };
 
 const { chart } = tokens.size;
-const { emerald } = tokens.color;
-const colours = tokens.color.chart;
 /** The dashed average line: dash and gap (dp). */
 const DASH = [...chart.dash];
 
-function boxOf(width: number, small: boolean): ChartBox {
-  const { height, top, bottom, base } = small ? tokens.size.chartSmall : chart;
-  const { padX } = chart;
+export function boxOf(width: number): ChartBox {
+  const { height, padX, top, bottom, base } = chart;
   return { width, height, padX, top, bottom, base };
 }
 
@@ -81,53 +66,12 @@ function monthPlace(index: number, points: ChartGeometry['points']): TextStyle {
   return { left: (points[index]?.x ?? 0) - chart.label / 2 };
 }
 
-/** The glowing curve and the fill under it, drawn from left to right. */
-function Curve({ geometry, box }: { geometry: ChartGeometry; box: ChartBox }) {
-  const { width, height, top, base } = box;
-  const { lowRam } = useMotionPolicy();
-  const drawn = useEntrance('draw');
-  const clip = useDerivedValue(() => ({
-    x: 0,
-    y: 0,
-    // Past the last month at the end, so its rounded cap and glow are whole.
-    width: drawn.value >= 1 ? width : chart.padX + (width - chart.padX * 2) * drawn.value,
-    height,
-  }));
-  const stroke = { path: geometry.line, style: 'stroke', strokeCap: 'round' } as const;
-  return (
-    <Group clip={clip}>
-      <Path path={geometry.area}>
-        <LinearGradient
-          start={vec(0, top)}
-          end={vec(0, base)}
-          colors={[alpha(emerald, 0.4), alpha(emerald, 0.11), alpha(emerald, 0)]}
-          positions={[0, 0.55, 1]}
-        />
-      </Path>
-      {!lowRam && (
-        <Path {...stroke} strokeWidth={chart.line} color={alpha(emerald, 0.8)}>
-          <BlurMask blur={chart.glow} style="normal" />
-        </Path>
-      )}
-      <Path {...stroke} strokeWidth={chart.line} color={emerald} />
-      <Path {...stroke} strokeWidth={tokens.size.hairline} color={colours.core} />
-    </Group>
-  );
-}
-
 /**
- * The spend curve (approved Home sample). Sliding a finger along it moves the glossy marker and
- * reports the month under it; letting go returns to the month at `rest`. Screen readers hear every
+ * Values by month as a curve. Sliding a finger along it moves the glossy marker and
+ * reports the month under it; letting go returns to the newest. Screen readers hear every
  * month and can step through them.
  */
-export function SpendChart({
-  months,
-  average,
-  rest,
-  label,
-  small = false,
-  onScrub,
-}: SpendChartProps) {
+export function SpendChart({ months, average, label, onScrub }: SpendChartProps) {
   const { reduced } = useMotionPolicy();
   const [{ width }, onLayout] = useLayoutSize();
   const { ref, seconds } = useVisualClock();
@@ -135,9 +79,9 @@ export function SpendChart({
   const [scrubbed, setScrubbed] = useState<number | null>(null);
   // The same, for touches that arrive before the next render.
   const reported = useRef<number | null>(null);
-  const selected = Math.min(scrubbed ?? rest ?? last, last);
+  const selected = Math.min(scrubbed ?? last, last);
 
-  const box = boxOf(width, small);
+  const box = boxOf(width);
   const geometry = spendChartGeometry(
     months.map(({ total }) => total),
     average,
@@ -154,8 +98,8 @@ export function SpendChart({
     [onScrub],
   );
   const touch = useCallback(
-    (x: number) => select(nearestIndex(x, months.length, boxOf(width, small))),
-    [select, months.length, width, small],
+    (x: number) => select(nearestIndex(x, months.length, boxOf(width))),
+    [select, months.length, width],
   );
   const letGo = useCallback(() => select(null), [select]);
   const handlers = useHorizontalPan({ onMove: touch, onTouch: touch, onEnd: letGo });
@@ -179,15 +123,6 @@ export function SpendChart({
       points.length > 1 ? first + ((end - first) * place.value) / (points.length - 1) : first;
     return { x, y: curveY({ points, slopes }, place.value) };
   });
-  const move = useDerivedValue(() => [
-    { translateX: marker.value.x },
-    { translateY: marker.value.y },
-  ]);
-  const halo = useDerivedValue(
-    () => chart.halo + chart.haloSwing * Math.sin(seconds.value * tokens.motion.halo.pace),
-  );
-  const drop = useDerivedValue(() => Math.max(0, box.base - marker.value.y));
-
   const month = months[selected];
   return (
     <Animated.View
@@ -218,31 +153,8 @@ export function SpendChart({
                 <DashPathEffect intervals={DASH} />
               </Path>
             )}
-            {geometry.line !== '' && <Curve geometry={geometry} box={box} />}
-            <Group transform={move} opacity={appeared}>
-              <Rect x={-chart.stem / 2} y={0} width={chart.stem} height={drop}>
-                <LinearGradient
-                  start={vec(0, 0)}
-                  end={vec(0, box.base - box.top)}
-                  colors={[alpha(emerald, 0.67), alpha(emerald, 0)]}
-                />
-              </Rect>
-              <Circle cx={0} cy={0} r={halo}>
-                <RadialGradient
-                  c={vec(0, 0)}
-                  r={chart.halo + chart.haloSwing}
-                  colors={[alpha(emerald, 0.53), alpha(emerald, 0)]}
-                />
-              </Circle>
-              <Circle cx={0} cy={0} r={chart.dot}>
-                <RadialGradient
-                  c={vec(-chart.dot / 3, -chart.dot * 0.4)}
-                  r={chart.dot * 1.4}
-                  colors={[tokens.color.white, colours.marker, colours.markerEdge]}
-                  positions={[0, 0.4, 1]}
-                />
-              </Circle>
-            </Group>
+            {geometry.line !== '' && <GlowCurve {...geometry} box={box} />}
+            <GlossyMarker at={marker} base={box.base} opacity={appeared} seconds={seconds} />
           </DensityCanvas>
           {average !== null && (
             <Text

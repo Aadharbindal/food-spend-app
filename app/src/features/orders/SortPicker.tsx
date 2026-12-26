@@ -1,10 +1,10 @@
 import { Check } from 'lucide-react-native';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import type { OrderSort } from '@/lib/orderSearch';
 import { tick } from '@/ui/haptics';
 import { Icon } from '@/ui/primitives/Icon';
-import { ROW_RIPPLE } from '@/ui/primitives/ripple';
+import { PressableRow } from '@/ui/primitives/PressableRow';
 import { Text } from '@/ui/primitives/Text';
 import { SectionTitle } from '@/ui/SectionTitle';
 import { tokens } from '@/ui/tokens';
@@ -21,7 +21,7 @@ export function SortPicker({ selected, onPick }: SortPickerProps) {
     <View>
       <SectionTitle>Show first</SectionTitle>
       {ORDER.map((sort) => (
-        <Pressable
+        <PressableRow
           key={sort}
           onPress={() => {
             tick();
@@ -30,12 +30,11 @@ export function SortPicker({ selected, onPick }: SortPickerProps) {
           accessibilityRole="radio"
           accessibilityLabel={SORTS[sort]}
           accessibilityState={{ checked: sort === selected }}
-          android_ripple={ROW_RIPPLE}
           style={styles.row}
         >
           <Text weight="medium">{SORTS[sort]}</Text>
           {sort === selected && <Icon icon={Check} color="emerald" />}
-        </Pressable>
+        </PressableRow>
       ))}
     </View>
   );

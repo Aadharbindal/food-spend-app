@@ -11,6 +11,7 @@ import {
   parseMoney,
   parseMonth,
   toIndiaClock,
+  formatMoneyShort,
 } from './format';
 
 it('nextIndiaMidnight is the start of the next day in India', () => {
@@ -219,4 +220,18 @@ describe('parseMoney', () => {
       expect(parseMoney(text)).toBeNull();
     },
   );
+});
+
+describe('formatMoneyShort', () => {
+  it.each([
+    [0, '₹0'],
+    [97240, '₹972'],
+    [718400, '₹7.2k'],
+    [1300000, '₹13k'],
+    [9994000, '₹99.9k'],
+    [9996000, '₹1L'],
+    [12450000, '₹1.2L'],
+  ])('shortens %d paise to %s', (paise, text) => {
+    expect(formatMoneyShort(paise)).toBe(text);
+  });
 });

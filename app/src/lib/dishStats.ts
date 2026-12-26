@@ -34,6 +34,12 @@ const PRICES_SHOWN = 6;
 const HABIT_FROM = 3;
 const MONTHS_A_YEAR = 12;
 
+/** What having a dish one time less a month saves in a year; null while it is no habit. */
+export function habitSaving(recent: { total: number; times: number }): number | null {
+  if (recent.times < HABIT_FROM) return null;
+  return Math.round((recent.total * MONTHS_A_YEAR) / recent.times);
+}
+
 /** Everything about the dish with this `dishKey`; null when no order has it. */
 export function dishStats(
   orders: readonly PlacedOrder[],
@@ -69,15 +75,17 @@ export function dishStats(
     places: placesOf(withDish),
     prices,
     variant,
-    yearlySaving:
-      recent.length < HABIT_FROM ? null : Math.round((sum(recent) * MONTHS_A_YEAR) / recent.length),
+    yearlySaving: habitSaving({ total: sum(recent), times: recent.length }),
   };
 }
 
 const sum = (orders: readonly { spent: number }[]): number =>
   orders.reduce((total, { spent }) => total + spent, 0);
 
-function placesOf(orders: readonly { merchant_name: string | null; spent: number }[]): DishPlace[] {
+/** What was spent at each place, the most first. */
+export function placesOf(
+  orders: readonly { merchant_name: string | null; spent: number }[],
+): DishPlace[] {
   const places = new Map<string | null, DishPlace>();
   for (const { merchant_name: name, spent } of orders) {
     const place = places.get(name) ?? { name, total: 0, times: 0 };

@@ -254,7 +254,8 @@ Spec: `docs/superpowers/specs/2026-12-26-app-tabs-design.md`. Branch `feat/app-t
 - Orders: search by dish or restaurant, month, order, only over ₹500. Dish: total, saving, price of a plate, where from. Insights: what ordering less often saves, the fees by kind, the weekdays.
 - The name is asked once after sign-in, can be skipped, stays encrypted on the phone and goes with sign-out. The privacy notice says so (new hash).
 - All item lines and the fees are read now, in pages, not only six months of items.
-- Checks: 1,360 app tests with the coverage floor (97% statements, 94% branches), types, lint, formatting.
+- Checks: 1,406 app tests with the coverage floor (97% statements, 93% branches), types, lint, formatting.
 - Checked on the owner's phone (debug build, 79 made-up orders), also with text at 1.3 times. Fixed there: the page showed below the menu; Continue was under the keyboard on the name step; an earlier month outlined its last day as today; "See all" kept an old search; the order filters did not fit the width; a five-paise round-off had its own fee line; a price that never moved drew a flat chart.
 - Owner's wishes of 2026-12-27: everything about a tenth smaller, and no white shine on the "+" (the name's ball keeps it).
+- Also theirs of 2026-12-27: every bottom sheet closes when dragged down; a pressed row lights up whole, with round corners; Insights says far more (the month day by day, where it went, dishes to cut down on, fees by size of order, weekdays, records); Home's chart is stacks of glossy 3D plates (chosen from three samples). Checked on the phone, also with text at 1.3 times.
 - _Not yet: the full gate, and a release build on the phone._

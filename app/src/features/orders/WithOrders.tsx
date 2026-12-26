@@ -97,7 +97,7 @@ function OrdersLoading() {
     >
       <Skeleton width="45%" height={tokens.size.h1.lineHeight} />
       <Skeleton width="55%" height={tokens.size.hero.lineHeight} />
-      <Skeleton width="100%" height={tokens.size.chart.height} radius="xl" />
+      <Skeleton width="100%" height={tokens.size.plates.height} radius="xl" />
       <View style={styles.loadingRow}>
         <Skeleton {...tokens.size.dishCard} radius="xxl" />
         <Skeleton {...tokens.size.dishCard} radius="xxl" />

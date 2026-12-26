@@ -1,9 +1,10 @@
 /** @jest-environment ./jest.skia-env.js */
-import { act, screen } from '@testing-library/react-native';
+import { act, fireEvent, screen } from '@testing-library/react-native';
 
 import { listRow } from '@/features/orders/testing/orderRows';
 import {
   leaveScreen,
+  navigation,
   press,
   reads,
   renderScreen,
@@ -68,10 +69,20 @@ const fee = (order_id: string, kind: 'delivery' | 'platform' | 'packaging', amou
   amount,
 });
 
+const ITEMS = ORDERS.slice(0, 5).map(({ id }) => ({
+  order_id: id,
+  raw_name: 'Chicken Biryani',
+  variant_raw: null,
+  line_kind: 'item' as const,
+  line_total: 30000,
+  unit_price: 30000,
+}));
+
 beforeEach(() => {
   jest.spyOn(Date, 'now').mockReturnValue(NOW);
   resetScreen();
   reads.orders.mockResolvedValue(ORDERS);
+  reads.dishItems.mockResolvedValue(ITEMS);
   reads.fees.mockResolvedValue([fee('order-0', 'delivery', 3000), fee('order-1', 'platform', 900)]);
 });
 afterEach(async () => {
@@ -109,7 +120,7 @@ describe('Insights', () => {
   it('shows the fees of a month by kind, and of another one', async () => {
     await renderScreen(<InsightsScreen />);
     expect(screen.getByText('₹600')).toBeOnTheScreen();
-    expect(screen.getByText('10% of what you paid')).toBeOnTheScreen();
+    expect(screen.getByText('10% of what you paid, ₹50 an order')).toBeOnTheScreen();
     expect(screen.getByText('Delivery fee')).toBeOnTheScreen();
     expect(screen.getByText('Platform fee')).toBeOnTheScreen();
     await press('December, pick a month');
@@ -130,6 +141,80 @@ describe('Insights', () => {
     await renderScreen(<InsightsScreen />);
     expect(screen.getByLabelText('Friday, 1 order')).toBeOnTheScreen();
     expect(screen.getByLabelText('Sunday, 0 orders')).toBeOnTheScreen();
+  });
+
+  it('says what the orders of a tapped weekday cost', async () => {
+    reads.orders.mockResolvedValue([
+      listRow({ ordered_at: '2026-12-18T15:42:00+00:00', grand_total: 40000 }),
+    ]);
+    await renderScreen(<InsightsScreen />);
+    expect(screen.getByText('Fridays: 1 order, ₹400 each on average')).toBeOnTheScreen();
+    await press('Sunday, 0 orders');
+    expect(screen.getByText('Sundays: 0 orders')).toBeOnTheScreen();
+  });
+
+  it('shows how the month goes, and the day under a finger', async () => {
+    await renderScreen(<InsightsScreen />);
+    expect(screen.getByText('By 23 December')).toBeOnTheScreen();
+    expect(screen.getByText(/December ends at about/)).toBeOnTheScreen();
+    const chart = screen.getByTestId('run-chart');
+    await act(async () =>
+      chart.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 324, height: 126 } } }),
+    );
+    const { onTouchStart, onTouchEnd } = screen.getByTestId('run-chart').props;
+    await act(async () => onTouchStart({ nativeEvent: { locationX: 12 } }));
+    expect(screen.getByText('By 1 December')).toBeOnTheScreen();
+    await act(async () => onTouchEnd());
+    expect(screen.getByText('By 23 December')).toBeOnTheScreen();
+  });
+
+  it('says where the money went, and leads there', async () => {
+    await renderScreen(<InsightsScreen />);
+    await press('Dum Pukht House, 12 orders, ₹6,000');
+    expect(navigation.router.navigate).toHaveBeenCalledWith({
+      pathname: '/orders',
+      params: { month: '2026-12', find: 'Dum Pukht House', visit: expect.any(String) },
+    });
+    await press('Dishes');
+    await press('Chicken Biryani, 5 orders, ₹1,500');
+    expect(navigation.router.navigate).toHaveBeenCalledWith({
+      pathname: '/dish',
+      params: { dish: 'chicken biryani' },
+    });
+    await press('Chicken Biryani, 5 times in 90 days, ₹3,600');
+    expect(navigation.router.navigate).toHaveBeenCalledTimes(3);
+  });
+
+  it('says so when the dishes cannot be read', async () => {
+    reads.dishItems.mockRejectedValue(new ApiError('unexpected', 400));
+    await renderScreen(<InsightsScreen />);
+    await press('Dishes');
+    expect(screen.getByText('Your dishes couldn’t be loaded.')).toBeOnTheScreen();
+    expect(screen.queryByText('One time less a month')).toBeNull();
+  });
+
+  it('compares the fees of small and large orders', async () => {
+    reads.orders.mockResolvedValue([
+      ...ORDERS,
+      ...ORDERS.slice(0, 3).map((order) => ({
+        ...order,
+        id: `small-${order.id}`,
+        grand_total: 20000,
+      })),
+    ]);
+    await renderScreen(<InsightsScreen />);
+    expect(screen.getByText('Small orders pay more in fees')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Under ₹250, 3 orders, 25%')).toBeOnTheScreen();
+  });
+
+  it('opens the most expensive order, and knows the longest break', async () => {
+    await renderScreen(<InsightsScreen />);
+    expect(screen.getByLabelText('Longest break, Without a single order, 1 day')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: /^Most expensive order/ }));
+    expect(navigation.router.navigate).toHaveBeenCalledWith({
+      pathname: '/order/[id]',
+      params: { id: 'order-0' },
+    });
   });
 
   it('reads again when pulled down', async () => {

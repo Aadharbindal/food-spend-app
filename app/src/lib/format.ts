@@ -74,6 +74,17 @@ export function formatMoney(paise: number): string {
   return `${negative ? MINUS : ''}${RUPEE}${groupIndian(String(rupees))}${fraction}`;
 }
 
+const LAKH = 10000000; // paise
+const THOUSAND = 100000; // paise
+
+/** An amount where there is little room: `₹972`, `₹7.2k`, `₹1.2L`. */
+export function formatMoneyShort(paise: number): string {
+  if (paise < THOUSAND) return formatRupees(paise);
+  // 99,950 and up would read ₹100k.
+  const [unit, name] = paise >= LAKH - THOUSAND / 20 ? [LAKH, 'L'] : [THOUSAND, 'k'];
+  return `${RUPEE}${Number((paise / unit).toFixed(1))}${name}`;
+}
+
 /** An average or an estimate in whole rupees: paise say nothing there. */
 export function formatRupees(paise: number): string {
   return formatMoney(Math.round(paise / PAISE_PER_RUPEE) * PAISE_PER_RUPEE);

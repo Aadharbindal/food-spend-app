@@ -1,11 +1,11 @@
 import { router } from 'expo-router';
 import { memo } from 'react';
-import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { formatDate, formatMoney } from '@/lib/format';
 import type { FoundDish } from '@/lib/orderSearch';
 import { Money } from '@/ui/primitives/Money';
-import { ROW_RIPPLE } from '@/ui/primitives/ripple';
+import { PressableRow } from '@/ui/primitives/PressableRow';
 import { Text } from '@/ui/primitives/Text';
 import { tokens } from '@/ui/tokens';
 
@@ -34,12 +34,12 @@ export const OrderRow = memo(function OrderRow({ order, dish = null }: OrderRowP
       ? feesText(order.fee_total)
       : `of ${formatMoney(order.grand_total)}`;
   return (
-    <Pressable
+    <PressableRow
       // Not `push`: a second tap must not open the order twice.
       onPress={() => router.navigate({ pathname: '/order/[id]', params: { id: order.id } })}
       accessibilityRole="button"
       accessibilityLabel={[name, about, formatMoney(amount), note].filter(Boolean).join(', ')}
-      android_ripple={ROW_RIPPLE}
+      edgeToEdge
       style={styles.row}
     >
       <DishThumb category={orderPhoto(named)} />
@@ -61,7 +61,7 @@ export const OrderRow = memo(function OrderRow({ order, dish = null }: OrderRowP
           )}
         </View>
       </View>
-    </Pressable>
+    </PressableRow>
   );
 });
 

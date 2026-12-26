@@ -87,11 +87,19 @@ export function spendChartGeometry(
     x: last === 0 ? box.width / 2 : round(box.padX + index * step),
     y: y(total),
   }));
-  const slopes = points.map((_, index) => slopeAt(points, index));
+  return { ...smoothLine(points, box.base), averageY };
+}
 
-  if (last === 0) return { points, slopes, line: '', area: '', averageY };
-  const first = points[0] as Point;
-  const end = points[last] as Point;
+type SmoothLine = Pick<ChartGeometry, 'points' | 'slopes' | 'line' | 'area'>;
+
+/** The curve through evenly spaced points, and the same closed along the base. */
+function smoothLine(points: Point[], base: number): SmoothLine {
+  const slopes = points.map((_, index) => slopeAt(points, index));
+  const first = points[0];
+  const end = points.at(-1);
+  if (first === undefined || end === undefined || points.length === 1) {
+    return { points, slopes, line: '', area: '' };
+  }
   let line = `M${first.x} ${first.y}`;
   points.slice(1).forEach((point, index) => {
     const from = points[index] as Point;
@@ -102,8 +110,72 @@ export function spendChartGeometry(
       ` C${round(from.x + third)} ${round(leave)}, ` +
       `${round(point.x - third)} ${round(arrive)}, ${point.x} ${point.y}`;
   });
-  const area = `${line} L${end.x} ${box.base} L${first.x} ${box.base} Z`;
-  return { points, slopes, line, area, averageY };
+  const area = `${line} L${end.x} ${base} L${first.x} ${base} Z`;
+  return { points, slopes, line, area };
+}
+
+export type RunningGeometry = {
+  now: SmoothLine;
+  before: SmoothLine | null;
+  /** From the last day so far to where the month is heading; empty when that is not known. */
+  ahead: string;
+};
+
+/**
+ * What a month has cost by each of its days, against the month before, on one scale from zero.
+ * `days` is how many days the width stands for: those of the longer month.
+ */
+export function runningGeometry(
+  { now, before, heading }: { now: number[]; before: number[] | null; heading: number | null },
+  days: number,
+  box: ChartBox,
+): RunningGeometry {
+  const most = Math.max(1, now.at(-1) ?? 0, before?.at(-1) ?? 0, heading ?? 0);
+  const step = (box.width - box.padX * 2) / Math.max(1, days - 1);
+  const place = (total: number, index: number): Point => ({
+    x: round(box.padX + index * step),
+    y: round(box.bottom - (total / most) * (box.bottom - box.top)),
+  });
+  const line = smoothLine(now.map(place), box.base);
+  const from = line.points.at(-1);
+  const to = heading === null ? null : place(heading, days - 1);
+  return {
+    now: line,
+    before: before && smoothLine(before.map(place), box.base),
+    ahead: from && to ? `M${from.x} ${from.y} L${to.x} ${to.y}` : '',
+  };
+}
+
+/** What one plate can stand for (paise): 1, 2 or 5 and any zeros, from ₹10. */
+function plateWorth(most: number, limit: number): number {
+  for (let ten = 1000; ; ten *= 10) {
+    for (const worth of [ten, ten * 2, ten * 5]) {
+      if (Math.round(most / worth) <= limit) return worth;
+    }
+  }
+}
+
+/**
+ * Month totals as stacks of plates, at most `limit` in one, each worth the same round amount. What
+ * little was spent is still one plate.
+ */
+export function plateStacks(totals: readonly number[], limit: number) {
+  const worth = plateWorth(Math.max(0, ...totals), limit);
+  const counts = totals.map((total) => (total <= 0 ? 0 : Math.max(1, Math.round(total / worth))));
+  return { worth, counts };
+}
+
+type Shares = { width: number; padX: number };
+
+/** The middle of a month's share of the width (dp). */
+export function shareX(index: number, count: number, { width, padX }: Shares): number {
+  return round(padX + ((index + 0.5) * (width - padX * 2)) / Math.max(1, count));
+}
+
+/** The month whose share of the width a finger at `x` is on, also past the edges. */
+export function shareAt(x: number, count: number, { width, padX }: Shares): number {
+  const share = (x - padX) / (width - padX * 2);
+  return Math.max(0, Math.min(count - 1, Math.floor(share * count)));
 }
 
 /** The curve's height at a place between months (1.5: halfway from the second to the third). */

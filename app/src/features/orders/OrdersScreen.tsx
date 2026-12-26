@@ -45,12 +45,12 @@ function OrdersPage({ orders, query }: { orders: OrderListRow[]; query: OrdersQu
   const asOf = Math.max(useNow(), query.dataUpdatedAt);
   const months = useMemo(() => allMonths(orders, new Date(asOf)), [orders, asOf]);
 
-  // In the address, so that Home can open the page on a month.
-  const { month } = useLocalSearchParams<{ month?: string }>();
+  // In the address, so that Home and Insights can open the page on a month and on a name.
+  const { month, find } = useLocalSearchParams<{ month?: string; find?: string }>();
   const period: Period = months.some((known) => known.month === month)
     ? (month as Period)
     : ALL_MONTHS;
-  const [typed, setTyped] = useState('');
+  const [typed, setTyped] = useState(find ?? '');
   const [large, setLarge] = useState(false);
   const [sort, setSort] = useState<OrderSort>('newest');
   const [sheet, setSheet] = useState<'month' | 'sort' | null>(null);

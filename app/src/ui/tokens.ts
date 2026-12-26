@@ -178,16 +178,16 @@ const size = {
   /** The large tile of a full-screen message, and the badge on its corner. */
   stateTile: { tile: 132, badge: 40 },
   /**
-   * The spend chart: the stage, its side margins, where the values run (top to bottom) and the
+   * The charts with a curve (the price of a plate, a month day by day): the stage, its side margins, where the values run (top to bottom) and the
    * fill ends (base), the curve with its glow, the marker with its halo (radii) and how far the halo
    * breathes, and the width of a month's label.
    */
   chart: {
-    height: 208,
+    height: 156,
     padX: 12,
-    top: 30,
-    bottom: 168,
-    base: 182,
+    top: 26,
+    bottom: 112,
+    base: 126,
     line: 3.5,
     glow: 8,
     dot: 7.5,
@@ -198,6 +198,13 @@ const size = {
     dash: [2, 5],
     stem: 1.5,
   },
+  /**
+   * The months on Home as stacks of plates: the stage, its side margins, where the stacks stand, how
+   * wide a plate is, how far each lies over the one under it, and the most of them in a stack.
+   */
+  plates: { height: 208, padX: 12, bottom: 180, width: 46, step: 7.6, most: 14 },
+  /** The amount bars on Insights: how thick, and the least of one. */
+  shareBar: { thick: 6, least: 0.03 },
   /** An order's photo on Home and a dish's on its order, and the photo an order opens with. */
   thumb: 50,
   orderPhoto: 270,
@@ -210,8 +217,6 @@ const size = {
   heatCell: { height: 34, lift: [0, 3, 5, 7, 11], rise: 0.35 },
   /** The money bar: how thick it is, and the height it can be tapped on. */
   moneyBar: { thick: 16, height: 48 },
-  /** The same chart where it is not the page's main picture (the price of a plate). */
-  chartSmall: { height: 156, top: 26, bottom: 112, base: 126 },
   /**
    * The menu at the bottom of every tab: its bar, the 3D icons in it, the round "+" and how far that
    * stands out of the bar, and the distance to the navigation bar.
@@ -382,6 +387,12 @@ const motion = {
   frames: { dissolve: 160, shortest: 60 },
   /** The kadhai: one turn by itself (ms), and by a drag (dp). */
   kadhai: { turn: 16000, turnDrag: 620 },
+  /**
+   * The plates on Home fall into place one by one: from how high (dp), over which share of the whole
+   * drawing each, and how much later the next month begins. `spring`: how far apart (dp) the plates of
+   * a month come for a moment as it is picked.
+   */
+  plates: { fall: 70, each: 0.3, apart: 0.05, spring: 2.6 },
   /** The chart marker's halo breathes this fast (radians a second). */
   halo: { pace: 2 },
   /**

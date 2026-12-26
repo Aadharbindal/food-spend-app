@@ -1,13 +1,13 @@
 import { ArrowLeft } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useOpenUpload } from '@/features/upload/useOpenUpload';
 import { leave } from '@/lib/leave';
 import { Button } from '@/ui/primitives/Button';
 import { IconButton } from '@/ui/primitives/IconButton';
-import { ROW_RIPPLE } from '@/ui/primitives/ripple';
+import { PressableRow } from '@/ui/primitives/PressableRow';
 import { Text } from '@/ui/primitives/Text';
 import { StageScreen } from '@/ui/StageScreen';
 import { alpha, tokens } from '@/ui/tokens';
@@ -37,13 +37,12 @@ export function GuideScreen() {
         </Text>
         <View style={styles.steps}>
           {STEPS.map((words, index) => (
-            <Pressable
+            <PressableRow
               key={words}
               onPress={() => setStep(index)}
               accessibilityRole="button"
               accessibilityLabel={`Step ${index + 1}. ${words}`}
               accessibilityState={{ selected: step === index }}
-              android_ripple={ROW_RIPPLE}
               style={styles.step}
             >
               <View style={[styles.number, step === index && styles.playing]}>
@@ -57,7 +56,7 @@ export function GuideScreen() {
                 </Text>
               </View>
               <Text style={styles.words}>{words}</Text>
-            </Pressable>
+            </PressableRow>
           ))}
         </View>
         <Text variant="small" tone="muted">

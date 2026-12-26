@@ -39,6 +39,9 @@ vec2 mapCut(vec3 p){
   if(uK==3){ // three bars, the last one emerald
     float a=slab(bx(q-vec2(-.42,-.30),vec2(.155,.28),.07),p.z,.15,.06),b=slab(bx(q-vec2(0,-.12),vec2(.155,.46),.07),p.z,.15,.06),c=slab(bx(q-vec2(.42,.04),vec2(.155,.62),.07),p.z,.15,.06);
     return un(vec2(min(a,b)*.9,4.),vec2(c*.9,1.));}
+  if(uK>4){ // a dinner plate for the chart on Home: porcelain, then emerald
+    p.yz=rot(.46)*p.yz;float l=length(p.xz),y=p.y-.15*smoothstep(.42,.98,l)-.014*smoothstep(.54,.68,l);
+    float d=slab(l-.90,y,.062,.062)*.7;return vec2(d,uK==5?4.:1.);}
   float pl=min(bx(q,vec2(.56,.15),.10),bx(q,vec2(.15,.56),.10));return vec2(slab(pl,p.z,.15,.08)*.85,4.);
 }
 vec2 map(vec3 p){
@@ -60,6 +63,7 @@ void main(){seed=uint(gl_FragCoord.x)*1973u+uint(gl_FragCoord.y)*9277u+uint(uFra
       float g=exp(-dot(p.xy,p.xy)*.55);vec3 a=mix(vec3(.0025,.0027,.003),vec3(.0065,.0075,.0072),g);
       if(b==0)L+=T*vec3(.0002,.0012,.0008)*g; T*=a*1.1; rd=cosDir(n);}
     else{vec3 a=h.y<1.5?vec3(.010,.66,.30):h.y<3.5?vec3(.10,.105,.11):vec3(.66,.655,.635);
+      if(uK==5)a=vec3(.40,.39,.365);if(uK==6)a=vec3(.018,.50,.20);
       if(rnd()<F){rd=normalize(reflect(rd,n)+.012*cosDir(n));}
       else if(rnd()<(h.y>2.5?.0:.30)){T*=a*1.45;rd=normalize(reflect(rd,n)+.12*cosDir(n));if(dot(rd,n)<0.)rd=reflect(rd,n);}
       else{T*=a;rd=cosDir(n);}}
@@ -82,6 +86,6 @@ const cl=x=>Math.min(1,Math.max(0,x)),io=x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2,
 // The app's opening film. t in seconds: the plate turns once, is cut, and one half slides down into an S
 window.pose=t=>{t*=1.14;const sp=.5-.5*Math.cos(Math.PI*cl(t/.62)),cut=cl((t-.60)/.09),sl=cl((t-.67)/.40),s=sl<=0?0:back(sl),open=Math.sin(Math.PI*cl((t-.60)/.30));
  return{A:[2*Math.PI*sp-.35*Math.sin(Math.PI*cl((t-.62)/.7)),.045*open,s,.36*s],B:[.30*io(cl((t-.60)/.34)),sp>.25?1:0,t<.60?1:0,0]}};
-window.icons=async()=>{const n=['gear','home','receipt','bars','plus'];for(let k=0;k<5;k++){document.title=await render({name:n[k],cutout:true,w:400,spp:260,k});}document.title='done'};window.film=async(from=0,n=71,fps=60,w=720,spp=200)=>{for(let i=from;i<n;i++)await render({name:'open_'+String(i).padStart(3,'0'),cutout:true,w,spp,time:i/fps});document.title='done'};
+window.icons=async()=>{const n=['gear','home','receipt','bars','plus'];for(let k=0;k<5;k++){document.title=await render({name:n[k],cutout:true,w:400,spp:260,k});}document.title='done'};window.plates=async()=>{for(const [k,name] of [[5,'plate'],[6,'plate-picked']])await render({name,cutout:true,w:512,spp:1400,k});document.title='done'};window.film=async(from=0,n=71,fps=60,w=720,spp=200)=>{for(let i=from;i<n;i++)await render({name:'open_'+String(i).padStart(3,'0'),cutout:true,w,spp,time:i/fps});document.title='done'};
 </script>
-<script>addEventListener('load',()=>icons().catch(e=>document.title='ERR '+e))</script>
+<script>addEventListener('load',()=>(location.hash=='#plates'?plates():icons()).catch(e=>document.title='ERR '+e))</script>

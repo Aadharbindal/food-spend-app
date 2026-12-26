@@ -18,7 +18,7 @@ of every month in one long list. The user should choose what to see.
 | Month picker | Every month since the first order with its total, and "All months together" |
 | Orders | Search by dish or restaurant, one month or all, newest / oldest / most expensive first, only over ₹500 |
 | Dish | Total, how often, what one time less a month saves, the price of a plate, where from |
-| Insights | "Order less often" slider with the saving in a year; the fees of a month by kind; the weekdays |
+| Insights | A month: how it adds up day by day against the month before and where it is heading, where it went (restaurants, dishes), its fees by kind. The habits: "Order less often" slider with the saving in a year, one time less a month by dish, fees by size of order, the weekdays, the most expensive order and the longest break |
 | Account | Avatar, name, email, totals, Settings (3D gear), edit name, how to get invoices |
 | Name | Asked once after sign-in, can be skipped |
 
@@ -32,7 +32,14 @@ of every month in one long list. The user should choose what to see.
 - **All item lines are read**, not only those of six months: search and the picker need them. Paged
   as before.
 - **Top dishes are those of the month chosen** (they were those of six months).
-- **The chart** shows the six months up to now, or up to the month chosen when that is older.
+- **The chart** (owner, 2026-12-27, after three samples) is a stack of glossy plates for each of six
+  months, the month chosen in emerald. All plates are worth the same round amount, said above them, so
+  that the highest stack has at most 14. A tap or a slide picks a month for the whole page. The six
+  are the last six, or the block of six before when the month chosen is older: picking never moves them.
+- **Where a month is heading** is what was spent so far / days so far x days, from the seventh day and
+  the third order on.
+- **Rows** light up with round corners past their text while pressed; every bottom sheet closes when
+  it is dragged down.
 - **How often** (Insights): the orders of the last 90 days, or since the first order, at least four
   weeks. Said per week from 2 a week, else per month from 2 a month; with less there is no saving to
   show. The saving is orders left out x the average order of those days x 52 or 12.
@@ -51,8 +58,9 @@ of every month in one long list. The user should choose what to see.
 
 ## Files
 
-- `app/src/lib/`: `summary` (a period), `dishStats`, `habits`, `orderSearch`, `profileName`.
-- `app/src/ui/`: `haptics`, primitives `Pill`, `Avatar`, `StepSlider`, `Glow`.
+- `app/src/lib/`: `summary` (a period), `dishStats`, `habits`, `insights`, `orderSearch`, `profileName`.
+- `app/src/ui/`: `haptics`, `StatTile`, `motion/useSheetDrag`, primitives `Pill`, `Avatar`, `StepSlider`, `Glow`,
+  `PressableRow`, visuals `SpendPlates` (Home), `RunChart` (Insights).
 - `app/src/features/`: `tabs/`, `orders/` (Home, Orders, Dish, the month picker), `insights/`,
   `account/`.
 - `app/src/app/(main)/(tabs)/` and `(main)/dish.tsx`.

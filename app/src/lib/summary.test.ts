@@ -152,17 +152,21 @@ describe('summarise', () => {
     expect(dishes(ALL_MONTHS)).toEqual(['Thali', 'Pizza', 'Dosa']);
   });
 
-  it('keeps showing the last six months for one of them, and ends with an older one', () => {
+  it('keeps showing the last six months for one of them, and the six before for an older one', () => {
     const shown = (period: string) => summarise([], [], NOW, period).months.map((m) => m.month);
     expect(shown('2026-07')).toEqual(shown('2026-12'));
     expect(shown('2026-02')).toEqual([
-      '2025-09',
-      '2025-10',
-      '2025-11',
-      '2025-12',
       '2026-01',
       '2026-02',
+      '2026-03',
+      '2026-04',
+      '2026-05',
+      '2026-06',
     ]);
+    // Picking one of those moves none of them.
+    expect(shown('2026-06')).toEqual(shown('2026-02'));
+    expect(shown('2026-01')).toEqual(shown('2026-02'));
+    expect(shown('2025-12').at(-1)).toBe('2025-12');
     expect(summarise([], [], NOW, '2026-02').heat).toHaveLength(28);
   });
 

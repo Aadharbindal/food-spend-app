@@ -1,8 +1,8 @@
 import { ChevronRight, type LucideIcon } from 'lucide-react-native';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { Icon } from './primitives/Icon';
-import { ROW_RIPPLE } from './primitives/ripple';
+import { PressableRow } from './primitives/PressableRow';
 import { Text } from './primitives/Text';
 import { tokens } from './tokens';
 
@@ -31,13 +31,12 @@ export function ActionRow({
   const blocked = disabled || busy;
   const colour = disabled ? 'muted' : danger ? 'red' : 'bone';
   return (
-    <Pressable
+    <PressableRow
       onPress={onPress}
       disabled={blocked}
       accessibilityRole="button"
       accessibilityLabel={[label, ...notes].join(', ')}
       accessibilityState={{ disabled: blocked, busy }}
-      android_ripple={ROW_RIPPLE}
       style={styles.row}
     >
       {icon && <Icon icon={icon} color={colour} />}
@@ -52,7 +51,7 @@ export function ActionRow({
         ))}
       </View>
       {!danger && !disabled && <Icon icon={ChevronRight} color="muted" />}
-    </Pressable>
+    </PressableRow>
   );
 }
 

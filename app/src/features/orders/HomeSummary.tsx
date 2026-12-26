@@ -6,16 +6,16 @@ import { dishCategory } from '@/lib/dishes';
 import { formatMoney, formatRupees, toIndiaClock } from '@/lib/format';
 import { busiestWeekday, heaviestDay, heavyDayAbove } from '@/lib/orderDays';
 import { ALL_MONTHS, monthOf, summarise, type Period, type Summary } from '@/lib/summary';
-import { GlassCard } from '@/ui/primitives/GlassCard';
 import { Money } from '@/ui/primitives/Money';
 import { ProblemText } from '@/ui/primitives/ProblemText';
 import { Skeleton } from '@/ui/primitives/Skeleton';
-import { Text, type TextTone } from '@/ui/primitives/Text';
+import { Text } from '@/ui/primitives/Text';
 import { SectionTitle } from '@/ui/SectionTitle';
+import { StatTile, statTiles } from '@/ui/StatTile';
 import { tokens } from '@/ui/tokens';
 import { DishRail } from '@/ui/visuals/DishRail';
 import { Heatmap } from '@/ui/visuals/Heatmap';
-import { SpendChart } from '@/ui/visuals/SpendChart';
+import { SpendPlates } from '@/ui/visuals/SpendPlates';
 
 import { monthChange } from './homeText';
 import type { OrderListRow, useDishItems } from './queries';
@@ -31,6 +31,7 @@ export type HomeSummaryProps = {
   /** The month under the finger on the chart: only the total and the change follow it. */
   scrubbed: string | null;
   onScrub: (month: string | null) => void;
+  onPick: (month: string) => void;
 };
 
 /** The period's numbers: total, chart, facts, top dishes, order days. */
@@ -42,6 +43,7 @@ export function HomeSummary({
   period,
   scrubbed,
   onScrub,
+  onPick,
 }: HomeSummaryProps) {
   const items = dishItems.data;
   const summary = useMemo(
@@ -50,7 +52,7 @@ export function HomeSummary({
   );
   return (
     <>
-      <Spending {...{ summary, months, period, scrubbed, onScrub }} />
+      <Spending {...{ summary, months, period, scrubbed, onScrub, onPick }} />
       <TopDishes
         dishes={summary.topDishes}
         state={items ? 'ready' : dishItems.isError ? 'failed' : 'loading'}
@@ -62,18 +64,28 @@ export function HomeSummary({
   );
 }
 
-type SpendingProps = Pick<HomeSummaryProps, 'months' | 'period' | 'scrubbed' | 'onScrub'> & {
+type SpendingProps = Pick<
+  HomeSummaryProps,
+  'months' | 'period' | 'scrubbed' | 'onScrub' | 'onPick'
+> & {
   summary: Summary;
 };
 
-function Spending({ summary, months, period, scrubbed, onScrub }: SpendingProps) {
+function Spending({ summary, months, period, scrubbed, onScrub, onPick }: SpendingProps) {
   const { months: shown, average } = summary;
   const under = shown.find(({ month }) => month === scrubbed);
   const change = monthChange(months, scrubbed ?? period);
-  const rest = shown.findIndex(({ month }) => month === period);
+  const picked = shown.findIndex(({ month }) => month === period);
   const scrub = useCallback(
     (index: number | null) => onScrub(index === null ? null : (shown[index]?.month ?? null)),
     [onScrub, shown],
+  );
+  const pick = useCallback(
+    (index: number) => {
+      const month = shown[index]?.month;
+      if (month !== undefined) onPick(month);
+    },
+    [onPick, shown],
   );
   return (
     <View>
@@ -83,11 +95,12 @@ function Spending({ summary, months, period, scrubbed, onScrub }: SpendingProps)
           {change.text}
         </Text>
       </View>
-      <SpendChart
+      <SpendPlates
         months={shown}
         average={average}
-        rest={rest === -1 ? undefined : rest}
+        picked={picked === -1 ? null : picked}
         onScrub={scrub}
+        onPick={pick}
       />
       <Facts summary={summary} />
     </View>
@@ -97,26 +110,18 @@ function Spending({ summary, months, period, scrubbed, onScrub }: SpendingProps)
 /** They stay with the period while a finger is on the chart. */
 function Facts({ summary: { orderCount, feeTotal, total } }: { summary: Summary }) {
   return (
-    <View style={[styles.padded, styles.tiles]}>
-      <Tile value={String(orderCount)} label={orderCount === 1 ? 'order' : 'orders'} />
-      <Tile value={formatRupees(feeTotal)} label="in fees" tone={feeTotal > 0 ? 'red' : 'bone'} />
-      <Tile value={orderCount === 0 ? '–' : formatRupees(total / orderCount)} label="an order" />
+    <View style={[styles.padded, statTiles, styles.tiles]}>
+      <StatTile value={String(orderCount)} label={orderCount === 1 ? 'order' : 'orders'} />
+      <StatTile
+        value={formatRupees(feeTotal)}
+        label="in fees"
+        tone={feeTotal > 0 ? 'red' : 'bone'}
+      />
+      <StatTile
+        value={orderCount === 0 ? '–' : formatRupees(total / orderCount)}
+        label="an order"
+      />
     </View>
-  );
-}
-
-function Tile({ value, label, tone = 'bone' }: { value: string; label: string; tone?: TextTone }) {
-  return (
-    <GlassCard style={styles.tile}>
-      <View accessible>
-        <Text variant="readingTitle" tone={tone} tabular>
-          {value}
-        </Text>
-        <Text variant="small" tone="muted">
-          {label}
-        </Text>
-      </View>
-    </GlassCard>
   );
 }
 
@@ -207,20 +212,7 @@ const styles = StyleSheet.create({
   padded: { paddingHorizontal: tokens.space.screen },
   section: { paddingHorizontal: tokens.space.screen, gap: tokens.space.sm },
   sectionGap: { gap: tokens.space.sm },
-  /** Three side by side; with large text they go under each other. */
-  tiles: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: tokens.space.xs,
-    marginTop: tokens.space.sm,
-  },
-  tile: {
-    flexGrow: 1,
-    flexBasis: 0,
-    minWidth: 'auto',
-    paddingHorizontal: tokens.space.sm,
-    paddingVertical: tokens.space.sm,
-  },
+  tiles: { marginTop: tokens.space.sm },
   rail: {
     flexDirection: 'row',
     gap: tokens.space.sm,

@@ -2,22 +2,33 @@ import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { periodName } from '@/features/orders/homeText';
 import { MonthPicker } from '@/features/orders/MonthPicker';
-import { useFeeCharges, type OrderListRow } from '@/features/orders/queries';
+import { useDishItems, useFeeCharges, type OrderListRow } from '@/features/orders/queries';
 import { usePullToRefresh } from '@/features/orders/usePullToRefresh';
 import { OrdersNotices, WithOrders, type OrdersQuery } from '@/features/orders/WithOrders';
 import { TabScreen, useTabRoom } from '@/features/tabs/TabScreen';
 import { useNow } from '@/lib/foreground';
+import { parseInstant } from '@/lib/format';
 import { orderPace } from '@/lib/habits';
 import { allMonths, monthOf } from '@/lib/summary';
+import { Pill } from '@/ui/primitives/Pill';
 import { Text } from '@/ui/primitives/Text';
 import { tokens } from '@/ui/tokens';
 
+import { DishHabits } from './DishHabits';
+import { FeeBands } from './FeeBands';
 import { FeesSection } from './FeesSection';
+import { Records } from './Records';
+import { RunCard } from './RunCard';
 import { SavingsCard } from './SavingsCard';
 import { Weekdays } from './Weekdays';
+import { WhereItGoes } from './WhereItGoes';
 
-/** What the orders say about habits: what less would save, the fees, the weekdays. */
+/**
+ * What the orders say: first about one month (how it goes, where the money went, the fees), then
+ * about habits (what less would save, the dishes, small orders, the weekdays, the records).
+ */
 export function InsightsScreen() {
   return (
     <WithOrders tab="insights">
@@ -30,7 +41,10 @@ function InsightsPage({ orders, query }: { orders: OrderListRow[]; query: Orders
   const insets = useSafeAreaInsets();
   const room = useTabRoom();
   const charges = useFeeCharges();
-  const pull = usePullToRefresh(() => Promise.all([query.refetch(), charges.refetch()]));
+  const dishItems = useDishItems();
+  const pull = usePullToRefresh(() =>
+    Promise.all([query.refetch(), charges.refetch(), dishItems.refetch()]),
+  );
   const asOf = Math.max(useNow(), query.dataUpdatedAt);
   const now = useMemo(() => new Date(asOf), [asOf]);
   const pace = useMemo(() => orderPace(orders, now), [orders, now]);
@@ -38,6 +52,10 @@ function InsightsPage({ orders, query }: { orders: OrderListRow[]; query: Orders
   const [picked, setPicked] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const month = picked ?? monthOf(asOf);
+  const theirs = useMemo(
+    () => orders.filter(({ ordered_at }) => monthOf(parseInstant(ordered_at)) === month),
+    [orders, month],
+  );
   return (
     <TabScreen
       tab="insights"
@@ -64,13 +82,33 @@ function InsightsPage({ orders, query }: { orders: OrderListRow[]; query: Orders
         >
           <View style={styles.head}>
             <OrdersNotices query={query} />
-            <Text variant="h1" weight="bold" accessibilityRole="header">
-              Insights
-            </Text>
+            <View style={styles.title}>
+              <Text variant="h1" weight="bold" accessibilityRole="header">
+                Insights
+              </Text>
+              <Pill
+                opens
+                label={periodName(month)}
+                hint="pick a month"
+                onPress={() => setPicking(true)}
+              />
+            </View>
           </View>
+          <RunCard orders={orders} now={now} month={month} />
+          {theirs.length > 0 && (
+            <>
+              <WhereItGoes orders={theirs} month={month} dishItems={dishItems} />
+              <FeesSection orders={theirs} />
+            </>
+          )}
+          <Text variant="h1" weight="bold" accessibilityRole="header">
+            Your habits
+          </Text>
           <SavingsCard pace={pace} />
-          <FeesSection orders={orders} month={month} onPickMonth={() => setPicking(true)} />
+          <DishHabits orders={orders} items={dishItems.data} now={now} />
+          <FeeBands orders={orders} />
           <Weekdays orders={orders} />
+          <Records orders={orders} />
         </ScrollView>
       </View>
     </TabScreen>
@@ -80,6 +118,12 @@ function InsightsPage({ orders, query }: { orders: OrderListRow[]; query: Orders
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   head: { gap: tokens.space.sm },
+  title: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
   content: {
     gap: tokens.space.xl,
     paddingHorizontal: tokens.space.screen,

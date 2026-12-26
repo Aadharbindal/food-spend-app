@@ -37,7 +37,7 @@ export type Summary = {
   total: number;
   /**
    * Six months, oldest first, zero-filled; `month` is `YYYY-MM`. They end with the running month,
-   * or with the period's when that is older than all of these.
+   * or six, twelve, ... months earlier when the period is older: picking one of them moves none.
    */
   months: { month: string; total: number }[];
   /**
@@ -160,22 +160,20 @@ export function summarise(
     average: averageFromFirstOrder(months, monthTotals),
     feeTotal,
     orderCount: orderIds.size,
-    topDishes: topDishes(items, orderIds),
+    topDishes: dishTotals(items, orderIds).slice(0, TOP_DISHES),
     heat: period === ALL_MONTHS ? [] : heatOf(period, dayTotals),
   };
 }
 
-/** The six months up to now, or up to the period when it is older than all of those. */
+/** The six months up to now, or the earlier six that the period is one of. */
 function shownMonths(now: Date, period: Period): string[] {
   const running = indiaDay(now.getTime());
-  const endingWith = (year: number, month: number) =>
-    Array.from({ length: MONTHS_SHOWN }, (_, index) =>
-      monthKey(year, month - (MONTHS_SHOWN - 1) + index),
-    );
-  const latest = endingWith(running.year, running.month);
-  if (period === ALL_MONTHS || period >= (latest[0] ?? period)) return latest;
-  const { year, month } = parseMonth(period);
-  return endingWith(year, month - 1);
+  const shown = period === ALL_MONTHS ? null : parseMonth(period);
+  const ago = shown ? (running.year - shown.year) * 12 + running.month - (shown.month - 1) : 0;
+  const last = running.month - Math.floor(ago / MONTHS_SHOWN) * MONTHS_SHOWN;
+  return Array.from({ length: MONTHS_SHOWN }, (_, index) =>
+    monthKey(running.year, last - (MONTHS_SHOWN - 1) + index),
+  );
 }
 
 function heatOf(monthName: string, dayTotals: ReadonlyMap<number, number>): Summary['heat'] {
@@ -217,11 +215,11 @@ function averageFromFirstOrder(
 }
 
 /**
- * The top dishes among the given orders' item lines, grouped by `dishKey`. A dish shows under its
+ * The dishes among the given orders' item lines, grouped by `dishKey`. A dish shows under its
  * most frequent spelling (whitespace collapsed), a tie going to the first by code point, so the
- * name does not depend on the order the rows arrive in. Ties in total go by name.
+ * name does not depend on the order the rows arrive in. The costliest first; ties in total go by name.
  */
-function topDishes(items: readonly ItemRow[], orderIds: ReadonlySet<string>): DishTotal[] {
+export function dishTotals(items: readonly ItemRow[], orderIds: ReadonlySet<string>): DishTotal[] {
   const dishes = new Map<
     string,
     { spellings: Map<string, number>; total: number; orders: Set<string> }
@@ -242,8 +240,7 @@ function topDishes(items: readonly ItemRow[], orderIds: ReadonlySet<string>): Di
       total,
       count: orders.size,
     }))
-    .sort((a, b) => b.total - a.total || compareText(a.name, b.name))
-    .slice(0, TOP_DISHES);
+    .sort((a, b) => b.total - a.total || compareText(a.name, b.name));
 }
 
 /** The spelling a dish shows under: its most frequent one. `names` is never empty. */

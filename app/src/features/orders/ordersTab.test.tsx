@@ -151,6 +151,12 @@ describe('Orders', () => {
     expect(shown()).toHaveLength(3);
   });
 
+  it('looks for the name in its address', async () => {
+    navigation.params = { month: 'all', find: 'Dosa Corner', visit: '3' };
+    await renderScreen(<OrdersScreen />);
+    expect(shown()).toEqual(['Dosa Corner']);
+  });
+
   it('shows all months for an address that names none of them', async () => {
     navigation.params = { month: '1999-01' };
     await renderScreen(<OrdersScreen />);

@@ -1,12 +1,9 @@
 import { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { periodName } from '@/features/orders/homeText';
 import { useFeeCharges, type OrderListRow } from '@/features/orders/queries';
-import { formatPercent, parseInstant } from '@/lib/format';
-import { monthOf } from '@/lib/summary';
+import { formatPercent, formatRupees } from '@/lib/format';
 import { Money } from '@/ui/primitives/Money';
-import { Pill } from '@/ui/primitives/Pill';
 import { ProblemText } from '@/ui/primitives/ProblemText';
 import { Skeleton } from '@/ui/primitives/Skeleton';
 import { Text } from '@/ui/primitives/Text';
@@ -22,32 +19,24 @@ const COLOURS = [
   tokens.color.grabber,
 ];
 
-export type FeesSectionProps = { orders: OrderListRow[]; month: string; onPickMonth: () => void };
-
 /** What a month's orders cost on top of the food, and for what. */
-export function FeesSection({ orders, month, onPickMonth }: FeesSectionProps) {
+export function FeesSection({ orders }: { orders: OrderListRow[] }) {
   const charges = useFeeCharges();
-  const theirs = useMemo(
-    () => orders.filter(({ ordered_at }) => monthOf(parseInstant(ordered_at)) === month),
-    [orders, month],
-  );
-  const fees = theirs.reduce((total, { fee_total }) => total + fee_total, 0);
-  const paid = theirs.reduce((total, { grand_total }) => total + grand_total, 0);
+  const fees = orders.reduce((total, { fee_total }) => total + fee_total, 0);
+  const paid = orders.reduce((total, { grand_total }) => total + grand_total, 0);
   const parts = useMemo(
-    () => charges.data && feeParts(charges.data, new Set(theirs.map(({ id }) => id))),
-    [charges.data, theirs],
+    () => charges.data && feeParts(charges.data, new Set(orders.map(({ id }) => id))),
+    [charges.data, orders],
   );
   return (
     <View style={styles.section}>
-      <View style={styles.head}>
-        <SectionTitle>Fees</SectionTitle>
-        <Pill opens label={periodName(month)} hint="pick a month" onPress={onPickMonth} />
-      </View>
+      <SectionTitle>Fees</SectionTitle>
       <View accessible style={styles.sum}>
         <Money paise={fees} size="hero" />
         {fees > 0 && paid > 0 && (
           <Text variant="small" weight="semibold" tone="red" tabular>
-            {formatPercent(fees / paid)} of what you paid
+            {formatPercent(fees / paid)} of what you paid, {formatRupees(fees / orders.length)} an
+            order
           </Text>
         )}
       </View>
@@ -91,7 +80,6 @@ function Parts({ parts }: { parts: FeePart[] }) {
 
 const styles = StyleSheet.create({
   section: { gap: tokens.space.sm },
-  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   sum: {
     flexDirection: 'row',
     flexWrap: 'wrap',

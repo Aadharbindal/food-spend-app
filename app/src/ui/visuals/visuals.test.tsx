@@ -2,7 +2,13 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Gyroscope } from 'expo-sensors';
 import type { ReactElement } from 'react';
-import { Dimensions, StyleSheet, type ViewStyle } from 'react-native';
+import {
+  Dimensions,
+  PanResponder,
+  StyleSheet,
+  type PanResponderCallbacks,
+  type ViewStyle,
+} from 'react-native';
 import { getAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
 import type { MotionPolicy } from '../motion/useMotionPolicy';
@@ -14,12 +20,17 @@ import { InvoicePaper } from './InvoicePaper';
 import { Kadhai3D } from './Kadhai3D';
 import { MoneyBar } from './MoneyBar';
 import { PlainPlate } from './PlainPlate';
+import { RunChart } from './RunChart';
 import { SpendChart } from './SpendChart';
+import { SpendPlates } from './SpendPlates';
 import { SuccessTile } from './SuccessTile';
 
-jest.mock('@shopify/react-native-skia', () =>
-  jest.requireActual<{ skiaMock: () => unknown }>('../testing/skiaMock').skiaMock(),
-);
+/** What `useImage` gives: nothing, unless a test needs a picture. */
+let mockImage: { width: () => number; height: () => number } | null = null;
+jest.mock('@shopify/react-native-skia', () => ({
+  ...jest.requireActual<{ skiaMock: () => object }>('../testing/skiaMock').skiaMock(),
+  useImage: () => mockImage,
+}));
 jest.mock('react-native-reanimated', () => ({
   ...jest.requireActual<object>('react-native-reanimated'),
   __esModule: true, // or its default export is lost
@@ -32,6 +43,7 @@ jest.mock('./bundledBytes', () => ({ bundledBytes: () => new Promise(() => undef
 const mockPolicy: MotionPolicy = { reduced: false, lowRam: false, gyro: false };
 jest.mock('../motion/useMotionPolicy', () => ({ useMotionPolicy: () => mockPolicy }));
 
+const noop = () => undefined;
 const PHOTO = { uri: 'test://dish.webp' };
 const MONTHS = [
   { month: '2026-10', total: 650000 },
@@ -46,6 +58,7 @@ const HEAT = [
 
 beforeEach(() => {
   Object.assign(mockPolicy, { reduced: false, lowRam: false, gyro: false });
+  mockImage = null;
 });
 
 type HostNode = { type: string; props: Record<string, unknown>; children: unknown[] | null };
@@ -99,6 +112,11 @@ describe('a change of the screen while the app is open', () => {
 
   it.each([
     ['the chart', <SpendChart key="" months={MONTHS} average={null} />, 'spend-chart'],
+    [
+      'the plates',
+      <SpendPlates key="" months={MONTHS} average={1} picked={0} onScrub={noop} onPick={noop} />,
+      'spend-plates',
+    ],
     ['the bar', <MoneyBar key="" food={1} fees={1} tax={1} discount={0} />, 'money-bar'],
     ['the kadhai', <Kadhai3D key="" />, 'kadhai-3d'],
     ['the paper', <InvoicePaper key="" scene="drop" />, 'invoice-paper-drop'],
@@ -175,6 +193,106 @@ describe('the lower end of a stage', () => {
     await tile.unmount();
     await show(<InvoicePaper scene="redact" />, 'invoice-paper-redact');
     expect(fade()).toBeUndefined();
+  });
+});
+
+describe('SpendPlates', () => {
+  const props = {
+    months: MONTHS,
+    average: 583133,
+    picked: 2,
+    onScrub: jest.fn(),
+    onPick: jest.fn(),
+  };
+  beforeEach(() => jest.clearAllMocks());
+
+  it('names every month, says which is picked, and shows what each cost', async () => {
+    await show(<SpendPlates {...props} />, 'spend-plates');
+    const plates = byTestId('spend-plates');
+    expect(plates.props.accessibilityLabel).toBe(
+      'Spending by month: Oct ₹6,500, Nov ₹6,088, Dec ₹7,184. Average ₹5,831.',
+    );
+    expect(plates.props.accessibilityValue.text).toBe('Dec, ₹7,184');
+    expect(screen.getByText('₹7.2k')).toBeOnTheScreen();
+  });
+
+  it('picks the month tapped', async () => {
+    await show(<SpendPlates {...props} />, 'spend-plates');
+    await fireEvent.press(byTestId('spend-plates'), { nativeEvent: { locationX: 40 } });
+    expect(props.onPick).toHaveBeenCalledWith(0);
+  });
+
+  it('steps through the months with a screen reader, stopping at the ends', async () => {
+    await show(<SpendPlates {...props} />, 'spend-plates');
+    const step = (actionName: string) =>
+      act(async () =>
+        byTestId('spend-plates').props.onAccessibilityAction({ nativeEvent: { actionName } }),
+      );
+    await step('decrement');
+    expect(props.onPick).toHaveBeenLastCalledWith(1);
+    await step('increment');
+    expect(props.onPick).toHaveBeenLastCalledWith(2);
+  });
+
+  it('passes over the months under a sliding finger, and picks the last of them', async () => {
+    let finger: PanResponderCallbacks = {};
+    const create = jest.spyOn(PanResponder, 'create').mockImplementation((given) => {
+      finger = given;
+      return { panHandlers: {} } as ReturnType<typeof PanResponder.create>;
+    });
+    await show(<SpendPlates {...props} />, 'spend-plates');
+    type Touch = Parameters<NonNullable<PanResponderCallbacks['onPanResponderMove']>>;
+    const at = (locationX: number) =>
+      [{ nativeEvent: { locationX } }, { dx: 0, dy: 0 }] as unknown as Touch;
+    await act(async () => finger.onPanResponderMove?.(...at(180)));
+    await act(async () => finger.onPanResponderMove?.(...at(40)));
+    expect(props.onScrub.mock.calls).toEqual([[1], [0]]);
+    expect(props.onPick).not.toHaveBeenCalled();
+    await act(async () => finger.onPanResponderRelease?.(...at(40)));
+    expect(props.onScrub).toHaveBeenLastCalledWith(null);
+    expect(props.onPick).toHaveBeenCalledWith(0);
+    create.mockRestore();
+  });
+
+  it('says what a plate is worth, and lights every month when none is picked', async () => {
+    mockPolicy.reduced = true;
+    await show(<SpendPlates {...props} average={null} picked={null} />, 'spend-plates');
+    expect(byTestId('spend-plates').props.accessibilityValue.text).toBe('All months');
+    expect(screen.getByText('One plate is ₹500')).toBeOnTheScreen();
+  });
+
+  it('stacks a plate for every ₹500, the picked month in emerald', async () => {
+    mockPolicy.reduced = true;
+    mockImage = { width: () => 192, height: () => 68 };
+    await show(<SpendPlates {...props} />, 'spend-plates');
+    const stacks = nodes('skAtlas');
+    expect(stacks.map((stack) => (stack.props.sprites as unknown[]).length)).toEqual([
+      13, 13, 12, 12, 14, 14,
+    ]);
+  });
+});
+
+describe('RunChart', () => {
+  it('reports the day under the finger, never one that has not come', async () => {
+    const onScrub = jest.fn();
+    await show(
+      <RunChart
+        now={[0, 100, 200]}
+        before={[50, 60, 70, 80]}
+        heading={300}
+        days={5}
+        label="By day"
+        onScrub={onScrub}
+      />,
+      'run-chart',
+    );
+    expect(screen.getByRole('image', { name: 'By day' })).toBeOnTheScreen();
+    const { release } = await touch('run-chart', 100);
+    expect(onScrub).toHaveBeenLastCalledWith(1);
+    await release();
+    expect(onScrub).toHaveBeenLastCalledWith(null);
+    await touch('run-chart', 350);
+    expect(onScrub).toHaveBeenLastCalledWith(2);
   });
 });
 

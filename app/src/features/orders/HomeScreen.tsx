@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -43,10 +43,13 @@ function HomePage({ orders, query }: { orders: OrderListRow[]; query: OrdersQuer
   const period = picked ?? running;
   const [notices, onNoticesLayout] = useLayoutSize();
 
-  const pick = (next: Period) => {
-    setPicked(next === running ? null : next);
-    setPicking(false);
-  };
+  const pick = useCallback(
+    (next: Period) => {
+      setPicked(next === running ? null : next);
+      setPicking(false);
+    },
+    [running],
+  );
   return (
     <TabScreen
       tab="home"
@@ -77,6 +80,7 @@ function HomePage({ orders, query }: { orders: OrderListRow[]; query: OrdersQuer
               period={period}
               scrubbed={scrubbed}
               onScrub={setScrubbed}
+              onPick={pick}
             />
             <LatestOrders orders={orders} month={picked} />
           </View>

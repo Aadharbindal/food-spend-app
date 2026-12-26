@@ -145,7 +145,6 @@ function Prices({ prices, variant }: DishStats) {
       </View>
       {moved && (
         <SpendChart
-          small
           label="Price of a plate by month"
           months={prices.map(({ month, price }) => ({ month, total: price }))}
           average={null}

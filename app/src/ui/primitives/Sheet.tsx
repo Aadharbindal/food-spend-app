@@ -1,5 +1,5 @@
 import { useIsFocused } from 'expo-router';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   BackHandler,
   KeyboardAvoidingView,
@@ -21,6 +21,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { spring, timing } from '../motion/presets';
 import { useMotionPolicy } from '../motion/useMotionPolicy';
+import { useSheetDrag } from '../motion/useSheetDrag';
 import { alpha, tokens } from '../tokens';
 import { useKeyboardVisible } from '../useKeyboardVisible';
 import { useLayoutSize } from '../useLayoutSize';
@@ -28,7 +29,7 @@ import { GradientFill } from './GradientFill';
 
 export type SheetProps = {
   open: boolean;
-  /** Called on the scrim, the Android back button, or by the content's own close action. */
+  /** Called on the scrim, on a pull down, the Android back button, or by the content's own close action. */
   onClose: () => void;
   children: ReactNode;
 };
@@ -36,7 +37,8 @@ export type SheetProps = {
 /**
  * A bottom sheet over a dimmed scrim (v3 `.sheet`). It slides up with the gentle spring and back
  * down when closed; with Reduce motion on it appears and goes at once. Content taller than the
- * screen scrolls, and the sheet stands on the keyboard while typing.
+ * screen scrolls, and the sheet stands on the keyboard while typing. A finger can pull it down from
+ * anywhere on it: it follows, and closes when let go far enough down.
  *
  * It is drawn inside the screen, not in a `Modal`: a Modal is a window of its own, which hears
  * nothing of the keyboard and would cover the consent screen. So render it last in a view that
@@ -85,6 +87,32 @@ export function Sheet({ open, onClose, children }: SheetProps) {
     return () => subscription.remove();
   }, [open, focused, onClose]);
 
+  // Kept, so that a new render does not end a pull.
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  }, [onClose]);
+  const settle = useCallback(() => {
+    shown.set(reduced ? 1 : withSpring(1, spring('gentle')));
+  }, [reduced, shown]);
+  const { handlers, onScroll } = useSheetDrag(
+    slideFrom,
+    useMemo(
+      () => ({
+        onDrag: (down: number) => {
+          cancelAnimation(shown);
+          shown.set(1 - down / slideFrom);
+        },
+        onDrop: (closes: boolean) => {
+          // Back up first: whoever opened it may keep it open. Closing takes over from there.
+          settle();
+          if (closes) close.current();
+        },
+      }),
+      [shown, slideFrom, settle],
+    ),
+  );
+
   const scrim = useAnimatedStyle(() => ({ opacity: shown.value }));
   const panel = useAnimatedStyle(() => ({
     transform: [{ translateY: (1 - shown.value) * slideFrom }],
@@ -108,6 +136,7 @@ export function Sheet({ open, onClose, children }: SheetProps) {
       <Animated.View
         testID="sheet-panel"
         onLayout={onSheetLayout}
+        {...handlers}
         // Above the navigation bar, which the keyboard covers.
         style={[
           styles.sheet,
@@ -120,6 +149,9 @@ export function Sheet({ open, onClose, children }: SheetProps) {
         <ScrollView
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
+          overScrollMode="never"
+          onScroll={onScroll}
+          scrollEventThrottle={16}
           style={styles.scroll}
           contentContainerStyle={styles.content}
         >

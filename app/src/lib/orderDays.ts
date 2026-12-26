@@ -54,19 +54,27 @@ export function heaviestDay(
   return { total: heaviest.total, name: `${WEEKDAYS[weekday]} ${heaviest.day}` };
 }
 
-/** How many orders fell on each weekday, Sunday first as `Date` counts them. */
-export function weekdayCounts(orders: readonly DatedOrder[]): number[] {
-  const counts = WEEKDAYS.map(() => 0);
-  for (const { ordered_at } of orders) {
-    const weekday = toIndiaClock(parseInstant(ordered_at)).getUTCDay();
-    counts[weekday] = (counts[weekday] ?? 0) + 1;
+export type WeekdayTotal = { times: number; total: number };
+
+/** The orders of each weekday and what they cost, Sunday first as `Date` counts them. */
+export function weekdayTotals(
+  orders: readonly (DatedOrder & Pick<OrderRow, 'grand_total'>)[],
+): WeekdayTotal[] {
+  const days = WEEKDAYS.map(() => ({ times: 0, total: 0 }));
+  for (const { ordered_at, grand_total } of orders) {
+    const day = days[toIndiaClock(parseInstant(ordered_at)).getUTCDay()];
+    if (day === undefined) continue;
+    day.times += 1;
+    day.total += grand_total;
   }
-  return counts;
+  return days;
 }
 
 /** The weekday with the most orders, as `Tuesdays`; null without a clear one (a tie, or once). */
-export function busiestWeekday(orders: readonly DatedOrder[]): string | null {
-  const counts = weekdayCounts(orders);
+export function busiestWeekday(
+  orders: readonly (DatedOrder & Pick<OrderRow, 'grand_total'>)[],
+): string | null {
+  const counts = weekdayTotals(orders).map(({ times }) => times);
   const most = Math.max(...counts);
   const first = counts.indexOf(most);
   return most > 1 && counts.lastIndexOf(most) === first ? `${WEEKDAYS[first]}s` : null;

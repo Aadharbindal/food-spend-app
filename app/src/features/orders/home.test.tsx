@@ -157,17 +157,16 @@ describe('Home', () => {
       params: { dish: 'paneer butter masala' },
     });
     expect(screen.getByTestId('heatmap')).toBeOnTheScreen();
-    expect(screen.getByTestId('spend-chart')).toBeOnTheScreen();
+    expect(screen.getByTestId('spend-plates')).toBeOnTheScreen();
   });
 
-  it('shows the month under the finger while the chart is scrubbed', async () => {
+  it('is about the month picked on the chart', async () => {
     await renderScreen(<HomeScreen />);
-    const { onAccessibilityAction } = screen.getByTestId('spend-chart').props;
+    const { onAccessibilityAction } = screen.getByTestId('spend-plates').props;
     await act(async () => onAccessibilityAction({ nativeEvent: { actionName: 'decrement' } }));
     expect(monthShown('November')).toBeOnTheScreen();
     expect(screen.getByText('First month with orders')).toBeOnTheScreen();
-    // The rest of the page is still about December.
-    expect(screen.getByText('₹85')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Orders in November' })).toBeOnTheScreen();
   });
 
   it('greets the user, and leads to their account', async () => {

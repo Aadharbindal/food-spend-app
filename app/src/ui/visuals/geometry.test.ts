@@ -5,6 +5,10 @@ import {
   moneyBarGeometry,
   nearestIndex,
   partAt,
+  plateStacks,
+  runningGeometry,
+  shareAt,
+  shareX,
   spendChartGeometry,
   type ChartBox,
 } from './geometry';
@@ -176,5 +180,44 @@ describe('leadingBlanks', () => {
   it('rejects anything but YYYY-MM', () => {
     expect(() => leadingBlanks('2026-13')).toThrow(RangeError);
     expect(() => leadingBlanks('Dec')).toThrow(RangeError);
+  });
+});
+
+describe('the plates of the months', () => {
+  it('are worth a round amount that keeps the highest stack in reach', () => {
+    expect(plateStacks([1084900, 1391800, 249100], 14)).toEqual({
+      worth: 100000,
+      counts: [11, 14, 2],
+    });
+    expect(plateStacks([1500000, 750000], 14)).toEqual({ worth: 200000, counts: [8, 4] });
+    expect(plateStacks([60000], 14).worth).toBe(5000);
+  });
+
+  it('are one for a little, and none for nothing', () => {
+    expect(plateStacks([100, 1000000, 0], 14).counts).toEqual([1, 10, 0]);
+    expect(plateStacks([], 14)).toEqual({ worth: 1000, counts: [] });
+  });
+
+  it('stand in equal shares of the width, found under a finger also past the edges', () => {
+    const across = { width: 324, padX: 12 };
+    expect([0, 1, 2].map((index) => shareX(index, 3, across))).toEqual([62, 162, 262]);
+    expect([0, 111, 113, 400].map((x) => shareAt(x, 3, across))).toEqual([0, 0, 1, 2]);
+  });
+});
+
+describe('runningGeometry', () => {
+  it('puts both months on one scale from zero, and leads on to where it is heading', () => {
+    const running = runningGeometry({ now: [0, 100], before: [100, 200], heading: 400 }, 4, BOX);
+    expect(running.now.points).toEqual([
+      { x: 30, y: 216 },
+      { x: 130, y: 172 },
+    ]);
+    expect(running.before?.points[1]?.y).toBe(128);
+    expect(running.ahead).toBe('M130 172 L330 40');
+  });
+
+  it('leads nowhere when that is not known, and draws no line on the first day', () => {
+    const running = runningGeometry({ now: [0], before: null, heading: null }, 31, BOX);
+    expect([running.now.line, running.before, running.ahead]).toEqual(['', null, '']);
   });
 });
