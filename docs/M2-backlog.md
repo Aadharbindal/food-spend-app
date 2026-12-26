@@ -126,6 +126,7 @@ Later:
 | Orders on the phone | `app/src/lib/queryClient.ts` | Decided for M3: orders already loaded are readable offline only while the app is open. After a restart without a connection there are none, though spec 7.10 says cached data stays readable. Keeping them on the phone is a privacy decision (encryption, lifetime, the notice): take it to the owner first. |
 | supabase-js v3 | `app/src/lib/supabase.ts` (`lock: processLock`) | v2 marks the option deprecated but still honours it, and sign-out and the offline start were built and checked with it. v3 removes it: drop it with that upgrade, then repeat the sign-out and expired-token checks on a phone. |
 | `expo-build-properties` | `app/app.config.ts` | Listed without options, so it changes nothing. Remove it with the next native change; the measuring build does not use it either. |
+| Opening film on Android 7 to 11 | `app/src/features/launch/LaunchFilm.tsx` | Not seen on a phone older than Android 12: the plate might blink for a frame or two as the splash screen hands over. Look at it on such a phone or an emulator before the Play Store release. |
 | Colour-literal rule | `app/eslint.config.js` | It finds hex, `rgb()` and `hsl()` strings, not named colours ("red") or a colour inside a longer string. Widen it if one slips through. |
 
 ## Spec leftovers (`docs/superpowers/specs/2026-12-06-foundation-zomato-parser-design.md`)

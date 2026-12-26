@@ -182,7 +182,7 @@ Branch `feat/m2c2-jobs`. Quality gate (`bash scripts/check`) passes: format, lin
 ## 2026-12-26 - M3 code complete (Android app); phone checks open
 Branch `feat/m3-android-app`, with Task 12 part A on `feat/m3-task-12`. Every screen is built and reviewed. What was measured, and what was not, is listed below.
 
-**Last full gate** (`bash scripts/check` by the pre-push hook, 26 December, at 8344c2c): passed in 31 minutes; 2013 Python tests and 3 skipped, 1290 app tests in 76 suites (97.43% statements, 93.95% branches), no leaks.
+**Last full gate** (`bash scripts/check` by the pre-push hook, 26 December, at d80969a): passed in 47 minutes; 2013 Python tests and 3 skipped, 1291 app tests in 76 suites (97.42% statements, 93.92% branches), no leaks. CI and both APK builds passed as well.
 
 **The full gate before it** (`bash scripts/check`, 26 December, on the finished code at 43db83d): 2013 Python tests passed and 3 skipped (POSIX-only), 480 pgTAP tests, no schema drift, the scorecard at 100%. It stopped at the generated-types check, because the Supabase CLI could not reach the local database in time; b46e1d3 lets it try three times. That check and the rest of the gate were then run by hand: 1197 app tests in 71 suites (97.27% statements, 93.46% branches), no leaks. The pre-push hook runs the whole gate again before anything reaches GitHub.
 
@@ -220,13 +220,12 @@ Branch `feat/m3-android-app`, with Task 12 part A on `feat/m3-task-12`. Every sc
 | Scrolling Home, janky frames | 0.31% of 963 | 0.10% of 972 |
 | Memory, whole app (PSS) | 221 MB | 255 MB; 281 to 321 MB while opening orders |
 
-- The film was then shortened by 0.14 s to come under the 2 s target, and the chart now starts once it can be seen: seen in a debug build, not yet measured in a release build.
-- One capture of that debug build showed an empty dark window between the film and Home. The film now waits (at most 0.6 s) until the first screen is built; whether that was the cause is still to be seen on the phone.
+- The film was then shortened by 0.14 s, and it now waits (at most 0.6 s) until the first screen is built, after one capture of a debug build had shown an empty dark window between the film and Home. In the release build of that code (d80969a, 203 orders): cold start 455 to 476 ms, six starts; the month's total can be read after 1.80 to 1.92 s, three starts (target: under 2 s); no empty window in two starts into Home and two into Welcome. The dark window was seen only once, so its cause is not proven.
 - No leak: over 40 orders opened and left, the allocated native memory stayed at 117 to 124 MB.
 - The packed 3D frames load in the release build (Welcome, Upload done, the film). The film goes on from the splash screen without a jump. A shared PDF was added in it, end to end.
 
 **Not measured or not seen yet**
-- The start with the shortened film in a release build; the start against a hosted server (M4); a phone with 3 GB of RAM: _not measured_
+- The start against a hosted server (M4); a phone with 3 GB of RAM: _not measured_
 - Low-RAM mode and TalkBack; Order and sign-in at larger fonts: _not checked_
 - The original PDF open in a viewer app; the system file picker; several files in one share from a real app; airplane mode: _not checked_
 
