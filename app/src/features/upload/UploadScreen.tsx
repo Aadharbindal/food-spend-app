@@ -45,7 +45,9 @@ export function UploadScreen() {
   const news = useShareNews(summedUp);
   // With files on the list the title is about them, and a notice tells of the share.
   const nothingShared =
-    news !== null && news.unusable > 0 && news.added + news.skipped + items.length === 0;
+    news !== null &&
+    news.unusable > 0 &&
+    news.added + news.known + news.unreadable + items.length === 0;
 
   const renderRow = useCallback(
     ({ item }: { item: QueueItem }) => (

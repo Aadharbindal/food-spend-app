@@ -8,7 +8,8 @@ import { doneItem, queueItem } from '@/features/upload/testing/queueItem';
 import { ApiError } from '@/lib/errors';
 import { refetchOnForeground } from '@/lib/foreground';
 import { mockAppState } from '@/lib/testing/appState';
-import type { ShareNews } from '@/lib/shareIntake';
+import type { ShareNews } from '@/lib/shareNews';
+import { news } from '@/lib/testing/news';
 import type { QueueState } from '@/lib/uploadQueue';
 
 import { HomeScreen } from './HomeScreen';
@@ -345,11 +346,17 @@ describe('Home', () => {
     });
 
     it.each([
-      [1, {}, 'A file you shared was left out. See'],
-      [3, {}, '3 files you shared were left out. See'],
-      [1, { items: [failed] }, '1 file couldn’t be added. A file you shared was left out. See'],
-    ])('says when shared files were left out (%s), and leads on', async (skipped, state, name) => {
-      mockShare.news = { added: 0, skipped, unusable: 0 };
+      [{ unreadable: 1 }, {}, 'A file you shared was left out. See'],
+      [{ unreadable: 3 }, {}, '3 files you shared were left out. See'],
+      [{ known: 1 }, {}, 'A PDF was shared before, so it wasn’t added again. See'],
+      [{ known: 3 }, {}, '3 PDFs were shared before, so they weren’t added again. See'],
+      [
+        { unreadable: 1 },
+        { items: [failed] },
+        '1 file couldn’t be added. A file you shared was left out. See',
+      ],
+    ])('tells of shared files it did not take (%j), and leads on', async (more, state, name) => {
+      mockShare.news = news(more);
       mockUploads.state = state;
       await renderScreen(<HomeScreen />);
       expect(navigation.router.navigate).not.toHaveBeenCalled();

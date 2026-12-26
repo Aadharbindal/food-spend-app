@@ -9,17 +9,17 @@ import { press, renderApp, settle } from '@/features/auth/testing/renderApp';
 import { appGate } from '@/lib/appGate';
 import { ApiError } from '@/lib/errors';
 import { NOTICE } from '@/lib/notice';
-import type { ShareNews } from '@/lib/shareIntake';
+import { NO_NEWS, withNews, type ShareNews } from '@/lib/shareNews';
+import { news } from '@/lib/testing/news';
 import type { QueueState } from '@/lib/uploadQueue';
 
+import type { BatchResult } from './batchResult';
 import { doneItem, queueItem } from './testing/queueItem';
 
 const mockShare = { news: null as ShareNews | null, listeners: new Set<() => void>() };
 jest.mock('@/lib/shareIntake', () => {
-  const set = (news: ShareNews | null) => {
-    mockShare.news = news;
-    mockShare.listeners.forEach((listener) => listener());
-  };
+  const { isNoNews: nothing, withoutNews: without } =
+    jest.requireActual<typeof import('@/lib/shareNews')>('@/lib/shareNews');
   return {
     ...jest.requireActual<object>('@/lib/shareIntake'),
     takeShare: () => Promise.resolve(),
@@ -28,7 +28,12 @@ jest.mock('@/lib/shareIntake', () => {
       mockShare.listeners.add(listener);
       return () => mockShare.listeners.delete(listener);
     },
-    clearShareNews: () => set(null),
+    forgetShareNews: (told: ShareNews | null) => {
+      if (mockShare.news === null || told === null) return;
+      const left = without(mockShare.news, told);
+      mockShare.news = nothing(left) ? null : left;
+      mockShare.listeners.forEach((listener) => listener());
+    },
   };
 });
 const mockQueue = {} as QueueState;
@@ -37,19 +42,16 @@ jest.mock('@/lib/uploadQueue', () => ({
   start: () => undefined,
   useUploadQueue: () => mockQueue,
 }));
+const mockBatch = { data: undefined as BatchResult | undefined, error: null as Error | null };
+jest.mock('./batchResult', () => ({ useBatchResult: () => mockBatch }));
 jest.mock('@/ui/visuals/SuccessTile', () => ({ SuccessTile: () => null }));
 
 const failed = queueItem({ state: 'failed', error: new ApiError('not_a_pdf', 422) });
 
 /** Files, or something without any, shared to the running app. */
 async function share(more: Partial<ShareNews>) {
-  const before = mockShare.news ?? { added: 0, skipped: 0, unusable: 0 };
   await act(async () => {
-    mockShare.news = {
-      added: before.added + (more.added ?? 0),
-      skipped: before.skipped + (more.skipped ?? 0),
-      unusable: before.unusable + (more.unusable ?? 0),
-    };
+    mockShare.news = withNews(mockShare.news ?? NO_NEWS, news(more));
     mockShare.listeners.forEach((listener) => listener());
   });
   await settle();
@@ -65,6 +67,8 @@ beforeEach(async () => {
   fake.restoreSession('user-a');
   fake.acceptedVersion(NOTICE.version);
   mockShare.news = null;
+  const nothingNew = { orders: 0, spent: 0, fees: 0, dishes: 0, photos: [] };
+  Object.assign(mockBatch, { data: nothingNew, error: null });
   Object.assign(mockQueue, {
     items: [failed],
     adding: false,
@@ -101,16 +105,39 @@ it('the summary of the last upload makes way for it, and the news is still told'
   expect(mockShare.news).toBeNull();
 });
 
+it('what the summary has told is not told again on the upload screen', async () => {
+  await share({ unreadable: 1 });
+  await open('/upload-done');
+  expect(screen.getByText(/^A file you shared was left out/)).toBeTruthy();
+  await share({ unusable: 1 });
+  expect(screen).toHavePathname('/upload');
+  expect(screen.getByText(/There was no invoice PDF in what you shared/)).toBeTruthy();
+  expect(screen.queryByText(/left out/)).toBeNull();
+});
+
+it.each([null, new Error('offline')])(
+  'a summary without its numbers (%s) forgets nothing',
+  async (error) => {
+    Object.assign(mockBatch, { data: undefined, error });
+    await share({ unreadable: 1 });
+    await open('/upload-done');
+    expect(screen.queryByText(/left out/)).toBeNull();
+    await press('See my spending');
+    expect(screen).toHavePathname('/');
+    expect(mockShare.news).toEqual(news({ unreadable: 1 }));
+  },
+);
+
 it('a file shared before is told of on Home, and explained on the upload screen, once', async () => {
   Object.assign(mockQueue, { items: [] });
-  await share({ skipped: 1 });
+  await share({ known: 1 });
   expect(screen).toHavePathname('/');
-  await press('A file you shared was left out. See');
+  await press('A PDF was shared before, so it wasn’t added again. See');
   expect(screen).toHavePathname('/upload');
-  expect(screen.getByText(/already shared before/)).toBeTruthy();
+  expect(screen.getByText(/^This PDF was shared before/)).toBeTruthy();
   await press('Close');
   expect(screen).toHavePathname('/');
-  expect(screen.queryByText(/left out/)).toBeNull();
+  expect(screen.queryByText(/shared before/)).toBeNull();
 });
 
 it('from the guide it goes back to the one under it', async () => {

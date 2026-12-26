@@ -1,30 +1,41 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
-import {
-  clearShareNews,
-  readShareNews,
-  subscribeShareNews,
-  type ShareNews,
-} from '@/lib/shareIntake';
+import { forgetShareNews, readShareNews, subscribeShareNews } from '@/lib/shareIntake';
+import { forUpload, type ShareNews } from '@/lib/shareNews';
 
-/** How much of the news only the upload screen can show: files on its list, shares without any. */
-export const forUpload = (news: ShareNews | null): number =>
-  news === null ? 0 : news.added + news.unusable;
+/** Kept until the screen that tells of it closes. */
+export const useUntoldNews = (): ShareNews | null =>
+  useSyncExternalStore(subscribeShareNews, readShareNews);
 
-/** What the last share brought. It is forgotten when the screen closes, unless `passedOn` (stable). */
-export function useShareNews(passedOn?: () => boolean): ShareNews | null {
-  const news = useSyncExternalStore(subscribeShareNews, readShareNews);
+/** What the screen has told is forgotten when it closes, unless `passedOn` (stable). */
+function useForgetOnClose(told: ShareNews | null, passedOn?: () => boolean): void {
+  const latest = useRef(told);
+  useEffect(() => {
+    latest.current = told;
+  }, [told]);
   useEffect(
     () => () => {
-      if (passedOn?.() !== true) clearShareNews();
+      if (passedOn?.() !== true) forgetShareNews(latest.current);
     },
     [passedOn],
   );
+}
+
+/** For the upload screen: what the last shares brought. */
+export function useShareNews(passedOn: () => boolean): ShareNews | null {
+  const news = useUntoldNews();
+  useForgetOnClose(news, passedOn);
   return news;
 }
 
-/** For the summary: a share that comes in while it is open is left for the upload screen. */
-export function useSummedUpNews(): ShareNews | null {
-  const [before] = useState(() => forUpload(readShareNews()));
-  return useShareNews(useCallback(() => forUpload(readShareNews()) > before, [before]));
+/**
+ * For the summary: a share that comes in while it is open is left for the upload screen, and so is
+ * everything while the summary is not `shown` yet.
+ */
+export function useSummedUpNews(shown: boolean): ShareNews | null {
+  const news = useUntoldNews();
+  const [told, setTold] = useState(news);
+  if (news !== told && forUpload(news) <= forUpload(told)) setTold(news);
+  useForgetOnClose(shown ? told : null);
+  return told;
 }

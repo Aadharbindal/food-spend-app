@@ -14,7 +14,8 @@ import {
   settle,
 } from '@/features/orders/testing/renderScreen';
 import { ApiError } from '@/lib/errors';
-import type { ShareNews } from '@/lib/shareIntake';
+import type { ShareNews } from '@/lib/shareNews';
+import { news } from '@/lib/testing/news';
 import type { Batch, QueueState } from '@/lib/uploadQueue';
 
 import { tokens } from '@/ui/tokens';
@@ -103,10 +104,9 @@ jest.mock('@/lib/uploadQueue', () => {
 jest.mock('@/lib/shareIntake', () => ({
   readShareNews: () => mockStore.news,
   subscribeShareNews: () => () => undefined,
-  clearShareNews: () => {
-    mockStore.news = null;
-  },
+  forgetShareNews: (told: ShareNews | null) => mockForget(told),
 }));
+const mockForget = jest.fn<void, [ShareNews | null]>();
 const mockResult = jest.fn<Promise<BatchResult>, []>();
 jest.mock('./batchResult', () => {
   const { useQuery } =
@@ -185,33 +185,38 @@ describe('UploadScreen', () => {
   });
 
   it('says when a share had no invoice in it', async () => {
-    mockStore.news = { added: 0, skipped: 0, unusable: 1 };
+    mockStore.news = news({ unusable: 1 });
     await show({});
     expect(screen.getByRole('header', { name: 'No invoice in what you shared' })).toBeTruthy();
   });
 
   it('says it also when there are files on the list', async () => {
-    mockStore.news = { added: 0, skipped: 0, unusable: 1 };
+    mockStore.news = news({ unusable: 1 });
     await show({ items: [queueItem()] });
     expect(screen.getByRole('header', { name: 'Adding 1 invoice' })).toBeTruthy();
     expect(screen.getByText(/There was no invoice PDF in what you shared/)).toBeTruthy();
   });
 
-  it('says when a shared file was left out, and how to add it', async () => {
-    mockStore.news = { added: 0, skipped: 1, unusable: 0 };
+  it.each([
+    [{ known: 1 }, /^This PDF was shared before, so it wasn’t added again\..*“Choose PDFs”/],
+    [{ known: 2 }, /^2 PDFs were shared before, so they weren’t added again\..*“Choose PDFs”/],
+    [{ unreadable: 1 }, /^A file you shared was left out: it can’t be opened.*“Choose PDFs”/],
+    [{ unreadable: 2 }, /^2 files you shared were left out: they can’t be opened.*“Choose PDFs”/],
+  ])('tells of shared files it did not take, and how to add them (%j)', async (more, text) => {
+    mockStore.news = news(more);
     await show({});
     expect(screen.getByRole('header', { name: 'Add your invoices' })).toBeTruthy();
-    expect(screen.getByText(/already shared before.*Choose PDFs/)).toBeTruthy();
+    expect(screen.getByText(text)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Choose PDFs' })).toBeTruthy();
     await screen.unmount();
-    expect(mockStore.news).toBeNull();
+    expect(mockForget).toHaveBeenCalledWith(news(more));
   });
 
   it('leaves that for the summary to say when it goes on to it', async () => {
-    mockStore.news = { added: 1, skipped: 1, unusable: 0 };
+    mockStore.news = news({ added: 1, known: 1 });
     await show({ items: [doneItem(1)] });
     await screen.unmount();
-    expect(mockStore.news).toEqual({ added: 1, skipped: 1, unusable: 0 });
+    expect(mockForget).not.toHaveBeenCalled();
   });
 
   it('has one “Try again” for everything while the server fails', async () => {
@@ -344,12 +349,19 @@ describe('UploadDoneScreen', () => {
     expect(mockDismissTo).toHaveBeenCalledWith('/');
   });
 
-  it('makes the picture smaller when it has failed files to tell of too', async () => {
+  it.each([
+    ['failed files', { failed: [failedItem('password_protected_pdf')] }, null],
+    ['files shared before', {}, news({ added: 1, known: 1 })],
+    ['files that cannot be opened', {}, news({ added: 1, unreadable: 1 })],
+    ['a share without a file', {}, news({ added: 1, unusable: 1 })],
+  ])('makes the picture smaller when it has %s to tell of too', async (_, batch, told) => {
     mockResult.mockResolvedValue(RESULT);
+    mockStore.news = news({ added: 1 });
     await open({ done: [doneItem(1)] });
     const alone = mockTile.mock.lastCall?.[0].height ?? 0;
     await screen.unmount();
-    await open({ done: [doneItem(1)], failed: [failedItem('password_protected_pdf')] });
+    mockStore.news = told;
+    await open({ done: [doneItem(1)], ...batch });
     expect(mockTile.mock.lastCall?.[0].height).toBeLessThan(alone);
   });
 
@@ -374,20 +386,19 @@ describe('UploadDoneScreen', () => {
   });
 
   it('says which shared files were left out', async () => {
-    mockStore.news = { added: 1, skipped: 2, unusable: 0 };
+    mockStore.news = news({ added: 1, unreadable: 2 });
     mockResult.mockResolvedValue(RESULT);
     await open({ done: [doneItem(1)] });
     expect(screen.getByText(/2 files you shared were left out/)).toBeTruthy();
   });
 
   it('leaves a share that comes in meanwhile for the upload screen to tell of', async () => {
-    mockStore.news = { added: 1, skipped: 1, unusable: 0 };
+    mockStore.news = news({ added: 1, known: 1 });
     mockResult.mockResolvedValue(RESULT);
     await open({ done: [doneItem(1)] });
-    const more = { added: 1, skipped: 1, unusable: 1 };
-    mockStore.news = more;
+    mockStore.news = news({ added: 1, known: 1, unusable: 1 });
     await screen.unmount();
-    expect(mockStore.news).toEqual(more);
+    expect(mockForget).toHaveBeenCalledWith(news({ added: 1, known: 1 }));
   });
 
   it.each([

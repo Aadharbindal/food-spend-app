@@ -4,11 +4,11 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useAuthGate } from '@/features/auth/AuthGate';
 import { ORDERS_QUERY_KEY } from '@/features/orders/queries';
 import { onForeground } from '@/lib/foreground';
-import { readShareNews, subscribeShareNews } from '@/lib/shareIntake';
+import { forUpload } from '@/lib/shareNews';
 import { isResting, readQueue, start, subscribeQueue } from '@/lib/uploadQueue';
 
 import { useOpenUpload } from './useOpenUpload';
-import { forUpload } from './useShareNews';
+import { useUntoldNews } from './useShareNews';
 
 /** Home reads its orders again after this many uploads, and once more at the end. */
 const REREAD_EVERY = 10;
@@ -26,12 +26,12 @@ export function useUploads(): void {
 }
 
 /**
- * A share opens the upload screen, once the user is signed in. Not one that brought only what was
- * shared before: that is Android handing over an old share when the user returns to the app. The
- * upload screen tells of it when it is opened.
+ * A share opens the upload screen, once the user is signed in. Not one that brought only files
+ * shared before, or that cannot be opened any more: that is mostly Android handing over an old
+ * share when the user returns to the app. Home says so in a line that leads to the upload screen.
  */
 function useOpenOnShare(ready: boolean): void {
-  const toShow = forUpload(useSyncExternalStore(subscribeShareNews, readShareNews));
+  const toShow = forUpload(useUntoldNews());
   const openUpload = useOpenUpload();
   /** What the screen was opened for already: an old share must not open it again. */
   const opened = useRef(0);

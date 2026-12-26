@@ -2,6 +2,7 @@
 import { restaurantName } from '@/features/orders/orderText';
 import { describeError } from '@/lib/errors';
 import { formatCount, formatMoney } from '@/lib/format';
+import { NO_NEWS, type ShareNews } from '@/lib/shareNews';
 import type { Batch, QueueItem, QueueState } from '@/lib/uploadQueue';
 import type { Tone } from '@/ui/tones';
 
@@ -13,10 +14,22 @@ export const notAddedTitle = (files: number): string =>
 const leftOut = (files: number): string =>
   files === 1 ? 'A file you shared was left out' : `${files} files you shared were left out`;
 
-export const skippedText = (files: number): string =>
+export const unreadableText = (files: number): string =>
   files === 1
-    ? `${leftOut(files)}: it was already shared before, or can’t be opened any more. To add it, use “Choose PDFs”.`
-    : `${leftOut(files)}: they were already shared before, or can’t be opened any more. To add them, use “Choose PDFs”.`;
+    ? `${leftOut(files)}: it can’t be opened any more. To add it, use “Choose PDFs”.`
+    : `${leftOut(files)}: they can’t be opened any more. To add them, use “Choose PDFs”.`;
+
+/**
+ * Android can hand over an old share by itself, so this claims neither a loss nor that anybody has
+ * just shared something. `one`: how a single file is called.
+ */
+const sharedBefore = (files: number, one: string): string =>
+  files === 1
+    ? `${one} was shared before, so it wasn’t added again.`
+    : `${files} PDFs were shared before, so they weren’t added again.`;
+
+export const knownText = (files: number): string =>
+  `${sharedBefore(files, 'This PDF')} To add ${files === 1 ? 'it' : 'them'} anyway, use “Choose PDFs”.`;
 
 /** When the title does not say it already. */
 export const UNUSABLE_TEXT =
@@ -32,10 +45,11 @@ export const isAllFailed = ({ items, adding }: QueueState): boolean =>
   !adding && items.length > 0 && failedCount(items) === items.length;
 
 /**
- * For Home: the files that wait, are being added or failed, and how many shared ones were left
- * out; null when there are none.
+ * For Home: the files that wait, are being added or failed, and how many shared ones were not
+ * taken; null when there are none.
  */
-export function uploadsText(queue: QueueState, skipped: number): string | null {
+export function uploadsText(queue: QueueState, news: ShareNews | null): string | null {
+  const { known, unreadable } = news ?? NO_NEWS;
   const { items, adding } = queue;
   const open = items.length - settledCount(items);
   const failed = failedCount(items);
@@ -48,7 +62,8 @@ export function uploadsText(queue: QueueState, skipped: number): string | null {
     parts.push('Getting your files ready.');
   }
   if (failed > 0) parts.push(`${notAddedTitle(failed)}.`);
-  if (skipped > 0) parts.push(`${leftOut(skipped)}.`);
+  if (unreadable > 0) parts.push(`${leftOut(unreadable)}.`);
+  if (known > 0) parts.push(sharedBefore(known, 'A PDF'));
   return parts.length === 0 ? null : parts.join(' ');
 }
 

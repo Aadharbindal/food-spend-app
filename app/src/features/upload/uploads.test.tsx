@@ -8,7 +8,8 @@ import { ORDERS_QUERY_KEY } from '@/features/orders/queries';
 import { deletionSent } from '@/features/settings/deletionSent';
 import { createQueryClient } from '@/lib/queryClient';
 import { mockAppState } from '@/lib/testing/appState';
-import type { ShareNews } from '@/lib/shareIntake';
+import type { ShareNews } from '@/lib/shareNews';
+import { news } from '@/lib/testing/news';
 import type { QueueState } from '@/lib/uploadQueue';
 
 import { doneItem, queueItem } from './testing/queueItem';
@@ -56,11 +57,11 @@ jest.mock('@/lib/uploadQueue', () => {
 });
 const mockTakeShare = jest.fn(() => Promise.resolve());
 const mockForgetUnsaved = jest.fn();
-const mockKeepUnsavedOf = jest.fn();
+const mockClaimShares = jest.fn();
 jest.mock('@/lib/shareIntake', () => ({
   takeShare: () => mockTakeShare(),
   forgetUnsaved: () => mockForgetUnsaved() as unknown,
-  keepUnsavedOf: (id: string) => mockKeepUnsavedOf(id) as unknown,
+  claimShares: (id: string) => mockClaimShares(id) as unknown,
   readShareNews: () => mockStore.news,
   subscribeShareNews: () => () => undefined,
 }));
@@ -101,7 +102,7 @@ describe('useQueueOwner', () => {
   it('gives the queue to the signed-in user and deletes it on sign-out', async () => {
     await follow({ status: 'loading' }, signedIn, signedOut(false));
     expect(mockQueue.claimQueue).toHaveBeenCalledWith('user-a');
-    expect(mockKeepUnsavedOf).toHaveBeenCalledWith('user-a');
+    expect(mockClaimShares).toHaveBeenCalledWith('user-a');
     expect(mockQueue.releaseQueue).toHaveBeenCalledTimes(1);
     expect(mockForgetUnsaved).toHaveBeenCalledTimes(1);
     expect(mockQueue.suspendQueue).not.toHaveBeenCalled();
@@ -160,7 +161,7 @@ describe('useUploads', () => {
   });
 
   it('opens the upload screen on a share, but not over the consent', async () => {
-    mockStore.news = { added: 1, skipped: 1, unusable: 0 };
+    mockStore.news = news({ added: 1, known: 1 });
     mockGate.phase = 'consent';
     const { rerender } = await renderHook(() => useUploads(), { wrapper });
     expect(mockRouter.navigate).not.toHaveBeenCalled();
@@ -170,13 +171,9 @@ describe('useUploads', () => {
   });
 
   it.each([
-    ['says so when nothing was in it', { added: 0, skipped: 0, unusable: 1 }, 1],
-    ['stays where the user is for an old share', { added: 0, skipped: 2, unusable: 0 }, 0],
-    [
-      'opens it for an old share and one with nothing in it',
-      { added: 0, skipped: 1, unusable: 1 },
-      1,
-    ],
+    ['says so when nothing was in it', news({ unusable: 1 }), 1],
+    ['stays where the user is for an old share', news({ known: 2 }), 0],
+    ['opens it for an old share and one with nothing in it', news({ known: 1, unusable: 1 }), 1],
   ])('%s', async (_, news, times) => {
     mockStore.news = news;
     await renderHook(() => useUploads(), { wrapper });
@@ -184,12 +181,12 @@ describe('useUploads', () => {
   });
 
   it('does not open it again for an old share on top of the news it was opened for', async () => {
-    mockStore.news = { added: 1, skipped: 0, unusable: 0 };
+    mockStore.news = news({ added: 1 });
     const { rerender } = await renderHook(() => useUploads(), { wrapper });
-    mockStore.news = { added: 1, skipped: 1, unusable: 0 };
+    mockStore.news = news({ added: 1, known: 1 });
     await rerender(undefined);
     expect(mockRouter.navigate).toHaveBeenCalledTimes(1);
-    mockStore.news = { added: 2, skipped: 1, unusable: 0 };
+    mockStore.news = news({ added: 2, known: 1 });
     await rerender(undefined);
     expect(mockRouter.navigate).toHaveBeenCalledTimes(2);
   });

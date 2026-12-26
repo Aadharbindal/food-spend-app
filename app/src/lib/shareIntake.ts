@@ -16,18 +16,9 @@ import { z } from 'zod';
 
 import { contentHash } from './queueFiles';
 import { currentMoment, ownerSince, type Moment } from './queueOwner';
+import { isNoNews, NO_NEWS, withNews, withoutNews, type ShareNews } from './shareNews';
 import { storedUserId } from './supabase';
 import { enqueue } from './uploadQueue';
-
-/** What the last share brought, until a screen has shown it. */
-export type ShareNews = {
-  /** Files that went into the queue; one that cannot be used is on its list as failed. */
-  added: number;
-  /** Files left out: shared before, or a share from before that can no longer be opened. */
-  skipped: number;
-  /** Shares without any file in them, or that could not be read. */
-  unusable: number;
-};
 
 /** The link expo-sharing turns a share into. */
 const SHARE_LINK = /^spendish:\/\/expo-sharing(?:[/?#]|$)/;
@@ -51,42 +42,66 @@ const payloadsSchema = z.array(
   z.object({ contentUri: z.string().nullable(), originalName: z.string().nullable() }),
 );
 
-let news: { value: ShareNews; since: Moment } | null = null;
+/** What shares brought, until a screen has told it. */
+type News = {
+  value: ShareNews;
+  /** The same without the known files, for anybody but `knownTo`. */
+  others: ShareNews | null;
+  /**
+   * Whose session was on the phone when the known files came in. Android may have handed them over
+   * by itself, so nobody else is told of them.
+   */
+  knownTo: string | null;
+  since: Moment;
+};
+let news: News | null = null;
 let taking: Promise<void> | null = null;
 /** Since when a share waits that came in while the app was running. */
 let announced: Moment | null = null;
 const listeners = new Set<() => void>();
 
 /** Null also for the news of a user who has gone. */
-export const readShareNews = (): ShareNews | null =>
-  news !== null && ownerSince(news.since) !== null ? news.value : null;
+export function readShareNews(): ShareNews | null {
+  if (news === null) return null;
+  const whose = ownerSince(news.since);
+  if (whose === null) return null;
+  return whose.owner !== null && whose.owner === news.knownTo ? news.value : news.others;
+}
 
 export function subscribeShareNews(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
 
-function setNews(next: typeof news): void {
-  news = next;
-  listeners.forEach((listener) => listener());
+const changed = (): void => listeners.forEach((listener) => listener());
+
+function setNews(value: ShareNews, knownTo: string | null, since: Moment): void {
+  const others = { ...value, known: 0 };
+  news = isNoNews(value)
+    ? null
+    : { value, others: isNoNews(others) ? null : others, knownTo, since };
+  changed();
 }
 
 /**
- * Adds to what no screen has shown yet, so that nothing left out goes untold. `skipped` is negative
- * for files that were left out before and have been taken after all.
+ * Adds to what no screen has told yet, so that nothing left out goes untold. `userId`: whose
+ * session is on the phone; with nobody's, known files are not told of. A count is negative for
+ * files that were left out before and have been taken after all.
  */
-function tell({ added, skipped, unusable }: ShareNews, since: Moment): void {
-  if (added === 0 && skipped === 0 && unusable === 0) return;
-  const before = readShareNews();
-  const value = {
-    added: added + (before?.added ?? 0),
-    skipped: Math.max(0, skipped + (before?.skipped ?? 0)),
-    unusable: unusable + (before?.unusable ?? 0),
-  };
-  setNews({ value, since });
+function tell(brought: ShareNews, userId: string | null, since: Moment): void {
+  if (isNoNews(brought)) return;
+  const before = news !== null && ownerSince(news.since) !== null ? news : null;
+  const sum = withNews(before?.value ?? NO_NEWS, brought);
+  // What was known to somebody else goes, and so does what is known to nobody.
+  const known = before?.knownTo === userId ? sum.known : Math.max(0, brought.known);
+  setNews({ ...sum, known: userId === null ? 0 : known }, userId, since);
 }
 
-export const clearShareNews = (): void => setNews(null);
+/** Forgets what a screen has told; what came in since then stays. */
+export function forgetShareNews(told: ShareNews | null): void {
+  if (news === null || told === null) return;
+  setNews(withoutNews(news.value, told), news.knownTo, news.since);
+}
 
 export function isShareLink(link: string): boolean {
   return SHARE_LINK.test(link);
@@ -110,11 +125,11 @@ export function takeShare(): Promise<void> {
 }
 
 /** What one run of `takeAll` has done so far, by the files' hashes. */
-type Run = { taken: { hash: string; since: Moment }[]; skipped: Set<string> };
+type Run = { taken: { hash: string; since: Moment }[]; known: Set<string> };
 
 async function takeAll(): Promise<void> {
   const start = currentMoment();
-  const run: Run = { taken: [], skipped: new Set() };
+  const run: Run = { taken: [], known: new Set() };
   let last: string | null = null;
   // Another share can come in while one is being copied, also from the same address. One that
   // cannot be cleared is left.
@@ -126,13 +141,12 @@ async function takeAll(): Promise<void> {
     const isNew = announced !== null;
     const since = announced ?? start;
     announced = null;
-    const brought = await takeOne(since, isNew, run).catch((): ShareNews => ({
-      added: 0,
-      skipped: 0,
-      unusable: 1,
-    }));
+    // From the phone: at a cold start the session is not restored yet.
+    // Not waited for here: until expo-sharing is asked for the files, a newer share replaces them.
+    const stored = storedUserId().catch(() => null);
+    const brought = await takeOne(since, stored, isNew, run).catch(() => UNUSABLE);
     if (announced === null && waitingShare() === share) clear();
-    tell(brought, since);
+    tell(brought, await stored, since);
     last = share;
   }
   announced = null;
@@ -159,37 +173,47 @@ function waitingShare(): string | null {
   }
 }
 
+const UNUSABLE: ShareNews = { ...NO_NEWS, unusable: 1 };
+
 /** `isNew`: just shared, so taken even if its files are known. */
-async function takeOne(since: Moment, isNew: boolean, run: Run): Promise<ShareNews> {
+async function takeOne(
+  since: Moment,
+  stored: Promise<string | null>,
+  isNew: boolean,
+  run: Run,
+): Promise<ShareNews> {
   const payloads = payloadsSchema.parse(await getResolvedSharedPayloadsAsync());
   const shared = payloads.flatMap(({ contentUri, originalName }) =>
     contentUri?.startsWith('file:') ? [{ uri: contentUri, name: originalName ?? undefined }] : [],
   );
-  if (shared.length === 0) return { added: 0, skipped: 0, unusable: 1 };
+  if (shared.length === 0) return UNUSABLE;
 
   const before = await readList(SHARED_KEY, hashesSchema);
   const unsaved = await readList(UNSAVED_KEY, unsavedSchema);
-  // From the phone: at a cold start the session is not restored yet.
-  const userId = await storedUserId().catch(() => null);
+  const userId = await stored;
   const isUnsaved = (hash: string) =>
     unsaved.some((one) => one.hash === hash && one.userId === userId);
   const files: { uri: string; name: string | undefined; hash: string | null }[] = [];
   const hashes: string[] = [];
-  let skipped = 0;
+  let known = 0;
+  let unreadable = 0;
   for (const file of shared) {
     const hash = await contentHash(file.uri);
     if (hash !== null) hashes.push(hash);
     // The same share, announced only after it was found.
     if (run.taken.some((one) => one.hash === hash && ownerSince(one.since) !== null)) continue;
     // Without its content an old share cannot be told from a new one, unless there was none.
-    const known = hash === null ? before.length > 0 : before.includes(hash) && !isUnsaved(hash);
-    if (known && !isNew) {
-      skipped += 1;
-      if (hash !== null) run.skipped.add(hash);
+    if (hash === null && before.length > 0 && !isNew) {
+      unreadable += 1;
+      continue;
+    }
+    if (hash !== null && before.includes(hash) && !isUnsaved(hash) && !isNew) {
+      known += 1;
+      run.known.add(hash);
       continue;
     }
     // Left out a moment ago, before the share was announced as new.
-    if (hash !== null && run.skipped.delete(hash)) skipped -= 1;
+    if (hash !== null && run.known.delete(hash)) known -= 1;
     files.push({ ...file, hash });
   }
   // Before they are queued: if the app is closed in between, they can be chosen by hand, while the
@@ -217,7 +241,7 @@ async function takeOne(since: Moment, isNew: boolean, run: Run): Promise<ShareNe
     const mine = noRoom.filter(({ userId: whose }) => now.owner === null || now.owner === whose);
     return [...others, ...mine].slice(-REMEMBERED);
   });
-  return { added: items.length, skipped, unusable: 0 };
+  return { ...NO_NEWS, added: items.length, known, unreadable };
 }
 
 /**
@@ -228,8 +252,12 @@ export function forgetUnsaved(): void {
   void changeUnsaved(() => []);
 }
 
-/** `userId` is signed in: what the list holds of anybody else goes, as in the queue. */
-export function keepUnsavedOf(userId: string): void {
+/**
+ * `userId` is signed in: what the list holds of anybody else goes, as in the queue, and the screens
+ * read the news again, as what they may tell depends on who that is.
+ */
+export function claimShares(userId: string): void {
+  changed();
   void changeUnsaved((list) => list.filter((one) => one.userId === userId));
 }
 

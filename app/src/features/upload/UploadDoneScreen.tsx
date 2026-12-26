@@ -2,6 +2,7 @@ import { Redirect, router } from 'expo-router';
 import { CircleCheck } from 'lucide-react-native';
 
 import { LoadFailed } from '@/features/orders/LoadFailed';
+import { needsNotice } from '@/lib/shareNews';
 import { useUploadQueue, type Batch } from '@/lib/uploadQueue';
 import { Button } from '@/ui/primitives/Button';
 import { Icon } from '@/ui/primitives/Icon';
@@ -28,8 +29,8 @@ export function UploadDoneScreen() {
 }
 
 function BatchSummary({ batch }: { batch: Batch }) {
-  const news = useSummedUpNews();
   const { data: result, error, isFetching, refetch } = useBatchResult(batch.done);
+  const news = useSummedUpNews(result !== undefined);
   if (result === undefined) {
     if (error === null) return <Counting />;
     return (
@@ -58,7 +59,7 @@ function BatchSummary({ batch }: { batch: Batch }) {
   );
   if (celebrates) {
     return (
-      <Added result={result} footer={footer} crowded={someFailed}>
+      <Added result={result} footer={footer} crowded={someFailed || needsNotice(news)}>
         {leftOut}
       </Added>
     );
