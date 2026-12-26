@@ -8,9 +8,17 @@ import type { ReactNode } from 'react';
 import { PENDING_CONSENT_KEY } from '@/features/consent/pendingConsent';
 import { appGate } from '@/lib/appGate';
 import { NOTICE } from '@/lib/notice';
+import { disk } from '@/lib/testing/fakeFiles';
 
 import { AuthGateProvider, useAuthGate, type AuthGate } from './AuthGate';
 import { fake } from './testing/fakeSupabase';
+
+jest.mock(
+  'expo-file-system',
+  () =>
+    jest.requireActual<typeof import('@/lib/testing/fakeFiles')>('@/lib/testing/fakeFiles')
+      .fileSystemModule,
+);
 
 const ORDERS = ['orders'];
 const flush = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
@@ -32,6 +40,7 @@ async function openWithRows(inside: ReactNode = null): Promise<QueryClient> {
 
 beforeEach(async () => {
   fake.reset();
+  disk.reset();
   appGate.reset();
   await AsyncStorage.clear();
 });
@@ -52,6 +61,41 @@ describe('nothing of the last user stays on the phone', () => {
     await act(() => fake.signIn('user-b'));
     await flush();
     expect(client.getQueryData(ORDERS)).toBeUndefined();
+    client.clear();
+  });
+
+  let gate: AuthGate | null = null;
+  function Gate() {
+    gate = useAuthGate();
+    return null;
+  }
+  const OPENED_PDF = 'file://cache/original-pdf/1/invoice.pdf';
+  const EXPORT = 'file://cache/data-export/1/thaali-data.json';
+  /** The app is open, and an invoice was looked at and the data exported in it. */
+  async function openWithFiles(): Promise<QueryClient> {
+    const client = await openWithRows(<Gate />);
+    disk.put(OPENED_PDF, '%PDF-1.7');
+    disk.put(EXPORT, '{}');
+    return client;
+  }
+
+  it.each([
+    ['"Sign out"', () => gate?.signOut()],
+    ['a session that ends by itself', () => fake.endSession()],
+    ['another user who signs in', () => fake.signIn('user-b')],
+  ])('%s deletes the opened PDF and the export file', async (_, leave) => {
+    const client = await openWithFiles();
+    await act(async () => leave());
+    await flush();
+    expect(disk.under('file://cache/')).toEqual([]);
+    client.clear();
+  });
+
+  it('but a renewed session of the same user keeps them', async () => {
+    const client = await openWithFiles();
+    await act(() => fake.signIn('user-a'));
+    await flush();
+    expect(disk.under('file://cache/')).toEqual([OPENED_PDF, EXPORT]);
     client.clear();
   });
 
