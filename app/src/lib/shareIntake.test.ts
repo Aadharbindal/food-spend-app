@@ -218,6 +218,22 @@ describe('one share is taken once', () => {
     expect(intake.readShareNews()).toEqual(news({ unreadable: 1 }));
   });
 
+  it.each([
+    ['not announced', false, news({ unreadable: 2 })],
+    ['announced as new', true, news({ unusable: 1 })],
+  ])('when nothing of it can be read any more, %s', async (_, isNew, told) => {
+    share(pdf('a.pdf'), pdf('b.pdf'));
+    await intake.takeShare();
+    restart();
+    share(pdf('a.pdf'), pdf('b.pdf'));
+    if (isNew) intake.expectNewShare();
+    mockSharing.getResolvedSharedPayloadsAsync.mockRejectedValueOnce(new Error('gone'));
+    await intake.takeShare();
+    expect(names()).toEqual([]);
+    expect(intake.readShareNews()).toEqual(told);
+    expect(mockShare.payloads).toEqual([]);
+  });
+
   it('but another invoice at the same address is taken', async () => {
     share(pdf('invoice.pdf'));
     await intake.takeShare();

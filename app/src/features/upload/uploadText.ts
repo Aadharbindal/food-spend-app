@@ -11,18 +11,18 @@ import { whyStopped } from './whyStopped';
 export const notAddedTitle = (files: number): string =>
   `${formatCount(files, 'file')} couldn’t be added`;
 
-const leftOut = (files: number): string =>
-  files === 1 ? 'A file you shared was left out' : `${files} files you shared were left out`;
+/*
+ * Android can hand over an old share by itself, so what is said of known and of unreadable files
+ * claims neither a loss nor that anybody has just shared something.
+ */
+
+const notOpened = (files: number): string =>
+  `${files === 1 ? 'A shared PDF' : `${files} shared PDFs`} couldn’t be opened.`;
 
 export const unreadableText = (files: number): string =>
-  files === 1
-    ? `${leftOut(files)}: it can’t be opened any more. To add it, use “Choose PDFs”.`
-    : `${leftOut(files)}: they can’t be opened any more. To add them, use “Choose PDFs”.`;
+  `${notOpened(files)} If ${files === 1 ? 'its order is' : 'their orders are'} missing, use “Choose PDFs”.`;
 
-/**
- * Android can hand over an old share by itself, so this claims neither a loss nor that anybody has
- * just shared something. `one`: how a single file is called.
- */
+/** `one`: how a single file is called. */
 const sharedBefore = (files: number, one: string): string =>
   files === 1
     ? `${one} was shared before, so it wasn’t added again.`
@@ -62,7 +62,7 @@ export function uploadsText(queue: QueueState, news: ShareNews | null): string |
     parts.push('Getting your files ready.');
   }
   if (failed > 0) parts.push(`${notAddedTitle(failed)}.`);
-  if (unreadable > 0) parts.push(`${leftOut(unreadable)}.`);
+  if (unreadable > 0) parts.push(notOpened(unreadable));
   if (known > 0) parts.push(sharedBefore(known, 'A PDF'));
   return parts.length === 0 ? null : parts.join(' ');
 }

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { forgetShareNews, readShareNews, subscribeShareNews } from '@/lib/shareIntake';
-import { forUpload, type ShareNews } from '@/lib/shareNews';
+import { forUpload, NO_NEWS, type ShareNews } from '@/lib/shareNews';
 
 /** Kept until the screen that tells of it closes. */
 export const useUntoldNews = (): ShareNews | null =>
@@ -30,12 +30,17 @@ export function useShareNews(passedOn: () => boolean): ShareNews | null {
 
 /**
  * For the summary: a share that comes in while it is open is left for the upload screen, and so is
- * everything while the summary is not `shown` yet.
+ * everything while the summary is not `shown` yet, except the added files: those are in the batch
+ * it sums up, and kept, they would open an empty upload screen later.
  */
 export function useSummedUpNews(shown: boolean): ShareNews | null {
   const news = useUntoldNews();
   const [told, setTold] = useState(news);
   if (news !== told && forUpload(news) <= forUpload(told)) setTold(news);
-  useForgetOnClose(shown ? told : null);
+  const forgotten = useMemo(
+    () => (shown || told === null ? told : { ...NO_NEWS, added: told.added }),
+    [shown, told],
+  );
+  useForgetOnClose(forgotten);
   return told;
 }

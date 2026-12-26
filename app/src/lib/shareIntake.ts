@@ -173,6 +173,15 @@ function waitingShare(): string | null {
   }
 }
 
+/** Null when expo-sharing cannot read the share, or gives something unknown. */
+async function readShare(): Promise<z.infer<typeof payloadsSchema> | null> {
+  try {
+    return payloadsSchema.parse(await getResolvedSharedPayloadsAsync());
+  } catch {
+    return null;
+  }
+}
+
 const UNUSABLE: ShareNews = { ...NO_NEWS, unusable: 1 };
 
 /** `isNew`: just shared, so taken even if its files are known. */
@@ -182,13 +191,17 @@ async function takeOne(
   isNew: boolean,
   run: Run,
 ): Promise<ShareNews> {
-  const payloads = payloadsSchema.parse(await getResolvedSharedPayloadsAsync());
+  const { length: count } = getSharedPayloads();
+  const payloads = await readShare();
+  const before = await readList(SHARED_KEY, hashesSchema);
+  // Without its content an old share cannot be told from a new one, unless there was none.
+  const maybeOld = !isNew && before.length > 0;
+  if (payloads === null) return maybeOld ? { ...NO_NEWS, unreadable: count } : UNUSABLE;
   const shared = payloads.flatMap(({ contentUri, originalName }) =>
     contentUri?.startsWith('file:') ? [{ uri: contentUri, name: originalName ?? undefined }] : [],
   );
   if (shared.length === 0) return UNUSABLE;
 
-  const before = await readList(SHARED_KEY, hashesSchema);
   const unsaved = await readList(UNSAVED_KEY, unsavedSchema);
   const userId = await stored;
   const isUnsaved = (hash: string) =>
@@ -202,8 +215,7 @@ async function takeOne(
     if (hash !== null) hashes.push(hash);
     // The same share, announced only after it was found.
     if (run.taken.some((one) => one.hash === hash && ownerSince(one.since) !== null)) continue;
-    // Without its content an old share cannot be told from a new one, unless there was none.
-    if (hash === null && before.length > 0 && !isNew) {
+    if (hash === null && maybeOld) {
       unreadable += 1;
       continue;
     }

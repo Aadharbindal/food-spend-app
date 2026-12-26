@@ -346,14 +346,14 @@ describe('Home', () => {
     });
 
     it.each([
-      [{ unreadable: 1 }, {}, 'A file you shared was left out. See'],
-      [{ unreadable: 3 }, {}, '3 files you shared were left out. See'],
+      [{ unreadable: 1 }, {}, 'A shared PDF couldn’t be opened. See'],
+      [{ unreadable: 3 }, {}, '3 shared PDFs couldn’t be opened. See'],
       [{ known: 1 }, {}, 'A PDF was shared before, so it wasn’t added again. See'],
       [{ known: 3 }, {}, '3 PDFs were shared before, so they weren’t added again. See'],
       [
         { unreadable: 1 },
         { items: [failed] },
-        '1 file couldn’t be added. A file you shared was left out. See',
+        '1 file couldn’t be added. A shared PDF couldn’t be opened. See',
       ],
     ])('tells of shared files it did not take (%j), and leads on', async (more, state, name) => {
       mockShare.news = news(more);

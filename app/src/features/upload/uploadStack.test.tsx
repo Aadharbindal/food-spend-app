@@ -108,20 +108,20 @@ it('the summary of the last upload makes way for it, and the news is still told'
 it('what the summary has told is not told again on the upload screen', async () => {
   await share({ unreadable: 1 });
   await open('/upload-done');
-  expect(screen.getByText(/^A file you shared was left out/)).toBeTruthy();
+  expect(screen.getByText(/^A shared PDF couldn’t be opened/)).toBeTruthy();
   await share({ unusable: 1 });
   expect(screen).toHavePathname('/upload');
   expect(screen.getByText(/There was no invoice PDF in what you shared/)).toBeTruthy();
-  expect(screen.queryByText(/left out/)).toBeNull();
+  expect(screen.queryByText(/couldn’t be opened/)).toBeNull();
 });
 
 it.each([null, new Error('offline')])(
-  'a summary without its numbers (%s) forgets nothing',
+  'a summary without its numbers (%s) keeps what it has not told',
   async (error) => {
     Object.assign(mockBatch, { data: undefined, error });
     await share({ unreadable: 1 });
     await open('/upload-done');
-    expect(screen.queryByText(/left out/)).toBeNull();
+    expect(screen.queryByText(/couldn’t be opened/)).toBeNull();
     await press('See my spending');
     expect(screen).toHavePathname('/');
     expect(mockShare.news).toEqual(news({ unreadable: 1 }));

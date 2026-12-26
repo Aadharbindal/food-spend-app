@@ -7,7 +7,10 @@ export type ShareNews = {
    * Android hands over an old share by itself.
    */
   known: number;
-  /** Files left out because they can no longer be opened. */
+  /**
+   * Files that could not be opened. Nothing tells whose they were, so the next user may be told of
+   * them too: accepted, as the words are neutral.
+   */
   unreadable: number;
   /** Shares without any file in them, or that could not be read. */
   unusable: number;

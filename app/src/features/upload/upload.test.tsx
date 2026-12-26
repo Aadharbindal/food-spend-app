@@ -200,8 +200,14 @@ describe('UploadScreen', () => {
   it.each([
     [{ known: 1 }, /^This PDF was shared before, so it wasn’t added again\..*“Choose PDFs”/],
     [{ known: 2 }, /^2 PDFs were shared before, so they weren’t added again\..*“Choose PDFs”/],
-    [{ unreadable: 1 }, /^A file you shared was left out: it can’t be opened.*“Choose PDFs”/],
-    [{ unreadable: 2 }, /^2 files you shared were left out: they can’t be opened.*“Choose PDFs”/],
+    [
+      { unreadable: 1 },
+      /^A shared PDF couldn’t be opened\. If its order is missing, use “Choose PDFs”/,
+    ],
+    [
+      { unreadable: 2 },
+      /^2 shared PDFs couldn’t be opened\. If their orders are missing, use “Choose PDFs”/,
+    ],
   ])('tells of shared files it did not take, and how to add them (%j)', async (more, text) => {
     mockStore.news = news(more);
     await show({});
@@ -385,11 +391,23 @@ describe('UploadDoneScreen', () => {
     expect(screen.getByText('and 2 more')).toBeTruthy();
   });
 
-  it('says which shared files were left out', async () => {
+  it('says which shared files could not be opened', async () => {
     mockStore.news = news({ added: 1, unreadable: 2 });
     mockResult.mockResolvedValue(RESULT);
     await open({ done: [doneItem(1)] });
-    expect(screen.getByText(/2 files you shared were left out/)).toBeTruthy();
+    expect(screen.getByText(/2 shared PDFs couldn’t be opened/)).toBeTruthy();
+  });
+
+  it.each([
+    ['still counts', () => new Promise<BatchResult>(() => undefined)],
+    ['could not count', () => Promise.reject(new ApiError('unauthorized', 401))],
+  ])('forgets only the added files when it %s', async (_, result) => {
+    mockStore.news = news({ added: 2, known: 1, unreadable: 1 });
+    mockResult.mockImplementation(result);
+    await open({ done: [doneItem(1)] });
+    await screen.unmount();
+    // Added files left in the news would open the upload screen again, with nothing on it.
+    expect(mockForget.mock.calls).toEqual([[news({ added: 2 })]]);
   });
 
   it('leaves a share that comes in meanwhile for the upload screen to tell of', async () => {
