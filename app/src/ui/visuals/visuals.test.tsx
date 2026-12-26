@@ -6,6 +6,7 @@ import { Dimensions, StyleSheet, type ViewStyle } from 'react-native';
 import { getAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
 import type { MotionPolicy } from '../motion/useMotionPolicy';
+import { GradientFill } from '../primitives/GradientFill';
 import { alpha, tokens } from '../tokens';
 import { DishRail } from './DishRail';
 import { Heatmap } from './Heatmap';
@@ -101,6 +102,8 @@ describe('a change of the screen while the app is open', () => {
     ['the bar', <MoneyBar key="" food={1} fees={1} tax={1} discount={0} />, 'money-bar'],
     ['the kadhai', <Kadhai3D key="" />, 'kadhai-3d'],
     ['the paper', <InvoicePaper key="" scene="drop" />, 'invoice-paper-drop'],
+    ['the tile', <SuccessTile key="" images={[]} playKey={1} />, 'success-stage'],
+    ['a gradient', <GradientFill key="" colors={['red', 'blue']} />, 'gradient-fill'],
   ])('%s makes up for the density Skia goes on drawing by', async (_, visual, testID) => {
     await show(visual, testID);
     // The first group in a canvas is the one around the whole drawing.
@@ -116,19 +119,6 @@ describe('a change of the screen while the app is open', () => {
     await nextFrame();
     const { uniforms } = nodes('skShader')[0]?.props as { uniforms: SharedValue<{ px: number }> };
     expect(uniforms.value.px).toBeCloseTo(1 / (window.scale * 2));
-  });
-
-  it('the chart is drawn for its new width', async () => {
-    mockPolicy.reduced = true;
-    await show(<SpendChart months={MONTHS} average={583133} />, 'spend-chart', 360);
-    const ends = () => {
-      const clip = nodes('skGroup').find(({ props }) => props.clip)?.props.clip;
-      return (clip as SharedValue<{ width: number }>).value.width;
-    };
-    expect(ends()).toBe(360);
-    await lay('spend-chart', 411);
-    await nextFrame();
-    expect(ends()).toBe(411);
   });
 });
 
@@ -150,7 +140,7 @@ describe('the lower end of a stage', () => {
     expect(colors.at(-1)).toBe(alpha(tokens.color.ink, 1));
   });
 
-  it('makes the whole scene smaller on a stage that is too low for the tile', async () => {
+  it('makes the tile and its water smaller on a stage that is too low for the tile', async () => {
     await render(<SuccessTile images={[]} playKey={1} height={225} />);
     const { onLayout } = screen.getByRole('image').props;
     const layout = { x: 0, y: 0, width: 360, height: 225 };

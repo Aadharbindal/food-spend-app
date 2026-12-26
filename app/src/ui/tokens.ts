@@ -216,17 +216,17 @@ const size = {
    * width as a share of the stage's, and the height of the steam above it.
    */
   kadhai: { width: 360, height: 410, least: 180, top: 104, bowl: 1.08, steam: 330 },
+  /** How high the fade is that a drawing going on past its stage ends in. */
+  stageEnd: 64,
   /**
    * Upload done: the water's height, the least of it on a short screen and its share of the
    * window's, a dish photo, and how far the photos rise over the water.
    */
-  /** How high the fade is that a drawing going on past its stage ends in. */
-  stageEnd: 64,
   successTile: {
     height: 430,
     least: 300,
     share: 0.45,
-    /** With files that failed to tell of too, on a short screen: the whole scene gets smaller. */
+    /** With something else to tell of too: under `least` the tile and its water get smaller. */
     crowded: { least: 200, share: 0.28 },
     photo: 84,
     overlap: 6,

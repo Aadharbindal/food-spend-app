@@ -28,7 +28,7 @@ export type SuccessTileProps = {
   playKey: string | number;
   /**
    * The stage's height (dp), for a short screen: first the water gives way, then, under
-   * `successTile.least`, the whole scene gets smaller.
+   * `successTile.least`, the tile and its water get smaller. The photos keep their size.
    */
   height?: number;
 };
@@ -148,6 +148,7 @@ export function SuccessTile({ images, playKey, height = size.height }: SuccessTi
         accessible
         accessibilityRole="image"
         accessibilityLabel="An emerald tile with a check mark floating over rippling water"
+        testID="success-stage"
         style={[styles.stage, { height }]}
         onLayout={onLayout}
         {...handlers}

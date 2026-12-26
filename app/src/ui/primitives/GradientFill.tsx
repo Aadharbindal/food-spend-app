@@ -35,6 +35,7 @@ export function GradientFill({
   const [{ width, height }, onLayout] = useLayoutSize();
   return (
     <View
+      testID="gradient-fill"
       style={StyleSheet.absoluteFill}
       onLayout={onLayout}
       pointerEvents="none"
