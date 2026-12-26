@@ -1,4 +1,4 @@
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
 import { dishImage, type DishCategory } from '@/lib/dishes';
@@ -7,6 +7,7 @@ import { formatMoney } from '@/lib/format';
 import { GradientFill } from '../primitives/GradientFill';
 import { Money } from '../primitives/Money';
 import { Photo } from '../primitives/Photo';
+import { dimmed } from '../primitives/pressed';
 import { Text } from '../primitives/Text';
 import { alpha, tokens } from '../tokens';
 import { PlainPlate } from './PlainPlate';
@@ -14,6 +15,7 @@ import { PlainPlate } from './PlainPlate';
 export type DishCardProps = {
   name: string;
   totalPaise: number;
+  onPress: () => void;
   /** 1 for the dish the user spent most on. */
   rank: number;
   /** From `dishCategory`; null when no photo fits, which shows the plain plate. */
@@ -34,15 +36,16 @@ const MAX_SCALE = tokens.font.maxScale.tile;
  * A top-dish tile (approved Home sample): the dish photo with its name and total. The photo is
  * larger than the card and slides a little as the phone tilts, as if seen through a window.
  */
-export function DishCard({ name, totalPaise, rank, category, tilt }: DishCardProps) {
+export function DishCard({ name, totalPaise, onPress, rank, category, tilt }: DishCardProps) {
   const slide = useAnimatedStyle(() => ({
     transform: [{ translateX: (tilt.value / tokens.motion.parallax.maxTiltDeg) * SHIFT }],
   }));
   return (
-    <View
-      accessible
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
       accessibilityLabel={`Number ${rank}, ${name}, ${formatMoney(totalPaise)}`}
-      style={styles.card}
+      style={(state) => [styles.card, dimmed(state)]}
     >
       {category === null ? (
         <PlainPlate />
@@ -58,7 +61,7 @@ export function DishCard({ name, totalPaise, rank, category, tilt }: DishCardPro
         </Text>
         <Money paise={totalPaise} size="lg" maxFontSizeMultiplier={MAX_SCALE} />
       </View>
-    </View>
+    </Pressable>
   );
 }
 

@@ -1,92 +1,122 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { router } from 'expo-router';
+import { useCallback, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { dishCategory } from '@/lib/dishes';
-import {
-  formatCount,
-  formatMoney,
-  formatMonthLong,
-  formatMonthShort,
-  toIndiaClock,
-} from '@/lib/format';
+import { formatMoney, formatRupees, toIndiaClock } from '@/lib/format';
 import { busiestWeekday, heaviestDay, heavyDayAbove } from '@/lib/orderDays';
-import { summarise, type Summary } from '@/lib/summary';
-import { Chip } from '@/ui/primitives/Chip';
+import { ALL_MONTHS, monthOf, summarise, type Period, type Summary } from '@/lib/summary';
+import { GlassCard } from '@/ui/primitives/GlassCard';
 import { Money } from '@/ui/primitives/Money';
 import { ProblemText } from '@/ui/primitives/ProblemText';
 import { Skeleton } from '@/ui/primitives/Skeleton';
-import { Text } from '@/ui/primitives/Text';
+import { Text, type TextTone } from '@/ui/primitives/Text';
 import { SectionTitle } from '@/ui/SectionTitle';
 import { tokens } from '@/ui/tokens';
 import { DishRail } from '@/ui/visuals/DishRail';
 import { Heatmap } from '@/ui/visuals/Heatmap';
 import { SpendChart } from '@/ui/visuals/SpendChart';
 
-import { firstMonth, monthChange } from './homeText';
+import { monthChange } from './homeText';
 import type { OrderListRow, useDishItems } from './queries';
 
 export type HomeSummaryProps = {
   orders: OrderListRow[];
   dishItems: ReturnType<typeof useDishItems>;
-  /** The clock (epoch ms): which month and day are the running ones. */
-  asOf: number;
-  /** Sits beside the month's name. */
-  corner: ReactNode;
+  now: Date;
+  /** Every month since the first order, the newest first (`allMonths`). */
+  months: Summary['months'];
+  /** What the page is about. */
+  period: Period;
+  /** The month under the finger on the chart: only the total and the change follow it. */
+  scrubbed: string | null;
+  onScrub: (month: string | null) => void;
 };
 
-/** The month's numbers above the list: total, chart, top dishes, order days. */
-export function HomeSummary({ orders, dishItems, asOf, corner }: HomeSummaryProps) {
-  const now = useMemo(() => new Date(asOf), [asOf]);
+/** The period's numbers: total, chart, facts, top dishes, order days. */
+export function HomeSummary({
+  orders,
+  dishItems,
+  now,
+  months,
+  period,
+  scrubbed,
+  onScrub,
+}: HomeSummaryProps) {
   const items = dishItems.data;
-  const summary = useMemo(() => summarise(orders, items ?? [], now), [orders, items, now]);
+  const summary = useMemo(
+    () => summarise(orders, items ?? [], now, period),
+    [orders, items, now, period],
+  );
   return (
-    <View style={styles.sections}>
-      <Spending summary={summary} first={firstMonth(orders)} corner={corner} />
+    <>
+      <Spending {...{ summary, months, period, scrubbed, onScrub }} />
       <TopDishes
         dishes={summary.topDishes}
         state={items ? 'ready' : dishItems.isError ? 'failed' : 'loading'}
       />
-      <OrderDays orders={orders} summary={summary} now={now} />
-    </View>
+      {period !== ALL_MONTHS && (
+        <OrderDays orders={orders} heat={summary.heat} month={period} now={now} />
+      )}
+    </>
   );
 }
 
-type SpendingProps = { summary: Summary; first: string | null; corner: ReactNode };
+type SpendingProps = Pick<HomeSummaryProps, 'months' | 'period' | 'scrubbed' | 'onScrub'> & {
+  summary: Summary;
+};
 
-function Spending({ summary, first, corner }: SpendingProps) {
-  const { months, average, feeTotal, orderCount } = summary;
-  const [scrubbed, setScrubbed] = useState<number | null>(null);
-  const index = scrubbed ?? months.length - 1;
-  const month = months[index];
-  if (month === undefined) return null;
-  const change = monthChange(months, index, first);
-  // The chips stay with the running month, so they name it while the heading is another one:
-  // in short, as a longer text would wrap and move the page under the finger.
-  const current = months.at(-1)?.month;
-  const when =
-    scrubbed === null || current === undefined ? 'this month' : `in ${formatMonthShort(current)}`;
+function Spending({ summary, months, period, scrubbed, onScrub }: SpendingProps) {
+  const { months: shown, average } = summary;
+  const under = shown.find(({ month }) => month === scrubbed);
+  const change = monthChange(months, scrubbed ?? period);
+  const rest = shown.findIndex(({ month }) => month === period);
+  const scrub = useCallback(
+    (index: number | null) => onScrub(index === null ? null : (shown[index]?.month ?? null)),
+    [onScrub, shown],
+  );
   return (
     <View>
       <View style={styles.padded}>
-        <View style={styles.monthRow}>
-          <Text tone="muted" weight="medium" accessibilityRole="header" style={styles.month}>
-            {formatMonthLong(month.month)}
-          </Text>
-          {corner}
-        </View>
-        <Money paise={month.total} size="hero" />
+        <Money paise={under?.total ?? summary.total} size="hero" />
         <Text variant="small" weight="medium" tone={change.tone} tabular>
           {change.text}
         </Text>
       </View>
-      <SpendChart months={months} average={average} onScrub={setScrubbed} />
-      <View style={[styles.padded, styles.chips]}>
-        {feeTotal > 0 && (
-          <Chip label={`${formatMoney(feeTotal)} fees ${when}`} tone="fee" tabular />
-        )}
-        <Chip label={`${formatCount(orderCount, 'order')} ${when}`} tabular />
-      </View>
+      <SpendChart
+        months={shown}
+        average={average}
+        rest={rest === -1 ? undefined : rest}
+        onScrub={scrub}
+      />
+      <Facts summary={summary} />
     </View>
+  );
+}
+
+/** They stay with the period while a finger is on the chart. */
+function Facts({ summary: { orderCount, feeTotal, total } }: { summary: Summary }) {
+  return (
+    <View style={[styles.padded, styles.tiles]}>
+      <Tile value={String(orderCount)} label={orderCount === 1 ? 'order' : 'orders'} />
+      <Tile value={formatRupees(feeTotal)} label="in fees" tone={feeTotal > 0 ? 'red' : 'bone'} />
+      <Tile value={orderCount === 0 ? '–' : formatRupees(total / orderCount)} label="an order" />
+    </View>
+  );
+}
+
+function Tile({ value, label, tone = 'bone' }: { value: string; label: string; tone?: TextTone }) {
+  return (
+    <GlassCard style={styles.tile}>
+      <View accessible>
+        <Text variant="readingTitle" tone={tone} tabular>
+          {value}
+        </Text>
+        <Text variant="small" tone="muted">
+          {label}
+        </Text>
+      </View>
+    </GlassCard>
   );
 }
 
@@ -104,8 +134,9 @@ function TopDishes({ dishes, state }: TopDishesProps) {
       </View>
       {state === 'ready' && (
         <DishRail
-          dishes={dishes.map(({ name, total }) => ({
+          dishes={dishes.map(({ key, name, total }) => ({
             name,
+            onPress: () => router.navigate({ pathname: '/dish', params: { dish: key } }),
             totalPaise: total,
             category: dishCategory(name),
           }))}
@@ -128,25 +159,27 @@ function TopDishes({ dishes, state }: TopDishesProps) {
 
 function OrderDays({
   orders,
-  summary,
+  heat,
+  month,
   now,
 }: {
   orders: OrderListRow[];
-  summary: Summary;
+  heat: Summary['heat'];
+  month: string;
   now: Date;
 }) {
-  const month = summary.months.at(-1)?.month;
-  if (month === undefined) return null;
-  const heaviest = heaviestDay(summary.heat, month);
+  const heaviest = heaviestDay(heat, month);
   const weekday = busiestWeekday(orders);
+  const running = month === monthOf(now.getTime());
   return (
     <View style={styles.section}>
       <SectionTitle>Order days</SectionTitle>
       <Heatmap
-        heat={summary.heat}
+        heat={heat}
         heavyAbove={heavyDayAbove(orders, now)}
         month={month}
-        today={toIndiaClock(now.getTime()).getUTCDate()}
+        // Every day of an earlier month is over.
+        today={running ? toIndiaClock(now.getTime()).getUTCDate() : heat.length}
       />
       <View style={styles.facts}>
         {heaviest && (
@@ -172,23 +205,22 @@ function Fact({ value, label }: { value: string; label: string }) {
 }
 
 const styles = StyleSheet.create({
-  sections: { gap: tokens.space.xxl },
   padded: { paddingHorizontal: tokens.space.screen },
-  /** Reaches into the margin, so that the settings icon itself is on it. */
-  monthRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: tokens.space.xs,
-    marginRight: tokens.space.corner - tokens.space.screen,
-  },
-  month: { flex: 1 },
   section: { paddingHorizontal: tokens.space.screen, gap: tokens.space.sm },
   sectionGap: { gap: tokens.space.sm },
-  chips: {
+  /** Three side by side; with large text they go under each other. */
+  tiles: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: tokens.space.xs,
-    marginTop: tokens.space.sm,
+    marginTop: tokens.space.md,
+  },
+  tile: {
+    flexGrow: 1,
+    flexBasis: 0,
+    minWidth: 'auto',
+    paddingHorizontal: tokens.space.sm,
+    paddingVertical: tokens.space.sm,
   },
   rail: {
     flexDirection: 'row',

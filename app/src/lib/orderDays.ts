@@ -7,7 +7,15 @@ import { summaryWindowStart, type OrderRow, type Summary } from './summary';
 
 type DatedOrder = Pick<OrderRow, 'ordered_at'>;
 
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export const WEEKDAYS = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+];
 /** A heavy day costs more than 3/2 of the usual order day, */
 const HEAVY = { of: 3, by: 2 };
 /** rounded up to whole tens of rupees (paise), so the screen can name the limit. */
@@ -46,13 +54,19 @@ export function heaviestDay(
   return { total: heaviest.total, name: `${WEEKDAYS[weekday]} ${heaviest.day}` };
 }
 
-/** The weekday with the most orders, as `Tuesdays`; null without a clear one (a tie, or once). */
-export function busiestWeekday(orders: readonly DatedOrder[]): string | null {
+/** How many orders fell on each weekday, Sunday first as `Date` counts them. */
+export function weekdayCounts(orders: readonly DatedOrder[]): number[] {
   const counts = WEEKDAYS.map(() => 0);
   for (const { ordered_at } of orders) {
     const weekday = toIndiaClock(parseInstant(ordered_at)).getUTCDay();
     counts[weekday] = (counts[weekday] ?? 0) + 1;
   }
+  return counts;
+}
+
+/** The weekday with the most orders, as `Tuesdays`; null without a clear one (a tie, or once). */
+export function busiestWeekday(orders: readonly DatedOrder[]): string | null {
+  const counts = weekdayCounts(orders);
   const most = Math.max(...counts);
   const first = counts.indexOf(most);
   return most > 1 && counts.lastIndexOf(most) === first ? `${WEEKDAYS[first]}s` : null;

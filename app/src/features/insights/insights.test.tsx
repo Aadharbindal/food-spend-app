@@ -1,0 +1,181 @@
+/** @jest-environment ./jest.skia-env.js */
+import { act, screen } from '@testing-library/react-native';
+
+import { listRow } from '@/features/orders/testing/orderRows';
+import {
+  leaveScreen,
+  press,
+  reads,
+  renderScreen,
+  resetScreen,
+  settle,
+} from '@/features/orders/testing/renderScreen';
+import { ApiError } from '@/lib/errors';
+
+import { feeParts } from './feeParts';
+import { InsightsScreen } from './InsightsScreen';
+
+jest.mock('@shopify/react-native-skia', () =>
+  jest.requireActual<{ skiaMock: () => unknown }>('@/ui/testing/skiaMock').skiaMock(),
+);
+jest.mock('react-native-reanimated', () => ({
+  ...jest.requireActual<object>('react-native-reanimated'),
+  __esModule: true, // or its default export is lost
+  measure: () => null, // no native views to measure here
+}));
+jest.mock('@/ui/motion/useMotionPolicy', () => ({
+  useMotionPolicy: () => ({ reduced: true, lowRam: true, gyro: false }),
+}));
+jest.mock('@/lib/supabase', () => ({ supabase: {} }));
+jest.mock('@/features/upload/UploadsLine', () => ({ UploadsLine: () => null }));
+jest.mock('@/features/orders/queries', () =>
+  jest
+    .requireActual<typeof import('@/features/orders/testing/renderScreen')>(
+      '@/features/orders/testing/renderScreen',
+    )
+    .queriesModule(),
+);
+jest.mock('@/features/account/useProfile', () =>
+  jest
+    .requireActual<typeof import('@/features/orders/testing/renderScreen')>(
+      '@/features/orders/testing/renderScreen',
+    )
+    .profileModule(),
+);
+jest.mock('expo-router', () =>
+  jest
+    .requireActual<typeof import('@/features/orders/testing/renderScreen')>(
+      '@/features/orders/testing/renderScreen',
+    )
+    .routerModule(),
+);
+
+const NOW = Date.parse('2026-12-23T06:30:00Z');
+const DAY = 24 * 60 * 60 * 1000;
+/** One order of ₹500 with ₹50 in fees every other day, for 90 days. */
+const ORDERS = Array.from({ length: 45 }, (_, index) =>
+  listRow({
+    id: `order-${index}`,
+    ordered_at: new Date(NOW - index * 2 * DAY).toISOString(),
+    grand_total: 50000,
+    fee_total: 5000,
+  }),
+);
+const fee = (order_id: string, kind: 'delivery' | 'platform' | 'packaging', amount: number) => ({
+  order_id,
+  kind,
+  label_raw: '',
+  amount,
+});
+
+beforeEach(() => {
+  jest.spyOn(Date, 'now').mockReturnValue(NOW);
+  resetScreen();
+  reads.orders.mockResolvedValue(ORDERS);
+  reads.fees.mockResolvedValue([fee('order-0', 'delivery', 3000), fee('order-1', 'platform', 900)]);
+});
+afterEach(async () => {
+  await leaveScreen();
+  jest.restoreAllMocks();
+});
+
+const slide = async (actionName: 'increment' | 'decrement') => {
+  const { onAccessibilityAction } = screen.getByRole('adjustable').props;
+  await act(async () => onAccessibilityAction({ nativeEvent: { actionName } }));
+};
+
+describe('Insights', () => {
+  it('says what ordering less often saves, for as many times less as the user wants', async () => {
+    await renderScreen(<InsightsScreen />);
+    expect(screen.getByText('Order one time less a week')).toBeOnTheScreen();
+    expect(screen.getByText('₹26,000')).toBeOnTheScreen();
+    await slide('decrement');
+    expect(screen.getByText('Order 2 times less a week')).toBeOnTheScreen();
+    expect(screen.getByText('₹52,000')).toBeOnTheScreen();
+    await slide('decrement');
+    await slide('decrement');
+    expect(screen.getByText('Stop ordering in')).toBeOnTheScreen();
+    for (let step = 0; step < 4; step += 1) await slide('increment');
+    expect(screen.getByText('Order as often as now')).toBeOnTheScreen();
+  });
+
+  it('has nothing to say about somebody who hardly orders', async () => {
+    reads.orders.mockResolvedValue(ORDERS.slice(0, 1));
+    await renderScreen(<InsightsScreen />);
+    expect(screen.queryByRole('adjustable')).toBeNull();
+    expect(screen.getByText(/not ordered often enough lately/)).toBeOnTheScreen();
+  });
+
+  it('shows the fees of a month by kind, and of another one', async () => {
+    await renderScreen(<InsightsScreen />);
+    expect(screen.getByText('₹600')).toBeOnTheScreen();
+    expect(screen.getByText('10% of what you paid')).toBeOnTheScreen();
+    expect(screen.getByText('Delivery fee')).toBeOnTheScreen();
+    expect(screen.getByText('Platform fee')).toBeOnTheScreen();
+    await press('December, pick a month');
+    expect(screen.queryByRole('button', { name: 'All months together' })).toBeNull();
+    await press(/^November 2026/, 'radio');
+    expect(screen.getByText('₹750')).toBeOnTheScreen();
+  });
+
+  it('still shows the sum when what the fees were for cannot be read', async () => {
+    reads.fees.mockRejectedValue(new ApiError('unexpected', 400));
+    await renderScreen(<InsightsScreen />);
+    expect(screen.getByText('₹600')).toBeOnTheScreen();
+    expect(screen.getByText('What the fees were for couldn’t be loaded.')).toBeOnTheScreen();
+  });
+
+  it('counts the orders of each weekday, for screen readers too', async () => {
+    reads.orders.mockResolvedValue([listRow({ ordered_at: '2026-12-18T15:42:00+00:00' })]);
+    await renderScreen(<InsightsScreen />);
+    expect(screen.getByLabelText('Friday, 1 order')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Sunday, 0 orders')).toBeOnTheScreen();
+  });
+
+  it('reads again when pulled down', async () => {
+    await renderScreen(<InsightsScreen />);
+    const { refreshControl } = screen.getByTestId('insights-scroll').props;
+    await act(async () => refreshControl.props.onRefresh());
+    await settle();
+    expect(reads.orders).toHaveBeenCalledTimes(2);
+    expect(reads.fees).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the way to the first invoice while there are no orders', async () => {
+    reads.orders.mockResolvedValue([]);
+    await renderScreen(<InsightsScreen />);
+    expect(screen.getByRole('header', { name: 'Your plate is empty' })).toBeOnTheScreen();
+  });
+});
+
+describe('feeParts', () => {
+  const labelled = (label_raw: string, amount: number) => ({
+    order_id: 'a',
+    kind: 'other' as const,
+    label_raw,
+    amount,
+  });
+
+  it('adds up each kind over the orders asked for, the largest first', () => {
+    const charges = [
+      fee('a', 'platform', 900),
+      fee('b', 'delivery', 3000),
+      fee('b', 'platform', 900),
+      fee('c', 'packaging', 5000),
+      fee('a', 'packaging', 0),
+    ];
+    expect(feeParts(charges, new Set(['a', 'b']))).toEqual([
+      { name: 'Delivery fee', total: 3000 },
+      { name: 'Platform fee', total: 1800 },
+    ]);
+  });
+
+  it('puts the small ones together when there are many', () => {
+    const many = ['One', 'Two', 'Three', 'Four', 'Five'].map((name, index) =>
+      labelled(name, 500 - index * 100),
+    );
+    const parts = feeParts(many, new Set(['a']));
+    expect(parts).toHaveLength(4);
+    expect(parts[3]).toEqual({ name: 'Other fees', total: 300 });
+  });
+});

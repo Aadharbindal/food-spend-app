@@ -175,16 +175,17 @@ describe('the update screen', () => {
 });
 
 describe('Settings', () => {
-  it('is opened from Home, and shows the account, what it holds and the versions', async () => {
+  it('is opened from Account, and shows the account, what it holds and the versions', async () => {
     fake.provider = 'google';
     await renderApp();
+    await press('Account', 'tab');
     await press('Settings');
     expect(screen).toHavePathname('/settings');
     expect(screen.getByText('user-a@example.com\nSigned in with Google')).toBeTruthy();
     ['62', '64', '9'].forEach((count) => expect(screen.getByText(count)).toBeTruthy());
     expect(screen.getByText(new RegExp(`Privacy notice ${NOTICE.version}$`))).toBeTruthy();
     await press('Back');
-    expect(screen).toHavePathname('/');
+    expect(screen).toHavePathname('/account');
   });
 
   it('leads to the privacy notice', async () => {

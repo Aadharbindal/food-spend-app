@@ -4,10 +4,11 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-
 import type { ReactElement } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import type { Profile } from '@/features/account/useProfile';
 import { createQueryClient } from '@/lib/queryClient';
 import type { ItemRow } from '@/lib/summary';
 
-import type { OrderDetail, OrderListRow } from '../queries';
+import type { FeeCharge, OrderDetail, OrderListRow } from '../queries';
 
 const METRICS = {
   frame: { x: 0, y: 0, width: 360, height: 800 },
@@ -19,6 +20,7 @@ export const reads = {
   orders: jest.fn<Promise<OrderListRow[]>, []>(),
   order: jest.fn<Promise<OrderDetail | null>, [id: string]>(),
   dishItems: jest.fn<Promise<ItemRow[]>, []>(),
+  fees: jest.fn<Promise<FeeCharge[]>, []>(),
 };
 
 /** `../queries` with its reads answered by `reads`; the keys and all else are the real ones. */
@@ -31,22 +33,39 @@ export function queriesModule() {
       useQuery({ queryKey: actual.orderQueryKey(id), queryFn: () => reads.order(id) }),
     useDishItems: () =>
       useQuery({ queryKey: actual.DISH_ITEMS_QUERY_KEY, queryFn: () => reads.dishItems() }),
+    useFeeCharges: () =>
+      useQuery({ queryKey: actual.FEE_CHARGES_QUERY_KEY, queryFn: () => reads.fees() }),
   };
 }
+
+/** Who the screens say is using the app. */
+export const profile: Profile = {
+  state: 'known',
+  name: 'Asha',
+  email: 'asha@example.com',
+  initial: 'A',
+  keepName: jest.fn(() => Promise.resolve()),
+};
+
+/** `@/features/account/useProfile` with that profile. */
+export const profileModule = () => ({ useProfile: () => profile });
 
 export const navigation = {
   router: {
     navigate: jest.fn(),
     back: jest.fn(),
     replace: jest.fn(),
+    setParams: jest.fn(),
     canGoBack: jest.fn(() => true),
   },
   focused: true,
+  params: {} as Record<string, string>,
 };
 
 export function routerModule() {
   return {
     router: navigation.router,
+    useLocalSearchParams: () => navigation.params,
     useIsFocused: () => navigation.focused,
     useNavigation: () => ({ isFocused: () => navigation.focused }),
   };
@@ -76,7 +95,10 @@ export async function settle(): Promise<void> {
   });
 }
 
-export async function press(name: string | RegExp, role: 'button' | 'radio' | 'link' = 'button') {
+export async function press(
+  name: string | RegExp,
+  role: 'button' | 'radio' | 'link' | 'tab' = 'button',
+) {
   await fireEvent.press(screen.getByRole(role, { name }));
   await settle();
 }
@@ -84,7 +106,10 @@ export async function press(name: string | RegExp, role: 'button' | 'radio' | 'l
 export function resetScreen(): void {
   Object.values(reads).forEach((read) => read.mockReset());
   Object.values(navigation.router).forEach((spy) => spy.mockClear());
+  Object.assign(profile, { state: 'known', name: 'Asha', initial: 'A' });
+  jest.mocked(profile.keepName).mockClear();
   navigation.focused = true;
+  navigation.params = {};
 }
 
 /**

@@ -16,6 +16,9 @@ Offline tools behind the look approved on 2026-12-25 (spec 5.2). Not part of the
 - `logo.html` + `logo.py`: the Spendish logo (approved 2026-12-26) and the app's icon files from it.
   The commands are at the top of `logo.py`. `logo.html` also renders the film the app opens with
   (`film()`, approved 2026-12-26), whose first frame is the splash screen.
+- `icons.html`: the menu's 3D icons, all upright (the owner's rule: never turned to the side):
+  `render({name:'home2',cutout:true,w:512,spp:2200,k:1})` with k 0 gear, 1 home, 2 receipt, 3 bars,
+  4 plus. `orb.html` is the emerald ball. `pack_icons.py` puts them into the app.
 - `sample2.src.html` + `parts.html`: the ten screens; `build3.py` and `pack2.py` pack them, the
   media and the photos into `all-screens-sample.html` (gitignored: 12 MB).
 

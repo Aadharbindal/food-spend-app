@@ -246,3 +246,12 @@ Branch `feat/m3-android-app`, with Task 12 part A on `feat/m3-task-12`. Every sc
 - No scroll bars. The money bar is one slim bar instead of glossy pieces.
 - Gradients are drawn by the system, no longer by Skia: once, in a debug build, a dish card had come up without the shade under its name. The cause inside Skia is not known; the shade was there in the starts looked at since.
 - Seen on the owner's phone (debug build): Home, Order, Settings, the notice, Upload and the guide with the margin of 12; Welcome, sign-in, consent and the sheets not yet.
+
+## 2026-12-26 - The fuller app: menu, Orders, Dish, Insights, Account
+Spec: `docs/superpowers/specs/2026-12-26-app-tabs-design.md`. Branch `feat/app-tabs`.
+- A menu on every tab (Home, Orders, "+", Insights, Account) with 3D icons that stand upright.
+- Home greets the user and follows the month picked, or all months together; it ends with the five newest orders instead of all of them.
+- Orders: search by dish or restaurant, month, order, only over ₹500. Dish: total, saving, price of a plate, where from. Insights: what ordering less often saves, the fees by kind, the weekdays.
+- The name is asked once after sign-in, can be skipped, stays encrypted on the phone and goes with sign-out. The privacy notice says so (new hash).
+- All item lines and the fees are read now, in pages, not only six months of items.
+- Checks: 1,357 app tests with the coverage floor (97% statements, 94% branches), types, lint, formatting. _Not yet: the full gate, and the phone._

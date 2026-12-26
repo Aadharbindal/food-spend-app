@@ -51,3 +51,8 @@ it('a link that names no order says so, and leads home', async () => {
   await press('Back to orders');
   expect(screen).toHavePathname('/');
 });
+
+it.each(['/dish', '/dish?dish=biryani'])('%s without such a dish says so', async (link) => {
+  await renderApp(link);
+  expect(screen.getByRole('header', { name: 'This dish is no longer here' })).toBeTruthy();
+});

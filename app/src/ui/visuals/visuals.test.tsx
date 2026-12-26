@@ -297,7 +297,12 @@ describe('Heatmap', () => {
 });
 
 describe('DishRail', () => {
-  const dish = (name: string, totalPaise: number) => ({ name, totalPaise, category: null });
+  const dish = (name: string, totalPaise: number) => ({
+    name,
+    totalPaise,
+    category: null,
+    onPress: jest.fn(),
+  });
 
   it('ranks its cards, and shows a plain plate when no photo fits', async () => {
     await render(

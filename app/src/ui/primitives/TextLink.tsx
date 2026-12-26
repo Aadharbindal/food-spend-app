@@ -10,6 +10,8 @@ export type TextLinkProps = {
   disabled?: boolean;
   /** Which side of its parent it sits on. */
   align?: 'center' | 'start';
+  /** Emerald and not underlined: beside a title, where its place says what it is. */
+  plain?: boolean;
   /** `link` when it opens another screen; `button` when it does something here. */
   role?: 'button' | 'link';
 };
@@ -20,6 +22,7 @@ export function TextLink({
   onPress,
   disabled = false,
   align = 'center',
+  plain = false,
   role = 'button',
 }: TextLinkProps) {
   return (
@@ -32,9 +35,10 @@ export function TextLink({
       style={(state) => [styles.link, align === 'start' && styles.start, dimmed(state)]}
     >
       <Text
-        weight="medium"
-        tone={disabled ? 'muted' : 'bone'}
-        style={[styles.label, align === 'center' && styles.centred]}
+        variant={plain ? 'small' : 'body'}
+        weight={plain ? 'semibold' : 'medium'}
+        tone={disabled ? 'muted' : plain ? 'emerald' : 'bone'}
+        style={[!plain && styles.label, align === 'center' && styles.centred]}
       >
         {label}
       </Text>

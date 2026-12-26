@@ -8,6 +8,9 @@
  * delete. Neither is decoration. `dim` is for shapes only, never for text.
  */
 
+/** Fired clay, a little warm: the logo's plate and the 3D icons. */
+const porcelain = '#EDE8DC';
+
 const color = {
   /** App background. */
   ink: '#0A0A0B',
@@ -19,6 +22,8 @@ const color = {
   red: '#FF4D5E',
   /** Primary text. */
   bone: '#F4F4F2',
+  /** A picked filter, the ring of the avatar, the thumb of a slider. */
+  porcelain,
   /** Secondary text. */
   muted: '#8B8F96',
   /** Body of a long text: calmer than bone over many lines. */
@@ -77,7 +82,7 @@ const color = {
   /** The spend chart: the bright thread inside the curve, and the marker's gloss and edge. */
   chart: { core: '#C9FFE8', marker: '#7BFFCB', markerEdge: '#14A56B' },
   /** The money bar and its legend; fees and the discount are `red` and `emerald`. */
-  moneyBar: { food: '#EDE8DC', tax: '#7B838F' },
+  moneyBar: { food: porcelain, tax: '#7B838F' },
   /** Calendar days: an empty day, then more and more spent. A heavy day is `red`. */
   heat: { empty: '#121315', low: '#12784D', middle: '#1FAF74' },
   /** Google's sign-in button, in the colours its branding rules fix. */
@@ -205,6 +210,34 @@ const size = {
   heatCell: { height: 38, lift: [0, 3, 5, 7, 11], rise: 0.35 },
   /** The money bar: how thick it is, and the height it can be tapped on. */
   moneyBar: { thick: 18, height: 48 },
+  /** The same chart where it is not the page's main picture (the price of a plate). */
+  chartSmall: { height: 156, top: 26, bottom: 112, base: 126 },
+  /**
+   * The menu at the bottom of every tab: its bar, the 3D icons in it, the round "+" and how far that
+   * stands out of the bar, and the distance to the navigation bar.
+   */
+  tabBar: { height: 68, icon: 34, add: 62, plus: 34, lift: 26, gap: 8 },
+  /** The user's initial on the emerald ball: in the menu, on Home, on Account. */
+  avatar: {
+    tab: { ball: 28, text: { fontSize: 13, lineHeight: 18, letterSpacing: 0 } },
+    small: { ball: 42, text: { fontSize: 19, lineHeight: 24, letterSpacing: 0 } },
+    large: { ball: 104, text: { fontSize: 46, lineHeight: 54, letterSpacing: -1 } },
+    /** The porcelain ring, and the dark gap between it and the ball. */
+    ring: 2,
+    gap: 2,
+  },
+  /** The 3D gear on Account. */
+  gear: 64,
+  /** A filter to press; its touch area reaches `touchTarget`. */
+  pill: 40,
+  /** A month in the picker, and the share of it that the costliest month fills. */
+  monthTile: { height: 104, fill: 0.44 },
+  /** The slider on Insights: its track, its thumb. */
+  slider: { track: 12, thumb: 30 },
+  /** The bars of the weekdays on Insights: the highest, and what a day without orders keeps. */
+  weekdays: { height: 72, least: 6 },
+  /** The emerald light from above on Home and Account. */
+  glow: 380,
   /** Swatches in legends. */
   swatch: 10,
   /**
@@ -247,6 +280,9 @@ const size = {
    */
   shadow: {
     button: { y: 10, blur: 28, opacity: 0.28 },
+    /** What stands on the page: the menu, a slider's thumb. */
+    menu: { y: 14, blur: 34, opacity: 0.75 },
+    thumb: { y: 5, blur: 12, opacity: 0.6 },
   },
   /** Hairline borders. */
   hairline: 1,

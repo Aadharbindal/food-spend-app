@@ -13,7 +13,10 @@ type Listener = (event: string, session: FakeSession | null) => void;
 type ProfileResult = { data: unknown; error: unknown; status: number };
 
 /** What Home reads: nobody in these tests has orders. */
-const EMPTY_TABLES = ['orders', 'order_items'];
+const EMPTY_TABLES = ['orders', 'order_items', 'order_charges'];
+
+/** Where `profileName` keeps the name. */
+export const NAME_KEY = 'spendish-name';
 
 const listeners = new Set<Listener>();
 /** The client's own start: a session read and `INITIAL_SESSION` wait for it, as in the real one. */
@@ -32,6 +35,8 @@ export const fake = {
   profileFailures: 0,
   profileReads: 0,
   orderReads: 0,
+  /** Whether the user has already been asked what to call them. */
+  nameAsked: true,
   signInWithOtp: jest.fn(),
   verifyOtp: jest.fn(),
   signInWithIdToken: jest.fn(),
@@ -46,6 +51,7 @@ export const fake = {
     fake.session = null;
     fake.storedUserId = null;
     fake.provider = 'email';
+    fake.nameAsked = true;
     fake.counts = { orders: 0, invoices: 0, pdfs: 0 };
     fake.profile = { data: null, error: null, status: 200 };
     fake.profileFailures = 0;
@@ -66,7 +72,13 @@ export const fake = {
   },
   /** A session as the client holds it, without an event: the state before a cold start. */
   restoreSession(userId: string): void {
+    keepName(userId);
     fake.session = { access_token: `token-${userId}`, user: { id: userId } };
+  },
+  /** The phone keeps a session that the client has not been able to refresh yet. */
+  restoreOldSession(userId: string): void {
+    keepName(userId);
+    fake.storedUserId = userId;
   },
   /** The client is still trying to refresh an old token. The returned function ends that. */
   slowStart(): () => void {
@@ -114,7 +126,7 @@ async function answer(result: ProfileResult): Promise<ProfileResult> {
 function emptyRead(table: string) {
   const builder = {
     select: () => builder,
-    gte: () => builder,
+    not: () => builder,
     order: () => builder,
     limit: () => builder,
     range: () => {
@@ -144,6 +156,10 @@ function countRead(table: string) {
       ),
   };
   return builder;
+}
+
+function keepName(userId: string): void {
+  if (fake.nameAsked) secureItems.set(NAME_KEY, JSON.stringify({ userId, name: 'Asha' }));
 }
 
 const storedUserId = () => Promise.resolve(fake.storedUserId ?? fake.session?.user.id ?? null);

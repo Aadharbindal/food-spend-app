@@ -14,7 +14,7 @@ export type LoadFailedProps = {
   busy: boolean;
   onRetry: () => void;
   /** The lesser way out. */
-  other: { label: string; onPress: () => void };
+  other?: { label: string; onPress: () => void };
   /** More to say, under the message. */
   children?: ReactNode;
 };
@@ -36,7 +36,7 @@ export function LoadFailed({ title, error, busy, onRetry, other, children }: Loa
       footer={
         <>
           <Button kind="primary" label="Try again" loading={busy} onPress={onRetry} />
-          <TextLink {...other} />
+          {other && <TextLink {...other} />}
         </>
       }
     >

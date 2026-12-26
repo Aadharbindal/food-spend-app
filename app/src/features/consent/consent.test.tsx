@@ -334,7 +334,7 @@ describe('consent asked for by the API', () => {
       { status: 200, body: { ok: true } },
     ];
     await openApp();
-    await act(() => router.push('/'));
+    await act(() => router.push('/settings'));
     expect(router.canGoBack()).toBe(true);
     const outcome = request();
     await settle();
@@ -342,7 +342,7 @@ describe('consent asked for by the API', () => {
     expect(screen.getByText('Couldn’t save your consent')).toBeTruthy();
     await press('Try again');
     expect(outcome).toEqual({ value: { ok: true } });
-    expect(screen).toHavePathname('/');
+    expect(screen).toHavePathname('/settings');
     // The screen that was pushed is still on top of the first one.
     expect(router.canGoBack()).toBe(true);
   });

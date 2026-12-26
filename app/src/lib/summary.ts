@@ -7,7 +7,7 @@
  */
 import type { Tables } from '@/types/database';
 
-import { fromIndiaClock, parseInstant, toIndiaClock } from './format';
+import { fromIndiaClock, parseInstant, parseMonth, toIndiaClock } from './format';
 
 /** The order columns the summary reads. */
 export type OrderRow = Pick<Tables<'orders'>, 'id' | 'ordered_at' | 'grand_total' | 'fee_total'>;
@@ -15,29 +15,43 @@ export type OrderRow = Pick<Tables<'orders'>, 'id' | 'ordered_at' | 'grand_total
 /** The item-line columns the summary reads. */
 export type ItemRow = Pick<
   Tables<'order_items'>,
-  'order_id' | 'raw_name' | 'line_kind' | 'line_total'
+  'order_id' | 'raw_name' | 'variant_raw' | 'line_kind' | 'line_total' | 'unit_price'
 >;
 
+/** Every month since the first order, as one. */
+export const ALL_MONTHS = 'all';
+/** What Home and Orders can be about: one month, as `YYYY-MM`, or `ALL_MONTHS`. */
+export type Period = string;
+
+export type DishTotal = {
+  /** What groups its spellings (`dishKey`). */
+  key: string;
+  name: string;
+  total: number;
+  /** The number of orders with the dish. */
+  count: number;
+};
+
 export type Summary = {
-  /** Spent this month. */
-  monthTotal: number;
-  /** The last six months, oldest first, zero-filled; `month` is `YYYY-MM`. */
+  /** Spent in the period. */
+  total: number;
+  /**
+   * Six months, oldest first, zero-filled; `month` is `YYYY-MM`. They end with the running month,
+   * or with the period's when that is older than all of these.
+   */
   months: { month: string; total: number }[];
   /**
    * The monthly average over the six months, counted from the first of them with an order;
    * null when none has one.
    */
   average: number | null;
-  /** Fees paid this month. */
+  /** Fees paid in the period. */
   feeTotal: number;
-  /** Orders this month. */
+  /** Orders in the period. */
   orderCount: number;
-  /**
-   * The top five dishes by total over the six months (the same window as `months`); `count` is
-   * the number of orders with the dish.
-   */
-  topDishes: { name: string; total: number; count: number }[];
-  /** Every day of this month, 1 to its last day, with that day's total. */
+  /** The top five dishes of the period by total. */
+  topDishes: DishTotal[];
+  /** Every day of the period's month, 1 to its last day, with that day's total; empty for all. */
   heat: { day: number; total: number }[];
 };
 
@@ -69,6 +83,12 @@ function daysInMonth(year: number, month: number): number {
   return new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
 }
 
+/** The month in India of an instant, as `YYYY-MM`. */
+export function monthOf(instant: number): string {
+  const { year, month } = indiaDay(instant);
+  return monthKey(year, month);
+}
+
 /** The oldest of the six months shown, ending with `today`'s month (`month` may run below 0). */
 function firstWindowMonth(today: IndiaDay): { year: number; month: number } {
   return { year: today.year, month: today.month - (MONTHS_SHOWN - 1) };
@@ -76,7 +96,7 @@ function firstWindowMonth(today: IndiaDay): { year: number; month: number } {
 
 /**
  * When the summary window opens: midnight in India on the first day of the oldest of the six
- * months. The dish read filters on it server-side, and `summarise` counts dishes from it.
+ * months.
  */
 export function summaryWindowStart(now: Date): Date {
   const first = firstWindowMonth(indiaDay(now.getTime()));
@@ -89,8 +109,12 @@ function compareText(a: string, b: string): number {
   return a < b ? -1 : 1;
 }
 
+/** What an item line counts for in the money spent on dishes. */
+export const isDishLine = ({ line_kind }: Pick<ItemRow, 'line_kind'>): boolean =>
+  !UNCOUNTED_LINE_KINDS.has(line_kind);
+
 /** The dish grouping key: case-folded, whitespace collapsed (normalisation proper is SP3). */
-function dishKey(rawName: string): string {
+export function dishKey(rawName: string): string {
   return collapseWhitespace(rawName).toLowerCase();
 }
 
@@ -102,56 +126,88 @@ function addTo<K>(totals: Map<K, number>, key: K, amount: number): void {
   totals.set(key, (totals.get(key) ?? 0) + amount);
 }
 
-export function summarise(orders: OrderRow[], items: ItemRow[], now: Date): Summary {
-  const today = indiaDay(now.getTime());
-  const first = firstWindowMonth(today);
-  const windowKeys = Array.from({ length: MONTHS_SHOWN }, (_, index) =>
-    monthKey(first.year, first.month + index),
-  );
-  const windowStart = summaryWindowStart(now).getTime();
-  const thisMonth = monthKey(today.year, today.month);
-
+/** The numbers of a period (this month unless said otherwise) as of `now`. */
+export function summarise(
+  orders: readonly OrderRow[],
+  items: readonly ItemRow[],
+  now: Date,
+  period: Period = monthOf(now.getTime()),
+): Summary {
   const monthTotals = new Map<string, number>();
-  const monthsWithOrders = new Set<string>();
   const dayTotals = new Map<number, number>();
-  const thisMonthOrderIds = new Set<string>();
-  const windowOrderIds = new Set<string>();
+  const orderIds = new Set<string>();
+  let total = 0;
   let feeTotal = 0;
 
   for (const order of orders) {
-    const orderedAt = parseInstant(order.ordered_at);
-    if (orderedAt >= windowStart) windowOrderIds.add(order.id);
-    const day = indiaDay(orderedAt);
+    const day = indiaDay(parseInstant(order.ordered_at));
     const key = monthKey(day.year, day.month);
     addTo(monthTotals, key, order.grand_total);
-    monthsWithOrders.add(key);
-    if (key === thisMonth) {
-      addTo(dayTotals, day.day, order.grand_total);
-      thisMonthOrderIds.add(order.id);
-      feeTotal += order.fee_total;
-    }
+    if (period !== ALL_MONTHS && key !== period) continue;
+    addTo(dayTotals, day.day, order.grand_total);
+    orderIds.add(order.id);
+    total += order.grand_total;
+    feeTotal += order.fee_total;
   }
 
-  const months = windowKeys.map((month) => ({ month, total: monthTotals.get(month) ?? 0 }));
-
+  const months = shownMonths(now, period).map((month) => ({
+    month,
+    total: monthTotals.get(month) ?? 0,
+  }));
   return {
-    monthTotal: monthTotals.get(thisMonth) ?? 0,
+    total,
     months,
-    average: averageFromFirstOrder(months, monthsWithOrders),
+    average: averageFromFirstOrder(months, monthTotals),
     feeTotal,
-    orderCount: thisMonthOrderIds.size,
-    topDishes: topDishes(items, windowOrderIds),
-    heat: Array.from({ length: daysInMonth(today.year, today.month) }, (_, index) => ({
-      day: index + 1,
-      total: dayTotals.get(index + 1) ?? 0,
-    })),
+    orderCount: orderIds.size,
+    topDishes: topDishes(items, orderIds),
+    heat: period === ALL_MONTHS ? [] : heatOf(period, dayTotals),
   };
+}
+
+/** The six months up to now, or up to the period when it is older than all of those. */
+function shownMonths(now: Date, period: Period): string[] {
+  const running = indiaDay(now.getTime());
+  const endingWith = (year: number, month: number) =>
+    Array.from({ length: MONTHS_SHOWN }, (_, index) =>
+      monthKey(year, month - (MONTHS_SHOWN - 1) + index),
+    );
+  const latest = endingWith(running.year, running.month);
+  if (period === ALL_MONTHS || period >= (latest[0] ?? period)) return latest;
+  const { year, month } = parseMonth(period);
+  return endingWith(year, month - 1);
+}
+
+function heatOf(monthName: string, dayTotals: ReadonlyMap<number, number>): Summary['heat'] {
+  const { year, month } = parseMonth(monthName);
+  return Array.from({ length: daysInMonth(year, month - 1) }, (_, index) => ({
+    day: index + 1,
+    total: dayTotals.get(index + 1) ?? 0,
+  }));
+}
+
+/** Every month from the first order to now with its total, the newest first. */
+export function allMonths(orders: readonly OrderRow[], now: Date): Summary['months'] {
+  const totals = new Map<string, number>();
+  let oldest = now.getTime();
+  for (const { ordered_at, grand_total } of orders) {
+    const orderedAt = parseInstant(ordered_at);
+    addTo(totals, monthOf(orderedAt), grand_total);
+    oldest = Math.min(oldest, orderedAt);
+  }
+  const running = indiaDay(now.getTime());
+  const first = indiaDay(oldest);
+  const count = (running.year - first.year) * 12 + running.month - first.month + 1;
+  return Array.from({ length: count }, (_, index) => {
+    const month = monthKey(running.year, running.month - index);
+    return { month, total: totals.get(month) ?? 0 };
+  });
 }
 
 /** The rounded mean of the month totals from the first month with an order; null if none. */
 function averageFromFirstOrder(
   months: Summary['months'],
-  monthsWithOrders: ReadonlySet<string>,
+  monthsWithOrders: ReadonlyMap<string, number>,
 ): number | null {
   const first = months.findIndex(({ month }) => monthsWithOrders.has(month));
   if (first === -1) return null;
@@ -165,13 +221,13 @@ function averageFromFirstOrder(
  * most frequent spelling (whitespace collapsed), a tie going to the first by code point, so the
  * name does not depend on the order the rows arrive in. Ties in total go by name.
  */
-function topDishes(items: ItemRow[], orderIds: ReadonlySet<string>): Summary['topDishes'] {
+function topDishes(items: readonly ItemRow[], orderIds: ReadonlySet<string>): DishTotal[] {
   const dishes = new Map<
     string,
     { spellings: Map<string, number>; total: number; orders: Set<string> }
   >();
   for (const item of items) {
-    if (!orderIds.has(item.order_id) || UNCOUNTED_LINE_KINDS.has(item.line_kind)) continue;
+    if (!orderIds.has(item.order_id) || !isDishLine(item)) continue;
     const key = dishKey(item.raw_name);
     const dish = dishes.get(key) ?? { spellings: new Map(), total: 0, orders: new Set<string>() };
     addTo(dish.spellings, collapseWhitespace(item.raw_name), 1);
@@ -179,8 +235,9 @@ function topDishes(items: ItemRow[], orderIds: ReadonlySet<string>): Summary['to
     dish.orders.add(item.order_id);
     dishes.set(key, dish);
   }
-  return [...dishes.values()]
-    .map(({ spellings, total, orders }) => ({
+  return [...dishes]
+    .map(([key, { spellings, total, orders }]) => ({
+      key,
       name: mostFrequent(spellings),
       total,
       count: orders.size,
@@ -189,8 +246,15 @@ function topDishes(items: ItemRow[], orderIds: ReadonlySet<string>): Summary['to
     .slice(0, TOP_DISHES);
 }
 
+/** The spelling a dish shows under: its most frequent one. `names` is never empty. */
+export function dishName(names: readonly string[]): string {
+  const spellings = new Map<string, number>();
+  for (const name of names) addTo(spellings, collapseWhitespace(name), 1);
+  return mostFrequent(spellings);
+}
+
 /** The key seen most often; a tie goes to the first by code point. `counts` is never empty. */
-function mostFrequent(counts: ReadonlyMap<string, number>): string {
+export function mostFrequent(counts: ReadonlyMap<string, number>): string {
   const [name] = [...counts].reduce((best, entry) =>
     entry[1] > best[1] || (entry[1] === best[1] && compareText(entry[0], best[0]) < 0)
       ? entry

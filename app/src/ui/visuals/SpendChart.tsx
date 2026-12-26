@@ -13,7 +13,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View, type AccessibilityActionEvent, type TextStyle } from 'react-native';
 import Animated, { useDerivedValue, useSharedValue, withTiming } from 'react-native-reanimated';
 
-import { formatMoney, formatMonthShort } from '@/lib/format';
+import { formatMoney, formatMonthShort, formatRupees } from '@/lib/format';
 import type { Summary } from '@/lib/summary';
 
 import { DensityCanvas } from '../DensityCanvas';
@@ -37,6 +37,12 @@ export type SpendChartProps = {
   months: Summary['months'];
   /** The monthly average (paise), drawn as a dashed line; null when there is none. */
   average: number | null;
+  /** The month marked while no finger is on the chart, as an index into `months`: the newest. */
+  rest?: number;
+  /** What the values are, for screen readers. */
+  label?: string;
+  /** Lower, where it is not the page's main picture. */
+  small?: boolean;
   /** The month under the finger, as an index into `months`; null once it is let go. */
   onScrub?: (monthIndex: number | null) => void;
 };
@@ -47,23 +53,23 @@ const colours = tokens.color.chart;
 /** The dashed average line: dash and gap (dp). */
 const DASH = [...chart.dash];
 
-function boxOf(width: number): ChartBox {
-  const { height, padX, top, bottom, base } = chart;
+function boxOf(width: number, small: boolean): ChartBox {
+  const { height, top, bottom, base } = small ? tokens.size.chartSmall : chart;
+  const { padX } = chart;
   return { width, height, padX, top, bottom, base };
 }
 
-/** An average in whole rupees: paise in an average say nothing. */
-function wholeRupees(paise: number): string {
-  return formatMoney(Math.round(paise / 100) * 100);
-}
-
 /** What the chart shows, for screen readers. */
-export function describeSpendChart(months: Summary['months'], average: number | null): string {
+export function describeSpendChart(
+  months: Summary['months'],
+  average: number | null,
+  label = 'Spending by month',
+): string {
   const parts = months.map(
     ({ month, total }) => `${formatMonthShort(month)} ${formatMoney(total)}`,
   );
-  const averageText = average === null ? '' : ` Average ${wholeRupees(average)}.`;
-  return `Spending by month: ${parts.join(', ')}.${averageText}`;
+  const averageText = average === null ? '' : ` Average ${formatRupees(average)}.`;
+  return `${label}: ${parts.join(', ')}.${averageText}`;
 }
 
 /** Under its point, except the first and last of several: those keep to the screen margins. */
@@ -76,7 +82,8 @@ function monthPlace(index: number, points: ChartGeometry['points']): TextStyle {
 }
 
 /** The glowing curve and the fill under it, drawn from left to right. */
-function Curve({ geometry, width }: { geometry: ChartGeometry; width: number }) {
+function Curve({ geometry, box }: { geometry: ChartGeometry; box: ChartBox }) {
+  const { width, height, top, base } = box;
   const { lowRam } = useMotionPolicy();
   const drawn = useEntrance('draw');
   const clip = useDerivedValue(() => ({
@@ -84,15 +91,15 @@ function Curve({ geometry, width }: { geometry: ChartGeometry; width: number }) 
     y: 0,
     // Past the last month at the end, so its rounded cap and glow are whole.
     width: drawn.value >= 1 ? width : chart.padX + (width - chart.padX * 2) * drawn.value,
-    height: chart.height,
+    height,
   }));
   const stroke = { path: geometry.line, style: 'stroke', strokeCap: 'round' } as const;
   return (
     <Group clip={clip}>
       <Path path={geometry.area}>
         <LinearGradient
-          start={vec(0, chart.top)}
-          end={vec(0, chart.base)}
+          start={vec(0, top)}
+          end={vec(0, base)}
           colors={[alpha(emerald, 0.4), alpha(emerald, 0.11), alpha(emerald, 0)]}
           positions={[0, 0.55, 1]}
         />
@@ -110,10 +117,17 @@ function Curve({ geometry, width }: { geometry: ChartGeometry; width: number }) 
 
 /**
  * The spend curve (approved Home sample). Sliding a finger along it moves the glossy marker and
- * reports the month under it; letting go returns to the newest month. Screen readers hear every
+ * reports the month under it; letting go returns to the month at `rest`. Screen readers hear every
  * month and can step through them.
  */
-export function SpendChart({ months, average, onScrub }: SpendChartProps) {
+export function SpendChart({
+  months,
+  average,
+  rest,
+  label,
+  small = false,
+  onScrub,
+}: SpendChartProps) {
   const { reduced } = useMotionPolicy();
   const [{ width }, onLayout] = useLayoutSize();
   const { ref, seconds } = useVisualClock();
@@ -121,9 +135,9 @@ export function SpendChart({ months, average, onScrub }: SpendChartProps) {
   const [scrubbed, setScrubbed] = useState<number | null>(null);
   // The same, for touches that arrive before the next render.
   const reported = useRef<number | null>(null);
-  const selected = Math.min(scrubbed ?? last, last);
+  const selected = Math.min(scrubbed ?? rest ?? last, last);
 
-  const box = boxOf(width);
+  const box = boxOf(width, small);
   const geometry = spendChartGeometry(
     months.map(({ total }) => total),
     average,
@@ -140,8 +154,8 @@ export function SpendChart({ months, average, onScrub }: SpendChartProps) {
     [onScrub],
   );
   const touch = useCallback(
-    (x: number) => select(nearestIndex(x, months.length, boxOf(width))),
-    [select, months.length, width],
+    (x: number) => select(nearestIndex(x, months.length, boxOf(width, small))),
+    [select, months.length, width, small],
   );
   const letGo = useCallback(() => select(null), [select]);
   const handlers = useHorizontalPan({ onMove: touch, onTouch: touch, onEnd: letGo });
@@ -172,7 +186,7 @@ export function SpendChart({ months, average, onScrub }: SpendChartProps) {
   const halo = useDerivedValue(
     () => chart.halo + chart.haloSwing * Math.sin(seconds.value * tokens.motion.halo.pace),
   );
-  const drop = useDerivedValue(() => Math.max(0, chart.base - marker.value.y));
+  const drop = useDerivedValue(() => Math.max(0, box.base - marker.value.y));
 
   const month = months[selected];
   return (
@@ -181,13 +195,13 @@ export function SpendChart({ months, average, onScrub }: SpendChartProps) {
       testID="spend-chart"
       accessible
       accessibilityRole="adjustable"
-      accessibilityLabel={describeSpendChart(months, average)}
+      accessibilityLabel={describeSpendChart(months, average, label)}
       accessibilityValue={
         month && { text: `${formatMonthShort(month.month)}, ${formatMoney(month.total)}` }
       }
       accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
       onAccessibilityAction={step}
-      style={styles.chart}
+      style={{ height: box.height }}
       onLayout={onLayout}
       {...handlers}
     >
@@ -204,12 +218,12 @@ export function SpendChart({ months, average, onScrub }: SpendChartProps) {
                 <DashPathEffect intervals={DASH} />
               </Path>
             )}
-            {geometry.line !== '' && <Curve geometry={geometry} width={width} />}
+            {geometry.line !== '' && <Curve geometry={geometry} box={box} />}
             <Group transform={move} opacity={appeared}>
               <Rect x={-chart.stem / 2} y={0} width={chart.stem} height={drop}>
                 <LinearGradient
                   start={vec(0, 0)}
-                  end={vec(0, chart.base - chart.top)}
+                  end={vec(0, box.base - box.top)}
                   colors={[alpha(emerald, 0.67), alpha(emerald, 0)]}
                 />
               </Rect>
@@ -239,7 +253,7 @@ export function SpendChart({ months, average, onScrub }: SpendChartProps) {
               maxFontSizeMultiplier={tokens.font.maxScale.tile}
               style={styles.average}
             >
-              Average {wholeRupees(average)}
+              Average {formatRupees(average)}
             </Text>
           )}
           {months.map(({ month: key }, index) => (
@@ -263,7 +277,6 @@ export function SpendChart({ months, average, onScrub }: SpendChartProps) {
 }
 
 const styles = StyleSheet.create({
-  chart: { height: chart.height },
   average: { position: 'absolute', left: tokens.space.screen, top: tokens.space.xs },
   month: { position: 'absolute', bottom: 0, width: chart.label, textAlign: 'center' },
 });

@@ -356,6 +356,7 @@ describe('leaving the app at the code step', () => {
   });
 
   it('forgets the address on sign-in, and does not show it to whoever signs in next', async () => {
+    fake.nameAsked = false; // Only the address may be on the phone here.
     fake.acceptedVersion(NOTICE.version);
     await openCodeStep();
     await act(() => fake.signIn('user-a'));
@@ -453,7 +454,7 @@ describe('the session', () => {
   });
 
   it('signs out at once, also while the client is still busy with an old token', async () => {
-    fake.storedUserId = 'user-a';
+    fake.restoreOldSession('user-a');
     fake.slowStart();
     fake.signOut.mockReturnValue(new Promise(() => undefined));
     await renderApp();
@@ -471,7 +472,7 @@ describe('the session', () => {
   });
 
   it('a session found revoked at the start leads to sign-in and says why', async () => {
-    fake.storedUserId = 'user-a';
+    fake.restoreOldSession('user-a');
     const finish = fake.slowStart();
     await renderApp();
     await act(() => fake.endSession());
@@ -482,7 +483,7 @@ describe('the session', () => {
   });
 
   it('opens within two seconds while an old token cannot be refreshed', async () => {
-    fake.storedUserId = 'user-a';
+    fake.restoreOldSession('user-a');
     const finish = fake.slowStart();
     await renderApp();
     await act(() => jest.advanceTimersByTimeAsync(1_900));
@@ -504,7 +505,7 @@ describe('the session', () => {
   });
 
   it('stays signed in when the app starts without a connection and the token is old', async () => {
-    fake.storedUserId = 'user-a';
+    fake.restoreOldSession('user-a');
     fake.profile = { data: null, error: { message: 'failed' }, status: 0 };
     await renderApp();
     expect(screen).toHavePathname('/');

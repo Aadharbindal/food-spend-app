@@ -31,6 +31,7 @@ describe('tokens', () => {
         'emerald',
         'red',
         'bone',
+        'porcelain',
         'muted',
         'reading',
         'dim',

@@ -7,7 +7,8 @@ import { renderRouter } from 'expo-router/testing-library';
 
 export async function renderApp(initialUrl = '/') {
   const app = await renderRouter('./src/app', { initialUrl });
-  await settle();
+  // One read waits for another: the gate's, then the user's name, then the orders of the tabs.
+  for (let read = 0; read < 4; read += 1) await settle();
   return app;
 }
 
@@ -19,13 +20,14 @@ export async function settle(): Promise<void> {
   });
 }
 
-export async function press(name: string, role: 'button' | 'checkbox' | 'link' = 'button') {
+export async function press(name: string, role: 'button' | 'checkbox' | 'link' | 'tab' = 'button') {
   await fireEvent.press(screen.getByRole(role, { name }));
   await settle();
 }
 
 /** Signs out the way a user does it from Home. */
 export async function signOutFromHome(): Promise<void> {
+  await press('Account', 'tab');
   await press('Settings');
   await press('Sign out');
 }

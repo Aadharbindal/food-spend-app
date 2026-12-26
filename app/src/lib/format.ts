@@ -74,6 +74,11 @@ export function formatMoney(paise: number): string {
   return `${negative ? MINUS : ''}${RUPEE}${groupIndian(String(rupees))}${fraction}`;
 }
 
+/** An average or an estimate in whole rupees: paise say nothing there. */
+export function formatRupees(paise: number): string {
+  return formatMoney(Math.round(paise / PAISE_PER_RUPEE) * PAISE_PER_RUPEE);
+}
+
 const TYPED_AMOUNT = /^(\d+)(?:\.(\d{1,2}))?$/;
 
 /**

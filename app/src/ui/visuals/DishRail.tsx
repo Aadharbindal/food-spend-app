@@ -11,7 +11,7 @@ export type DishRailProps = {
 };
 
 /**
- * The top dishes side by side, scrolling sideways (approved Home sample). Give it the full width of
+ * The top dishes side by side, scrolling sideways (approved Home sample); each opens its dish. Give it the full width of
  * the screen: it keeps the screen margin itself, so the cards run off the edge.
  */
 export function DishRail({ dishes }: DishRailProps) {
