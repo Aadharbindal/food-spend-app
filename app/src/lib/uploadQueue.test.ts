@@ -38,6 +38,13 @@ function restart(): void {
   queue = jest.requireActual<typeof Queue>('./uploadQueue');
 }
 
+/** The phone loses its connection, or has it back. */
+function connection(online: boolean): void {
+  const { onlineManager } =
+    jest.requireActual<typeof import('@tanstack/react-query')>('@tanstack/react-query');
+  onlineManager.setOnline(online);
+}
+
 /** Lets everything that waits for no timer finish. */
 async function settle(turns = 50): Promise<void> {
   for (let turn = 0; turn < turns; turn += 1) await new Promise<void>((done) => setImmediate(done));
@@ -248,6 +255,53 @@ describe('what stops the queue', () => {
     await pass(MINUTE);
     expect(states()).toEqual(['done']);
     expect(queue.readQueue().stoppedBy).toBeNull();
+  });
+
+  it('tries at once when the connection returns', async () => {
+    await open();
+    mockFetch.mockRejectedValue(new TypeError('Network request failed'));
+    await queue.enqueue([file('a')]);
+    // By now it waits a minute between two tries.
+    await pass(3 * MINUTE);
+    connection(false);
+    mockFetch.mockReset();
+    always(() => added(1));
+    connection(true);
+    await pass();
+    expect(states()).toEqual(['done']);
+  });
+
+  it('keeps to a pause the API asked for when the connection returns', async () => {
+    await open();
+    mockFetch.mockResolvedValueOnce(refused(429, 'rate_limited', { 'Retry-After': '720' }));
+    always(() => added(1));
+    await queue.enqueue([file('a')]);
+    await pass();
+    connection(false);
+    connection(true);
+    await pass();
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(states()).toEqual(['queued']);
+    await pass(720_000);
+    expect(states()).toEqual(['done']);
+  });
+
+  it('a connection that returns does not hurry a server that fails', async () => {
+    await open();
+    always(() => refused(500, 'internal_error'));
+    await queue.enqueue([file('a')]);
+    await pass();
+    connection(false);
+    connection(true);
+    await pass();
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    // Nor does it start the growing waits over: 5 s, and then still 10 s.
+    await pass(5_000);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    await pass(5_000);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    await pass(5_000);
+    expect(mockFetch).toHaveBeenCalledTimes(3);
   });
 
   it('tries at once when the user comes back to the app', async () => {

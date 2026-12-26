@@ -9,6 +9,7 @@
  * queue instead, with every file kept: no connection, too many requests, a session that ended, a
  * server that keeps failing.
  */
+import { onlineManager } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { useMemo, useSyncExternalStore } from 'react';
 
@@ -119,6 +120,7 @@ function load(): void {
   const now = Date.now();
   if (!loaded) {
     loaded = true;
+    onlineManager.subscribe(connectionChanged);
     const items = loadItems(now);
     if (items.length > 0) change({ items });
     return;
@@ -234,6 +236,18 @@ function goOn(): void {
   stopWaiting();
   halted = false;
   void work();
+}
+
+/**
+ * The connection is back: ends a wait for it, and only that one. A pause the API asked for stays,
+ * and a server that fails is still tried less and less often.
+ */
+function connectionChanged(online: boolean): void {
+  const { stoppedBy } = state;
+  if (!online || (stoppedBy !== null && stoppedBy.code !== 'network')) return;
+  // Also for a file being sent right now, if it still fails on the old connection.
+  reconnects = 0;
+  if (wakeUp !== null && stoppedBy !== null) goOn();
 }
 
 function stopWaiting(): void {
