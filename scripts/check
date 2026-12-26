@@ -29,10 +29,7 @@ if ! docker info >/dev/null 2>&1; then
   echo "ERROR: Docker is not running. Start Docker Desktop and retry." >&2
   exit 1
 fi
-# A stack that is up is used as it is. If it is down, the services this gate needs are started.
-if ! npx --no-install supabase status >/dev/null 2>&1; then
-  bash scripts/start-supabase
-fi
+bash scripts/start-supabase
 npm run db:reset
 npm run db:test
 # The live database (migrations + seed) must match a shadow built from the migrations alone.
