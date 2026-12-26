@@ -7,7 +7,8 @@ The measuring build is the release build with three differences, all behind
 `THAALI_MEASURE_BUILD=1` in `app/app.config.ts`: its own package (`app.thaali.dev.measure`), its own
 name ("Thaali Measure"), and plain http allowed to `127.0.0.1` and `localhost` only. The workflow
 `android-measure-apk.yml` is the only place that sets the flag. The APK is signed with the public
-debug key of the template and is never released.
+debug key of the template and is never released. Never set the flag on your own machine: `app/android`
+would keep what it changed. If you did, delete `app/android` before the next local build.
 
 ## 1. Build and install
 
@@ -29,8 +30,10 @@ Commands are for Git Bash, from the repo root. `adb` is in `%LOCALAPPDATA%/Andro
 ## 2. Prepare
 
 1. Start the local stack **with** the mail inbox, which the sign-in code needs, but without what
-   nobody uses, and then the API. Metro is not needed; close it.
+   nobody uses, and then the API. Metro is not needed; close it. A stack that is already up, as
+   after the gate, has no inbox and `start` leaves it that way, so stop it first (the data stays).
    ```sh
+   npm run db:stop
    npx --no-install supabase start \
      -x realtime,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
    cd api && uv run uvicorn app.api.app:create_app --factory --no-access-log

@@ -182,7 +182,7 @@ Branch `feat/m2c2-jobs`. Quality gate (`bash scripts/check`) passes: format, lin
 ## 2026-12-26 - M3 code complete (Android app); phone checks open
 Branch `feat/m3-android-app`, with Task 12 part A on `feat/m3-task-12`. Every screen is built and reviewed. What was measured, and what was not, is listed below.
 
-**Last full gate** (`bash scripts/check` at 4d9fc6d, 26 December, 46 minutes): 1975 Python tests passed and 3 skipped (POSIX-only), 480 pgTAP tests, no schema drift, 1024 app tests, no leaks. CI passed on the same commit, including the Android release build. Settings, export, account delete, the guide, offline (Task 11) and Task 12 came after it: for them the app's own checks ran (Jest 1182 passed in 70 suites, 97.28% statements and 93.42% branches; `tsc`, ESLint and Prettier clean), not the full gate.
+**Last full gate** (`bash scripts/check` at 4d9fc6d, 26 December, 46 minutes): 1975 Python tests passed and 3 skipped (POSIX-only), 480 pgTAP tests, no schema drift, 1024 app tests, no leaks. CI passed on the same commit, including the Android release build. Settings, export, account delete, the guide, offline (Task 11) and Task 12 came after it: for them the app's own checks ran (Jest 1197 passed in 71 suites, 97.25% statements and 93.42% branches; `tsc`, ESLint and Prettier clean), not the full gate.
 
 **Delivered**
 - `app/`: an Expo 58 Android app (React Native 0.88, TypeScript strict) that reads Supabase directly under row-level security and writes only through the API.
@@ -193,6 +193,7 @@ Branch `feat/m3-android-app`, with Task 12 part A on `feat/m3-task-12`. Every sc
 - The approved look: path-traced 3D frames, Skia visuals and 64 licensed dish photos (1.49 MB). Every animation follows Reduce motion and the low-memory switch.
 - API: the upload limit went from 30 to 120 per user per hour, because first uploads bring 100 or more invoices.
 - CI: the Android release build, and a debug APK for the owner's phone.
+- After the final review and the security review: a screen of its own when something fails to render, with Settings still in reach; the notice, sign-out and account delete on the update screen (`DELETE /v1/me` asks for no app version); plain names for values this app does not know; the upload queue goes on as soon as the connection is back; no answer is kept in the phone's HTTP cache; nothing goes along to a new phone.
 - Task 12 part A: numbers that count up on Upload done, plain names for taxes in the correction list, no photo with meat for a name that does not say meat, whole-row switch in the report form, the development gallery removed, one list of Supabase services for CI and the local gate, Dependabot for `app/`, threat model section 2.14.
 
 **Seen on the owner's phone (debug build):** onboarding and sign-in (Task 8), Home and Order (Task 9), the design system and the 3D visuals (Tasks 7 and 13). Cold starts, three of each, in a development build that loads its code from Metro (so slower than a release): offline with an expired token 5.8 to 6.6 s in all (2.1 to 2.6 s until the JavaScript runs, then 3.6 to 3.9 s to the first screen); online with a valid token 4.3 to 5.7 s (2.2 to 2.4 s, then 2.1 to 3.3 s). Graphics memory went from 54 to about 160 MB over 13 visits to the gallery and then stayed level; the whole app used 952 to 1,049 MB in visits 7 to 13, and 968 MB 20 s after the last.
@@ -205,9 +206,10 @@ Branch `feat/m3-android-app`, with Task 12 part A on `feat/m3-task-12`. Every sc
 - Low-RAM mode, TalkBack, a 411x891 screen, font scale 1.3: _not checked_
 - The original PDF: its "opening" state, and the PDF open in a viewer app: _not checked_
 - Upload, share intake, Settings, export, account delete and offline on the phone: _not checked_
+- No order rows in the phone's HTTP cache after Home has loaded, and the transfer rules in the built manifest: _not checked_
 
 **Known limitations** (owners in `docs/M2-backlog.md` and the threat model)
 - Zomato only. The notice is a draft; the app's name is a working name; there is no hosted environment yet.
-- "Veg Thali", "Paneer Roll" meat-free pasta, "Veg Burger" and "Veg Noodles" show the plain plate until those photos are replaced.
+- "Veg Thali", "Paneer Roll", meat-free pasta, "Veg Burger" and "Veg Noodles" show the plain plate until those photos are replaced.
 
 **Next:** part B on the phone, then the pull request for M3. Hand-offs for M4 are in `docs/M2-backlog.md`.
