@@ -1,9 +1,9 @@
-import { router } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useOpenUpload } from '@/features/upload/useOpenUpload';
 import { leave } from '@/lib/leave';
 import { Button } from '@/ui/primitives/Button';
 import { IconButton } from '@/ui/primitives/IconButton';
@@ -23,19 +23,14 @@ const STEPS = [
 /** How to get invoices: by hand, from the user's own Zomato app. A step plays when it is tapped. */
 export function GuideScreen() {
   const insets = useSafeAreaInsets();
+  const openUpload = useOpenUpload();
   const [step, setStep] = useState<number>();
   return (
     <View style={styles.screen}>
       <StageScreen
         stage={<InvoicePaper scene="guide" step={step} />}
         stageLeast={tokens.size.paper.guide.least}
-        footer={
-          <Button
-            kind="primary"
-            label="Choose invoices"
-            onPress={() => router.navigate('/upload')}
-          />
-        }
+        footer={<Button kind="primary" label="Choose invoices" onPress={openUpload} />}
       >
         <Text variant="h1" weight="bold" accessibilityRole="header">
           Get your Zomato invoices

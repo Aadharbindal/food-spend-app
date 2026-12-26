@@ -15,7 +15,7 @@ import { useBatchResult } from './batchResult';
 import { NotAdded } from './NotAdded';
 import { ShareNotice } from './ShareNotice';
 import { nothingNew } from './uploadText';
-import { useShareNews } from './useShareNews';
+import { useSummedUpNews } from './useShareNews';
 
 const seeSpending = () => router.dismissTo('/');
 const openFiles = () => router.replace('/upload');
@@ -28,7 +28,7 @@ export function UploadDoneScreen() {
 }
 
 function BatchSummary({ batch }: { batch: Batch }) {
-  const news = useShareNews();
+  const news = useSummedUpNews();
   const { data: result, error, isFetching, refetch } = useBatchResult(batch.done);
   if (result === undefined) {
     if (error === null) return <Counting />;

@@ -19,6 +19,7 @@ import { useUploads } from './useUploads';
 const mockRouter = { navigate: jest.fn() };
 jest.mock('expo-router', () => ({
   router: { navigate: (href: string) => mockRouter.navigate(href) as unknown },
+  useNavigationContainerRef: () => ({ isReady: () => false }),
 }));
 const mockGate = { phase: 'ready' };
 jest.mock('@/features/auth/AuthGate', () => ({ useAuthGate: () => mockGate }));
@@ -180,6 +181,17 @@ describe('useUploads', () => {
     mockStore.news = news;
     await renderHook(() => useUploads(), { wrapper });
     expect(mockRouter.navigate).toHaveBeenCalledTimes(times);
+  });
+
+  it('does not open it again for an old share on top of the news it was opened for', async () => {
+    mockStore.news = { added: 1, skipped: 0, unusable: 0 };
+    const { rerender } = await renderHook(() => useUploads(), { wrapper });
+    mockStore.news = { added: 1, skipped: 1, unusable: 0 };
+    await rerender(undefined);
+    expect(mockRouter.navigate).toHaveBeenCalledTimes(1);
+    mockStore.news = { added: 2, skipped: 1, unusable: 0 };
+    await rerender(undefined);
+    expect(mockRouter.navigate).toHaveBeenCalledTimes(2);
   });
 
   it('does not render the layout for each step of a file', async () => {
