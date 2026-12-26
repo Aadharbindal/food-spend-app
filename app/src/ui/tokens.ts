@@ -368,11 +368,13 @@ const motion = {
     mirror: 260,
     glow: { from: 700, takes: 300 },
     sheen: 460,
-    ends: 1200,
-    leaves: 340,
+    ends: 1100,
+    leaves: 300,
     /** The S goes first, gone at this share of it; from this share on the app comes. */
     logoGone: 0.65,
     appComes: 0.35,
+    /** What moves in the app begins now, so that it is seen from its start. */
+    uncovers: 0.6,
     /** The splash screen shows the film's first frame; it goes over the film this fast. */
     splash: 90,
     /** The size the app grows from as the film makes way. */

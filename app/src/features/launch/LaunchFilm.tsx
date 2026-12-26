@@ -60,13 +60,13 @@ function useStart(pack: PackState, ready: boolean): Start {
 function Film({
   ready,
   leave,
-  onLeave,
+  onUncover,
   onDone,
 }: {
   ready: boolean;
   leave: SharedValue<number>;
-  /** The film makes way: the app begins to show. */
-  onLeave: () => void;
+  /** The app can be seen under it. */
+  onUncover: () => void;
   onDone: () => void;
 }) {
   const { width } = useWindowDimensions();
@@ -81,7 +81,9 @@ function Film({
     if (start !== 'playing') return;
     SplashScreen.setOptions({ duration: motion.splash });
     SplashScreen.hide();
-    elapsed.set(withTiming(motion.ends, { duration: motion.ends, easing: Easing.linear }));
+    // Its light goes on as it makes way.
+    const whole = motion.ends + motion.leaves;
+    elapsed.set(withTiming(whole, { duration: whole, easing: Easing.linear }));
     const timer = setTimeout(() => setEnded(true), motion.ends);
     return () => clearTimeout(timer);
   }, [start, elapsed, onDone]);
@@ -89,14 +91,15 @@ function Film({
   // An app that is not ready yet is waited for on the finished logo.
   useEffect(() => {
     if (!ended || !ready) return;
-    onLeave();
+    const timer = setTimeout(onUncover, motion.leaves * motion.uncovers);
     const easing = Easing.linear;
     leave.set(
       withTiming(1, { duration: motion.leaves, easing }, (finished) => {
         if (finished) scheduleOnRN(onDone);
       }),
     );
-  }, [ended, ready, leave, onLeave, onDone]);
+    return () => clearTimeout(timer);
+  }, [ended, ready, leave, onUncover, onDone]);
 
   const scene = useDerivedValue(() => ({
     ...launchScene(elapsed.value, leave.value, width),
@@ -157,7 +160,7 @@ export function LaunchFilm({ ready, children }: { ready: boolean; children: Reac
       <Animated.View style={[styles.app, app]}>
         <CurtainContext value={covered}>{children}</CurtainContext>
       </Animated.View>
-      {film && <Film ready={ready} leave={leave} onLeave={uncover} onDone={end} />}
+      {film && <Film ready={ready} leave={leave} onUncover={uncover} onDone={end} />}
     </>
   );
 }

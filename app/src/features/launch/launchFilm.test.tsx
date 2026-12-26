@@ -21,7 +21,7 @@ jest.mock('@/ui/visuals/useFramePlayer', () => ({
   useFramePlayer: () => ({ sheet: { value: null }, pack: mockFrames.pack }),
 }));
 
-const { patience, readyPatience, ends, leaves } = tokens.motion.launch;
+const { patience, readyPatience, ends, leaves, uncovers } = tokens.motion.launch;
 /** The app's own clock and Reanimated's both have to come round. */
 const SLACK = 150;
 
@@ -79,7 +79,10 @@ describe('the opening film', () => {
     await render(app(true));
     await pass(ends - SLACK);
     expect(screen.getByText('waits')).toBeOnTheScreen();
-    await pass(2 * SLACK);
+    await pass(SLACK + 10);
+    expect(film()).toBeOnTheScreen();
+    expect(screen.getByText('waits')).toBeOnTheScreen();
+    await pass(leaves * uncovers + 10);
     expect(film()).toBeOnTheScreen();
     expect(screen.getByText('moves')).toBeOnTheScreen();
   });

@@ -20,7 +20,7 @@ describe('the opening film', () => {
   it('runs its frames at their own pace and stays on the last one', () => {
     expect(filmPosition(500)).toBeCloseTo((0.5 * launch.fps) / FILM_FRAMES);
     const last = (FILM_FRAMES - 1) / FILM_FRAMES;
-    expect(filmPosition(launch.ends)).toBeCloseTo(last);
+    expect(filmPosition(launch.ends + launch.leaves)).toBeCloseTo(last);
     // However long the app takes: one frame more would be the whole plate again.
     expect(filmPosition(60_000)).toBeCloseTo(last);
   });
