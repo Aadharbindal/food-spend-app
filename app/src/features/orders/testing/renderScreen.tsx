@@ -1,6 +1,6 @@
 /** Renders an order screen the way the app does: safe area, query client, fake reads. */
 import { QueryClientProvider, useQuery, type QueryClient } from '@tanstack/react-query';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -52,11 +52,13 @@ export function routerModule() {
   };
 }
 
-let client: QueryClient;
+/** Of every screen the test has rendered. */
+const clients: QueryClient[] = [];
 
 /** A query client that does not wait between tries; `seed` fills its cache first. */
 export async function renderScreen(element: ReactElement, seed?: (client: QueryClient) => void) {
-  client = createQueryClient();
+  const client = createQueryClient();
+  clients.push(client);
   client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retryDelay: 0 } });
   seed?.(client);
   await render(
@@ -85,4 +87,11 @@ export function resetScreen(): void {
   navigation.focused = true;
 }
 
-export const clearClient = () => client.clear();
+/**
+ * For `afterEach`. The screen goes first, so that nothing reads into an emptied client. A client
+ * left with data would keep the Jest worker alive for the 5 minutes until it drops old data.
+ */
+export async function leaveScreen(): Promise<void> {
+  await cleanup();
+  clients.splice(0).forEach((client) => client.clear());
+}

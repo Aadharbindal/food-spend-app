@@ -12,7 +12,7 @@ import { HomeScreen } from './HomeScreen';
 import { ORDERS_QUERY_KEY } from './queries';
 import { invoice, listRow } from './testing/orderRows';
 import {
-  clearClient,
+  leaveScreen,
   navigation,
   press,
   reads,
@@ -70,9 +70,9 @@ beforeEach(() => {
   reads.orders.mockResolvedValue(ORDERS);
   reads.dishItems.mockResolvedValue([{ ...LINE, line_total: 33900 }]);
 });
-afterEach(() => {
+afterEach(async () => {
+  await leaveScreen();
   onlineManager.setOnline(true);
-  clearClient();
   jest.restoreAllMocks();
 });
 

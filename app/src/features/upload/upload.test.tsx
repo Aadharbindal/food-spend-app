@@ -5,7 +5,7 @@ import * as Haptics from 'expo-haptics';
 
 import { listRow } from '@/features/orders/testing/orderRows';
 import {
-  clearClient,
+  leaveScreen,
   navigation,
   press,
   reads,
@@ -133,7 +133,7 @@ beforeEach(() => {
   reads.orders.mockResolvedValue([listRow({ id: 'order-1' })]);
   Object.assign(mockStore, { state: queue(), news: null });
 });
-afterEach(() => clearClient());
+afterEach(leaveScreen);
 
 describe('UploadScreen', () => {
   it('asks for PDFs when there are none, and adds what is chosen', async () => {

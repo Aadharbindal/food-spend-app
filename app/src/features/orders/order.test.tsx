@@ -11,7 +11,7 @@ import { OrderScreen } from './OrderScreen';
 import { orderQueryKey, ORDERS_QUERY_KEY } from './queries';
 import { invoice, listRow, orderDetail } from './testing/orderRows';
 import {
-  clearClient,
+  leaveScreen,
   navigation,
   press,
   reads,
@@ -59,8 +59,8 @@ beforeEach(() => {
   openPdf.mockReset().mockResolvedValue(true);
   reads.order.mockResolvedValue(orderDetail());
 });
-afterEach(() => {
-  clearClient();
+afterEach(async () => {
+  await leaveScreen();
   jest.restoreAllMocks();
 });
 

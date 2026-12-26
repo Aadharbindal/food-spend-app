@@ -128,3 +128,25 @@ it('ends the session of a sign-in whose answer comes after a sign-out', async ()
   expect(mockPhone.userId).toBeNull();
   expect(signInCalledOff()).toBe(false);
 });
+
+it('sends a new sign-in only once the one called off, and its session, are ended', async () => {
+  let answer = () => undefined as void;
+  const calledOff = beginSignIn()(() => new Promise<void>((resolve) => (answer = resolve)));
+  await jest.advanceTimersByTimeAsync(0);
+  void endSession('user-a');
+  mockFinish();
+
+  const request = jest.fn(() => Promise.resolve());
+  const next = beginSignIn()(request);
+  await jest.advanceTimersByTimeAsync(0);
+  expect(mockSignOut).toHaveBeenCalledTimes(1); // the second waits for the answer
+  expect(request).not.toHaveBeenCalled();
+
+  answer();
+  await expect(calledOff).rejects.toThrow('signed out');
+  await jest.advanceTimersByTimeAsync(0);
+  expect(request).not.toHaveBeenCalled();
+  mockFinish();
+  await next;
+  expect(request).toHaveBeenCalledTimes(1);
+});
