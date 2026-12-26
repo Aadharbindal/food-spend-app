@@ -1,5 +1,5 @@
 /** @jest-environment ./jest.skia-env.js */
-import { Skia, type SkTypeface } from '@shopify/react-native-skia';
+import { Skia, type SkCanvas, type SkTypeface } from '@shopify/react-native-skia';
 
 import { drawSheets, recordPaper } from './drawSheets';
 import { CUSTOMER, drawPaperAtlas, PAGE } from './paperAtlas';
@@ -33,6 +33,18 @@ describe('the paper pictures', () => {
       expect(cell.x + cell.width).toBeLessThanOrEqual(image.width());
       expect(cell.y + cell.height).toBeLessThanOrEqual(image.height());
     }
+  });
+
+  it('names the button on the phone as Zomato does', () => {
+    const surface = Skia.Surface.Make(1, 1);
+    if (!surface) throw new Error('nothing to draw on');
+    const canvas = Object.getPrototypeOf(surface.getCanvas()) as SkCanvas;
+    const write = jest.spyOn(canvas, 'drawText');
+    drawPaperAtlas('guide', FONTS, []);
+    const words = write.mock.calls.map(([text]) => text);
+    expect(words).toContain('Invoice');
+    expect(words).not.toContain('Get invoice');
+    write.mockRestore();
   });
 
   it('hides the whole of every personal line under its black bar', () => {

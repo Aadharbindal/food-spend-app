@@ -1,4 +1,4 @@
-import { Fill, ImageShader, Shader } from '@shopify/react-native-skia';
+import { Fill, Group, ImageShader, Shader } from '@shopify/react-native-skia';
 import { useEffect, useRef } from 'react';
 import { StyleSheet, View, type ImageSourcePropType } from 'react-native';
 import Animated, {
@@ -17,6 +17,7 @@ import { Photo } from '../primitives/Photo';
 import { alpha, tokens } from '../tokens';
 import { useLayoutSize } from '../useLayoutSize';
 import { unitRgba, waterEffect } from './shaders';
+import { StageEnd } from './StageEnd';
 import { landing, moveTile, photoPop, TILE_REST, tileScene, type TileState } from './tileMotion';
 import { useFramePlayer, type FrameSource } from './useFramePlayer';
 
@@ -25,7 +26,10 @@ export type SuccessTileProps = {
   images: ImageSourcePropType[];
   /** Change it to play the landing again. */
   playKey: string | number;
-  /** The water's height (dp), for a short screen: the tile keeps its size, the water gives way. */
+  /**
+   * The stage's height (dp), for a short screen: first the water gives way, then, under
+   * `successTile.least`, the whole scene gets smaller.
+   */
   height?: number;
 };
 
@@ -127,10 +131,12 @@ export function SuccessTile({ images, playKey, height = size.height }: SuccessTi
     return () => clearTimeout(timer);
   }, [running, playKey, pack, spins, start, seconds]);
 
+  const scale = Math.min(1, height / size.least);
+  const place = [{ translateX: (width * (1 - scale)) / 2 }, { scale }];
   const water = useDerivedValue(() => ({
     ...uniforms.value,
     ...tileScene(since.value, seconds.value, width, !reduced),
-    R: [width, height],
+    R: [width, height / scale],
     bg: BACKGROUND,
     rich: lowRam ? 0 : 1,
   }));
@@ -148,12 +154,15 @@ export function SuccessTile({ images, playKey, height = size.height }: SuccessTi
       >
         {width > 0 && (
           <DensityCanvas style={StyleSheet.absoluteFill} pointerEvents="none">
-            <Fill>
-              <Shader source={waterEffect} uniforms={water}>
-                <ImageShader image={sheet} />
-                <ImageShader image={last} />
-              </Shader>
-            </Fill>
+            <Group transform={place}>
+              <Fill>
+                <Shader source={waterEffect} uniforms={water}>
+                  <ImageShader image={sheet} />
+                  <ImageShader image={last} />
+                </Shader>
+              </Fill>
+            </Group>
+            <StageEnd width={width} height={height} scale={scale} />
           </DensityCanvas>
         )}
       </Animated.View>

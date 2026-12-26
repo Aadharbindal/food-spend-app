@@ -26,6 +26,7 @@ import {
   type PaperMoment,
   type PaperScene,
 } from './paperScenes';
+import { StageEnd } from './StageEnd';
 import { usePaperPlayer } from './usePaperPlayer';
 
 export type InvoicePaperProps = {
@@ -43,7 +44,7 @@ export type InvoicePaperProps = {
    * animated. Without it the scene loops by itself.
    */
   progress?: number;
-  /** `drop`: how many files, so how many sheets the pile starts with. */
+  /** `drop`: how many files, so how many sheets the pile starts with. Without it the pile never runs out. */
   sheets?: number;
 };
 
@@ -55,7 +56,6 @@ const LABEL: Record<PaperScene, string> = {
 };
 /** The moments (seconds) the still pictures under Reduce motion show. */
 const STILL = { guideStep: 1, dropped: 2.62 };
-const SAMPLE_PILE = 5;
 const EMPTY = createPicture(() => undefined);
 
 /** A bundled dish photo as Skia takes it: Metro turns every bundled image into a number. */
@@ -91,9 +91,9 @@ function usePaperPicture(scene: PaperScene): PaperPicture | null {
 /**
  * A lit, bending 3D paper invoice (spec 5.2), drawn live from one picture and a mesh. It shows
  * invented sample data only, never the user's. It fills the stage it gets, in its middle, and is never
- * cut off.
+ * cut off; only the sheets of `drop` leave it, through its soft lower end.
  */
-export function InvoicePaper({ scene, step, progress, sheets = SAMPLE_PILE }: InvoicePaperProps) {
+export function InvoicePaper({ scene, step, progress, sheets = Infinity }: InvoicePaperProps) {
   const { reduced } = useMotionPolicy();
   const [{ width, height }, onLayout] = useLayoutSize();
   const { ref, seconds } = useVisualClock();
@@ -125,7 +125,7 @@ export function InvoicePaper({ scene, step, progress, sheets = SAMPLE_PILE }: In
         ? guideEnd(step ?? STILL.guideStep)
         : guideSeconds(step, now - (step === undefined ? 0 : stepStart.value));
     } else if (scene === 'drop') {
-      at = !loops ? driven.value : reduced ? STILL.dropped : sheetsGone(now, sheets);
+      at = !loops ? driven.value : reduced ? STILL.dropped : sheetsGone(now);
     }
     return { at, seconds: now, total: sheets };
   });
@@ -145,6 +145,7 @@ export function InvoicePaper({ scene, step, progress, sheets = SAMPLE_PILE }: In
     >
       <DensityCanvas style={StyleSheet.absoluteFill}>
         <Picture picture={frame} />
+        {scene === 'drop' && width > 0 && <StageEnd width={width} height={height} />}
       </DensityCanvas>
     </Animated.View>
   );

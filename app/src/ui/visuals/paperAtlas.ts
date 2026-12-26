@@ -192,8 +192,8 @@ function drawPhone(canvas: SkCanvas, fonts: PaperFonts, photos: SkImage[], chose
     }
     write(total, 462, y + 106, { size: 50, bold: true, color: picked ? ink : bone });
     if (picked) {
-      box(canvas, [462, y + 140, 250, 58], ink, 22);
-      write('Get invoice', 500, y + 181, { size: 32, bold: true, color: bone });
+      box(canvas, [462, y + 140, 192, 58], ink, 22);
+      write('Invoice', 500, y + 181, { size: 32, bold: true, color: bone });
     } else {
       box(canvas, [462, y + 140, 210, 20], paper.phoneLine, 10);
     }

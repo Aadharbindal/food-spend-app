@@ -2,11 +2,11 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Gyroscope } from 'expo-sensors';
 import type { ReactElement } from 'react';
-import { StyleSheet, type ViewStyle } from 'react-native';
+import { Dimensions, StyleSheet, type ViewStyle } from 'react-native';
 import { getAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
 import type { MotionPolicy } from '../motion/useMotionPolicy';
-import { tokens } from '../tokens';
+import { alpha, tokens } from '../tokens';
 import { DishRail } from './DishRail';
 import { Heatmap } from './Heatmap';
 import { InvoicePaper } from './InvoicePaper';
@@ -74,6 +74,9 @@ async function show(element: ReactElement, testID: string, width = 360) {
   await lay(testID, width);
   return view;
 }
+/** Reanimated works values out on the next frame. */
+const nextFrame = () => act(async () => void (await new Promise((done) => setTimeout(done, 40))));
+
 async function lay(testID: string, width = 360) {
   // Called directly: fireEvent skips a view that does not claim a touch at its start.
   const { onLayout } = byTestId(testID).props;
@@ -86,6 +89,90 @@ async function touch(testID: string, x: number) {
   await act(async () => props.onTouchStart({ nativeEvent: { locationX: x } }));
   return { release: () => act(async () => props.onTouchEnd()) };
 }
+
+describe('a change of the screen while the app is open', () => {
+  const window = Dimensions.get('window');
+  const setDensity = (scale: number) =>
+    act(async () => Dimensions.set({ window: { ...window, scale } }));
+  afterEach(() => setDensity(window.scale));
+
+  it.each([
+    ['the chart', <SpendChart key="" months={MONTHS} average={null} />, 'spend-chart'],
+    ['the bar', <MoneyBar key="" food={1} fees={1} tax={1} discount={0} />, 'money-bar'],
+    ['the kadhai', <Kadhai3D key="" />, 'kadhai-3d'],
+    ['the paper', <InvoicePaper key="" scene="drop" />, 'invoice-paper-drop'],
+  ])('%s makes up for the density Skia goes on drawing by', async (_, visual, testID) => {
+    await show(visual, testID);
+    // The first group in a canvas is the one around the whole drawing.
+    const zoom = () => nodes('skGroup')[0]?.props.transform;
+    expect(zoom()).toEqual([{ scale: 1 }]);
+    await setDensity(window.scale * 0.875);
+    expect(zoom()).toEqual([{ scale: 0.875 }]);
+  });
+
+  it('the bar keeps edges of one pixel', async () => {
+    await show(<MoneyBar food={1} fees={1} tax={1} discount={0} />, 'money-bar');
+    await setDensity(window.scale * 2);
+    await nextFrame();
+    const { uniforms } = nodes('skShader')[0]?.props as { uniforms: SharedValue<{ px: number }> };
+    expect(uniforms.value.px).toBeCloseTo(1 / (window.scale * 2));
+  });
+
+  it('the chart is drawn for its new width', async () => {
+    mockPolicy.reduced = true;
+    await show(<SpendChart months={MONTHS} average={583133} />, 'spend-chart', 360);
+    const ends = () => {
+      const clip = nodes('skGroup').find(({ props }) => props.clip)?.props.clip;
+      return (clip as SharedValue<{ width: number }>).value.width;
+    };
+    expect(ends()).toBe(360);
+    await lay('spend-chart', 411);
+    await nextFrame();
+    expect(ends()).toBe(411);
+  });
+});
+
+describe('the lower end of a stage', () => {
+  /** The rectangle that fades into the ink, if there is one. */
+  const fade = () => nodes('skRect').at(-1)?.props;
+
+  it.each([300, 120])('fades out what goes on past it, %s dp high', async (height) => {
+    await render(<InvoicePaper scene="drop" />);
+    const { onLayout } = byTestId('invoice-paper-drop').props;
+    const layout = { x: 0, y: 0, width: 360, height };
+    await act(async () => onLayout({ nativeEvent: { layout } }));
+    const { y, height: high, width } = fade() as { y: number; height: number; width: number };
+    expect(width).toBe(360);
+    expect(y).toBeGreaterThanOrEqual(height / 2);
+    expect(y + high).toBeGreaterThan(height);
+    const { colors } = nodes('skLinearGradient').at(-1)?.props as { colors: string[] };
+    expect(colors[0]).toBe(alpha(tokens.color.ink, 0));
+    expect(colors.at(-1)).toBe(alpha(tokens.color.ink, 1));
+  });
+
+  it('makes the whole scene smaller on a stage that is too low for the tile', async () => {
+    await render(<SuccessTile images={[]} playKey={1} height={225} />);
+    const { onLayout } = screen.getByRole('image').props;
+    const layout = { x: 0, y: 0, width: 360, height: 225 };
+    await act(async () => onLayout({ nativeEvent: { layout } }));
+    // Three quarters of the least, in the middle.
+    expect(nodes('skGroup')[1]?.props.transform).toEqual([{ translateX: 45 }, { scale: 0.75 }]);
+    await nextFrame();
+    const { uniforms } = nodes('skShader')[0]?.props as { uniforms: SharedValue<{ R: number[] }> };
+    expect(uniforms.value.R).toEqual([360, 300]);
+  });
+
+  it('is there for the water too, and not for papers that stay inside', async () => {
+    const tile = await render(<SuccessTile images={[]} playKey={1} height={356} />);
+    const { onLayout } = screen.getByRole('image').props;
+    const layout = { x: 0, y: 0, width: 360, height: 356 };
+    await act(async () => onLayout({ nativeEvent: { layout } }));
+    expect(fade()).toMatchObject({ y: 356 - tokens.size.stageEnd, width: 360 });
+    await tile.unmount();
+    await show(<InvoicePaper scene="redact" />, 'invoice-paper-redact');
+    expect(fade()).toBeUndefined();
+  });
+});
 
 describe('SpendChart', () => {
   it('names every month and the average in whole rupees for screen readers', async () => {
@@ -259,7 +346,8 @@ describe('Kadhai3D', () => {
     });
     const { height, width } = tokens.size.kadhai;
     const scale = 300 / height;
-    expect(nodes('skGroup')[0]?.props.transform).toEqual([
+    // Inside the group that every canvas has.
+    expect(nodes('skGroup')[1]?.props.transform).toEqual([
       { translateX: (360 - width * scale) / 2 },
       { translateY: 0 },
       { scale },

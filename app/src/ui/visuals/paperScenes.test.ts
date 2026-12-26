@@ -80,10 +80,35 @@ describe('drop', () => {
     expect(dropScene(20, 0, 40).length).toBeLessThanOrEqual(5);
   });
 
-  it('loops through a pile on its own', () => {
-    expect(sheetsGone(0, 5)).toBe(0);
-    expect(sheetsGone(3.5, 5)).toBeCloseTo(2);
-    expect(sheetsGone(1000, 5)).toBeLessThanOrEqual(7);
+  describe('with no files behind it', () => {
+    const seen = (gone: number) =>
+      dropScene(gone, 0, Infinity).filter(({ alpha = 1, y }) => alpha > 0.02 && y > -1.5);
+
+    it('goes on dropping sheets for ever, one after another', () => {
+      expect(sheetsGone(0)).toBe(0);
+      expect(sheetsGone(3.5)).toBeCloseTo(2);
+      expect(sheetsGone(3500)).toBeCloseTo(2000);
+    });
+
+    it('never runs out of sheets', () => {
+      for (let gone = 0; gone < 30; gone += 0.05) {
+        const waiting = seen(gone).filter(({ nearer }) => nearer === 0);
+        expect(waiting.length).toBeGreaterThanOrEqual(3);
+      }
+    });
+
+    it('does not jump when a sheet is gone and another joins the pile', () => {
+      for (let gone = 1; gone < 14; gone += 1) {
+        const [before, after] = [seen(gone - 1e-6), seen(gone)];
+        expect(after).toHaveLength(before.length);
+        after.forEach(({ x, y, z, cell }, index) => {
+          expect(before[index]?.cell).toBe(cell);
+          expect(before[index]?.x).toBeCloseTo(x, 3);
+          expect(before[index]?.y).toBeCloseTo(y, 3);
+          expect(before[index]?.z).toBeCloseTo(z, 3);
+        });
+      }
+    });
   });
 });
 

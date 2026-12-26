@@ -14,7 +14,7 @@ export type PaperMoment = {
   at: number;
   /** The clock, for the gentle sway of every scene. */
   seconds: number;
-  /** `drop`: how many sheets the pile starts with. */
+  /** `drop`: how many sheets the pile starts with; `Infinity` for one that never runs out. */
   total: number;
 };
 
@@ -184,10 +184,10 @@ export function guideScene(film: number, seconds: number): Sheet[] {
   ];
 }
 
-/** How many sheets of a pile of `total` have gone after `seconds`, when nothing drives it. */
-export function sheetsGone(seconds: number, total: number): number {
+/** How many sheets of an endless pile have gone after `seconds`: it drops them at a steady pace. */
+export function sheetsGone(seconds: number): number {
   'worklet';
-  return ((seconds * 1000) / paper.drop.sheet) % (total + paper.drop.pause);
+  return (seconds * 1000) / paper.drop.sheet;
 }
 
 /** Upload: a pile of `total` sheets, of which `gone` have dropped (2.5: the third is falling). */
@@ -217,6 +217,8 @@ export function dropScene(gone: number, seconds: number, total: number): Sheet[]
       phase: seconds + index,
       // The falling sheet is in front of the whole pile, however the next one curls towards us.
       nearer: gone > index ? 1 : 0,
+      // On an endless pile a new sheet joins at the back for every one that goes: softly.
+      alpha: total === Infinity ? Math.min(1, PILE - 1 - queue) : 1,
     });
   }
   return sheets;

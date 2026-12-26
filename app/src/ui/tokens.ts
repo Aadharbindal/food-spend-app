@@ -220,7 +220,17 @@ const size = {
    * Upload done: the water's height, the least of it on a short screen and its share of the
    * window's, a dish photo, and how far the photos rise over the water.
    */
-  successTile: { height: 430, least: 300, share: 0.45, photo: 84, overlap: 6 },
+  /** How high the fade is that a drawing going on past its stage ends in. */
+  stageEnd: 64,
+  successTile: {
+    height: 430,
+    least: 300,
+    share: 0.45,
+    /** With files that failed to tell of too, on a short screen: the whole scene gets smaller. */
+    crowded: { least: 200, share: 0.28 },
+    photo: 84,
+    overlap: 6,
+  },
   /**
    * The paper scenes: the stage's height, the least it gets on a short screen, the most height the
    * papers grow with (a share of the stage's width, so they stay inside its sides), and how close the camera is, and the width (px) one page
@@ -370,8 +380,8 @@ const motion = {
     redact: { cycle: 9000, wait: 1000, draw: 1800 },
     /** How to get invoices: the loop, one step, and when the last step fades out. */
     guide: { cycle: 10600, step: 3400, fade: 10100 },
-    /** Upload: one sheet's turn, and the pause after the pile (in turns). */
-    drop: { sheet: 1750, pause: 2 },
+    /** Upload: one sheet's turn. */
+    drop: { sheet: 1750 },
   },
   /** Delays (ms) between items that enter one after another. */
   stagger: { heatDay: 22 },
