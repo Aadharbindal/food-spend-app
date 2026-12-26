@@ -182,7 +182,7 @@ Branch `feat/m2c2-jobs`. Quality gate (`bash scripts/check`) passes: format, lin
 ## 2026-12-26 - M3 code complete (Android app); phone checks open
 Branch `feat/m3-android-app`, with Task 12 part A on `feat/m3-task-12`. Every screen is built and reviewed. What was measured, and what was not, is listed below.
 
-**Last full gate** (`bash scripts/check` by the pre-push hook, 26 December, at 87b414d): passed in 44 minutes; 2013 Python tests and 3 skipped, 1267 app tests in 73 suites (97.35% statements, 93.9% branches), no leaks. CI passed as well.
+**Last full gate** (`bash scripts/check` by the pre-push hook, 26 December, at 8344c2c): passed in 31 minutes; 2013 Python tests and 3 skipped, 1290 app tests in 76 suites (97.43% statements, 93.95% branches), no leaks.
 
 **The full gate before it** (`bash scripts/check`, 26 December, on the finished code at 43db83d): 2013 Python tests passed and 3 skipped (POSIX-only), 480 pgTAP tests, no schema drift, the scorecard at 100%. It stopped at the generated-types check, because the Supabase CLI could not reach the local database in time; b46e1d3 lets it try three times. That check and the rest of the gate were then run by hand: 1197 app tests in 71 suites (97.27% statements, 93.46% branches), no leaks. The pre-push hook runs the whole gate again before anything reaches GitHub.
 
@@ -200,6 +200,7 @@ Branch `feat/m3-android-app`, with Task 12 part A on `feat/m3-task-12`. Every sc
 - After the phone run of Upload and Settings: one upload screen in the stack however many shares come in; a line on Home for files that wait, failed or were left out; drawings that keep their size when the phone's display size changes; a spend curve that never leaves its months; soft lower ends for the visuals.
 - The name: the owner chose Spendish (it was a working name, "Thaali", until then). The package id, the link scheme and all copy follow it, so it installs as a new app; the trademark check and the final Play Store id are open.
 - The logo: a plate cut in half, with one half moved, makes an S (porcelain and emerald, rendered like the other 3D visuals). It is the app icon, the splash picture and, in one colour, Android's themed icon.
+- The opening film: the plate of the splash screen turns, is cut and becomes the logo's S, then Home opens. Once per run of the app, a touch ends it, and Reduce motion or a phone low on RAM leaves it out. The app's own visuals wait until it makes way.
 
 **Seen on the owner's phone (debug build):** onboarding and sign-in (Task 8), Home and Order (Task 9), the design system and the 3D visuals (Tasks 7 and 13). Cold starts, three of each, in a development build that loads its code from Metro (so slower than a release): offline with an expired token 5.8 to 6.6 s in all (2.1 to 2.6 s until the JavaScript runs, then 3.6 to 3.9 s to the first screen); online with a valid token 4.3 to 5.7 s (2.2 to 2.4 s, then 2.1 to 3.3 s). Graphics memory went from 54 to about 160 MB over 13 visits to the gallery and then stayed level; the whole app used 952 to 1,049 MB in visits 7 to 13, and 968 MB 20 s after the last.
 
@@ -211,11 +212,20 @@ Branch `feat/m3-android-app`, with Task 12 part A on `feat/m3-task-12`. Every sc
 - The Spendish build (87b414d) at 360x792: the logo on the splash screen, the new name in Settings, the guide and the "Can't reach Spendish" messages, and a share handed over again by Android after it had closed the app (no second order, "A PDF was shared before, so it wasn't added again.").
 - Account delete took 17 s once: the local Storage container answers its first calls after idling in seconds (4.6 s each). Warm, the whole call takes 1.0 s. To be timed on the hosted project (M4).
 
+**Measured on the owner's phone, 26 December** (OnePlus CPH2585, a release build, the local stack over USB, so without the network of a hosted server):
+| | 103 orders, no film (87b414d) | 203 orders, with the film (8344c2c) |
+|---|---|---|
+| Android's cold start time, six starts | 639 (first), then 414 to 533 ms | 673 (first), then 480 to 533 ms |
+| The month's total can be read, three starts | 0.91 to 1.07 s | 2.00 to 2.08 s |
+| Scrolling Home, janky frames | 0.31% of 963 | 0.10% of 972 |
+| Memory, whole app (PSS) | 221 MB | 255 MB; 281 to 321 MB while opening orders |
+
+- The film was then shortened by 0.14 s to come under the 2 s target, and the chart now starts once it can be seen: seen in a debug build, not yet measured in a release build.
+- No leak: over 40 orders opened and left, the allocated native memory stayed at 117 to 124 MB.
+- The packed 3D frames load in the release build (Welcome, Upload done, the film). The film goes on from the splash screen without a jump. A shared PDF was added in it, end to end.
+
 **Not measured or not seen yet**
-- Cold start of a release build with 200 orders (target: under 2 s): _not measured_
-- Scrolling Home in a release build, frames per second: _not measured_
-- Memory of a release build: _not measured_
-- The packed 3D frames loading in a release APK: _not checked_
+- The start with the shortened film in a release build; the start against a hosted server (M4); a phone with 3 GB of RAM: _not measured_
 - Low-RAM mode and TalkBack; Order and sign-in at larger fonts: _not checked_
 - The original PDF open in a viewer app; the system file picker; several files in one share from a real app; airplane mode: _not checked_
 

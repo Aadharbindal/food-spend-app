@@ -72,7 +72,7 @@ Source of truth: `docs/superpowers/specs/2026-12-06-foundation-zomato-parser-des
 Run from the repo root unless noted. uv and Python 3.13 are required (the machine default Python must not be used).
 - Install API deps: `cd api && uv sync`
 - Install git hooks and repo tooling: `npm install && npx lefthook install`
-- Full quality gate (format, lint, types, OpenAPI freshness, database reset + pgTAP + drift + migration immutability, tests + per-package coverage floors, scorecard, the app section (`npm ci`, `tsc`, ESLint, Prettier, generated-types freshness, Jest + coverage floor), gitleaks): `bash scripts/check` (needs Docker Desktop running; took 46 minutes on this laptop on 2026-12-26). If the local stack is down it starts only the services the tests use (`scripts/start-supabase`, shared with CI)
+- Full quality gate (format, lint, types, OpenAPI freshness, database reset + pgTAP + drift + migration immutability, tests + per-package coverage floors, scorecard, the app section (`npm ci`, `tsc`, ESLint, Prettier, generated-types freshness, Jest + coverage floor), gitleaks): `bash scripts/check` (needs Docker Desktop running; took 31 to 46 minutes on this laptop on 2026-12-26). If the local stack is down it starts only the services the tests use (`scripts/start-supabase`, shared with CI)
 - Parse invoices: `cd api && uv run fsa-parse <folder>`
 - Parse invoices to a report: `cd api && uv run fsa-parse <folder> --out ../samples/report.csv` (or `.json`). Reports hold real order data: write them under `samples/` (gitignored); `report.csv`/`report.json` and `*.report.csv`/`*.report.json` are gitignored anywhere as a backstop
 - Accuracy scorecard on real samples: `cd api && uv run python -m app.tools.scorecard [--gate]` (`--gate` fails on any miss)
