@@ -8,7 +8,10 @@ from typing import cast
 import httpx
 from pydantic import SecretStr
 
-__all__ = ["SERVICE_HTTP_TIMEOUT", "body_string", "secret_key_headers"]
+__all__ = ["RELEASE_HEADER", "SERVICE_HTTP_TIMEOUT", "body_string", "secret_key_headers"]
+
+# What the API's and the job server's health checks name the running release in.
+RELEASE_HEADER = "X-Release"
 
 # A 5 MiB upload to a local or same-region Storage takes well under a second; these bound a hung
 # connection, not a slow one. The read/write timeout applies to each socket read or write (and

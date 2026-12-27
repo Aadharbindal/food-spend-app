@@ -27,6 +27,9 @@ COPY --from=build /app/.venv /app/.venv
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 DEPLOYMENT=hosted
 WORKDIR /app
 USER 10001
+# The commit, given by the deploy. Last, so that it changes no other layer.
+ARG RELEASE
+ENV RELEASE=$RELEASE
 # `exec`: the server replaces the shell, so it gets the stop signal and no other process holds the
 # secrets. Render sets PORT.
 CMD ["sh", "-c", "exec uvicorn app.api.app:create_app --factory --no-access-log --host 0.0.0.0 --port ${PORT:-8080}"]

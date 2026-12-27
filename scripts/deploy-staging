@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Has Render run a published image, by digest, as the API and as the job server, and waits until
+# both answer as this release. When one does not, the previous image is deployed again and this
+# fails. Used by .github/workflows/deploy-staging.yml; api/tests/repo/test_deploy_staging.py pins it.
+#
+# From the environment: IMAGE, DIGEST, PREVIOUS (a digest, or empty at the first deploy), RELEASE
+# (the commit), APP_VERSION, API_DEPLOY_HOOK, JOBS_DEPLOY_HOOK, API_URL, JOBS_URL.
+# The hooks are secrets, so every URL goes to curl on stdin and curl's own messages are dropped.
+set -euo pipefail
+
+TRIES=${DEPLOY_TRIES:-60} # about ten minutes: a free service starts slowly
+WAIT_SECONDS=10
+
+# ask <url> [curl options]
+ask() {
+  local url=$1
+  shift
+  printf 'url = "%s"\n' "$url" | curl --config - --silent --max-time 90 --output /dev/null "$@"
+}
+
+# deploy <service name> <hook> <digest>
+deploy() {
+  local reference status
+  reference=$(sed -e 's|/|%2F|g' -e 's|@|%40|g' -e 's|:|%3A|g' <<<"$IMAGE@$3")
+  status=$(ask "$2&imgURL=$reference" --request POST --write-out '%{http_code}') || status=none
+  if ! [[ "$status" =~ ^2 ]]; then
+    echo "ERROR: Render refused to deploy the $1 service (HTTP $status)" >&2
+    return 1
+  fi
+  echo "asked for the $1 service"
+}
+
+deploy_both() {
+  deploy api "$API_DEPLOY_HOOK" "$1" && deploy jobs "$JOBS_DEPLOY_HOOK" "$1"
+}
+
+# is_live <url>: whether the answer names this release. The old one stays up until then.
+is_live() {
+  ask "$1" --header "X-App-Version: $APP_VERSION" --dump-header - |
+    tr -d '\r' | grep -ix "x-release: $RELEASE" >/dev/null
+}
+
+wait_for_both() {
+  for ((try = 1; try <= TRIES; try++)); do
+    if is_live "$API_URL/v1/health" && is_live "$JOBS_URL/"; then return; fi
+    sleep "$WAIT_SECONDS"
+  done
+  echo "ERROR: the release did not come up" >&2
+  return 1
+}
+
+if deploy_both "$DIGEST" && wait_for_both; then
+  echo "both services run the release"
+  exit
+fi
+if [ -n "$PREVIOUS" ]; then
+  echo "deploying the previous image again" >&2
+  deploy_both "$PREVIOUS"
+else
+  echo "there is no previous image to go back to" >&2
+fi
+exit 1

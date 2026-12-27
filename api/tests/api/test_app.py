@@ -22,6 +22,14 @@ def test_health_is_ok_for_a_current_app(client: TestClient) -> None:
     assert response.json() == {"status": "ok"}
 
 
+def test_health_names_the_release_when_there_is_one(settings: Settings) -> None:
+    """The deploy waits for it: the old release goes on answering until the new one is up."""
+    built = settings.model_copy(update={"release": "abc123"})
+    for given, header in ((built, "abc123"), (settings, None)):
+        response = TestClient(create_app(given)).get("/v1/health", headers=CURRENT_VERSION)
+        assert response.headers.get("X-Release") == header
+
+
 def test_newer_app_passes_the_version_gate(client: TestClient) -> None:
     response = client.get("/v1/health", headers={"X-App-Version": "1.10.0"})
     assert response.status_code == 200

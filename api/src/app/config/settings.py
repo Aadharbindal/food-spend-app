@@ -142,6 +142,8 @@ class Settings(BaseSettings):
     # Where the deletion ledger is kept: another Supabase project, so that a restore of this one
     # cannot rewind it. None: the local stack's own `deletion-ledger` bucket.
     vault: VaultSettings | None = None
+    # The commit the image was built from, which the image sets. Empty: not a deployed build.
+    release: str = ""
     # Serve /docs, /redoc and /openapi.json. Local development only: anywhere else they would
     # map the whole API for anyone. `fsa-api-openapi` renders the schema either way.
     expose_api_docs: bool = False

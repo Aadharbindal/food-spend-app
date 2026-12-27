@@ -1,0 +1,72 @@
+name: deploy-staging
+
+# Puts main on the hosted services: migrations, the image, both Render services. Started by hand,
+# and the `staging` environment holds it until the owner approves. Its secrets are that
+# environment's, so no other workflow can read them. docs/ops/deploy-runbook.md says how to use it.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/aadharbindal/spendish-api
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    environment: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install repo tooling (Supabase CLI)
+        run: npm ci
+      - name: Build and check the image
+        run: |
+          docker build --build-arg "RELEASE=$GITHUB_SHA" --tag "$IMAGE:$GITHUB_SHA" api
+          IMAGE="$IMAGE:$GITHUB_SHA" bash scripts/check-image
+      - name: Publish the image
+        id: image
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GITHUB_TOKEN"
+          docker push --quiet "$IMAGE:$GITHUB_SHA"
+          digest_of() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}'; }
+          echo "digest=$(digest_of "$IMAGE:$GITHUB_SHA")" >>"$GITHUB_OUTPUT"
+          # `live` is the image of the last deploy that came up. There is none the first time.
+          echo "previous=$(digest_of "$IMAGE:live" 2>/dev/null || true)" >>"$GITHUB_OUTPUT"
+      # Migrations only go forward and fit the running release too, so they come first and are not
+      # taken back with it.
+      - name: Apply the migrations
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+        run: |
+          npx supabase link --project-ref "$PROJECT_REF"
+          npx supabase db push --yes
+      - name: Deploy
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+          PREVIOUS: ${{ steps.image.outputs.previous }}
+          API_DEPLOY_HOOK: ${{ secrets.API_DEPLOY_HOOK }}
+          JOBS_DEPLOY_HOOK: ${{ secrets.JOBS_DEPLOY_HOOK }}
+          API_URL: ${{ secrets.API_URL }}
+          JOBS_URL: ${{ secrets.JOBS_URL }}
+        run: |
+          APP_VERSION=$(node -p "require('./app/package.json').version")
+          export APP_VERSION RELEASE="$GITHUB_SHA"
+          bash scripts/deploy-staging
+          docker buildx imagetools create --tag "$IMAGE:live" "$IMAGE@$DIGEST"

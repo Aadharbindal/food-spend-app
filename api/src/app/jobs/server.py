@@ -24,7 +24,7 @@ import signal
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from http import HTTPStatus
@@ -36,7 +36,7 @@ import httpx
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app.config import SERVICE_HTTP_TIMEOUT, SETTINGS_ERRORS
+from app.config import RELEASE_HEADER, SERVICE_HTTP_TIMEOUT, SETTINGS_ERRORS
 from app.config.clock import Clock, utc_now
 from app.config.logging import configure_logging, error_fields
 from app.jobs.child_environment import environment_without
@@ -72,6 +72,7 @@ class ServerSettings(BaseSettings):
     jobs_env_file: Path = Path("/etc/secrets/jobs.env")
     backup_env_file: Path = Path("/etc/secrets/backup.env")
     port: int = 8080
+    release: str = ""  # the image sets it, as for the API (``Settings.release``)
 
 
 class GroupRunner:
@@ -162,7 +163,7 @@ def report(
     logger.error("job report failed", extra={"fields": {"group": group}})
 
 
-def _handler(runner: GroupRunner, token: SecretStr) -> type[BaseHTTPRequestHandler]:
+def _handler(runner: GroupRunner, token: SecretStr, release: str) -> type[BaseHTTPRequestHandler]:
     expected = f"Bearer {token.get_secret_value()}".encode()
 
     class Handler(BaseHTTPRequestHandler):
@@ -172,7 +173,7 @@ def _handler(runner: GroupRunner, token: SecretStr) -> type[BaseHTTPRequestHandl
 
         def do_GET(self) -> None:
             if self.path == "/":
-                self._answer(HTTPStatus.OK, "ok")
+                self._answer(HTTPStatus.OK, "ok", {RELEASE_HEADER: release} if release else {})
             else:
                 self._answer(HTTPStatus.NOT_FOUND, "not found")
 
@@ -198,11 +199,13 @@ def _handler(runner: GroupRunner, token: SecretStr) -> type[BaseHTTPRequestHandl
             if length.isascii() and length.isdigit():
                 self.rfile.read(min(int(length), _MAX_BODY_BYTES))
 
-        def _answer(self, status: HTTPStatus, text: str) -> None:
+        def _answer(self, status: HTTPStatus, text: str, headers: Mapping[str, str] = {}) -> None:
             body = f"{text}\n".encode()
             self.send_response(status)
             self.send_header("Content-Type", "text/plain")
             self.send_header("Content-Length", str(len(body)))
+            for name, value in headers.items():
+                self.send_header(name, value)
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(body)
@@ -215,8 +218,10 @@ def _handler(runner: GroupRunner, token: SecretStr) -> type[BaseHTTPRequestHandl
 
 
 @contextmanager
-def open_server(runner: GroupRunner, token: SecretStr, port: int) -> Generator[ThreadingHTTPServer]:
-    with ThreadingHTTPServer(("", port), _handler(runner, token)) as opened:
+def open_server(
+    runner: GroupRunner, token: SecretStr, port: int, release: str
+) -> Generator[ThreadingHTTPServer]:
+    with ThreadingHTTPServer(("", port), _handler(runner, token, release)) as opened:
         yield opened
 
 
@@ -235,5 +240,5 @@ def main() -> None:
             lambda group, code: report(http, settings.healthchecks_ping_key, group, code),
             utc_now,
         )
-        with open_server(runner, settings.jobs_token, settings.port) as server:
+        with open_server(runner, settings.jobs_token, settings.port, settings.release) as server:
             server.serve_forever()

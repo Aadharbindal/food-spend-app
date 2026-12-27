@@ -33,6 +33,12 @@ def test_it_is_a_hosted_deployment() -> None:
     assert re.search(r"^ENV .*\bDEPLOYMENT=hosted\b", FINAL_STAGE, re.MULTILINE)
 
 
+def test_it_knows_its_release() -> None:
+    """The deploy waits until the running service names the commit it was built from."""
+    assert "\nARG RELEASE" in FINAL_STAGE
+    assert re.search(r"^ENV RELEASE=\$RELEASE$", FINAL_STAGE, re.MULTILINE)
+
+
 def test_the_server_replaces_the_shell() -> None:
     """The shell must not stay around: it would keep the secrets in an environment the PDF worker
     can read, and it would not pass on the stop signal."""

@@ -62,7 +62,7 @@ def programs() -> Programs:
 def http(programs: Programs, clock: FakeClock) -> Iterator[httpx.Client]:
     frozen_now(clock)
     runner = GroupRunner(programs.start, programs.report, clock)
-    with open_server(runner, SecretStr(TOKEN), port=0) as opened:
+    with open_server(runner, SecretStr(TOKEN), port=0, release="abc123") as opened:
         thread = threading.Thread(target=opened.serve_forever, args=(0.02,), daemon=True)
         thread.start()
         with httpx.Client(base_url=f"http://127.0.0.1:{opened.server_port}", timeout=5) as client:
@@ -107,9 +107,11 @@ def test_other_paths_are_404(http: httpx.Client, programs: Programs, path: str) 
 
 
 def test_the_health_check_needs_no_token(http: httpx.Client, programs: Programs) -> None:
-    assert http.get("/").status_code == 200
+    health = http.get("/")
+    assert (health.status_code, health.headers["X-Release"]) == (200, "abc123")
     assert http.head("/").status_code == 200
-    assert http.get("/run/daily").status_code == 404
+    missing = http.get("/run/daily")
+    assert (missing.status_code, "X-Release" in missing.headers) == (404, False)
     assert programs.started == []
 
 
