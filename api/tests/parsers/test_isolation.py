@@ -16,7 +16,7 @@ from app.parsers import isolation
 linux_only = pytest.mark.skipif(sys.platform != "linux", reason="seccomp exists only on Linux")
 
 FILTERED = """
-import os, socket, subprocess
+import os, signal, socket, subprocess, threading
 from app.parsers.isolation import block_network_and_programs
 block_network_and_programs()
 try:
@@ -63,6 +63,9 @@ def _printed_by(script: str) -> str:
         "os.fork()",
         "os.setsid()",
         "os.setpgid(0, 0)",
+        # The API runs as the same user, so a signal could stop it.
+        "os.kill(os.getppid(), 0)",
+        "signal.pthread_kill(threading.get_ident(), 0)",
     ],
 )
 def test_the_filter_refuses(attempt: str) -> None:

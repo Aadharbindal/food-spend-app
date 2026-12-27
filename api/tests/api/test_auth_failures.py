@@ -3,6 +3,7 @@ no more `auth_failed` events. A valid token is never limited."""
 
 import uuid
 from datetime import timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -12,6 +13,7 @@ from tests.api.support import assert_error
 from tests.db_harness import MakeUser, Stack, admin_rows, auth_headers
 from tests.fake_clock import FakeClock, frozen_now
 
+from app.api.auth import TokenRejectedError, refused
 from app.api.auth_failures import AuthFailures, client_address
 
 A, B, C = "192.0.2.1", "192.0.2.2", "192.0.2.3"
@@ -76,6 +78,25 @@ def test_ipv6_neighbours_count_as_one() -> None:
 
 def test_an_unreadable_address_still_counts_somewhere() -> None:
     assert client_address(_request("x" * 5000), "hosted") == "unknown"
+
+
+def test_an_expired_token_is_401_from_a_limited_address_too(clock: FakeClock) -> None:
+    """The app renews its session on a 401 only, so a 429 would lock out a real user who shares
+    an address with an attacker."""
+    frozen_now(clock)
+    failures = AuthFailures(clock, limit=0)
+    state = SimpleNamespace(auth_failures=failures, settings=SimpleNamespace(deployment="local"))
+    # No pool: nothing may be written.
+    request = Request(
+        {
+            "type": "http",
+            "headers": [],
+            "client": (A, 1),
+            "app": SimpleNamespace(state=state),
+        }
+    )
+    assert refused(request, TokenRejectedError("expired")).status == 401
+    assert refused(request, TokenRejectedError("malformed")).status == 429
 
 
 @pytest.mark.db

@@ -43,19 +43,22 @@ start() { docker run --detach --name "$container" --memory 1g "$@" "${settings[@
 start
 code=$(timeout 60 docker wait "$container") || fail "it starts without a ledger bucket"
 [ "$code" != 0 ] || fail "it stopped without an error although the ledger bucket is missing"
-docker logs "$container" 2>&1 | grep -q deletion_ledger_gcs_bucket || fail "it stopped for another reason"
+[[ "$(docker logs "$container" 2>&1)" == *deletion_ledger_gcs_bucket* ]] || fail "it stopped for another reason"
 docker rm "$container" >/dev/null
 echo "image: refuses to start without the ledger bucket"
 
 start --env DELETION_LEDGER_GCS_BUCKET=made-up
-health='import urllib.request as r; print(r.urlopen("http://127.0.0.1:8080/v1/health", timeout=2).status)'
+# Every route asks for the app's version, this one too.
+health='import urllib.request as r
+ask = r.Request("http://127.0.0.1:8080/v1/health", headers={"X-App-Version": "0.1.0"})
+print(r.urlopen(ask, timeout=2).status)'
 for _ in $(seq 30); do
   status=$(docker exec "$container" python -c "$health" 2>/dev/null) && break
   sleep 1
 done
 [ "${status:-}" = 200 ] || fail "/v1/health did not answer 200"
-[ "$(docker exec "$container" python -c 'print(open("/proc/1/comm").read().strip())')" != sh ] ||
-  fail "a shell is still running in front of the server"
+first=$(docker exec "$container" python -c 'print(open("/proc/1/comm").read().strip())')
+[ "$first" = uvicorn ] || fail "the first process is '$first', not the server"
 echo "image: /v1/health answers 200"
 
 # In the running server's container, so both share its 1 GiB: the largest synthetic invoice, read

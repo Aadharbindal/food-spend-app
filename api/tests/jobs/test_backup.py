@@ -249,6 +249,18 @@ def test_nothing_secret_is_printed(
         assert secret not in output
 
 
+def test_a_key_map_that_is_not_json_is_a_settings_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """pydantic-settings raises an error of its own for it, not a ValidationError."""
+    monkeypatch.setenv("BACKUP_KEYS", "{b1: " + KEY)
+    run = CliRunner().invoke(backup.app, ["run", "--env-file", str(tmp_path / "none")])
+    opened = _open(_sealed_file(tmp_path), tmp_path / "opened.dump", tmp_path)
+    assert (run.exit_code, json.loads(run.stdout)["outcome"]) == (2, "config_error")
+    assert opened.exit_code == 2
+    assert KEY not in run.output + opened.output
+
+
 def test_refused_settings_exit_2(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     for name in BackupSettings.model_fields:
         monkeypatch.delenv(name.upper(), raising=False)

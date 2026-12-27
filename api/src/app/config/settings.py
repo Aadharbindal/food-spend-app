@@ -17,18 +17,30 @@ from typing import Any, Literal, Self
 
 from psycopg import ProgrammingError
 from psycopg.conninfo import conninfo_to_dict
-from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import AnyHttpUrl, Field, SecretStr, ValidationError, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict, SettingsError
 
 from app.config.version import parse_version
 from app.parsers.limits import PARSE_TIMEOUT_SECONDS
 
-__all__ = ["ENV_FILE", "KEY_BYTES", "SHA256_HEX", "Settings", "get_settings", "key_bytes"]
+__all__ = [
+    "ENV_FILE",
+    "KEY_BYTES",
+    "SETTINGS_ERRORS",
+    "SHA256_HEX",
+    "Settings",
+    "check_key_map",
+    "get_settings",
+    "key_bytes",
+    "verifies_the_server",
+]
 
 # api/.env, found from this file so the working directory does not matter.
 ENV_FILE: Path | None = Path(__file__).resolve().parents[3] / ".env"
 KEY_BYTES = 32
 SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+# What settings that do not load raise; the second when a key map is not JSON at all.
+SETTINGS_ERRORS = (ValidationError, SettingsError)
 
 
 def _default_jwt_issuer(validated: dict[str, Any]) -> str:

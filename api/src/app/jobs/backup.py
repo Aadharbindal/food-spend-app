@@ -31,10 +31,16 @@ import httpx
 import typer
 from psycopg import ProgrammingError
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
-from pydantic import Field, SecretStr, ValidationError, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app.config import SERVICE_HTTP_TIMEOUT, check_key_map, key_bytes, verifies_the_server
+from app.config import (
+    SERVICE_HTTP_TIMEOUT,
+    SETTINGS_ERRORS,
+    check_key_map,
+    key_bytes,
+    verifies_the_server,
+)
 from app.config.clock import utc_now
 from app.config.logging import configure_logging
 from app.crypto.envelope import DecryptError, open_sealed, seal
@@ -60,7 +66,7 @@ __all__ = [
 ]
 
 COMMAND: Final = "backup"
-# Dump and sealed copy are held in memory together: twice this must fit the job's memory.
+# While a dump is sealed, memory holds it and two sealed copies: three times this must fit the job.
 MAX_DUMP_BYTES = 256 * 1024 * 1024
 _CHUNK_BYTES: Final = 1024 * 1024
 # A constant tests replace: its version must be at least the server's (17).
@@ -218,7 +224,7 @@ def _run(env_file: Path) -> JobSummary:
     started = time.perf_counter()
     try:
         settings = load_settings(env_file)
-    except ValidationError as error:
+    except SETTINGS_ERRORS as error:
         return report_config_error(COMMAND, error)
     try:
         with open_backup_bucket(settings) as bucket:
@@ -253,7 +259,7 @@ def _open_command(
 ) -> None:
     try:
         keys = BackupKeys(_env_file=env_file)  # pyright: ignore[reportCallIssue] - as above
-    except ValidationError:
+    except SETTINGS_ERRORS:
         _refuse("The settings hold no usable BACKUP_KEYS.", code=2)
     try:
         dump = open_backup(sealed, keys)

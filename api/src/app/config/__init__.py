@@ -13,6 +13,7 @@ from app.config.http import SERVICE_HTTP_TIMEOUT, body_string, service_role_head
 from app.config.settings import (
     ENV_FILE,
     KEY_BYTES,
+    SETTINGS_ERRORS,
     SHA256_HEX,
     Settings,
     check_key_map,
@@ -26,6 +27,7 @@ __all__ = [
     "ENV_FILE",
     "KEY_BYTES",
     "SERVICE_HTTP_TIMEOUT",
+    "SETTINGS_ERRORS",
     "SHA256_HEX",
     "Settings",
     "body_string",

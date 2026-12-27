@@ -29,9 +29,8 @@ from pathlib import Path
 from typing import Annotated, Final, NoReturn
 
 import typer
-from pydantic import ValidationError
 
-from app.config import Settings
+from app.config import SETTINGS_ERRORS, Settings
 from app.config.logging import configure_logging
 from app.jobs.deletions import FINISH_DELETIONS, PURGE_DELETION_LEDGER, REPLAY_DELETIONS
 from app.jobs.owner import (
@@ -123,7 +122,7 @@ OrderOption = Annotated[
 def context_from_env_file(job: Job, options: CliOptions) -> Generator[JobContext]:
     """The production context: settings from ``options.env_file`` (and the environment, which
     wins over the file), and the database's clock (``open_job_context``). Settings that do not
-    load raise ``ValidationError``."""
+    load raise one of ``SETTINGS_ERRORS``."""
     settings = Settings(_env_file=options.env_file)  # pyright: ignore[reportCallIssue] - pydantic-settings init option
     with open_job_context(
         settings, None, job, dry_run=options.dry_run, batch_size=options.batch_size
@@ -139,7 +138,7 @@ def _summary_of(job: Job, options: CliOptions) -> JobSummary:
     try:
         with context_factory(job, options) as context:
             return run_job(context, job)
-    except ValidationError as error:
+    except SETTINGS_ERRORS as error:
         return report_config_error(job.command, error)
     except Exception as error:  # reported by class; in a group the next job still runs
         return report_run_error(job.command, error)

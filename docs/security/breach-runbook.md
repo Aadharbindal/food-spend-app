@@ -61,6 +61,8 @@ Do the first three at once when a breach is likely; then rotate what may be expo
      investigation;
    - a compromised jobs host or login: disable the jobs' login role
      (`alter role <login> nologin`) and stop the scheduler;
+   - a leaked backup login or backup key: disable the login (`alter role <login> nologin`), stop
+     the backup schedule, and follow section 3.5;
    - a leaked key: rotate it now (section 3); do not wait for the investigation;
    - a stolen user token: it works until it expires (Supabase token lifetime). Revoke the
      user's sessions with Supabase Auth's admin tools (sign the user out everywhere).
@@ -149,6 +151,22 @@ The HMAC key pseudonymises the email in `consent_audit`, `account_subject_hashes
 If the HMAC key leaked together with the database, the subject hashes can be tested against
 guessed email addresses: treat the consent audit and security events as exposed pseudonymous
 data.
+
+### 3.5 Backup key and login (`BACKUP_KEYS`, `ACTIVE_BACKUP_KID`, a login in `fsa_backup`)
+
+Each opens everyone's data: the login reads the whole database, and the key opens every backup
+sealed with it.
+
+1. **Login:** give it a new password (or create a new login in `fsa_backup` and drop the old one)
+   and update the backup job's `DATABASE_URL`.
+2. **Key:** generate a new one (`api/.env.backup.example` shows how), add it to `BACKUP_KEYS` under
+   a new kid and set `ACTIVE_BACKUP_KID`. Store the owner's copy outside the cloud account.
+3. Run the backup job once and check that it exits 0. Only then, **if the key leaked, delete the
+   backups sealed with it** (the kid is in their names), with the owner's account.
+4. Remove the old kid once no backup of that name is left (7 days at most).
+5. Check Google Cloud's data access log of the bucket for downloads (M4b turns it on; it is off by
+   default). A leaked key together with a downloaded backup, or
+   a leaked login that was used, is a breach of all orders, emails and sign-in records (section 6).
 
 ## 4. After containment
 

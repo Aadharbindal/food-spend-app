@@ -5,8 +5,8 @@ worker gets no secret (``sandbox``), so what is left to protect is what it could
 
 - ``block_network_and_programs`` (the worker, before it reads the PDF) installs a seccomp filter
   that answers EPERM to opening a socket, starting a program or a child process, leaving the
-  process group the parent kills at the timeout, and looking into another process. A filter can
-  be neither removed nor loosened, and threads and files keep working.
+  process group the parent kills at the timeout, sending a signal, and looking into another
+  process. A filter can be neither removed nor loosened, and threads and files keep working.
 - ``hide_process_memory`` makes a process "non-dumpable", so another process of the same user
   cannot read its environment, memory or open files through ``/proc``. The parent calls it
   before it starts a worker, because it holds the keys; each worker calls it before it reads its
@@ -63,7 +63,8 @@ else:  # pragma: skip-on-Windows_NT
     _X32_CALL_BIT: Final = 0x4000_0000
 
     # x86-64 call numbers (asm/unistd_64.h). io_uring could open sockets without `socket`. A
-    # child, or a session or group of its own, would outlive the parent's kill at the timeout.
+    # child, or a session or group of its own, would outlive the parent's kill at the timeout. A
+    # signal could stop the API, which runs as the same user.
     _REFUSED_CALLS: Final = {
         "socket": 41,
         "connect": 42,
@@ -71,16 +72,22 @@ else:  # pragma: skip-on-Windows_NT
         "fork": 57,
         "vfork": 58,
         "execve": 59,
+        "kill": 62,
         "ptrace": 101,
         "setpgid": 109,
         "setsid": 112,
+        "rt_sigqueueinfo": 129,
         "mount": 165,
+        "tkill": 200,
+        "tgkill": 234,
         "unshare": 272,
+        "rt_tgsigqueueinfo": 297,
         "setns": 308,
         "process_vm_readv": 310,
         "process_vm_writev": 311,
         "bpf": 321,
         "execveat": 322,
+        "pidfd_send_signal": 424,
         "io_uring_setup": 425,
         "pidfd_getfd": 438,
     }
