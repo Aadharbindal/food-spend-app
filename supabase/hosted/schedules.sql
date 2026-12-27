@@ -3,19 +3,21 @@
 --
 -- Not a migration: a local stack must call nobody. Run it as a whole in the main hosted project's
 -- SQL editor, once the job server is up; running it again is safe. First put the address and the
--- token in Vault (Integrations, Vault), so that neither is ever in a query that is saved:
+-- signing key in Vault (Integrations, Vault), so that neither is ever in a query that is saved:
 --
---   jobs_url     https://<the job server's address>, with no slash at the end
---   jobs_token   the same value as the job server's JOBS_TOKEN
+--   jobs_url           https://<the job server's address>, with no slash at the end
+--   jobs_signing_key   the same value as the job server's JOBS_SIGNING_KEY
 --
--- pg_net keeps a request, its token included, in net.http_request_queue until it is sent, and every
--- database login can read that table. The token only starts jobs that are safe to repeat.
+-- pg_net keeps a request in net.http_request_queue until it is sent, and every database login can
+-- read that table. So a call holds no secret, only a signature for its own path that the job server
+-- takes for five minutes.
 -- api/tests/db/test_schedules.py tests this file.
 
 begin;
 
 create extension if not exists pg_cron;
 create extension if not exists pg_net;
+create extension if not exists pgcrypto with schema extensions;
 create schema if not exists private;
 
 create or replace function private.call_jobs(job_group text)
@@ -25,16 +27,22 @@ set search_path = ''
 as $$
 declare
   jobs_url text := (select decrypted_secret from vault.decrypted_secrets where name = 'jobs_url');
-  jobs_token text := (
-    select decrypted_secret from vault.decrypted_secrets where name = 'jobs_token'
+  signing_key text := (
+    select decrypted_secret from vault.decrypted_secrets where name = 'jobs_signing_key'
   );
+  path text := '/run/' || job_group;
+  sent_at text := extract(epoch from clock_timestamp())::bigint::text;
 begin
-  if jobs_url is null or jobs_token is null then
-    raise exception 'jobs_url or jobs_token is not in Vault';
+  if jobs_url is null or signing_key is null then
+    raise exception 'jobs_url or jobs_signing_key is not in Vault';
   end if;
   perform net.http_post(
-    url := jobs_url || '/run/' || job_group,
-    headers := jsonb_build_object('Authorization', 'Bearer ' || jobs_token),
+    url := jobs_url || path,
+    headers := jsonb_build_object(
+      'Authorization',
+      'Signature ' || sent_at || '.'
+        || encode(extensions.hmac(sent_at || '.' || path, signing_key, 'sha256'), 'hex')
+    ),
     timeout_milliseconds := 90000 -- a sleeping server takes about a minute to wake
   );
 end;

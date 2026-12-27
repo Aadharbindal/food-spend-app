@@ -1,8 +1,11 @@
 """``fsa-jobs-server``: starts the maintenance jobs and the backup when a timer asks (M4 design
 5.2). The free host has no scheduler, so Supabase's ``pg_cron`` calls this service instead.
 
-    POST /run/<hourly|daily|weekly|backup>    Authorization: Bearer <JOBS_TOKEN>
+    POST /run/<hourly|daily|weekly|backup>    Authorization: Signature <time>.<HMAC>
     GET  /                                    the host's health check
+
+The timer signs the path and the time with ``JOBS_SIGNING_KEY``. The database keeps a sent call
+where its other logins can read it, so a call must not hold a secret that works for long.
 
 A call answers at once: 202 when it started the group, 200 when the group was already asked for
 within ``WINDOW``. The timer calls twice, because the first call may only wake a sleeping server.
@@ -16,10 +19,12 @@ The window is kept in memory. After a restart a group may run again, which every
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import logging
 import os
 import queue
+import re
 import signal
 import subprocess
 import threading
@@ -42,7 +47,17 @@ from app.config.logging import configure_logging, error_fields
 from app.jobs.child_environment import environment_without
 from app.jobs.runner import report_config_error
 
-__all__ = ["GROUPS", "WINDOW", "Group", "GroupRunner", "ServerSettings", "main", "open_server"]
+__all__ = [
+    "GROUPS",
+    "WINDOW",
+    "SIGNATURE_LIFE",
+    "Group",
+    "GroupRunner",
+    "ServerSettings",
+    "main",
+    "open_server",
+    "signature",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -51,9 +66,12 @@ GROUPS: Final[tuple[Group, ...]] = get_args(Group.__value__)
 
 # A group is started at most once in this time. The timer's second call comes minutes later.
 WINDOW: Final = timedelta(minutes=30)
+# How far a call's time may be from ours: one that woke the server arrives minutes late.
+SIGNATURE_LIFE: Final = timedelta(minutes=5)
 # A run that hangs must not hold up the others for ever.
 RUN_LIMIT = timedelta(minutes=30)
 _FAILED: Final = 1
+_SIGNATURE: Final = re.compile(r"Signature ([0-9]{1,12})\.[0-9a-f]{64}")
 _PING_TRIES: Final = 3
 _PING_WAIT_SECONDS: Final = 5.0
 _GROUP_AT: Final[dict[str, Group]] = {f"/run/{group}": group for group in GROUPS}
@@ -67,7 +85,7 @@ class ServerSettings(BaseSettings):
 
     model_config = SettingsConfigDict(extra="ignore", hide_input_in_errors=True)
 
-    jobs_token: SecretStr = Field(min_length=32)
+    jobs_signing_key: SecretStr = Field(min_length=32)
     healthchecks_ping_key: SecretStr = Field(min_length=1)
     jobs_env_file: Path = Path("/etc/secrets/jobs.env")
     backup_env_file: Path = Path("/etc/secrets/backup.env")
@@ -163,9 +181,26 @@ def report(
     logger.error("job report failed", extra={"fields": {"group": group}})
 
 
-def _handler(runner: GroupRunner, token: SecretStr, release: str) -> type[BaseHTTPRequestHandler]:
-    expected = f"Bearer {token.get_secret_value()}".encode()
+def signature(key: SecretStr, path: str, at: int) -> str:
+    """The ``Authorization`` of a call to ``path`` at ``at`` (Unix seconds).
+    ``private.call_jobs`` in ``supabase/hosted/schedules.sql`` makes the same."""
+    message = f"{at}.{path}".encode()
+    digest = hmac.new(key.get_secret_value().encode(), message, hashlib.sha256).hexdigest()
+    return f"Signature {at}.{digest}"
 
+
+def _is_signed(given: str, key: SecretStr, path: str, now: datetime) -> bool:
+    found = _SIGNATURE.fullmatch(given)
+    if found is None:
+        return False
+    at = int(found[1])
+    in_time = abs(now.timestamp() - at) <= SIGNATURE_LIFE.total_seconds()
+    return hmac.compare_digest(given, signature(key, path, at)) and in_time
+
+
+def _handler(
+    runner: GroupRunner, key: SecretStr, clock: Clock, release: str
+) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         timeout = 10  # seconds a silent connection may hold a thread
         server_version = "jobs"
@@ -181,9 +216,7 @@ def _handler(runner: GroupRunner, token: SecretStr, release: str) -> type[BaseHT
 
         def do_POST(self) -> None:
             self._skip_body()
-            # http.server reads headers as Latin-1, so this gives back the bytes that were sent.
-            given = self.headers.get("Authorization", "").encode("latin-1", "replace")
-            if not hmac.compare_digest(given, expected):
+            if not _is_signed(self.headers.get("Authorization", ""), key, self.path, clock()):
                 self._answer(HTTPStatus.UNAUTHORIZED, "unauthorized")
                 return
             group = _GROUP_AT.get(self.path)
@@ -219,9 +252,9 @@ def _handler(runner: GroupRunner, token: SecretStr, release: str) -> type[BaseHT
 
 @contextmanager
 def open_server(
-    runner: GroupRunner, token: SecretStr, port: int, release: str
+    runner: GroupRunner, key: SecretStr, clock: Clock, *, port: int, release: str
 ) -> Generator[ThreadingHTTPServer]:
-    with ThreadingHTTPServer(("", port), _handler(runner, token, release)) as opened:
+    with ThreadingHTTPServer(("", port), _handler(runner, key, clock, release)) as opened:
         yield opened
 
 
@@ -240,5 +273,12 @@ def main() -> None:
             lambda group, code: report(http, settings.healthchecks_ping_key, group, code),
             utc_now,
         )
-        with open_server(runner, settings.jobs_token, settings.port, settings.release) as server:
+        opened = open_server(
+            runner,
+            settings.jobs_signing_key,
+            utc_now,
+            port=settings.port,
+            release=settings.release,
+        )
+        with opened as server:
             server.serve_forever()

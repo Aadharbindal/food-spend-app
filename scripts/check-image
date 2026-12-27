@@ -81,7 +81,7 @@ echo "image: stops cleanly"
 
 # The job server: the same image with another command.
 docker run --detach --name "$container" --memory 512m \
-  --env "JOBS_TOKEN=$(printf 't%.0s' {1..32})" --env HEALTHCHECKS_PING_KEY=made-up \
+  --env "JOBS_SIGNING_KEY=$(printf 'k%.0s' {1..32})" --env HEALTHCHECKS_PING_KEY=made-up \
   "$image" fsa-jobs-server >/dev/null
 asks='import urllib.error, urllib.request as r
 print(r.urlopen("http://127.0.0.1:8080/", timeout=2).status)
@@ -97,4 +97,4 @@ done
 docker stop --time 20 "$container" >/dev/null
 code=$(docker inspect --format '{{.State.ExitCode}}' "$container")
 [ "$code" = 0 ] || fail "the job server did not stop cleanly on SIGTERM (exit $code)"
-echo "image: the job server answers, and refuses a call without the token"
+echo "image: the job server answers, and refuses a call that is not signed"

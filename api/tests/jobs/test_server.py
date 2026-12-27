@@ -7,7 +7,7 @@ import sys
 import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from io import StringIO
 from pathlib import Path
 
@@ -15,14 +15,27 @@ import httpx
 import pytest
 from pydantic import SecretStr, ValidationError
 from tests.db_harness import wait_until
-from tests.fake_clock import FakeClock, frozen_now
+from tests.fake_clock import FakeClock
 
 from app.jobs import server
-from app.jobs.server import WINDOW, Group, GroupRunner, ServerSettings, open_server
+from app.jobs.server import (
+    SIGNATURE_LIFE,
+    WINDOW,
+    Group,
+    GroupRunner,
+    ServerSettings,
+    open_server,
+    signature,
+)
 
-TOKEN = "t" * 32
+KEY = "k" * 32
 PING_KEY = "ping-key-made-up"
-AUTHORIZED = {"Authorization": f"Bearer {TOKEN}"}
+NOW = datetime(2026, 12, 27, 20, 37, tzinfo=UTC)
+
+
+def signed(path: str, at: datetime = NOW, key: str = KEY) -> dict[str, str]:
+    """The header the timer sends with a call to `path`."""
+    return {"Authorization": signature(SecretStr(key), path, int(at.timestamp()))}
 
 
 @dataclass
@@ -58,11 +71,15 @@ def programs() -> Programs:
     return made
 
 
+def call(http: httpx.Client, path: str, at: datetime = NOW) -> httpx.Response:
+    return http.post(path, headers=signed(path, at))
+
+
 @pytest.fixture
 def http(programs: Programs, clock: FakeClock) -> Iterator[httpx.Client]:
-    frozen_now(clock)
+    clock.freeze(NOW)
     runner = GroupRunner(programs.start, programs.report, clock)
-    with open_server(runner, SecretStr(TOKEN), port=0, release="abc123") as opened:
+    with open_server(runner, SecretStr(KEY), clock, port=0, release="abc123") as opened:
         thread = threading.Thread(target=opened.serve_forever, args=(0.02,), daemon=True)
         thread.start()
         with httpx.Client(base_url=f"http://127.0.0.1:{opened.server_port}", timeout=5) as client:
@@ -72,7 +89,7 @@ def http(programs: Programs, clock: FakeClock) -> Iterator[httpx.Client]:
 
 
 def test_a_call_starts_the_group(http: httpx.Client, programs: Programs) -> None:
-    answer = http.post("/run/daily", headers=AUTHORIZED)
+    answer = call(http, "/run/daily")
     assert (answer.status_code, answer.text) == (202, "started\n")
     wait_until(programs.reports(1), "the run was reported")
     assert programs.reported == [("daily", 0)]
@@ -82,15 +99,31 @@ def test_a_call_starts_the_group(http: httpx.Client, programs: Programs) -> None
     "headers",
     [
         {},
-        {"Authorization": "Bearer wrong"},
-        {"Authorization": TOKEN},
-        {"Authorization": "Bearer é"},
+        {"Authorization": KEY},
+        {"Authorization": f"Bearer {KEY}"},
+        {"Authorization": "Signature é.é"},
+        {"Authorization": "Signature"},
+        signed("/run/daily", key="x" * 32),
+        signed("/run/hourly"),
+        signed("/run/daily", NOW - SIGNATURE_LIFE - timedelta(seconds=1)),
+        signed("/run/daily", NOW + SIGNATURE_LIFE + timedelta(seconds=1)),
     ],
-    ids=["none", "wrong", "no scheme", "not ascii"],
+    ids=[
+        "none",
+        "the key itself",
+        "the key as a token",
+        "not ascii",
+        "cut off",
+        "another key",
+        "another group",
+        "too old",
+        "from the future",
+    ],
 )
-def test_a_call_without_the_token_starts_nothing(
+def test_a_call_that_is_not_signed_for_now_starts_nothing(
     http: httpx.Client, programs: Programs, headers: dict[str, str]
 ) -> None:
+    """The database keeps a sent call for a while, so what it holds must soon be worth nothing."""
     raw = {name: value.encode() for name, value in headers.items()}
     assert http.post("/run/daily", headers=raw).status_code == 401
     # An unknown group is not told apart either.
@@ -98,15 +131,27 @@ def test_a_call_without_the_token_starts_nothing(
     assert programs.started == []
 
 
+def test_a_call_may_take_a_while_to_arrive(http: httpx.Client) -> None:
+    """A sleeping server gets it only once it is up."""
+    sent = signed("/run/daily", NOW - SIGNATURE_LIFE)
+    assert http.post("/run/daily", headers=sent).status_code == 202
+
+
+def test_a_changed_time_breaks_the_signature(http: httpx.Client) -> None:
+    old = signed("/run/daily", NOW - timedelta(days=1))["Authorization"]
+    renewed = f"Signature {int(NOW.timestamp())}.{old.split('.')[1]}"
+    assert http.post("/run/daily", headers={"Authorization": renewed}).status_code == 401
+
+
 @pytest.mark.parametrize(
     "path", ["/run/unknown", "/run/", "/run/daily/x", "/other", "/run/daily?x=1"]
 )
 def test_other_paths_are_404(http: httpx.Client, programs: Programs, path: str) -> None:
-    assert http.post(path, headers=AUTHORIZED).status_code == 404
+    assert call(http, path).status_code == 404
     assert programs.started == []
 
 
-def test_the_health_check_needs_no_token(http: httpx.Client, programs: Programs) -> None:
+def test_the_health_check_needs_no_signature(http: httpx.Client, programs: Programs) -> None:
     health = http.get("/")
     assert (health.status_code, health.headers["X-Release"]) == (200, "abc123")
     assert http.head("/").status_code == 200
@@ -122,20 +167,20 @@ def test_a_group_runs_once_in_its_window(
     """The timer calls twice, in case the first call only wakes the server."""
     programs.codes["daily"] = code
     programs.go_on.clear()
-    http.post("/run/daily", headers=AUTHORIZED)
-    during = http.post("/run/daily", headers=AUTHORIZED)
+    call(http, "/run/daily", clock())
+    during = call(http, "/run/daily", clock())
     programs.go_on.set()
     wait_until(programs.reports(1), "the first run ended")
     clock.advance(WINDOW - timedelta(seconds=1))
-    after = http.post("/run/daily", headers=AUTHORIZED)
+    after = call(http, "/run/daily", clock())
 
     assert [(answer.status_code, answer.text) for answer in (during, after)] == [
         (200, "already\n"),
         (200, "already\n"),
     ]
-    assert http.post("/run/hourly", headers=AUTHORIZED).status_code == 202  # its own window
+    assert call(http, "/run/hourly", clock()).status_code == 202  # its own window
     clock.advance(timedelta(seconds=1))
-    assert http.post("/run/daily", headers=AUTHORIZED).status_code == 202
+    assert call(http, "/run/daily", clock()).status_code == 202
     wait_until(programs.reports(3), "the later runs ended")
     assert programs.reported == [("daily", code), ("hourly", 0), ("daily", code)]
 
@@ -143,7 +188,7 @@ def test_a_group_runs_once_in_its_window(
 def test_groups_run_one_at_a_time(http: httpx.Client, programs: Programs) -> None:
     programs.go_on.clear()
     for group in ("daily", "backup", "weekly"):
-        assert http.post(f"/run/{group}", headers=AUTHORIZED).status_code == 202
+        assert call(http, f"/run/{group}").status_code == 202
     programs.go_on.set()
     wait_until(programs.reports(3), "all three ended")
     assert programs.started == ["daily", "backup", "weekly"]
@@ -189,7 +234,7 @@ def test_a_program_that_cannot_start_counts_as_failed(
 def settings() -> ServerSettings:
     return ServerSettings(
         _env_file=None,  # pyright: ignore[reportCallIssue] - pydantic-settings init option
-        jobs_token=SecretStr(TOKEN),
+        jobs_signing_key=SecretStr(KEY),
         healthchecks_ping_key=SecretStr(PING_KEY),
         jobs_env_file=Path("jobs.env"),
         backup_env_file=Path("backup.env"),
@@ -207,13 +252,13 @@ def test_each_group_has_its_command(settings: ServerSettings) -> None:
 
 
 def test_the_command_gets_no_server_secret(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("JOBS_TOKEN", TOKEN)
+    monkeypatch.setenv("JOBS_SIGNING_KEY", KEY)
     monkeypatch.setenv("HEALTHCHECKS_PING_KEY", PING_KEY)
     monkeypatch.setenv("DEPLOYMENT", "hosted")
     check = (
         "import os, sys; names = {name.upper() for name in os.environ};"
         "sys.exit(3 if 'DEPLOYMENT' in names and"
-        " not names & {'JOBS_TOKEN', 'HEALTHCHECKS_PING_KEY'} else 4)"
+        " not names & {'JOBS_SIGNING_KEY', 'HEALTHCHECKS_PING_KEY'} else 4)"
     )
     assert server.run_command([sys.executable, "-c", check]) == 3
 
@@ -250,7 +295,7 @@ def test_nothing_secret_is_logged(
     log_output: StringIO,
     capfd: pytest.CaptureFixture[str],
 ) -> None:
-    http.post("/run/daily", headers=AUTHORIZED)
+    call(http, "/run/daily")
     http.post("/run/daily", headers={"Authorization": "Bearer guess-made-up"})
 
     def unreachable(_request: httpx.Request) -> httpx.Response:
@@ -261,13 +306,13 @@ def test_nothing_secret_is_logged(
 
     written = log_output.getvalue() + "".join(capfd.readouterr())
     assert "job report failed" in written
-    for secret in (TOKEN, PING_KEY, "guess-made-up"):
+    for secret in (KEY, PING_KEY, "guess-made-up"):
         assert secret not in written
 
 
-def test_a_short_token_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("JOBS_TOKEN", "short-made-up")
+def test_a_short_key_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JOBS_SIGNING_KEY", "short-made-up")
     monkeypatch.setenv("HEALTHCHECKS_PING_KEY", PING_KEY)
-    with pytest.raises(ValidationError, match="jobs_token") as refused:
+    with pytest.raises(ValidationError, match="jobs_signing_key") as refused:
         ServerSettings()  # pyright: ignore[reportCallIssue] - read from the environment
     assert "short-made-up" not in str(refused.value)

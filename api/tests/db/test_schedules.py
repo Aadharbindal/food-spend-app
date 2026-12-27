@@ -3,6 +3,7 @@ back: nothing is ever called, because pg_net sends a request only after the comm
 
 from __future__ import annotations
 
+import time
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
@@ -10,10 +11,11 @@ from pathlib import Path
 import psycopg
 import pytest
 from psycopg import sql
+from pydantic import SecretStr
 from tests.db_harness import Stack
 
 from app.db.pool import Conn
-from app.jobs.server import GROUPS
+from app.jobs.server import GROUPS, signature
 
 pytestmark = pytest.mark.db
 
@@ -23,7 +25,7 @@ STATEMENTS = (
     FILE.read_text("utf-8").replace("\nbegin;\n", "\n").replace("\ncommit;\n", "\n").encode()
 )
 URL = "https://jobs.example.test"
-TOKEN = "made-up-token"  # noqa: S105 - made up
+KEY = "made-up-signing-key"
 
 
 @pytest.fixture
@@ -38,7 +40,7 @@ def hosted(stack: Stack) -> Iterator[Conn]:
 
 
 def _give_secrets(conn: Conn) -> None:
-    for name, value in (("jobs_url", URL), ("jobs_token", TOKEN)):
+    for name, value in (("jobs_url", URL), ("jobs_signing_key", KEY)):
         conn.execute("select vault.create_secret(%s, %s)", (value, name))
 
 
@@ -60,7 +62,9 @@ def test_a_timer_calls_the_job_server(hosted: Conn) -> None:
         (f"{URL}%",),
     ).fetchall()
     assert (method, url) == ("POST", f"{URL}/run/daily")
-    assert authorization == f"Bearer {TOKEN}"
+    sent_at = int(authorization.removeprefix("Signature ").split(".")[0])
+    assert abs(time.time() - sent_at) < 60
+    assert authorization == signature(SecretStr(KEY), "/run/daily", sent_at)  # as the server does
     assert timeout == 90_000
 
 
