@@ -285,4 +285,5 @@ Spec: `docs/superpowers/specs/2026-12-27-m4-zero-cost-hosting-design.md` (the ow
 - `fsa-jobs-server` starts the jobs and the backup when Supabase's timer calls, with a signed call, and reports to Healthchecks.io. `purge-backups` removes backups after 7 days.
 - The app wakes the sleeping server when it opens and says so when that takes long. An address that was not invited is told that the app is invite only.
 - `deploy-staging.yml` deploys one image by digest and goes back to the one before when the new one does not come up.
-- **Not done:** nothing is deployed, and the deploy has never run for real.
+- A throwaway service on Render's free plan (Singapore) showed: the PDF worker's protection works there, an invoice takes 4 to 5 s, Supabase is reachable, and the client's address is in `CF-Connecting-IP`, not at the end of `X-Forwarded-For`, where the code had looked.
+- **Not done:** the real services are not deployed, and the deploy has never run for real.

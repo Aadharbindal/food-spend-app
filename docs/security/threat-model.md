@@ -110,8 +110,9 @@ with `supabase/tests/` (pgTAP); in section 2.14 they are under `app/`. Residual 
   - **Each rejected token costs one `auth_failed` insert** into `security_events` (and one
     pooled connection checkout), up to 20 a minute per client address. After that the API answers
     429 and writes nothing (`app.api.auth_failures`, `api/test_auth_failures.py`). Every token is
-    still verified first, so a valid one works from an address an attacker shares. The address is the one the platform's front end appends, never
-    one the client sent, and is not stored or logged. The count is per instance and in memory, and
+    still verified first, so a valid one works from an address an attacker shares. The
+    address is the one the platform's front end saw (`CF-Connecting-IP`), never one the client
+    sent, and is not stored or logged. The count is per instance and in memory, and
     many addresses still get through: limits at the network's edge are SP7.
   - A hard-deleted user (after `DELETE /v1/me` step 5, or an operator delete) has no profile row
     and keeps a valid token until expiry. Every guarded route answers it 401 `unauthorized`: the
@@ -848,8 +849,8 @@ containers; "M4b" marks what is checked once the real project exists.
 |---|---|
 | Master key and Supabase secret key on the API host | Two services with settings of their own (M4b); later a KMS and a narrower Storage credential |
 | P1 wrapped-name rule is a heuristic | More real samples (backlog m9); parser work in SP2/SP5 |
-| The parser worker's isolation: built in M4a (Linux) | Checked on the hosted service in M4b |
-| Refused tokens: limited per client address since M4a, in memory and per instance | Checked behind the real front end in M4b; edge limits at SP7 |
+| The parser worker's isolation: built in M4a (Linux) | Works on Render (the trial of 2026-12-27: all isolation tests passed there) |
+| Refused tokens: limited per client address since M4a, in memory and per instance | The address was checked behind Render's front end in the trial of 2026-12-27; edge limits at SP7 |
 | R21 name squatting by two colluding accounts | Owner clears it with `fsa-jobs clear-merchant-name` (M2c-2, audited); one report can land just after a clear but cannot publish alone |
 | Homoglyph and fabricated-GSTIN merchant names | Rendered as plain text (M3, section 2.14); revisit if abuse appears |
 | No app lock: an unlocked phone shows the user's orders | Accepted for M3 (section 2.14); an optional lock is a product decision |
