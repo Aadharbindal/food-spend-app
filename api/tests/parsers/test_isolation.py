@@ -59,6 +59,10 @@ def _printed_by(script: str) -> str:
         "socket.socketpair()",
         "os.execv('/bin/true', ['true'])",
         "subprocess.run(['/bin/true'])",
+        # A child in a session of its own would outlive the parent's kill of the worker's group.
+        "os.fork()",
+        "os.setsid()",
+        "os.setpgid(0, 0)",
     ],
 )
 def test_the_filter_refuses(attempt: str) -> None:
@@ -79,6 +83,27 @@ def test_a_child_cannot_read_its_parents_environment() -> None:
     # Without the call it can, so the second line proves the first is no accident.
     assert _printed_by(PARENT.format(hide="hide_process_memory()")) == str(errno.EACCES)
     assert _printed_by(PARENT.format(hide="")) == "leaked"
+
+
+@linux_only
+def test_one_worker_cannot_read_anothers_pdf() -> None:
+    """Two uploads can be parsed at once, by processes of the same user."""
+    script = """
+import subprocess, sys
+from app.parsers.isolation import hide_process_memory
+worker = "from app.parsers.isolation import hide_process_memory; hide_process_memory();"
+worker += "print('ready', flush=True); input()"
+other = subprocess.Popen([sys.executable, "-c", worker], stdin=-1, stdout=-1)
+other.stdout.readline()
+for name in ("fd/0", "mem", "environ"):
+    try:
+        open(f"/proc/{other.pid}/{name}", "rb").close()
+        print("opened", name)
+    except OSError as error:
+        print(error.errno)
+other.communicate(b"\\n")
+"""
+    assert _printed_by(script).split() == [str(errno.EACCES)] * 3
 
 
 @linux_only

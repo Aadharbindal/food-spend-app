@@ -4,11 +4,13 @@ A PDF is untrusted, and a bug in the PDF library could let one run code in the w
 worker gets no secret (``sandbox``), so what is left to protect is what it could reach:
 
 - ``block_network_and_programs`` (the worker, before it reads the PDF) installs a seccomp filter
-  that answers EPERM to opening a socket, starting a program and looking into another process. A
-  filter can be neither removed nor loosened, and threads and files keep working.
-- ``hide_process_memory`` (the parent, before it starts a worker) makes the parent
-  "non-dumpable", so a process of the same user cannot read ``/proc/<pid>/environ`` or its
-  memory, which hold the keys.
+  that answers EPERM to opening a socket, starting a program or a child process, leaving the
+  process group the parent kills at the timeout, and looking into another process. A filter can
+  be neither removed nor loosened, and threads and files keep working.
+- ``hide_process_memory`` makes a process "non-dumpable", so another process of the same user
+  cannot read its environment, memory or open files through ``/proc``. The parent calls it
+  before it starts a worker, because it holds the keys; each worker calls it before it reads its
+  PDF, because another worker may be parsing someone else's.
 
 Both raise ``OSError`` when they cannot be applied, and no PDF is parsed then. On Windows, where
 nothing is hosted, both do nothing: the worker's Job Object already forbids child processes.
@@ -30,6 +32,7 @@ if sys.platform == "win32":  # pragma: skip-on-posix
 
 else:  # pragma: skip-on-Windows_NT
     import ctypes
+    import errno
     import os
     import platform
     from typing import Final
@@ -40,30 +43,37 @@ else:  # pragma: skip-on-Windows_NT
     _PR_SET_NO_NEW_PRIVS: Final = 38
     _SECCOMP_MODE_FILTER: Final = 2
 
-    # linux/filter.h: load a word of the call, jump on equal, jump on greater or equal, return.
+    # linux/filter.h: load a word of the call, jump on a comparison with it, return.
     _LOAD: Final = 0x20
     _JUMP_EQUAL: Final = 0x15
     _JUMP_GREATER_OR_EQUAL: Final = 0x35
+    _JUMP_IF_SET: Final = 0x45
     _RETURN: Final = 0x06
     # Offsets in struct seccomp_data (linux/seccomp.h).
     _CALL_NUMBER: Final = 0
     _ARCHITECTURE: Final = 4
+    _FIRST_ARGUMENT: Final = 16  # its low 32 bits
 
     _KILL_PROCESS: Final = 0x8000_0000
     _ALLOW: Final = 0x7FFF_0000
-    _REFUSE_EPERM: Final = 0x0005_0000 | 1
+    _REFUSE: Final = 0x0005_0000  # with the errno to answer in the low bits
 
     _AUDIT_ARCH_X86_64: Final = 0xC000_003E
     # x32 calls carry this bit and would pass a filter on the plain numbers.
     _X32_CALL_BIT: Final = 0x4000_0000
 
-    # x86-64 call numbers (asm/unistd_64.h). io_uring could open sockets without `socket`.
+    # x86-64 call numbers (asm/unistd_64.h). io_uring could open sockets without `socket`. A
+    # child, or a session or group of its own, would outlive the parent's kill at the timeout.
     _REFUSED_CALLS: Final = {
         "socket": 41,
         "connect": 42,
         "socketpair": 53,
+        "fork": 57,
+        "vfork": 58,
         "execve": 59,
         "ptrace": 101,
+        "setpgid": 109,
+        "setsid": 112,
         "mount": 165,
         "unshare": 272,
         "setns": 308,
@@ -74,6 +84,10 @@ else:  # pragma: skip-on-Windows_NT
         "io_uring_setup": 425,
         "pidfd_getfd": 438,
     }
+    # Threads are made with these too, so they are not refused outright (``_filter``).
+    _CLONE: Final = 56
+    _CLONE3: Final = 435
+    _CLONE_THREAD: Final = 0x0001_0000  # linux/sched.h
 
     class _Instruction(ctypes.Structure):
         """struct sock_filter"""
@@ -108,23 +122,29 @@ else:  # pragma: skip-on-Windows_NT
             raise OSError(code, os.strerror(code))
 
     def _filter() -> list[_Instruction]:
-        """Another architecture kills the process; a refused or x32 call answers EPERM; any
-        other call is allowed. A jump counts the instructions it skips."""
+        """Another architecture kills the process. A refused or x32 call answers EPERM, and so
+        does ``clone`` for anything but a thread. ``clone3`` answers ENOSYS, because its flags
+        are behind a pointer no filter can read; libc then uses ``clone``. Any other call is
+        allowed. A jump counts the instructions it skips."""
         refused = list(_REFUSED_CALLS.values())
-        checks = [
-            # From check i, over the later checks and the "allow", to the "refuse".
-            _Instruction(_JUMP_EQUAL, len(refused) - i, 0, number)
-            for i, number in enumerate(refused)
-        ]
+        count = len(refused)
         return [
             _Instruction(_LOAD, 0, 0, _ARCHITECTURE),
             _Instruction(_JUMP_EQUAL, 1, 0, _AUDIT_ARCH_X86_64),
             _Instruction(_RETURN, 0, 0, _KILL_PROCESS),
             _Instruction(_LOAD, 0, 0, _CALL_NUMBER),
-            _Instruction(_JUMP_GREATER_OR_EQUAL, len(refused) + 1, 0, _X32_CALL_BIT),
-            *checks,
+            _Instruction(_JUMP_GREATER_OR_EQUAL, count + 5, 0, _X32_CALL_BIT),  # to EPERM
+            _Instruction(_JUMP_EQUAL, count + 5, 0, _CLONE3),  # to ENOSYS
+            *(
+                _Instruction(_JUMP_EQUAL, count - i + 3, 0, number)  # to EPERM
+                for i, number in enumerate(refused)
+            ),
+            _Instruction(_JUMP_EQUAL, 0, 2, _CLONE),  # any other call: to ALLOW
+            _Instruction(_LOAD, 0, 0, _FIRST_ARGUMENT),
+            _Instruction(_JUMP_IF_SET, 0, 1, _CLONE_THREAD),  # not a thread: to EPERM
             _Instruction(_RETURN, 0, 0, _ALLOW),
-            _Instruction(_RETURN, 0, 0, _REFUSE_EPERM),
+            _Instruction(_RETURN, 0, 0, _REFUSE | errno.EPERM),
+            _Instruction(_RETURN, 0, 0, _REFUSE | errno.ENOSYS),
         ]
 
     def block_network_and_programs() -> None:

@@ -62,13 +62,14 @@ def test_main_applies_every_limit_before_it_reads_the_pdf(monkeypatch: pytest.Mo
     stdin = io.TextIOWrapper(Stdin(build.pages(11)))
     stdout = io.TextIOWrapper(io.BytesIO())
     monkeypatch.setattr(worker, "limit_memory", fake_limit)
+    monkeypatch.setattr(worker, "hide_process_memory", lambda: events.append("hide"))
     monkeypatch.setattr(worker, "block_network_and_programs", lambda: events.append("isolate"))
     monkeypatch.setattr(sys, "stdin", stdin)
     monkeypatch.setattr(sys, "stdout", stdout)
 
     assert worker.main(["--max-pages", "10", "--max-memory-mb", "512"]) == 0
 
-    assert events == [f"limit {512 * 1024 * 1024}", "isolate", "read"]
+    assert events == [f"limit {512 * 1024 * 1024}", "hide", "isolate", "read"]
     printed = stdout.buffer.getvalue()  # type: ignore[attr-defined]
     assert ParseOutcome.model_validate_json(printed) == ParseOutcome.failed(
         ErrorCode.TOO_MANY_PAGES
