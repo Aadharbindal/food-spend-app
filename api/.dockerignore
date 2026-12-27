@@ -4,6 +4,3 @@
 !uv.lock
 !src
 **/__pycache__
-!trial
-!tests/parsers/test_isolation.py
-!tests/fixtures/synth/zomato_unicode_names.pdf
