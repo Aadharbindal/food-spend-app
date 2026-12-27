@@ -20,7 +20,8 @@ from app.jobs import cli
 
 def test_every_registered_command_is_listed() -> None:
     registered = {command.name for command in cli.app.registered_commands}
-    assert registered == {case.command for case in CLI_COMMANDS}
+    # `scheduled` only runs jobs that are listed on their own (tests/jobs/test_scheduled.py).
+    assert registered - {"scheduled"} == {case.command for case in CLI_COMMANDS}
 
 
 @pytest.mark.db

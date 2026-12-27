@@ -2,8 +2,8 @@
 
 How to run, schedule and troubleshoot the maintenance jobs (M2c-2 spec sections 5 and 6). The
 code is `api/src/app/jobs/`; `uv run fsa-jobs --help` and `uv run fsa-jobs <command> --help`
-are the reference for flags. The scheduler itself (cron on the API host or a hosted scheduler)
-is chosen at M4.
+are the reference for flags. The hosted scheduler calls `fsa-jobs scheduled hourly|daily|weekly`,
+which runs every job of that cadence (section 4, "Scheduled") one after the other.
 
 ## 1. How to run a job
 
@@ -36,7 +36,8 @@ uv run fsa-jobs <command> [--env-file PATH] [--dry-run] [--batch-size N] [comman
 
 ## 2. Output and exit codes
 
-Every run prints **exactly one JSON line on stdout**:
+Every job prints **exactly one JSON line on stdout**, so `fsa-jobs scheduled` prints one per job.
+A job that fails does not stop the next one, and the group exits with the worst code of its jobs:
 
 ```json
 {"command": "purge-pdfs", "outcome": "ok", "counts": {"purged": 12}, "seconds": 1.42}

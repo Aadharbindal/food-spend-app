@@ -83,6 +83,7 @@ __all__ = [
     "lock_name",
     "open_job_context",
     "report_config_error",
+    "report_run_error",
     "run_job",
 ]
 
@@ -280,9 +281,25 @@ def report_config_error(command: str, error: Exception) -> JobSummary:
     """For a run refused before it could start (its settings did not load): logs the error's
     class only and prints the ``config_error`` summary line."""
     logger.error("job configuration error", extra={"fields": error_fields(error)})
-    summary = JobSummary(command, Outcome.CONFIG_ERROR, {}, 0.0)
+    return _summary_without_run(command, Outcome.CONFIG_ERROR)
+
+
+def report_run_error(command: str, error: Exception) -> JobSummary:
+    """For an error that escaped ``run_job`` (for example a service that did not open): logs its
+    class and place, never its message, and prints the ``error`` summary line."""
+    _log_failure(error)
+    return _summary_without_run(command, Outcome.ERROR)
+
+
+def _summary_without_run(command: str, outcome: Outcome) -> JobSummary:
+    summary = JobSummary(command, outcome, {}, 0.0)
     _print(summary)
     return summary
+
+
+def _log_failure(error: Exception) -> None:
+    fields = {**error_fields(error), "stack": stack_summary(error)}
+    logger.error("job failed", extra={"fields": fields})
 
 
 def for_each_item[T](items: Iterable[T], handle: Callable[[T], str], counts: Counter[str]) -> None:
@@ -356,8 +373,7 @@ def _run_locked(context: JobContext, job: Job, counts: Counter[str]) -> Outcome:
         logger.error("job configuration error", extra={"fields": error_fields(error)})
         return Outcome.CONFIG_ERROR
     except Exception as error:  # logged by class and place, never by message
-        fields = {**error_fields(error), "stack": stack_summary(error)}
-        logger.error("job failed", extra={"fields": fields})
+        _log_failure(error)
         return Outcome.ERROR
     failed = any(counts[name] > 0 for name in job.failures)
     return Outcome.PARTIAL if failed else Outcome.OK
