@@ -10,7 +10,16 @@
 """
 
 from app.config.http import SERVICE_HTTP_TIMEOUT, body_string, service_role_headers
-from app.config.settings import ENV_FILE, KEY_BYTES, SHA256_HEX, Settings, get_settings, key_bytes
+from app.config.settings import (
+    ENV_FILE,
+    KEY_BYTES,
+    SHA256_HEX,
+    Settings,
+    check_key_map,
+    get_settings,
+    key_bytes,
+    verifies_the_server,
+)
 from app.config.version import parse_version
 
 __all__ = [
@@ -20,8 +29,10 @@ __all__ = [
     "SHA256_HEX",
     "Settings",
     "body_string",
+    "check_key_map",
     "get_settings",
     "key_bytes",
     "parse_version",
     "service_role_headers",
+    "verifies_the_server",
 ]

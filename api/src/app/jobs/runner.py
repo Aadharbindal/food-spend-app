@@ -82,9 +82,11 @@ __all__ = [
     "keyset_pages",
     "lock_name",
     "open_job_context",
+    "print_summary",
     "report_config_error",
     "report_run_error",
     "run_job",
+    "seconds_since",
 ]
 
 logger = logging.getLogger(__name__)
@@ -271,9 +273,9 @@ def run_job(context: JobContext, job: Job) -> JobSummary:
         request_id_var.reset(token)
     ids = None if context.listed_ids is None else [str(listed) for listed in context.listed_ids]
     summary = JobSummary(
-        job.command, outcome, dict(sorted(counts.items())), _seconds_since(started), ids
+        job.command, outcome, dict(sorted(counts.items())), seconds_since(started), ids
     )
-    _print(summary)
+    print_summary(summary)
     return summary
 
 
@@ -293,7 +295,7 @@ def report_run_error(command: str, error: Exception) -> JobSummary:
 
 def _summary_without_run(command: str, outcome: Outcome) -> JobSummary:
     summary = JobSummary(command, outcome, {}, 0.0)
-    _print(summary)
+    print_summary(summary)
     return summary
 
 
@@ -409,10 +411,11 @@ def _record_run_keeping_the_error(context: JobContext, job: Job, counts: Counter
         logger.error("job run event not recorded", extra={"fields": error_fields(error)})
 
 
-def _seconds_since(started: float) -> float:
+def seconds_since(started: float) -> float:
     return round(time.perf_counter() - started, 3)
 
 
-def _print(summary: JobSummary) -> None:
+def print_summary(summary: JobSummary) -> None:
+    """The run's one line on stdout."""
     sys.stdout.write(summary.line() + "\n")
     sys.stdout.flush()

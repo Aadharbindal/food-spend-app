@@ -20,6 +20,9 @@
 -- fsa_jobs group role (which is itself in fsa_api). Same rules: a fixed local test password,
 -- and each hosted environment creates its own member role with a secret password.
 -- Its password is also in api/.env.jobs.example (DATABASE_URL); change both together.
+--
+-- fsa_backup_local: the login `fsa-backup` uses on the local stack, a member of fsa_backup. Same
+-- rules; its password is also in api/.env.backup.example (DATABASE_URL).
 do $$
 begin
   -- Guard: refuse to run anywhere but the Supabase CLI's local stack. That stack runs without
@@ -47,6 +50,13 @@ begin
   else
     alter role fsa_jobs_local login password 'fsa-jobs-local-only';
     grant fsa_jobs to fsa_jobs_local;
+  end if;
+
+  if not exists (select 1 from pg_roles where rolname = 'fsa_backup_local') then
+    create role fsa_backup_local login password 'fsa-backup-local-only' in role fsa_backup;
+  else
+    alter role fsa_backup_local login password 'fsa-backup-local-only';
+    grant fsa_backup to fsa_backup_local;
   end if;
 end
 $$;

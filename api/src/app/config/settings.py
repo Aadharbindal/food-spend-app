@@ -50,9 +50,7 @@ def key_bytes(keys: Mapping[str, SecretStr], kid: str) -> bytes:
     return raw
 
 
-def _check_key_map(
-    name: str, keys: dict[str, SecretStr], active_name: str, active_kid: str
-) -> None:
+def check_key_map(name: str, keys: dict[str, SecretStr], active_name: str, active_kid: str) -> None:
     """The active kid must exist and every key must be base64 for exactly 32 bytes.
 
     Messages name the setting and key id only, never the key itself.
@@ -68,7 +66,7 @@ def _check_key_map(
             ) from None
 
 
-def _verifies_the_server(database_url: SecretStr) -> bool:
+def verifies_the_server(database_url: SecretStr) -> bool:
     """Whether the connection checks the database server's certificate and name."""
     try:
         return conninfo_to_dict(database_url.get_secret_value()).get("sslmode") == "verify-full"
@@ -116,13 +114,13 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        _check_key_map(
+        check_key_map(
             "invoice_master_keys",
             self.invoice_master_keys,
             "active_master_kid",
             self.active_master_kid,
         )
-        _check_key_map(
+        check_key_map(
             "consent_hmac_keys", self.consent_hmac_keys, "active_hmac_kid", self.active_hmac_kid
         )
         if not SHA256_HEX.fullmatch(self.consent_notice_sha256):
@@ -144,7 +142,7 @@ class Settings(BaseSettings):
         never its value."""
         if self.supabase_url.scheme != "https":
             raise ValueError("supabase_url must be https on a hosted deployment")
-        if not _verifies_the_server(self.database_url):
+        if not verifies_the_server(self.database_url):
             raise ValueError("database_url must set sslmode=verify-full on a hosted deployment")
         if not self.deletion_ledger_gcs_bucket:
             raise ValueError("deletion_ledger_gcs_bucket is required on a hosted deployment")
