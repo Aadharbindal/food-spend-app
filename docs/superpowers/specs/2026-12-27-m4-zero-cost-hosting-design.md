@@ -52,7 +52,7 @@ largest synthetic invoice took 13.2 s (1.1 s with a full CPU). Highest memory in
   403. The last entry of `X-Forwarded-For` is one of Render's own proxies, and it changes.
 - `pg_cron`, `pg_net` and Vault work on Supabase's free plan, and `vault.sql` runs in its SQL editor.
 - A sleeping service does not always hold the first request: Render answered 502 at once, and still did
-  almost two minutes later. The app asks until the server is up, and an upload is tried for about four
+  almost two minutes later. Another time it held the request and answered after 14 s. The app asks until the server is up, and an upload is tried for about four
   minutes. The jobs' second call, five minutes later, covers the timers.
 
 **Not known yet:** whether a free Gmail account works as Supabase's mail server.
