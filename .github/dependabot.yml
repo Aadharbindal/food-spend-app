@@ -29,6 +29,12 @@ updates:
       - dependency-name: "@react-native-async-storage/async-storage"
       - dependency-name: "@react-native-community/netinfo"
       - dependency-name: "@shopify/*"
+      # eslint-config-expo does not run with TypeScript 7 or ESLint 10 yet: take them with the Expo
+      # SDK whose config does.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "eslint"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "chore(deps)"
       prefix-development: "chore(deps-dev)"
