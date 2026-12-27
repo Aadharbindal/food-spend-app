@@ -70,6 +70,9 @@ def _printed_by(script: str) -> str:
         "fcntl.fcntl(open('/etc/passwd'), fcntl.F_SETOWN, os.getppid())",
         "fcntl.fcntl(open('/etc/passwd'), 15, bytes(8))",  # F_SETOWN_EX
         "resource.prlimit(os.getppid(), resource.RLIMIT_NOFILE)",
+        "os.setpriority(os.PRIO_PROCESS, os.getppid(), 19)",
+        "os.sched_setaffinity(os.getppid(), {0})",
+        "os.sched_setscheduler(os.getppid(), os.SCHED_IDLE, os.sched_param(0))",
     ],
 )
 def test_the_filter_refuses(attempt: str) -> None:
