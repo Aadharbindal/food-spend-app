@@ -112,7 +112,7 @@ stuck deletion, run `finish-deletions`.
 | `purge-pdfs` | Daily | Deletes each PDF once `public.pdf_held_until` says it is no longer held (30 days after upload, or longer while an open feedback pin holds it, at most 60 days from the pin). Marks the row, commits, then deletes the blob. Skips tombstoned accounts. The snapshot stays | `purged`, `purged_blob_left`, `held_again`, `already_gone`, `skipped_tombstoned`, `would_purge`, `failed` | `purged_blob_left`: the row is purged but the Storage delete failed; the next `sweep-orphans` takes the blob, nothing else to do unless it repeats. `failed`: nothing changed for that invoice; the next run retries |
 | `purge-failed` | Daily | Deletes failed upload rows uploaded more than 90 days ago (their `parse_feedback` goes with them) | `purged`, `would_purge` | Database error only |
 | `finish-deletions` | Daily | Finishes account deletions tombstoned more than 1 hour ago: runs the deletion steps again with the email Auth holds now, and writes the ledger entry. An Auth user already gone counts as done | `finished`, `would_finish`, `failed` | `failed`: a step raised (Storage, Auth or the ledger put); the earlier steps stay done, and the next run finishes the rest. If it repeats, check Storage and the Auth admin API |
-| `purge-backups` | Daily | Removes the database backups the vault shows as older than 7 days; the vault's rules decide the age | `removed`, `would_remove`, `failed` | `failed`: a backup was shown and not removed. Run it again; if it stays, check `supabase/hosted/vault.sql` |
+| `purge-backups` | Daily | Removes the database backups the vault shows as older than 7 days; the vault's rules decide the age | `removed`, `would_remove`, `failed` | `failed`: a backup was shown and not removed, or an object has no backup's name and was kept. Run it again; if it stays, look at the bucket and at `supabase/hosted/vault.sql` |
 | `purge-deletion-ledger` | Daily | Removes ledger entries whose deletion time is older than `BACKUP_WINDOW_DAYS` + 30 days | `removed`, `kept`, `already_gone`, `would_remove`, `failed` | `failed`: an entry that is not a user id or whose body is not a deletion time; it is kept. Something other than this app wrote to the bucket: investigate |
 | `purge-security-events` | Weekly | Deletes `security_events` older than 1 year, through a function only `fsa_jobs` may execute (the age is fixed inside it) | `purged`, `would_purge` | Exit 2: the env file uses the API's login |
 | `purge-consent-audit` | Weekly | Deletes `consent_audit` rows 3 years after `greatest(granted_at, withdrawn_at, account_deleted_at)`, through a function only `fsa_jobs` may execute | `purged`, `would_purge` | Exit 2: as above |
@@ -173,4 +173,6 @@ code to Healthchecks.io. `supabase/hosted/schedules.sql` holds the times, in UTC
    `select status_code, timed_out, error_msg, created from net._http_response order by created desc limit 10;`
    401 means the two keys differ, or a clock is wrong. No rows means that the timers are not set:
    run `schedules.sql` again.
-3. To run a group by hand: `select private.call_jobs('daily');` in the SQL editor.
+3. To run a group by hand: `select private.call_jobs('daily');` in the SQL editor. Within 30 minutes
+   of the last request for that group nothing happens, also when it failed: wait, or restart the
+   job server first.

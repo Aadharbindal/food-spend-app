@@ -28,10 +28,10 @@ _IPV6_PREFIX = 64
 
 
 def client_address(request: Request, deployment: str) -> str:
-    """Who is calling. A hosted service sits behind the host's front end, which appends the address
-    it saw to ``X-Forwarded-For``; anything before that was sent by the client, who may also send
-    the header on several lines. Elsewhere it proves nothing and the connection's own address
-    counts."""
+    """Who is calling. A hosted service sits behind the host's front end, taken to append the
+    address it saw to ``X-Forwarded-For``; anything before that was sent by the client, who may
+    also send the header on several lines. Elsewhere it proves nothing and the connection's own
+    address counts."""
     peer = request.client.host if request.client else _UNKNOWN
     if deployment != "hosted":
         return _network_of(peer)

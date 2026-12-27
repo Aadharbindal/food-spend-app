@@ -68,13 +68,12 @@ def test_a_backup_that_was_not_removed_is_failed(
     assert purge() == {"removed": 0, "failed": 1}
 
 
-def test_an_object_of_another_name_stops_the_purge(purge: Purge, vault: FakeVault) -> None:
-    """Only backups belong there. Something else wrote to the bucket: nothing is removed."""
+def test_an_object_of_another_name_stays_and_is_failed(purge: Purge, vault: FakeVault) -> None:
+    """Only backups belong there, so the owner hears of it; the old backups still go."""
     vault.objects["backups/other"] = b"x"
-    with pytest.raises(ValueError, match="a backup's name") as refused:
-        purge()
-    assert "other" not in str(refused.value)
-    assert OLD in vault.objects
+    assert purge() == {"removed": 1, "failed": 1}
+    assert "backups/other" in vault.objects
+    assert OLD not in vault.objects
 
 
 def test_the_local_stack_has_nothing_to_purge() -> None:

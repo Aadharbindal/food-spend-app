@@ -71,7 +71,8 @@ schedule in UTC and one hour of grace. The project's ping key goes to the job se
 | Settings | Every required one of `api/.env.example`, `VAULT` with the API's user, `MAX_CONCURRENT_PARSES=1`, `MAX_WAITING_PARSES=1`, `PARSE_TIMEOUT_SECONDS=45` | `JOBS_SIGNING_KEY`, `HEALTHCHECKS_PING_KEY` |
 | Secret files | `supabase-ca.crt` | `supabase-ca.crt`; `jobs.env` (`api/.env.jobs.example`, the jobs' login and vault user, the same keys as the API); `backup.env` (`api/.env.backup.example`, the backup's login and vault user) |
 
-   In both env files set `DEPLOYMENT=hosted`. The Supabase key is the new secret key, not
+   In both env files set `DEPLOYMENT=hosted`. `jobs.env` also needs `MAX_CONCURRENT_PARSES=1`,
+   `MAX_WAITING_PARSES=1` and `PARSE_TIMEOUT_SECONDS=45`, or every job stops at its start. The Supabase key is the new secret key, not
    `service_role`.
 5. Add the hooks and addresses to GitHub (section 1.2) and run `deploy-staging` again. It must end
    green.
@@ -83,13 +84,21 @@ Generate a key of 32 random bytes with
 `INVOICE_MASTER_KEYS`, `CONSENT_HMAC_KEYS`, `BACKUP_KEYS` and `JOBS_SIGNING_KEY`. Copies of the first
 three belong in the password manager: without them no invoice and no backup can be opened.
 
-### 1.5 Checks after the first deploy
+### 1.5 Testers
+
+Sign-ups are off, so each tester's address is added by hand: main project, Authentication, "Add
+user", "Create new user", with **auto-confirm** on and a long random password that nobody uses. Not
+"Send invitation": the address must already be confirmed, or its first code is refused.
+
+### 1.6 Checks after the first deploy
 
 - [ ] A phone signs in, consents, adds a made-up invoice and sees the order (this parses in the
       sandbox and writes to the database).
 - [ ] An address that was not invited is told that the app is invite only.
 - [ ] A second account sees nothing of the first one's.
 - [ ] The grant and bucket checks of pgTAP `001` and `004`, run against the main project, hold.
+- [ ] 21 requests with a made-up token within a minute from one network end in 429, and a phone on
+      another network still gets 401: the limit counts the client's own address.
 - [ ] Each vault user can do its part and nothing else; anyone else can do nothing.
 - [ ] Deleting an account adds a ledger entry in the vault.
 - [ ] `select private.call_jobs('daily');` and `'backup'` each send a ping; a backup is in the vault.
@@ -108,7 +117,10 @@ three belong in the password manager: without them no invoice and no backup can 
 ## 3. Going back
 
 When the new release does not come up, the workflow deploys the one before by itself and fails. To
-go back later: in Render, each service's "Events" has a rollback to an earlier deploy. Migrations are
+go back later: in Render, each service's "Events" has a rollback to an earlier deploy. Then move the
+tag `live` too, or the next failed deploy goes back to the bad one:
+`docker buildx imagetools create --tag ghcr.io/aadharbindal/spendish-api:live ghcr.io/aadharbindal/spendish-api:<commit>`.
+Migrations are
 never taken back; each fits the release before it.
 
 ## 4. Looking after it

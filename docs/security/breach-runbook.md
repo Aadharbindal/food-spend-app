@@ -174,7 +174,9 @@ sealed with it.
 
 - **A vault user** (`VAULT` in the API's, the jobs' and the backup's settings): set a new password
   for that user in the vault project (Authentication), sign the user out, and change the setting.
-  The API's user can only add ledger entries. The jobs' user can read and remove them: compare the
+  In the vault's files the API's user can only add ledger entries. Like any signed-in user it could
+  also change its own password, which locks the API out: account deletions then fail part-way until
+  the daily `finish-deletions` finishes them. The jobs' user can read and remove them: compare the
   ledger with the `account_deleted` events. A false entry matters after a restore, when
   `replay-deletions` deletes the account it names.
 - **`JOBS_SIGNING_KEY`**: set a new one in the job server's settings and in the main project's Vault

@@ -680,7 +680,9 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
     a fake. M4b checks both on the real vault and rehearses a restore (breach runbook, section 5).
   - **A false ledger entry.** Whoever has the API's vault user can add an entry for an account that
     was not deleted. After a restore, `replay-deletions` would delete that account: the runbook has
-    the ledger compared with the `account_deleted` events first.
+    the ledger compared with the `account_deleted` events first. It can also change that user's own
+    password and so lock the API out; the daily `finish-deletions`, with a user of its own, finishes
+    the deletions that fail meanwhile.
   - **A compromised jobs host** holds the keys, the service-role key and a login that can purge
     events older than 1 year and `consent_audit` rows past 3 years (section 2.10).
   - **Inactivity.** `inactivity-report` only counts; the 48-hour warning email and the deletion

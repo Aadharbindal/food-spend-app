@@ -4,7 +4,7 @@
 # fails. Used by .github/workflows/deploy-staging.yml; api/tests/repo/test_deploy_staging.py pins it.
 #
 # From the environment: IMAGE, DIGEST, PREVIOUS (a digest, or empty at the first deploy), RELEASE
-# (the commit), APP_VERSION, API_DEPLOY_HOOK, JOBS_DEPLOY_HOOK, API_URL, JOBS_URL.
+# (what the new image answers with), APP_VERSION, API_DEPLOY_HOOK, JOBS_DEPLOY_HOOK, API_URL, JOBS_URL.
 # The hooks are secrets, so every URL goes to curl on stdin and curl's own messages are dropped.
 set -euo pipefail
 

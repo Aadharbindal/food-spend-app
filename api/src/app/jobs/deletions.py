@@ -30,9 +30,8 @@ Counts, one per candidate:
 
 ``fsa-jobs replay-deletions`` runs after a database restore (the breach runbook makes it a
 mandatory step): a restore rewinds every table, so an account deleted after the backup was taken
-is back. The deletion ledger (``app.storage.ledger``) is meant to still name every such
-account; until M4 moves it out of the Supabase project a hosted restore most likely rewinds it
-too (its docstring says why), so this job is only as good as the ledger's store. The job lists
+is back. The deletion ledger (``app.storage.ledger``) still names every such account: hosted,
+it is in another Supabase project, which the restore does not rewind. The job lists
 the ledger's names and, for each one whose Auth user exists (``profiles.id`` cascades from
 ``auth.users``, so a restored profile always comes with its Auth user), runs ``delete_account``
 with the email Auth holds now, ``request_id`` the run's ``run_id``: its tombstone step

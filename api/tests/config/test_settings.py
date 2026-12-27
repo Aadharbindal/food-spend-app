@@ -199,6 +199,19 @@ def test_hosted_settings_load(hosted_env: None) -> None:
     assert loaded.vault.password.get_secret_value() == "vault-secret"
 
 
+def test_the_jobs_start_with_the_hosted_values_the_deploy_runbook_gives(
+    hosted_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The jobs read the API's settings, so `jobs.env` needs its hosted values too."""
+    runbook = Path(__file__).resolve().parents[3] / "docs" / "ops" / "deploy-runbook.md"
+    text = runbook.read_text(encoding="utf-8").partition("In both env files set")[2]
+    given = dict(re.findall(r"`([A-Z_]+)=(\d+)`", text.partition("\n\n")[0]))
+    assert set(given) == {"MAX_CONCURRENT_PARSES", "MAX_WAITING_PARSES", "PARSE_TIMEOUT_SECONDS"}
+    for name, value in given.items():
+        monkeypatch.setenv(name, value)
+    assert load().longest_parse_wait_seconds() == 90
+
+
 @pytest.mark.parametrize(
     ("name", "value"),
     [

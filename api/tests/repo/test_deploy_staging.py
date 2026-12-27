@@ -160,5 +160,17 @@ def test_secrets_are_given_as_environment_variables_only() -> None:
     assert [line for line in lines if not re.fullmatch(pattern, line)] == []
 
 
+def test_every_run_has_a_release_name_of_its_own() -> None:
+    """With the commit alone, a second run of one commit would take the old instance for the new."""
+    name = "$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+    assert _text().count(f"RELEASE={name}") + _text().count(f'RELEASE="{name}"') == 1
+    assert '--build-arg "RELEASE=$RELEASE"' in _text()
+
+
+def test_the_registry_failing_is_not_taken_for_a_first_deploy() -> None:
+    assert "|| true" not in _text()
+    assert 'echo "digest=$(' not in _text()
+
+
 def test_the_image_is_checked_before_it_is_published() -> None:
     assert _text().index("scripts/check-image") < _text().index("docker push")

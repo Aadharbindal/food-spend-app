@@ -32,9 +32,13 @@ jobs:
           cache: npm
       - name: Install repo tooling (Supabase CLI)
         run: npm ci
+      # Both services answer with it. A name for the run and not only for the commit: the same commit
+      # deployed again, for new settings, must not be mistaken for the instance that is going away.
+      - name: Name the release
+        run: echo "RELEASE=$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >>"$GITHUB_ENV"
       - name: Build and check the image
         run: |
-          docker build --build-arg "RELEASE=$GITHUB_SHA" --tag "$IMAGE:$GITHUB_SHA" api
+          docker build --build-arg "RELEASE=$RELEASE" --tag "$IMAGE:$GITHUB_SHA" api
           IMAGE="$IMAGE:$GITHUB_SHA" bash scripts/check-image
       - name: Publish the image
         id: image
@@ -44,9 +48,14 @@ jobs:
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GITHUB_TOKEN"
           docker push --quiet "$IMAGE:$GITHUB_SHA"
           digest_of() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}'; }
-          echo "digest=$(digest_of "$IMAGE:$GITHUB_SHA")" >>"$GITHUB_OUTPUT"
-          # `live` is the image of the last deploy that came up. There is none the first time.
-          echo "previous=$(digest_of "$IMAGE:live" 2>/dev/null || true)" >>"$GITHUB_OUTPUT"
+          digest=$(digest_of "$IMAGE:$GITHUB_SHA")
+          # `live` is the image of the last deploy that came up. There is none the first time; any
+          # other error stops here, before the migrations, or there would be no way back.
+          if ! previous=$(digest_of "$IMAGE:live" 2>error.txt); then
+            grep --quiet "not found" error.txt || { cat error.txt >&2; exit 1; }
+            previous=""
+          fi
+          printf 'digest=%s\nprevious=%s\n' "$digest" "$previous" >>"$GITHUB_OUTPUT"
       # Migrations only go forward and fit the running release too, so they come first and are not
       # taken back with it.
       - name: Apply the migrations
@@ -67,6 +76,6 @@ jobs:
           JOBS_URL: ${{ secrets.JOBS_URL }}
         run: |
           APP_VERSION=$(node -p "require('./app/package.json').version")
-          export APP_VERSION RELEASE="$GITHUB_SHA"
+          export APP_VERSION
           bash scripts/deploy-staging
           docker buildx imagetools create --tag "$IMAGE:live" "$IMAGE@$DIGEST"
