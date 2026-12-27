@@ -7,6 +7,7 @@ export const EMAIL_PROBLEM: Record<SignInProblem, string> = {
   bad_code: 'That code didn’t work. Check it, or get a new one.',
   other_account: 'That’s a different account. Choose the one you use here.',
   account_gone: 'This account no longer exists.',
+  invite_only: 'Spendish is invite only for now. Use the email address you were invited with.',
   rate_limited: 'Too many tries for now. Wait a few minutes, then try again.',
   unexpected: 'Something went wrong. Try again in a moment.',
 };

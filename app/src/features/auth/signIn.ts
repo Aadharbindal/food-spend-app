@@ -6,7 +6,8 @@ import { supabase } from '@/lib/supabase';
 
 /**
  * `bad_code`: wrong or expired; the service does not say which. `other_account`: not the account
- * that has to sign in again. `account_gone`: that account no longer exists.
+ * that has to sign in again. `account_gone`: that account no longer exists. `invite_only`: sign-ups
+ * are off, and the address has no account.
  */
 export type SignInProblem =
   | 'network'
@@ -14,11 +15,14 @@ export type SignInProblem =
   | 'bad_email'
   | 'other_account'
   | 'account_gone'
+  | 'invite_only'
   | 'rate_limited'
   | 'unexpected';
 
 const PROBLEM_BY_CODE: Record<string, SignInProblem> = {
   otp_expired: 'bad_code',
+  otp_disabled: 'invite_only',
+  signup_disabled: 'invite_only',
   over_email_send_rate_limit: 'rate_limited',
   over_request_rate_limit: 'rate_limited',
   email_address_invalid: 'bad_email',

@@ -165,6 +165,8 @@ describe('the email code', () => {
     [new AuthApiError('expired or invalid', 403, 'otp_expired'), 'bad_code'],
     [new AuthApiError('slow down', 429, 'over_email_send_rate_limit'), 'rate_limited'],
     [new AuthApiError('slow down', 429, 'over_request_rate_limit'), 'rate_limited'],
+    [new AuthApiError('no sign-ups', 422, 'otp_disabled'), 'invite_only'],
+    [new AuthApiError('no sign-ups', 422, 'signup_disabled'), 'invite_only'],
     [new AuthApiError('bad address', 400, 'email_address_invalid'), 'bad_email'],
     [new AuthApiError('bad address', 400, 'validation_failed'), 'bad_email'],
     // What auth-js makes of a 5xx: the same class as a lost connection, told apart by the status.

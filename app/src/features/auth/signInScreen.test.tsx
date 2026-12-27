@@ -269,6 +269,17 @@ describe('the code step', () => {
     expect(screen.getByRole('button', { name: 'Send a new code' })).toBeTruthy();
   });
 
+  it('says the app is invite only to an address that was not invited', async () => {
+    fake.signInWithOtp.mockResolvedValue({ error: new AuthApiError('no', 422, 'otp_disabled') });
+    await openCodeStep();
+    expect(
+      screen.getByText(
+        'Spendish is invite only for now. Use the email address you were invited with.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText('Check your email')).toBeNull();
+  });
+
   it('goes back to the email step', async () => {
     await openCodeStep();
     await press('Change email');
