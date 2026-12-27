@@ -1,0 +1,27 @@
+# One made-up invoice (scripts/run-e2e puts it in Downloads), from the system's file picker to the
+# order in the list.
+appId: app.spendish.dev.measure
+name: upload
+---
+- tapOn: Add invoices
+- extendedWaitUntil:
+    visible: Choose PDFs
+    timeout: 30000
+- tapOn: Choose PDFs
+- extendedWaitUntil:
+    visible: Show roots
+    timeout: 30000
+- tapOn: Show roots
+- tapOn: Downloads
+- tapOn: invoice.pdf.*
+# The picker takes several files, so a tap only marks one.
+- tapOn: Select
+- extendedWaitUntil:
+    visible: 1 order added
+    timeout: 120000
+- tapOn: See my spending
+# Matching case: Home has a number called "orders", which comes first.
+- tapOn: "(?-i)Orders"
+- extendedWaitUntil:
+    visible: Test Kitchen.*₹377\.46.*
+    timeout: 30000

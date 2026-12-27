@@ -1,0 +1,78 @@
+name: e2e
+
+# Goes through the real app on an emulator (e2e/): sign in, upload, correct, delete the account. The
+# app is the measuring build, and the stack behind it is the local one, on the same runner.
+# It takes long, so it runs by hand, every week, and for a pull request that changes the flows.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 3 * * 1"
+  pull_request:
+    paths:
+      - e2e/**
+      - scripts/run-e2e
+      - .github/workflows/e2e.yml
+      - .github/actions/release-apk/**
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  MAESTRO: https://github.com/mobile-dev-inc/maestro/releases/download/cli-2.14.0/maestro.zip
+  MAESTRO_SHA256: 8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500
+  MAESTRO_CLI_NO_ANALYTICS: "1"
+
+jobs:
+  flows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: api/uv.lock
+      - uses: ./.github/actions/release-apk
+        with:
+          architectures: x86_64
+          local: "true"
+      - name: Install the API, the Supabase CLI and Maestro
+        run: |
+          (cd api && uv sync)
+          npm ci
+          curl --silent --show-error --fail --location --output "$RUNNER_TEMP/maestro.zip" "$MAESTRO"
+          echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >>"$GITHUB_PATH"
+      # With the mail inbox, unlike scripts/start-supabase: the flows read the sign-in code there.
+      - name: Start local Supabase
+        run: >
+          npx --no-install supabase start
+          -x realtime,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+      - name: Let the emulator use the processor's virtualisation
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          script: bash scripts/run-e2e app/android/app/build/outputs/apk/release/app-release.apk e2e-results
+      # Only made-up data is in them.
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-results
+          path: e2e-results
+          retention-days: 7

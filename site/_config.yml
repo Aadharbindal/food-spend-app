@@ -1,0 +1,10 @@
+# The public page, rendered by Jekyll on GitHub Pages (.github/workflows/pages.yml).
+title: Spendish
+description: See what you spend on food delivery, and spend less.
+baseurl: /food-spend-app
+markdown: kramdown
+kramdown:
+  input: GFM
+defaults:
+  - scope: { path: "" }
+    values: { layout: default }

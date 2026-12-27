@@ -1,0 +1,20 @@
+# One naan less: 4 at ₹20 become 3, and the order costs ₹20 less.
+appId: app.spendish.dev.measure
+name: correct
+---
+- tapOn: Test Kitchen.*₹377\.46.*
+- scrollUntilVisible:
+    element: Correct a value
+    centerElement: true
+- tapOn: Correct a value
+- tapOn: Plain Naan, ₹80
+- tapOn: One less
+- assertVisible: New order total ₹357\.46
+- tapOn: Save correction
+- extendedWaitUntil:
+    notVisible: Save correction
+    timeout: 30000
+- back
+- extendedWaitUntil:
+    visible: Test Kitchen.*₹357\.46.*
+    timeout: 30000

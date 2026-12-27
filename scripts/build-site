@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Puts the public page (site/) and the privacy notice together in a folder, for Jekyll to render.
+# The notice is the file the app bundles, so the page cannot say something else. It refuses a notice
+# that is not final. Used by .github/workflows/pages.yml; api/tests/repo/test_site.py pins it.
+#
+#   scripts/build-site <new folder>
+#
+# NOTICE names another notice (the test does).
+set -euo pipefail
+
+target=$1
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+notice=${NOTICE:-docs/legal/privacy-notice-v1.md}
+
+for unfinished in PLACEHOLDER 'Owner checks before publishing' 'This is a **draft**' '(draft)' '-draft' '.invalid'; do
+  if grep --quiet --fixed-strings -e "$unfinished" "$notice"; then
+    echo "ERROR: the notice is not final: it still has \"$unfinished\"" >&2
+    exit 1
+  fi
+done
+
+mkdir "$target"
+cp -R site/. "$target"
+{
+  printf -- '---\ntitle: Privacy notice\npermalink: /privacy/\n---\n{%% raw %%}\n'
+  cat "$notice"
+  printf '\n{%% endraw %%}\n'
+} >"$target/privacy.md"

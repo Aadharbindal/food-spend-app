@@ -1,0 +1,9 @@
+# Types the newest code from the local mail inbox. A whole code sends itself.
+appId: app.spendish.dev.measure
+---
+- extendedWaitUntil:
+    visible: 6-digit code
+    timeout: 30000
+- runScript: read-code.js
+- tapOn: 6-digit code
+- inputText: ${output.code}

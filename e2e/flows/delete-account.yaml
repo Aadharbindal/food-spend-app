@@ -1,0 +1,25 @@
+# The account and everything in it goes. The API wants a sign-in from the last five minutes, so a
+# slow run is asked for a code again.
+appId: app.spendish.dev.measure
+name: delete-account
+---
+- tapOn: Account
+- tapOn: Settings
+- scrollUntilVisible:
+    element: Delete account.*
+    centerElement: true
+- tapOn: Delete account.*
+- tapOn: Delete everything
+- extendedWaitUntil:
+    visible: Your account is deleted\.|Confirm it.s you
+    timeout: 60000
+- runFlow:
+    when:
+      visible: Confirm it.s you
+    commands:
+      - tapOn: Email me a code
+      - runFlow: ../steps/enter-code.yaml
+- extendedWaitUntil:
+    visible: Your account is deleted\.
+    timeout: 60000
+- assertVisible: Get started

@@ -5,8 +5,9 @@ laptop. The debug app is slower and larger, so its numbers say little about the 
 
 The measuring build is the release build with three differences, all behind
 `SPENDISH_MEASURE_BUILD=1` in `app/app.config.ts`: its own package (`app.spendish.dev.measure`),
-its own name ("Spendish Measure"), and plain http allowed to `127.0.0.1` and `localhost` only. The workflow
-`android-measure-apk.yml` is the only place that sets the flag. The APK is signed with the public
+its own name ("Spendish Measure"), and plain http allowed to `127.0.0.1` and `localhost` only. Only the
+action `.github/actions/release-apk` sets the flag, for this workflow (`android-measure-apk.yml`) and
+the end-to-end one (`e2e.yml`). The APK is signed with the public
 debug key of the template and is never released. Never set the flag on your own machine: `app/android`
 would keep what it changed. If you did, delete `app/android` before the next local build.
 

@@ -1,7 +1,7 @@
 import type { ExpoConfig } from 'expo/config';
 import { AndroidConfig, type ExportedConfig } from 'expo/config-plugins';
 
-import appConfig, { setSingleTaskLaunchMode } from './app.config';
+import appConfig, { setSingleTaskLaunchMode, versionCodeOf } from './app.config';
 import { version } from './package.json';
 import { tokens } from './src/ui/tokens';
 
@@ -86,7 +86,23 @@ describe('app.config', () => {
 
   it('ships the package.json version, the one X-App-Version sends', () => {
     expect(config.version).toBe(version);
+    expect(config.android?.versionCode).toBe(versionCodeOf(version));
   });
+
+  it('gives a later version a higher code, which Android needs for an update', () => {
+    const versions = ['0.1.0', '0.1.1', '0.1.10', '0.2.0', '0.999.999', '1.0.0', '1.2.3'];
+    const codes = versions.map(versionCodeOf);
+    expect(codes).toEqual([...codes].sort((a, b) => a - b));
+    expect(new Set(codes).size).toBe(versions.length);
+    expect(codes.at(-1)).toBe(1_002_003);
+  });
+
+  it.each(['1.2', '1.2.3.4', '1.2.1000', '1.2.x', '1.2.3-beta'])(
+    'refuses %s, which has no code',
+    (bad) => {
+      expect(() => versionCodeOf(bad)).toThrow('three numbers');
+    },
+  );
 
   it('uses the token colour and font family it cannot import', () => {
     expect(config.backgroundColor).toBe(tokens.color.ink);
@@ -149,16 +165,54 @@ describe('app.config', () => {
   });
 });
 
-describe('the measuring build', () => {
-  const before = process.env.SPENDISH_MEASURE_BUILD;
-  const configWith = (flag: string | undefined): ExportedConfig => {
-    if (flag === undefined) delete process.env.SPENDISH_MEASURE_BUILD;
-    else process.env.SPENDISH_MEASURE_BUILD = flag;
+/** The config with a build flag set, for one describe block; the flag is put back after each test. */
+function withFlag(flagName: 'SPENDISH_MEASURE_BUILD' | 'SPENDISH_RELEASE_BUILD') {
+  // The rule is about code in the app, where Metro fills in the values. This runs in Node.
+  // eslint-disable-next-line expo/no-dynamic-env-var
+  const before = process.env[flagName];
+  const set = (flag: string | undefined) => {
+    if (flag === undefined) delete process.env[flagName];
+    else process.env[flagName] = flag;
+  };
+  afterEach(() => set(before));
+  return (flag: string | undefined): ExportedConfig => {
+    set(flag);
     return buildConfig();
   };
-  afterEach(() => {
-    configWith(before);
+}
+
+describe('the released app', () => {
+  const configWith = withFlag('SPENDISH_RELEASE_BUILD');
+  const measuring = withFlag('SPENDISH_MEASURE_BUILD');
+
+  it('is app.spendish, and differs from a development build in nothing else', () => {
+    const normal = configWith(undefined);
+    const released = configWith('1');
+    expect({ ...released, mods: undefined }).toEqual({
+      ...normal,
+      mods: undefined,
+      android: { ...normal.android, package: 'app.spendish' },
+    });
   });
+
+  it('allows no plain http', async () => {
+    const { attributes, files } = await prebuild(configWith('1'));
+    expect(attributes['android:networkSecurityConfig']).toBeUndefined();
+    expect(Object.keys(files)).toEqual(['data_extraction_rules.xml']);
+  });
+
+  it.each(['', '0', 'true'])('is not built when the flag is %p', (flag) => {
+    expect(configWith(flag).android?.package).toBe('app.spendish.dev');
+  });
+
+  it('is never a measuring build', () => {
+    configWith('1');
+    expect(() => measuring('1')).toThrow('not both');
+  });
+});
+
+describe('the measuring build', () => {
+  const configWith = withFlag('SPENDISH_MEASURE_BUILD');
 
   it.each([undefined, '', '0', 'true'])('is off when the flag is %p', async (flag) => {
     const normal = configWith(flag);

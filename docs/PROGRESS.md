@@ -287,3 +287,11 @@ Spec: `docs/superpowers/specs/2026-12-27-m4-zero-cost-hosting-design.md` (the ow
 - `deploy-staging.yml` deploys one image by digest and goes back to the one before when the new one does not come up.
 - A throwaway service on Render's free plan (Singapore) showed: the PDF worker's protection works there, an invoice takes 4 to 5 s, Supabase is reachable, and the client's address is in `CF-Connecting-IP`, not at the end of `X-Forwarded-For`, where the code had looked.
 - **Not done:** the real services are not deployed, and the deploy has never run for real.
+
+## 2026-12-27 - M4c: to testers (code)
+Spec: `docs/superpowers/specs/2026-12-27-m4-zero-cost-hosting-design.md`, section 5.6. Plan: `docs/superpowers/plans/2026-12-27-m4c-to-testers.md`. Branch `feat/m4c-to-testers`.
+- The released app is `app.spendish`, with a version code made from its version. "Time to update" opens our own link when the build has one, Google Play otherwise.
+- `android-release.yml` builds without any signing secret; a second job, which the owner approves, signs. `scripts/sign-apk` refuses another package, version or key. Tried on the laptop with Android's own tools and a throwaway key.
+- The public page (the notice, how to delete an account) is ready; `scripts/build-site` refuses it while the notice is a draft.
+- Four flows in Maestro go through the app on an emulator in CI: sign in, upload, correct, delete the account.
+- **Not done, needs the owner:** the signing key, the first release, publishing the page. `docs/ops/release-runbook.md` has the steps.

@@ -1,0 +1,92 @@
+/* The app's colours (app/src/ui/tokens.ts). No fonts, scripts or images from anywhere else. */
+:root {
+  --ink: #0a0a0b;
+  --sheet: #17171a;
+  --bone: #f4f1ea;
+  --muted: #a8a49b;
+  --emerald: #2fd08a;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0 auto;
+  max-width: 46rem;
+  padding: 1rem 1.25rem 4rem;
+  background: var(--ink);
+  color: var(--bone);
+  font: 1.0625rem/1.65 system-ui, sans-serif;
+  overflow-wrap: break-word;
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1.5rem;
+  margin-bottom: 2rem;
+}
+header a {
+  display: inline-block;
+  padding: 0.75rem 0;
+  text-decoration: none;
+}
+nav {
+  display: flex;
+  gap: 1.25rem;
+}
+.brand {
+  color: var(--bone);
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+.skip {
+  position: absolute;
+  left: -100vw;
+}
+.skip:focus {
+  position: static;
+}
+a {
+  color: var(--emerald);
+}
+a:focus-visible {
+  outline: 2px solid var(--emerald);
+  outline-offset: 4px;
+}
+h1,
+h2,
+h3 {
+  line-height: 1.25;
+  text-wrap: balance;
+}
+h1 {
+  font-size: 2rem;
+}
+h2 {
+  margin-top: 2.5rem;
+  font-size: 1.375rem;
+}
+table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+th,
+td {
+  min-width: 9rem;
+  padding: 0.625rem 0.75rem;
+  border-bottom: 1px solid #33333a;
+  text-align: left;
+  vertical-align: top;
+}
+th {
+  color: var(--muted);
+}
+code {
+  padding: 0.1em 0.3em;
+  border-radius: 0.25rem;
+  background: var(--sheet);
+  font-size: 0.9em;
+}

@@ -46,7 +46,8 @@ updates:
       prefix: "chore(deps)"
       prefix-development: "chore(deps-dev)"
   - package-ecosystem: github-actions
-    directory: /
+    # `/` is the workflows only.
+    directories: ["/", "/.github/actions/*"]
     schedule:
       interval: weekly
     commit-message:

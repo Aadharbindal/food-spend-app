@@ -26,6 +26,25 @@ async function openStore(): Promise<void> {
   }
 }
 
+type Source = { label: string; open: () => Promise<unknown>; failed: string };
+
+/** Where this build gets its updates: testers from a link of ours, everybody else from Google Play. */
+function updateSource(): Source {
+  const { updateUrl } = config;
+  if (updateUrl === undefined) {
+    return {
+      label: 'Update on Google Play',
+      open: openStore,
+      failed: 'Google Play couldn’t be opened. Open it and search for Spendish.',
+    };
+  }
+  return {
+    label: 'Get the new version',
+    open: () => Linking.openURL(updateUrl),
+    failed: 'The download page couldn’t be opened. Ask whoever invited you for the new version.',
+  };
+}
+
 /**
  * The API no longer serves this version of the app, or serves a notice it does not hold. A phone may
  * be too old for the update, so the notice, signing out and deleting the account need none.
@@ -42,9 +61,10 @@ export function UpdateRequiredScreen() {
 function Update({ wayOut }: { wayOut?: ReactNode }) {
   const { accountDeleted } = useAuthGate();
   const [failed, setFailed] = useState(false);
+  const source = updateSource();
   const update = () => {
     setFailed(false);
-    openStore().catch(() => setFailed(true));
+    source.open().catch(() => setFailed(true));
   };
   return (
     <StateScreen
@@ -57,12 +77,8 @@ function Update({ wayOut }: { wayOut?: ReactNode }) {
       }
       footer={
         <>
-          {failed && (
-            <ProblemText>
-              Google Play couldn’t be opened. Open it and search for Spendish.
-            </ProblemText>
-          )}
-          <Button kind="primary" label="Update on Google Play" onPress={update} />
+          {failed && <ProblemText>{source.failed}</ProblemText>}
+          <Button kind="primary" label={source.label} onPress={update} />
           <TextLink
             role="link"
             label="Read the privacy notice"
