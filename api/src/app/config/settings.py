@@ -150,6 +150,10 @@ class Settings(BaseSettings):
             raise ValueError("deletion_ledger_gcs_bucket is required on a hosted deployment")
         if self.expose_api_docs:
             raise ValueError("expose_api_docs must be off on a hosted deployment")
+        # A worker needs a moment to protect itself (`app.parsers.isolation`). With no second
+        # worker beside it, nobody is there to use that moment.
+        if self.max_concurrent_parses != 1:
+            raise ValueError("max_concurrent_parses must be 1 on a hosted deployment")
 
     def longest_parse_wait_seconds(self) -> float:
         """How long the last queued upload can take to finish parsing: the queue ahead of it

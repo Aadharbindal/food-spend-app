@@ -33,6 +33,8 @@ HOSTED_ENV = {
     "DATABASE_URL": "postgresql://user:pw-secret@db.example.test/postgres?sslmode=verify-full",
     "SUPABASE_URL": "https://project.example.test",
     "DELETION_LEDGER_GCS_BUCKET": "ledger",
+    "MAX_CONCURRENT_PARSES": "1",
+    "MAX_WAITING_PARSES": "3",
 }
 
 
@@ -191,6 +193,7 @@ def test_hosted_settings_load(hosted_env: None) -> None:
         ("DATABASE_URL", "postgresql://user:pw-secret@db.example.test:port/postgres?x=1"),
         ("DELETION_LEDGER_GCS_BUCKET", ""),
         ("EXPOSE_API_DOCS", "true"),
+        ("MAX_CONCURRENT_PARSES", "2"),
     ],
 )
 def test_hosted_refuses(

@@ -29,13 +29,14 @@ _IPV6_PREFIX = 64
 
 def client_address(request: Request, deployment: str) -> str:
     """Who is calling. A hosted service sits behind Google's front end, which appends the address
-    it saw to ``X-Forwarded-For``; anything before that was sent by the client. Elsewhere the
-    header proves nothing and the connection's own address counts."""
+    it saw to ``X-Forwarded-For``; anything before that was sent by the client, who may also send
+    the header on several lines. Elsewhere it proves nothing and the connection's own address
+    counts."""
     peer = request.client.host if request.client else _UNKNOWN
     if deployment != "hosted":
         return _network_of(peer)
-    forwarded = request.headers.get("x-forwarded-for")
-    return _network_of(peer if forwarded is None else forwarded.rsplit(",", 1)[-1].strip())
+    forwarded = request.headers.getlist("x-forwarded-for")
+    return _network_of(forwarded[-1].rsplit(",", 1)[-1].strip() if forwarded else peer)
 
 
 def _network_of(address: str) -> str:

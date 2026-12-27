@@ -57,6 +57,12 @@ def test_a_forged_forwarded_for_does_not_change_the_address() -> None:
     assert client_address(_request("192.0.2.1"), "hosted") == A
 
 
+def test_a_header_sent_twice_does_not_change_the_address() -> None:
+    lines = [(b"x-forwarded-for", b"1.1.1.1"), (b"x-forwarded-for", b"1.1.1.2, 192.0.2.1")]
+    request = Request({"type": "http", "headers": lines, "client": ("10.0.0.1", 1234)})
+    assert client_address(request, "hosted") == A
+
+
 def test_only_a_hosted_deployment_reads_the_header() -> None:
     assert client_address(_request("1.1.1.1", peer=B), "local") == B
     assert client_address(_request(None, peer=B), "hosted") == B
