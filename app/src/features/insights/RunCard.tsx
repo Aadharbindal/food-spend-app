@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { runChange } from '@/features/orders/homeText';
 import type { OrderListRow } from '@/features/orders/queries';
 import { formatMonthLong, formatRupees } from '@/lib/format';
 import { monthRun, spentBy } from '@/lib/insights';
@@ -10,7 +11,7 @@ import { Text } from '@/ui/primitives/Text';
 import { alpha, tokens } from '@/ui/tokens';
 import { RunChart } from '@/ui/visuals/RunChart';
 
-import { describeRun, runChange, runUntil } from './insightsText';
+import { describeRun, runUntil } from './insightsText';
 
 export type RunCardProps = { orders: OrderListRow[]; now: Date; month: string };
 

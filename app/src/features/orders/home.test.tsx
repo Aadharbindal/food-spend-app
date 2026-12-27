@@ -148,7 +148,7 @@ describe('Home', () => {
     await renderScreen(<HomeScreen />);
     expect(monthShown('December')).toBeOnTheScreen();
     expect(screen.getByText('₹972')).toBeOnTheScreen();
-    expect(screen.getByText('₹772 more than November')).toBeOnTheScreen();
+    expect(screen.getByText('₹772 more than at this point in November')).toBeOnTheScreen();
     expect(screen.getByText('₹85')).toBeOnTheScreen();
     expect(screen.getByText('an order').parent).toHaveTextContent('₹486an order');
     await press('Number 1, Paneer Butter Masala, ₹339');
@@ -165,7 +165,7 @@ describe('Home', () => {
     const { onAccessibilityAction } = screen.getByTestId('spend-plates').props;
     await act(async () => onAccessibilityAction({ nativeEvent: { actionName: 'decrement' } }));
     expect(monthShown('November')).toBeOnTheScreen();
-    expect(screen.getByText('First month with orders')).toBeOnTheScreen();
+    expect(screen.getByText('Your first month with orders')).toBeOnTheScreen();
     expect(screen.getByRole('header', { name: 'Orders in November' })).toBeOnTheScreen();
   });
 
@@ -184,7 +184,7 @@ describe('Home', () => {
     await press('December, pick a month');
     await press('November 2026, ₹200', 'radio');
     expect(monthShown('November')).toBeOnTheScreen();
-    expect(screen.getByText('First month with orders')).toBeOnTheScreen();
+    expect(screen.getByText('Your first month with orders')).toBeOnTheScreen();
     expect(screen.getByRole('header', { name: 'Orders in November' })).toBeOnTheScreen();
     expect(screen.getAllByRole('button', { name: /^Dum Pukht House/ })).toHaveLength(1);
     await press('November, pick a month');
@@ -202,7 +202,7 @@ describe('Home', () => {
     await renderScreen(<HomeScreen />);
     await comeBack(app, '2027-01-02T06:30:00Z');
     expect(monthShown('January')).toBeOnTheScreen();
-    expect(screen.getByText('₹972 less than December so far')).toBeOnTheScreen();
+    expect(screen.getByText('The same as at this point in December')).toBeOnTheScreen();
     expect(reads.orders).toHaveBeenCalledTimes(2);
     expect(reads.dishItems).toHaveBeenCalledTimes(2);
     stop();
@@ -342,7 +342,7 @@ describe('Home', () => {
     reads.dishItems.mockResolvedValue([]);
     await renderScreen(<HomeScreen />);
     expect(monthShown('December')).toBeOnTheScreen();
-    expect(screen.getByText('Same as November')).toBeOnTheScreen();
+    expect(screen.getByText('The same as at this point in November')).toBeOnTheScreen();
     expect(screen.queryByText('Top dishes')).toBeNull();
   });
 

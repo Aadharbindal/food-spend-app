@@ -1,6 +1,6 @@
 import type { MonthRun } from '@/lib/insights';
 
-import { bandName, describeRun, runChange, runUntil } from './insightsText';
+import { bandName, describeRun, runUntil } from './insightsText';
 
 const run = (more: Partial<MonthRun> = {}): MonthRun => ({
   month: '2026-12',
@@ -11,30 +11,10 @@ const run = (more: Partial<MonthRun> = {}): MonthRun => ({
   ...more,
 });
 
-describe('what a month is compared with', () => {
-  it('is the month before at the same point', () => {
-    expect(runChange(run(), 2)).toEqual({
-      text: '₹100 more than at this point in November',
-      tone: 'red',
-    });
-    expect(runChange(run(), 1)).toEqual({
-      text: '₹100 less than at this point in November',
-      tone: 'emerald',
-    });
-    expect(runChange(run({ spent: [20000] }), 1).text).toBe(
-      'The same as at this point in November',
-    );
-  });
-
-  it('is all of the month before once it is over', () => {
-    const over = run({ days: 2 });
-    expect(runChange(over, 2).text).toBe('₹600 less than November');
-    expect(runUntil(over, 2)).toBe('All of December');
-    expect(runUntil(over, 1)).toBe('By 1 December');
-  });
-
-  it('is nothing in the first month', () => {
-    expect(runChange(run({ before: null }), 2).tone).toBe('muted');
+describe('a month', () => {
+  it('is named by the day, or as a whole once it is over', () => {
+    expect(runUntil(run({ days: 2 }), 2)).toBe('All of December');
+    expect(runUntil(run({ days: 2 }), 1)).toBe('By 1 December');
   });
 
   it('is told to screen readers with where the month is heading', () => {

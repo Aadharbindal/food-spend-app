@@ -1,7 +1,8 @@
 /** What Home says about its months, its greeting, and the rows of the order list. Pure. */
 import { formatMoney, formatMonthLong, parseInstant, toIndiaClock } from '@/lib/format';
+import { monthRun, spentBy, type MonthRun } from '@/lib/insights';
 import type { FoundOrder } from '@/lib/orderSearch';
-import { ALL_MONTHS, monthOf, type Period, type Summary } from '@/lib/summary';
+import { ALL_MONTHS, allMonths, monthOf, type Period } from '@/lib/summary';
 import type { TextTone } from '@/ui/primitives/Text';
 
 import type { OrderListRow } from './queries';
@@ -20,30 +21,35 @@ export const periodName = (period: Period): string =>
 const withYear = (month: string): string =>
   `${formatMonthLong(month)} ${month.slice(0, 'YYYY'.length)}`;
 
-/**
- * How a month compares with the one before it: more is red, less is emerald. `all` is every month
- * since the first order, the newest first (`allMonths`).
- */
+/** A month's sum up to a day (from 1), against the month before at the same point. */
+export function runChange(run: MonthRun, day: number): { text: string; tone: TextTone } {
+  if (run.before === null) return { text: 'Your first month with orders', tone: 'muted' };
+  const over = day === run.days;
+  const then = over ? (run.before.spent.at(-1) ?? 0) : spentBy(run.before.spent, day);
+  const change = spentBy(run.spent, day) - then;
+  const month = formatMonthLong(run.before.month);
+  const name = over ? month : `at this point in ${month}`;
+  if (change === 0) return { text: `The same as ${name}`, tone: 'muted' };
+  const amount = formatMoney(Math.abs(change));
+  return change > 0
+    ? { text: `${amount} more than ${name}`, tone: 'red' }
+    : { text: `${amount} less than ${name}`, tone: 'emerald' };
+}
+
+/** How a period went, against the month before: the running month only up to today. */
 export function monthChange(
-  all: Summary['months'],
+  orders: readonly OrderListRow[],
+  now: Date,
   period: Period,
 ): { text: string; tone: TextTone } {
-  const oldest = all.at(-1);
+  const months = allMonths(orders, now).map(({ month }) => month);
   if (period === ALL_MONTHS) {
-    return { text: oldest ? `Since ${withYear(oldest.month)}` : '', tone: 'muted' };
+    const oldest = months.at(-1);
+    return { text: oldest ? `Since ${withYear(oldest)}` : '', tone: 'muted' };
   }
-  const index = all.findIndex(({ month }) => month === period);
-  const month = all[index];
-  if (month === undefined) return { text: 'Before your first order', tone: 'muted' };
-  const before = all[index + 1];
-  if (before === undefined) return { text: 'First month with orders', tone: 'muted' };
-  const change = month.total - before.total;
-  const name = formatMonthLong(before.month);
-  if (change === 0) return { text: `Same as ${name}`, tone: 'muted' };
-  const amount = formatMoney(Math.abs(change));
-  if (change > 0) return { text: `${amount} more than ${name}`, tone: 'red' };
-  // The running month is not over yet, so it has not been saved for good.
-  return { text: `${amount} less than ${name}${index === 0 ? ' so far' : ''}`, tone: 'emerald' };
+  if (!months.includes(period)) return { text: 'Before your first order', tone: 'muted' };
+  const run = monthRun(orders, now, period);
+  return runChange(run, run.spent.length);
 }
 
 export type ListRow =
