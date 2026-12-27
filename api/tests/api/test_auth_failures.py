@@ -19,8 +19,12 @@ from app.api.auth_failures import AuthFailures, client_address
 A, B, C = "192.0.2.1", "192.0.2.2", "192.0.2.3"
 
 
-def _request(forwarded_for: str | None, peer: str = "10.0.0.1") -> Request:
-    headers = [] if forwarded_for is None else [(b"x-forwarded-for", forwarded_for.encode())]
+def _request(connecting_ip: str | None, peer: str = "10.0.0.1") -> Request:
+    """As Render passes it on: `X-Forwarded-For` holds what the client sent, then the client, then
+    two proxies whose addresses change (seen on a free service, 2026-12-27)."""
+    headers = [(b"x-forwarded-for", b"203.0.113.7,192.0.2.9, 198.51.100.4, 10.0.0.2")]
+    if connecting_ip is not None:
+        headers.append((b"cf-connecting-ip", connecting_ip.encode()))
     return Request({"type": "http", "headers": headers, "client": (peer, 1234)})
 
 
@@ -54,15 +58,10 @@ def test_no_more_than_max_addresses_are_kept(clock: FakeClock) -> None:
     assert failures.refuse(A) is None  # the oldest was dropped to make room
 
 
-def test_a_forged_forwarded_for_does_not_change_the_address() -> None:
-    assert client_address(_request("1.1.1.1, 192.0.2.1"), "hosted") == A
-    assert client_address(_request("192.0.2.1"), "hosted") == A
-
-
-def test_a_header_sent_twice_does_not_change_the_address() -> None:
-    lines = [(b"x-forwarded-for", b"1.1.1.1"), (b"x-forwarded-for", b"1.1.1.2, 192.0.2.1")]
-    request = Request({"type": "http", "headers": lines, "client": ("10.0.0.1", 1234)})
-    assert client_address(request, "hosted") == A
+def test_the_address_is_the_one_the_front_end_saw() -> None:
+    """Not an entry of `X-Forwarded-For`: a client writes its start, and it ends in a proxy that
+    many callers share."""
+    assert client_address(_request(A), "hosted") == A
 
 
 def test_only_a_hosted_deployment_reads_the_header() -> None:

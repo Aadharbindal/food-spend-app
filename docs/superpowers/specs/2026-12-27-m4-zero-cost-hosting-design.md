@@ -43,10 +43,16 @@ Read on the providers' own pages on 27 Dec 2026:
 Measured on the laptop, 27 Dec 2026, in a container with 512 MB and 0.1 CPU: ready after 31 s; the
 largest synthetic invoice took 13.2 s (1.1 s with a full CPU). Highest memory in the two runs: 187 MB.
 
-**Not known yet, and checked first (section 8, step 1):** whether the PDF worker's system-call filter
-works on Render; which `X-Forwarded-For` entry is the real client; whether a free service may be in
-Singapore; whether `pg_cron`, `pg_net` and Vault work on Supabase's free plan; whether a free Gmail
-account works as Supabase's mail server; whether any sign-up asks for a card.
+**Seen in the trial (2026-12-27):**
+
+- A free Render service may be in Singapore, needs no card and reaches Supabase's session pooler.
+- The PDF worker's protection works there: all 21 isolation tests pass. The largest made-up invoice
+  takes 4 to 5 s with a tenth of a CPU, well inside the 45 s limit.
+- The real client is in `CF-Connecting-IP`. A request that brings that header itself is refused with
+  403. The last entry of `X-Forwarded-For` is one of Render's own proxies, and it changes.
+- `pg_cron`, `pg_net` and Vault work on Supabase's free plan.
+
+**Not known yet:** whether a free Gmail account works as Supabase's mail server.
 
 ## 4. Overview
 
