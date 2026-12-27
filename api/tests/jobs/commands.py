@@ -21,7 +21,15 @@ from datetime import datetime, timedelta
 
 import httpx
 from pydantic import SecretStr
-from tests.db_harness import Stack, TestUser, admin_rows, connect_as_api, random_gstin, random_key
+from tests.db_harness import (
+    Stack,
+    TestUser,
+    admin_rows,
+    connect_as_api,
+    random_gstin,
+    random_key,
+    supabase_ledger,
+)
 from tests.order_support import (
     COMBINED,
     drop_snapshot,
@@ -39,7 +47,7 @@ from tests.upload_support import backdate_blob, put_blob, stored_blobs
 from app.config import Settings
 from app.crypto.keys import get_or_create_user_key
 from app.parsers.models import Merchant
-from app.storage import LEDGER_BUCKET, DeletionLedger, open_invoice_store, storage_path
+from app.storage import LEDGER_BUCKET, open_invoice_store, storage_path
 
 # `seed(stack, settings, user, now)` -> the command's extra arguments. `settings` are the jobs'
 # (the test stack's keys), for a seed that seals data under the user's own key.
@@ -264,8 +272,7 @@ def recorded_deletion(age: timedelta) -> Seed:
 
     def seed(stack: Stack, settings: Settings, user: TestUser, now: datetime) -> list[str]:
         with httpx.Client(timeout=30) as http:
-            ledger = DeletionLedger(stack.api_url, SecretStr(stack.service_role_key), http)
-            ledger.record(user.id, now - age)
+            supabase_ledger(stack, http).record(user.id, now - age)
         return []
 
     return seed

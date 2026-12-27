@@ -40,7 +40,7 @@ from app.config import KEY_BYTES, Settings
 from app.db.pool import Conn
 from app.db.subject_hashes import record_subject_hash
 from app.identity import AuthAdminClient, Caller, subject_hash
-from app.storage import DeletionLedger
+from app.storage import DeletionLedger, SupabaseLedgerObjects
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # The API's and the jobs' local login roles (created by supabase/seed.sql) are read from their
@@ -124,6 +124,12 @@ def auth_headers(user: TestUser, request_id: str | None = None) -> dict[str, str
         "X-App-Version": STACK_APP_VERSION,
         "X-Request-ID": request_id or str(uuid.uuid4()),
     }
+
+
+def supabase_ledger(stack: Stack, http: httpx.Client) -> DeletionLedger:
+    """The deletion ledger in the local stack's own bucket, as the app opens it there."""
+    key = SecretStr(stack.service_role_key)
+    return DeletionLedger(SupabaseLedgerObjects(stack.api_url, key, http))
 
 
 @contextmanager
@@ -432,7 +438,7 @@ class AuthAdmin:
         # Deletes go through the API's own client: one implementation of "404 is already gone".
         self._http = httpx.Client(timeout=HTTP_TIMEOUT_SECONDS)
         self._users = AuthAdminClient(stack.api_url, SecretStr(stack.service_role_key), self._http)
-        self._ledger = DeletionLedger(stack.api_url, SecretStr(stack.service_role_key), self._http)
+        self._ledger = supabase_ledger(stack, self._http)
         # Each test user's sign-in, kept here only (never in `TestUser`), for `sign_in`.
         self._sign_ins: dict[uuid.UUID, _SignIn] = {}
 

@@ -1,6 +1,6 @@
 """One private Supabase Storage bucket, through the Storage HTTP API with the service-role key:
 the request, put, list and batch-delete plumbing that ``InvoiceStore`` (``invoices``) and
-``DeletionLedger`` (``deletion-ledger``) share.
+``SupabaseLedgerObjects`` (``deletion-ledger``) share.
 
 Behaviour of the Storage API this module relies on, checked against the local stack (CLI 3.5.0):
 - Errors come back as HTTP 400 (sometimes the real status) with a JSON body
@@ -49,6 +49,7 @@ __all__ = [
     "UUID_NAME",
     "StorageError",
     "parsed_body",
+    "parsed_json",
 ]
 
 # Storage's "no object at this path" error code (GET and DELETE).
@@ -108,12 +109,17 @@ class StorageError(Exception):
 
 
 def parsed_body[T](adapter: TypeAdapter[T], response: httpx.Response, operation: str) -> T:
-    """The response body as ``adapter`` reads it. A body of another shape is a ``StorageError``
-    code ``BAD_BODY`` (the validation error is dropped: its text may quote object names)."""
+    """The response body as ``adapter`` reads it (``parsed_json``)."""
+    return parsed_json(adapter, response.content, operation, response.status_code)
+
+
+def parsed_json[T](adapter: TypeAdapter[T], body: bytes, operation: str, status_code: int) -> T:
+    """``body`` as ``adapter`` reads it. A body of another shape is a ``StorageError`` code
+    ``BAD_BODY`` (the validation error is dropped: its text may quote object names)."""
     try:
-        return adapter.validate_json(response.content)
+        return adapter.validate_json(body)
     except ValidationError:
-        raise StorageError(operation, response.status_code, BAD_BODY) from None
+        raise StorageError(operation, status_code, BAD_BODY) from None
 
 
 def _storage_code(response: httpx.Response) -> str | None:
