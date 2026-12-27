@@ -1,6 +1,6 @@
 # M4 at zero cost: Hosting and Distribution — Design
 
-Status: draft, waits for the owner's approval.
+Status: approved by the owner (27 Dec 2026).
 
 On 27 Dec 2026 the owner decided to spend nothing and to put no payment card anywhere. This
 replaces the hosting, email and distribution parts of
