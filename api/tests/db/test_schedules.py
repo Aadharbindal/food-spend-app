@@ -10,7 +10,6 @@ from pathlib import Path
 
 import psycopg
 import pytest
-from psycopg import sql
 from pydantic import SecretStr
 from tests.db_harness import Stack
 
@@ -75,7 +74,7 @@ def test_a_missing_secret_is_an_error_that_the_run_history_shows(hosted: Conn) -
 
 @pytest.mark.parametrize("role", ["anon", "authenticated", "fsa_api", "fsa_jobs", "fsa_backup"])
 def test_only_the_owner_may_call_it(hosted: Conn, role: str) -> None:
-    _give_secrets(hosted)
-    hosted.execute(sql.SQL("set local role {}").format(sql.Identifier(role)))
-    with pytest.raises(psycopg.errors.InsufficientPrivilege):
-        hosted.execute("select private.call_jobs('daily')")
+    [may] = hosted.execute(
+        "select has_function_privilege(%s, 'private.call_jobs(text)', 'execute')", (role,)
+    ).fetchall()
+    assert may == (False,)
