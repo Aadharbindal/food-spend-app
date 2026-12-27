@@ -3,6 +3,7 @@ import './testing/appMocks';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js';
 import { act, fireEvent, screen, within } from '@testing-library/react-native';
+import { startActivityAsync } from 'expo-intent-launcher';
 import { router } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
 import { BackHandler, Keyboard } from 'react-native';
@@ -13,7 +14,17 @@ import { PENDING_CONSENT_KEY } from '@/features/consent/pendingConsent';
 
 import { secureItems } from './testing/fakeSecureStore';
 import { fake } from './testing/fakeSupabase';
-import { agree, press, renderApp, settle, signOutFromHome } from './testing/renderApp';
+import {
+  agree,
+  passGreeting,
+  press,
+  renderApp,
+  settle,
+  signOutFromHome,
+} from './testing/renderApp';
+
+jest.mock('expo-intent-launcher', () => ({ startActivityAsync: jest.fn(() => Promise.resolve()) }));
+const startActivity = jest.mocked(startActivityAsync);
 
 const CODE = '6-digit code';
 const isDisabled = (name: string) =>
@@ -111,15 +122,40 @@ describe('the code step', () => {
     return () => act(async () => answer({ error: null }));
   };
 
-  it('sign-in disables Verify until 6 digits', async () => {
+  it('offers the email app until there are 6 digits, then Verify', async () => {
     const answer = checkingCode();
     await openCodeStep();
-    expect(isDisabled('Verify')).toBe(true);
     await enterCode('12345');
-    expect(isDisabled('Verify')).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Verify' })).toBeNull();
+    await press('Open email app');
+    expect(startActivity).toHaveBeenCalledWith(
+      'android.intent.action.MAIN',
+      expect.objectContaining({ category: 'android.intent.category.APP_EMAIL' }),
+    );
     expect(fake.verifyOtp).not.toHaveBeenCalled();
     await enterCode('123456');
+    expect(screen.queryByRole('button', { name: 'Open email app' })).toBeNull();
+    expect(isDisabled('Verify')).toBe(true);
     expect(fake.verifyOtp).toHaveBeenCalledTimes(1);
+    await answer();
+  });
+
+  it('says so on a phone without an email app', async () => {
+    startActivity.mockRejectedValueOnce(new Error('ActivityNotFoundException'));
+    await openCodeStep();
+    await press('Open email app');
+    expect(screen.getByText('No email app opened. Open your email yourself.')).toBeTruthy();
+    await press('Open email app');
+    expect(screen.queryByText(/^No email app/)).toBeNull();
+  });
+
+  it('marks the box the next digit goes in, and none once the code is whole', async () => {
+    const answer = checkingCode();
+    const caret = () => screen.queryByTestId('caret', { includeHiddenElements: true });
+    await openCodeStep();
+    expect(caret()).toBeTruthy();
+    await enterCode('123456');
+    expect(caret()).toBeNull();
     await answer();
   });
 
@@ -199,7 +235,7 @@ describe('the code step', () => {
     await enterCode('482916');
     expect(screen.getByText('That code didn’t work. Check it, or get a new one.')).toBeTruthy();
     expect(screen.getByLabelText(CODE).props.value).toBe('');
-    expect(isDisabled('Verify')).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Verify' })).toBeNull();
     await enterCode('5');
     expect(screen.queryByText(/didn’t work/)).toBeNull();
     expect(screen.getByLabelText(CODE).props.value).toBe('5');
@@ -268,7 +304,7 @@ describe('the code step', () => {
     await act(() => {
       expect((onBack as (() => boolean) | undefined)?.()).toBe(true);
     });
-    expect(screen.getByText('Sign in')).toBeTruthy();
+    expect(screen.getByText('What’s your email?')).toBeTruthy();
     expect(screen).toHavePathname('/sign-in');
     listen.mockRestore();
   });
@@ -284,17 +320,25 @@ describe('the pinned action', () => {
     await fireEvent.changeText(screen.getByLabelText('Email'), 'user@example.com');
     await press('Email me a code');
     expect(footer().getAllByRole('button')).toHaveLength(1);
-    expect(footer().getByRole('button', { name: 'Verify' })).toBeTruthy();
+    expect(footer().getByRole('button', { name: 'Open email app' })).toBeTruthy();
   });
 });
 
 describe('the email field', () => {
-  it('has a visible label, and its error is read out with it', async () => {
+  it('ticks a whole address', async () => {
+    await openSignIn();
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'user@');
+    expect(screen.queryByTestId('field-valid')).toBeNull();
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'user@example.com');
+    expect(screen.getByTestId('field-valid')).toBeTruthy();
+  });
+
+  it('is named by the title above it, and its error is read out with it', async () => {
     fake.signInWithOtp.mockResolvedValue({
       error: new AuthApiError('no', 400, 'email_address_invalid'),
     });
     await openSignIn();
-    expect(screen.getByText('Email')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'What’s your email?' })).toBeTruthy();
     expect(screen.getByLabelText('Email').props.accessibilityHint).toBeUndefined();
     await fireEvent.changeText(screen.getByLabelText('Email'), 'user@example.com');
     await press('Email me a code');
@@ -356,6 +400,7 @@ describe('leaving the app at the code step', () => {
   });
 
   it('forgets the address on sign-in, and does not show it to whoever signs in next', async () => {
+    fake.nameAsked = false; // Only the address may be on the phone here.
     fake.acceptedVersion(NOTICE.version);
     await openCodeStep();
     await act(() => fake.signIn('user-a'));
@@ -390,7 +435,7 @@ describe('leaving the app at the code step', () => {
     await openCodeStep();
     expect(screen.getByText('Check your email')).toBeTruthy();
     await press('Change email');
-    expect(screen.getByText('Sign in')).toBeTruthy();
+    expect(screen.getByText('What’s your email?')).toBeTruthy();
     mocks.forEach((mock) => mock.mockRestore());
   });
 
@@ -425,9 +470,54 @@ describe('an answer that comes after the user moved on', () => {
     await act(() => void (onBack as (() => boolean) | undefined)?.());
     answer({ error: new AuthRetryableFetchError('failed', 0) });
     await settle();
-    expect(screen.getByText('Sign in')).toBeTruthy();
+    expect(screen.getByText('What’s your email?')).toBeTruthy();
     expect(screen.queryByText('Offline. Connect to sign in.')).toBeNull();
     listen.mockRestore();
+  });
+});
+
+describe('the way back at the top', () => {
+  it('leads from the code to the address, and from there to the step before', async () => {
+    await openCodeStep();
+    expect(screen.getByLabelText('Step 2 of 3')).toBeTruthy();
+    await press('Back');
+    expect(screen.getByText('What’s your email?')).toBeTruthy();
+    await press('Back');
+    expect(screen).toHavePathname('/consent');
+    expect(screen.getByLabelText('Step 1 of 3')).toBeTruthy();
+    await press('Back');
+    expect(screen).toHavePathname('/welcome');
+  });
+});
+
+describe('a new sign-in', () => {
+  it('is confirmed for a moment before the app opens', async () => {
+    fake.acceptedVersion(NOTICE.version);
+    await openCodeStep();
+    await AsyncStorage.removeItem(PENDING_CONSENT_KEY); // Nothing answers it here.
+    await act(() => fake.signIn('user-a'));
+    await settle();
+    expect(screen.getByRole('header', { name: 'You’re in' })).toBeTruthy();
+    expect(screen.getByText('Signed in as user@example.com')).toBeTruthy();
+    expect(screen).toHavePathname('/sign-in');
+    await passGreeting();
+    expect(screen).toHavePathname('/');
+  });
+
+  it('is confirmed without an address after Google', async () => {
+    fake.acceptedVersion(NOTICE.version);
+    await openSignIn();
+    await AsyncStorage.removeItem(PENDING_CONSENT_KEY); // Nothing answers it here.
+    await act(() => fake.signIn('user-a'));
+    await settle();
+    expect(screen.getByText('Opening Spendish')).toBeTruthy();
+  });
+
+  it('is not for a user the app was opened with', async () => {
+    fake.restoreSession('user-a');
+    fake.acceptedVersion(NOTICE.version);
+    await renderApp();
+    expect(screen).toHavePathname('/');
   });
 });
 
@@ -453,7 +543,7 @@ describe('the session', () => {
   });
 
   it('signs out at once, also while the client is still busy with an old token', async () => {
-    fake.storedUserId = 'user-a';
+    fake.restoreOldSession('user-a');
     fake.slowStart();
     fake.signOut.mockReturnValue(new Promise(() => undefined));
     await renderApp();
@@ -471,7 +561,7 @@ describe('the session', () => {
   });
 
   it('a session found revoked at the start leads to sign-in and says why', async () => {
-    fake.storedUserId = 'user-a';
+    fake.restoreOldSession('user-a');
     const finish = fake.slowStart();
     await renderApp();
     await act(() => fake.endSession());
@@ -482,7 +572,7 @@ describe('the session', () => {
   });
 
   it('opens within two seconds while an old token cannot be refreshed', async () => {
-    fake.storedUserId = 'user-a';
+    fake.restoreOldSession('user-a');
     const finish = fake.slowStart();
     await renderApp();
     await act(() => jest.advanceTimersByTimeAsync(1_900));
@@ -504,7 +594,7 @@ describe('the session', () => {
   });
 
   it('stays signed in when the app starts without a connection and the token is old', async () => {
-    fake.storedUserId = 'user-a';
+    fake.restoreOldSession('user-a');
     fake.profile = { data: null, error: { message: 'failed' }, status: 0 };
     await renderApp();
     expect(screen).toHavePathname('/');

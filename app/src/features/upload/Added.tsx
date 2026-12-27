@@ -98,7 +98,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: tokens.color.ink },
   body: {
     gap: tokens.space.lg,
-    paddingHorizontal: tokens.space.xl,
+    paddingHorizontal: tokens.space.screen,
     // Under it the footer keeps its own distance.
     paddingTop: tokens.space.lg,
   },

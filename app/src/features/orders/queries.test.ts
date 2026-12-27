@@ -3,12 +3,12 @@ import { renderHook, waitFor } from '@testing-library/react-native';
 import { createElement, type ReactNode } from 'react';
 
 import { ApiError } from '@/lib/errors';
-import { summaryWindowStart } from '@/lib/summary';
 
 import {
   DISH_ITEMS_QUERY_KEY,
   FEEDBACK_PIN_CAP_DAYS,
   fetchDishItems,
+  fetchFeeCharges,
   fetchOrder,
   fetchOrders,
   isPinnedForFeedback,
@@ -43,7 +43,7 @@ jest.mock('@/lib/supabase', () => ({
       const entry: { table: string; calls: Call[] } = { table, calls: [] };
       mockCalls.push(entry);
       const builder: Record<string, unknown> = {};
-      for (const method of ['select', 'order', 'limit', 'eq', 'gte', 'range', 'maybeSingle']) {
+      for (const method of ['select', 'order', 'limit', 'eq', 'not', 'range', 'maybeSingle']) {
         builder[method] = (...args: unknown[]) => {
           entry.calls.push([method, ...args]);
           return builder;
@@ -430,47 +430,47 @@ describe('fetchOrder', () => {
 });
 
 describe('fetchDishItems', () => {
-  const windowStart = summaryWindowStart(NOW).toISOString();
+  const line = {
+    order_id: 'order-1',
+    raw_name: 'Dosa',
+    variant_raw: null,
+    line_kind: 'item',
+    line_total: 15000,
+    unit_price: 15000,
+  };
 
-  it("reads the window's item lines with named columns, in a stable order", async () => {
-    queue([
-      {
-        order_id: 'order-1',
-        raw_name: 'Dosa',
-        line_kind: 'item',
-        line_total: 15000,
-        orders: { ordered_at: '2026-12-18T15:42:00+00:00' },
-      },
-    ]);
-    await expect(fetchDishItems(NOW)).resolves.toEqual([
-      { order_id: 'order-1', raw_name: 'Dosa', line_kind: 'item', line_total: 15000 },
-    ]);
+  it('reads every item line with named columns, in a stable order', async () => {
+    queue([line]);
+    await expect(fetchDishItems()).resolves.toEqual([line]);
     expect(mockCalls[0]?.table).toBe('order_items');
-    expect(selected()).toBe('order_id, raw_name, line_kind, line_total, orders!inner(ordered_at)');
+    expect(selected()).toBe('order_id, raw_name, variant_raw, line_kind, line_total, unit_price');
     expect(mockCalls[0]?.calls).toContainEqual(['order', 'id']);
     expect(mockCalls[0]?.calls).toContainEqual(['range', 0, PAGE_SIZE - 1]);
   });
 
-  it('filters to the summary window on the server, from the same window start', async () => {
-    queue([]);
-    await fetchDishItems(NOW);
-    expect(windowStart).toBe('2026-06-30T18:30:00.000Z');
-    expect(mockCalls[0]?.calls).toContainEqual(['gte', 'orders.ordered_at', windowStart]);
-  });
-
   it('reads every page until one comes back short', async () => {
-    const line = { order_id: 'o', raw_name: 'Dosa', line_kind: 'item', line_total: 1, orders: {} };
     queue(Array.from({ length: PAGE_SIZE }, () => line));
     queue([line]);
-    await expect(fetchDishItems(NOW)).resolves.toHaveLength(PAGE_SIZE + 1);
+    await expect(fetchDishItems()).resolves.toHaveLength(PAGE_SIZE + 1);
     expect(mockCalls).toHaveLength(2);
     expect(mockCalls[1]?.calls).toContainEqual(['range', PAGE_SIZE, 2 * PAGE_SIZE - 1]);
-    expect(mockCalls[1]?.calls).toContainEqual(['gte', 'orders.ordered_at', windowStart]);
   });
 
   it('throws on a failed read', async () => {
     queue(null, { message: 'boom' }, 0);
-    await expect(fetchDishItems(NOW)).rejects.toMatchObject({ code: 'network' });
+    await expect(fetchDishItems()).rejects.toMatchObject({ code: 'network' });
+  });
+});
+
+describe('fetchFeeCharges', () => {
+  it('reads every charge that `fee_total` counts: all but discounts and taxes', async () => {
+    const charge = { order_id: 'order-1', kind: 'delivery', label_raw: 'Delivery', amount: 3000 };
+    queue([charge]);
+    await expect(fetchFeeCharges()).resolves.toEqual([charge]);
+    expect(mockCalls[0]?.table).toBe('order_charges');
+    expect(selected()).toBe('order_id, kind, label_raw, amount');
+    expect(mockCalls[0]?.calls).toContainEqual(['not', 'kind', 'in', '(discount,tax)']);
+    expect(mockCalls[0]?.calls).toContainEqual(['order', 'id']);
   });
 });
 

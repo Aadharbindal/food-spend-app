@@ -2,7 +2,14 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { WifiOff } from 'lucide-react-native';
 import type { ReactNode } from 'react';
-import { Dimensions, StyleSheet, Text as NativeText, type ViewStyle } from 'react-native';
+import {
+  Dimensions,
+  PanResponder,
+  StyleSheet,
+  Text as NativeText,
+  type PanResponderCallbacks,
+  type ViewStyle,
+} from 'react-native';
 import { getAnimatedStyle } from 'react-native-reanimated';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -14,6 +21,7 @@ import { Chip } from './Chip';
 import { GlassCard } from './GlassCard';
 import { Icon } from './Icon';
 import { Money } from './Money';
+import { PressableRow } from './PressableRow';
 import { Sheet } from './Sheet';
 import { Skeleton } from './Skeleton';
 import { TextLink } from './TextLink';
@@ -152,7 +160,7 @@ describe('the other primitives', () => {
     const onPress = jest.fn();
     await render(<Banner message="Adding 3 invoices." action={{ label: 'See', onPress }} />);
     const button = screen.getByRole('button', { name: 'Adding 3 invoices. See' });
-    expect(screen.getByText('See')).toHaveStyle({ textDecorationLine: 'underline' });
+    expect(screen.getByText('See')).toHaveStyle({ color: tokens.color.emerald });
     await fireEvent.press(button);
     expect(onPress).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('alert')).toBeNull();
@@ -212,9 +220,11 @@ describe('the other primitives', () => {
     const window = Dimensions.get('window').height;
     expect(styleOf('sheet-panel').transform).toEqual([{ translateY: window }]);
 
-    await fireEvent(byTestId('sheet-panel'), 'layout', {
-      nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 420 } },
-    });
+    // Called directly: fireEvent skips a view that does not claim a touch at its start.
+    const { onLayout } = byTestId('sheet-panel').props;
+    await act(async () =>
+      onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 420 } } }),
+    );
     await act(async () => jest.advanceTimersByTime(1));
     // One frame on: the spring has only just left the sheet's own height.
     const [slide] = (StyleSheet.flatten(animatedStyleOf(byTestId('sheet-panel')))?.transform ??
@@ -246,5 +256,59 @@ describe('the other primitives', () => {
       </GlassCard>,
     );
     expect(screen.getByText('Kept for your report')).toBeOnTheScreen();
+  });
+});
+
+describe('PressableRow', () => {
+  it('lights up past its text under a finger, and stays inside the screen at its edges', async () => {
+    mockPolicy.reduced = true;
+    const { rerender } = await render(
+      <PressableRow accessibilityRole="button" accessibilityLabel="Edit name">
+        <NativeText>Edit name</NativeText>
+      </PressableRow>,
+    );
+    expect(styleOf('row-light').left).toBeLessThan(0);
+    expect(animatedStyleOf(byTestId('row-light')).opacity).toBe(0);
+    const row = screen.getByRole('button', { name: 'Edit name' });
+    await fireEvent(row, 'pressIn');
+    await fireEvent(row, 'pressOut');
+    await rerender(
+      <PressableRow edgeToEdge>
+        <NativeText>Edit name</NativeText>
+      </PressableRow>,
+    );
+    expect(styleOf('row-light').left).toBeGreaterThan(0);
+  });
+});
+
+describe('pulling a sheet down', () => {
+  let finger: PanResponderCallbacks;
+  type Touch = Parameters<NonNullable<PanResponderCallbacks['onPanResponderMove']>>;
+  const at = (dy: number) => [{}, { dx: 0, dy, vy: 0 }] as unknown as Touch;
+  beforeEach(() => {
+    mockPolicy.reduced = true;
+    jest.spyOn(PanResponder, 'create').mockImplementation((given) => {
+      finger = given;
+      return { panHandlers: {} } as ReturnType<typeof PanResponder.create>;
+    });
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('closes it when let go far down, and not after a short pull', async () => {
+    const onClose = jest.fn();
+    await render(
+      inSafeArea(
+        <Sheet open onClose={onClose}>
+          <NativeText>Months</NativeText>
+        </Sheet>,
+      ),
+    );
+    await act(async () => {
+      finger.onPanResponderMove?.(...at(20));
+      finger.onPanResponderRelease?.(...at(20));
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => finger.onPanResponderRelease?.(...at(2000)));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

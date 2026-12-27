@@ -1,8 +1,7 @@
 /** @jest-environment ./jest.skia-env.js */
 import { onlineManager } from '@tanstack/react-query';
 import { act, screen } from '@testing-library/react-native';
-import { Dimensions, StyleSheet, type ViewStyle } from 'react-native';
-import { getAnimatedStyle } from 'react-native-reanimated';
+import { Dimensions, StyleSheet } from 'react-native';
 
 import { doneItem, queueItem } from '@/features/upload/testing/queueItem';
 import { ApiError } from '@/lib/errors';
@@ -19,6 +18,7 @@ import {
   leaveScreen,
   navigation,
   press,
+  profile,
   reads,
   renderScreen,
   resetScreen,
@@ -57,6 +57,11 @@ jest.mock('./queries', () =>
     .requireActual<typeof import('./testing/renderScreen')>('./testing/renderScreen')
     .queriesModule(),
 );
+jest.mock('@/features/account/useProfile', () =>
+  jest
+    .requireActual<typeof import('./testing/renderScreen')>('./testing/renderScreen')
+    .profileModule(),
+);
 jest.mock('expo-router', () =>
   jest
     .requireActual<typeof import('./testing/renderScreen')>('./testing/renderScreen')
@@ -77,7 +82,13 @@ const ORDERS = [
   }),
   listRow({ id: 'c', ordered_at: '2026-11-10T15:42:00+00:00', grand_total: 20000 }),
 ];
-const LINE = { order_id: 'a', raw_name: 'Paneer Butter Masala', line_kind: 'item' } as const;
+const LINE = {
+  order_id: 'a',
+  raw_name: 'Paneer Butter Masala',
+  variant_raw: null,
+  line_kind: 'item',
+  unit_price: 33900,
+} as const;
 
 const setFontScale = (fontScale: number) =>
   Dimensions.set({ window: { ...Dimensions.get('window'), fontScale } });
@@ -97,7 +108,8 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 
-const animatedStyleOf = getAnimatedStyle as unknown as (element: unknown) => ViewStyle;
+/** The month the page is about: what the button at its top says. */
+const monthShown = (name: string) => screen.getByRole('button', { name: `${name}, pick a month` });
 const header = (name: string) => screen.getByRole('header', { name });
 
 async function comeBack(app: ReturnType<typeof mockAppState>, at: string) {
@@ -127,8 +139,6 @@ describe('Home', () => {
     expect(header('Your plate is empty')).toBeOnTheScreen();
     await press('Upload invoices');
     expect(navigation.router.navigate).toHaveBeenCalledWith('/upload');
-    await press('Settings');
-    expect(navigation.router.navigate).toHaveBeenLastCalledWith('/settings');
     // The user the guide is for: no invoice yet.
     await press('How to get your invoices', 'link');
     expect(navigation.router.navigate).toHaveBeenLastCalledWith('/guide');
@@ -136,26 +146,54 @@ describe('Home', () => {
 
   it('shows the month, what changed, the fees, the dishes and the order days', async () => {
     await renderScreen(<HomeScreen />);
-    expect(header('December')).toBeOnTheScreen();
+    expect(monthShown('December')).toBeOnTheScreen();
     expect(screen.getByText('₹972')).toBeOnTheScreen();
     expect(screen.getByText('₹772 more than November')).toBeOnTheScreen();
-    expect(screen.getByText('₹84.60 fees this month')).toBeOnTheScreen();
-    expect(screen.getByText('2 orders this month')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Number 1, Paneer Butter Masala, ₹339')).toBeOnTheScreen();
+    expect(screen.getByText('₹85')).toBeOnTheScreen();
+    expect(screen.getByText('an order').parent).toHaveTextContent('₹486an order');
+    await press('Number 1, Paneer Butter Masala, ₹339');
+    expect(navigation.router.navigate).toHaveBeenCalledWith({
+      pathname: '/dish',
+      params: { dish: 'paneer butter masala' },
+    });
     expect(screen.getByTestId('heatmap')).toBeOnTheScreen();
-    expect(screen.getByTestId('spend-chart')).toBeOnTheScreen();
+    expect(screen.getByTestId('spend-plates')).toBeOnTheScreen();
   });
 
-  it('shows the month under the finger while the chart is scrubbed', async () => {
+  it('is about the month picked on the chart', async () => {
     await renderScreen(<HomeScreen />);
-    const { onAccessibilityAction } = screen.getByTestId('spend-chart').props;
+    const { onAccessibilityAction } = screen.getByTestId('spend-plates').props;
     await act(async () => onAccessibilityAction({ nativeEvent: { actionName: 'decrement' } }));
-    expect(header('November')).toBeOnTheScreen();
+    expect(monthShown('November')).toBeOnTheScreen();
     expect(screen.getByText('First month with orders')).toBeOnTheScreen();
-    // The chips are still about December, and say so.
-    expect(screen.getByText('₹84.60 fees in Dec')).toBeOnTheScreen();
-    expect(screen.getByText('2 orders in Dec')).toBeOnTheScreen();
-    expect(screen.queryByText(/this month/)).toBeNull();
+    expect(screen.getByRole('header', { name: 'Orders in November' })).toBeOnTheScreen();
+  });
+
+  it('greets the user, and leads to their account', async () => {
+    await renderScreen(<HomeScreen />);
+    await press('Good afternoon, Asha. Your account');
+    expect(navigation.router.navigate).toHaveBeenCalledWith('/account');
+    await screen.unmount();
+    profile.name = null;
+    await renderScreen(<HomeScreen />);
+    expect(screen.getByRole('button', { name: 'Good afternoon. Your account' })).toBeOnTheScreen();
+  });
+
+  it('is about the month picked, and about all of them when asked', async () => {
+    await renderScreen(<HomeScreen />);
+    await press('December, pick a month');
+    await press('November 2026, ₹200', 'radio');
+    expect(monthShown('November')).toBeOnTheScreen();
+    expect(screen.getByText('First month with orders')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Orders in November' })).toBeOnTheScreen();
+    expect(screen.getAllByRole('button', { name: /^Dum Pukht House/ })).toHaveLength(1);
+    await press('November, pick a month');
+    await press('All months together');
+    expect(monthShown('All months')).toBeOnTheScreen();
+    expect(screen.getByText('₹1,172')).toBeOnTheScreen();
+    expect(screen.getByText('Since November 2026')).toBeOnTheScreen();
+    expect(screen.queryByTestId('heatmap')).toBeNull();
+    expect(header('Latest orders')).toBeOnTheScreen();
   });
 
   it('is on the new month and has read again when the user comes back days later', async () => {
@@ -163,7 +201,7 @@ describe('Home', () => {
     const stop = refetchOnForeground();
     await renderScreen(<HomeScreen />);
     await comeBack(app, '2027-01-02T06:30:00Z');
-    expect(header('January')).toBeOnTheScreen();
+    expect(monthShown('January')).toBeOnTheScreen();
     expect(screen.getByText('₹972 less than December so far')).toBeOnTheScreen();
     expect(reads.orders).toHaveBeenCalledTimes(2);
     expect(reads.dishItems).toHaveBeenCalledTimes(2);
@@ -177,8 +215,8 @@ describe('Home', () => {
     reads.orders.mockRejectedValue(new ApiError('network', 0));
     reads.dishItems.mockRejectedValue(new ApiError('network', 0));
     await comeBack(app, '2027-01-02T06:30:00Z');
-    expect(header('January')).toBeOnTheScreen();
-    expect(screen.getByText('0 orders this month')).toBeOnTheScreen();
+    expect(monthShown('January')).toBeOnTheScreen();
+    expect(screen.getByText('–')).toBeOnTheScreen(); // no average without an order
     expect(screen.getByText(/^Offline\. Showing what was saved 23 Dec/)).toBeOnTheScreen();
     stop();
   });
@@ -203,7 +241,7 @@ describe('Home', () => {
     expect(screen.getByText(/^Offline\. Showing what was saved/)).toBeOnTheScreen();
     reads.orders.mockResolvedValue(ORDERS);
     await pullEmpty();
-    expect(header('December')).toBeOnTheScreen();
+    expect(monthShown('December')).toBeOnTheScreen();
   });
 
   it('tells a user whose session ended to sign in, not that we failed', async () => {
@@ -212,21 +250,30 @@ describe('Home', () => {
     expect(screen.getByText('Sign in again to continue. Your data is safe.')).toBeOnTheScreen();
   });
 
-  it('lists the orders by month, flags a bill to check, and opens one', async () => {
+  it('lists the latest orders, flags a bill to check, and opens one', async () => {
     await renderScreen(<HomeScreen />);
-    expect(header('December 2026')).toBeOnTheScreen();
-    expect(header('November 2026')).toBeOnTheScreen();
     expect(screen.getByText('₹31 fees')).toBeOnTheScreen();
     expect(screen.getByText('Check this bill')).toBeOnTheScreen();
-    await press('Unknown place, 18 Dec · 9:12 PM, ₹486, Check this bill');
+    await press('Unknown place, 18 Dec · Kitchen 42 Special, ₹486, Check this bill');
     expect(navigation.router.navigate).toHaveBeenCalledWith({
       pathname: '/order/[id]',
       params: { id: 'b' },
     });
     await press('Add invoices');
     expect(navigation.router.navigate).toHaveBeenLastCalledWith('/upload');
-    await press('Settings');
-    expect(navigation.router.navigate).toHaveBeenLastCalledWith('/settings');
+  });
+
+  it('shows five orders and leads to all of them, or to those of the month picked', async () => {
+    reads.orders.mockResolvedValue(
+      Array.from({ length: 40 }, (_, index) => listRow({ id: `order-${index}` })),
+    );
+    await renderScreen(<HomeScreen />);
+    expect(screen.getAllByRole('button', { name: /^Dum Pukht House/ })).toHaveLength(5);
+    await press('See all 40', 'link');
+    expect(navigation.router.navigate).toHaveBeenLastCalledWith({
+      pathname: '/orders',
+      params: { month: 'all', visit: expect.any(String) },
+    });
   });
 
   it('DishCard and OrderRow truncate long names to one line', async () => {
@@ -244,22 +291,20 @@ describe('Home', () => {
     await renderScreen(<HomeScreen />);
     expect(screen.getByLabelText('Loading your orders')).toBeOnTheScreen();
     expect(screen.queryByText('₹0')).toBeNull();
-    // In the flow of the page, not floating: large text must not push it over the rest.
-    expect(floats(screen.getByRole('button', { name: 'Add invoices' }))).toBe(false);
     // The way to "Sign out", however long the read takes.
-    await press('Settings');
-    expect(navigation.router.navigate).toHaveBeenCalledWith('/settings');
+    await press('Account', 'tab');
+    expect(navigation.router.navigate).toHaveBeenCalledWith('/account');
   });
 
   it('says so when the orders cannot be loaded, and tries again', async () => {
     reads.orders.mockRejectedValue(new ApiError('unexpected', 400));
     await renderScreen(<HomeScreen />);
     expect(header('Couldn’t load your orders')).toBeOnTheScreen();
-    await press('Settings');
-    expect(navigation.router.navigate).toHaveBeenCalledWith('/settings');
+    // In the flow of the page: large text must not push the message under the menu.
+    expect(floats(screen.getByRole('tab', { name: 'Account' }))).toBe(false);
     reads.orders.mockResolvedValue(ORDERS);
     await press('Try again');
-    expect(header('December')).toBeOnTheScreen();
+    expect(monthShown('December')).toBeOnTheScreen();
   });
 
   it('keeps saved orders readable offline, and says how old they are', async () => {
@@ -296,10 +341,9 @@ describe('Home', () => {
     ]);
     reads.dishItems.mockResolvedValue([]);
     await renderScreen(<HomeScreen />);
-    expect(header('December')).toBeOnTheScreen();
+    expect(monthShown('December')).toBeOnTheScreen();
     expect(screen.getByText('Same as November')).toBeOnTheScreen();
     expect(screen.queryByText('Top dishes')).toBeNull();
-    expect(header('November 2026')).toBeOnTheScreen();
   });
 
   describe('the files on the upload list', () => {
@@ -371,19 +415,28 @@ describe('Home', () => {
     });
   });
 
-  it('draws only some of hundreds of orders', async () => {
-    reads.orders.mockResolvedValue(
-      Array.from({ length: 400 }, (_, index) => listRow({ id: `order-${index}` })),
-    );
+  it('keeps room above the month only for a notice', async () => {
     await renderScreen(<HomeScreen />);
-    const rows = screen.getAllByRole('button', { name: /^Dum Pukht House/ });
-    expect(rows.length).toBeGreaterThan(0);
-    expect(rows.length).toBeLessThan(60);
+    const room = () => StyleSheet.flatten(notices().parent?.props.style).paddingVertical;
+    const notices = () => screen.getByTestId('home-notices');
+    const measure = (height: number) =>
+      act(async () =>
+        notices().props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 336, height } } }),
+      );
+    await measure(0);
+    expect(room()).toBeUndefined();
+    await measure(48);
+    expect(room()).toBeGreaterThan(0);
+  });
+
+  it('shows no scroll bar', async () => {
+    await renderScreen(<HomeScreen />);
+    expect(screen.getByTestId('home-scroll').props.showsVerticalScrollIndicator).toBe(false);
   });
 
   it('reads everything again when pulled down', async () => {
     await renderScreen(<HomeScreen />);
-    const { refreshControl } = screen.getByTestId('home-list').props;
+    const { refreshControl } = screen.getByTestId('home-scroll').props;
     // On a phone it stops the spinner while the read still runs.
     expect(refreshControl.props).not.toHaveProperty('progressViewOffset');
     await act(async () => refreshControl.props.onRefresh());
@@ -392,19 +445,14 @@ describe('Home', () => {
     expect(reads.dishItems).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps the upload button in reach over the list', async () => {
+  it('keeps the menu in reach over the page', async () => {
     await renderScreen(<HomeScreen />);
+    expect(screen.getByRole('tab', { name: 'Home' })).toBeSelected();
     expect(floats(screen.getByRole('button', { name: 'Add invoices' }))).toBe(true);
-  });
-
-  it('moves the upload button out of the way while scrolling down', async () => {
-    await renderScreen(<HomeScreen />);
-    const moved = () =>
-      animatedStyleOf(screen.getByTestId('upload-button')).transform as { translateY: number }[];
-    expect(moved()).toEqual([{ translateY: 0 }]);
-    const nativeEvent = { contentOffset: { x: 0, y: 400 } };
-    await act(async () => screen.getByTestId('home-list').props.onScroll({ nativeEvent }));
-    expect(moved()[0]?.translateY).toBeGreaterThan(0);
+    await press('Home', 'tab');
+    expect(navigation.router.navigate).not.toHaveBeenCalled();
+    await press('Insights', 'tab');
+    expect(navigation.router.navigate).toHaveBeenCalledWith('/insights');
   });
 
   it.each([

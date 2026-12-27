@@ -97,7 +97,7 @@ export function OrderBillLoading() {
       accessibilityState={{ busy: true }}
       style={styles.section}
     >
-      <Skeleton width="100%" height={tokens.size.moneyBar} radius="xl" />
+      <Skeleton width="100%" height={tokens.size.moneyBar.height} radius="xl" />
       <Skeleton width="100%" height={tokens.size.thumb} radius="md" />
       <Skeleton width="100%" height={tokens.size.thumb} radius="md" />
       <Skeleton width="60%" height={tokens.size.body.lineHeight} />

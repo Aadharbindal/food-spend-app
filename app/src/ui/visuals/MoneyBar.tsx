@@ -28,22 +28,22 @@ export type MoneyBarProps = MoneyParts & {
 
 const colours = tokens.color.moneyBar;
 const PART: Record<MoneyPart, { label: string; swatch: string }> = {
-  food: { label: 'Food', swatch: colours.foodSwatch },
+  food: { label: 'Food', swatch: colours.food },
   fees: { label: 'Fees', swatch: tokens.color.red },
-  tax: { label: 'Tax', swatch: colours.taxSwatch },
+  tax: { label: 'Tax', swatch: colours.tax },
   discount: { label: 'Discount', swatch: tokens.color.emerald },
 };
 /** The bar's colours as the shader takes them. */
 const PAINT = {
-  food: unitRgba(colours.food),
-  fees: unitRgba(colours.fees),
-  tax: unitRgba(colours.tax),
-  discount: unitRgba(colours.discount),
+  food: unitRgba(PART.food.swatch),
+  fees: unitRgba(PART.fees.swatch),
+  tax: unitRgba(PART.tax.swatch),
+  discount: unitRgba(PART.discount.swatch),
 };
 
 /**
- * Where every rupee of a bill went (approved Order sample): a glossy bar of food, fees and tax
- * with the discount striped at its end. Tapping a part lifts it. The legend gives each part in
+ * Where every rupee of a bill went: one slim bar of food, fees and tax with the discount striped at
+ * its end. The picked part is brighter than the others. The legend gives each part in
  * rupees and does the same for screen readers, which skip the drawing.
  */
 export function MoneyBar({ food, fees, tax, discount, selected, onSelect }: MoneyBarProps) {
@@ -66,6 +66,7 @@ export function MoneyBar({ food, fees, tax, discount, selected, onSelect }: Mone
   const uniforms = useDerivedValue(() => ({
     R: [width, height],
     px: pixel,
+    thick: tokens.size.moneyBar.thick,
     ends: ends.map((end) => end * grown.value),
     pick: MONEY_PARTS.indexOf(picked),
     ...PAINT,
@@ -125,7 +126,7 @@ export function MoneyBar({ food, fees, tax, discount, selected, onSelect }: Mone
 }
 
 const styles = StyleSheet.create({
-  bar: { height: tokens.size.moneyBar },
+  bar: { height: tokens.size.moneyBar.height },
   legend: {
     flexDirection: 'row',
     flexWrap: 'wrap',

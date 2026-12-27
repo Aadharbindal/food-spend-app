@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Switch, View } from 'react-native';
 import { describeError } from '@/lib/errors';
 import { Button } from '@/ui/primitives/Button';
 import { ProblemText } from '@/ui/primitives/ProblemText';
-import { ROW_RIPPLE } from '@/ui/primitives/ripple';
+import { PressableRow } from '@/ui/primitives/PressableRow';
 import { Text } from '@/ui/primitives/Text';
 import { TextField } from '@/ui/primitives/TextField';
 import { SectionTitle } from '@/ui/SectionTitle';
@@ -94,13 +94,12 @@ type KeepPdfProps = { kept: boolean; disabled: boolean; onChange: (kept: boolean
 /** The whole row is the switch: the one Android draws is smaller than a touch target. */
 function KeepPdf({ kept, disabled, onChange }: KeepPdfProps) {
   return (
-    <Pressable
+    <PressableRow
       onPress={() => onChange(!kept)}
       disabled={disabled}
       accessibilityRole="switch"
       accessibilityLabel={`${KEEP}, ${KEEP_NOTE}`}
       accessibilityState={{ checked: kept, disabled }}
-      android_ripple={ROW_RIPPLE}
       style={styles.keep}
     >
       <View style={styles.fill}>
@@ -121,7 +120,7 @@ function KeepPdf({ kept, disabled, onChange }: KeepPdfProps) {
           thumbColor={tokens.color.bone}
         />
       </View>
-    </Pressable>
+    </PressableRow>
   );
 }
 

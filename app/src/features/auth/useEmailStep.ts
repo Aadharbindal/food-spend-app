@@ -15,8 +15,6 @@ export function useEmailStep(options: {
   /** Goes back to a code sent to this address a moment ago; false when there is none. */
   reopenCode: (email: string) => boolean;
   onOffline: (offline: boolean) => void;
-  /** Signed in already; the app is about to open. */
-  finishing: boolean;
   /**
    * For a user who has to sign in again: only as this account. `onSignedIn` runs when Google has
    * done it, `onGone` when the account no longer exists.
@@ -29,7 +27,7 @@ export function useEmailStep(options: {
   const { busy, run } = useAttempt<From>(options.onOffline);
   const address = z.email().safeParse(email.trim());
 
-  const blocked = busy !== null || options.finishing;
+  const blocked = busy !== null;
 
   const start = (kind: From, step: () => Promise<unknown>, onDone?: (result: unknown) => void) => {
     if (blocked) return;

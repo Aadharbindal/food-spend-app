@@ -32,7 +32,6 @@ export function ConfirmItsYou({ email, onConfirmed, onGone }: ConfirmItsYouProps
   const steps = {
     onCodeSent: (to: string) => setSentCode({ to, at: Date.now(), again: true }),
     onOffline: setOffline,
-    finishing: false,
     again: {
       as: email,
       onSignedIn: () => {
@@ -49,9 +48,9 @@ export function ConfirmItsYou({ email, onConfirmed, onGone }: ConfirmItsYouProps
   if (sent !== null) {
     return (
       <>
-        <CodeStep inSheet step={code} sent={sent} finishing={false} />
+        <CodeStep inSheet step={code} sent={sent} />
         {noConnection}
-        <CodeAction step={code} finishing={false} />
+        <CodeAction step={code} />
       </>
     );
   }

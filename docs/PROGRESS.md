@@ -224,13 +224,40 @@ Branch `feat/m3-android-app`, with Task 12 part A on `feat/m3-task-12`. Every sc
 - No leak: over 40 orders opened and left, the allocated native memory stayed at 117 to 124 MB.
 - The packed 3D frames load in the release build (Welcome, Upload done, the film). The film goes on from the splash screen without a jump. A shared PDF was added in it, end to end.
 
+**Checked by the owner on the phone, 26 December** (the release build at d80969a, made-up invoices; each confirmed in the API's log):
+- Four PDFs in one share from the phone's file app: three new orders, one known file. The same share again made no second order.
+- The system file picker: the chosen PDFs became orders.
+- The original PDF: opened in a viewer app from its order, and Back led to the app.
+- Airplane mode, with no network at all: a chosen PDF waited, and went by itself once the server could be reached again.
+
 **Not measured or not seen yet**
 - The start against a hosted server (M4); a phone with 3 GB of RAM: _not measured_
 - Low-RAM mode and TalkBack; Order and sign-in at larger fonts: _not checked_
-- The original PDF open in a viewer app; the system file picker; several files in one share from a real app; airplane mode: _not checked_
+- The connection coming back by itself after airplane mode, with real internet (over USB the test server can be reached in airplane mode too): _covered by a test, not seen on a phone_
 
 **Known limitations** (owners in `docs/M2-backlog.md` and the threat model)
 - Zomato only. The notice is a draft; the name's trademark is not checked; there is no hosted environment yet.
 - "Veg Thali", "Paneer Roll", meat-free pasta, "Veg Burger" and "Veg Noodles" show the plain plate until those photos are replaced.
 
 **Next:** the open checks above, then the pull request for M3. Hand-offs for M4 are in `docs/M2-backlog.md`.
+
+## 2026-12-26 - Tighter screens, after the owner used the app
+- One side margin of 12 on every screen and sheet (it was 20 or 24); corner icons sit on it. On Home the month stands right under the status bar, and the chart runs from margin to margin.
+- No scroll bars. The money bar is one slim bar instead of glossy pieces.
+- Gradients are drawn by the system, no longer by Skia: once, in a debug build, a dish card had come up without the shade under its name. The cause inside Skia is not known; the shade was there in the starts looked at since.
+- Seen on the owner's phone (debug build): Home, Order, Settings, the notice, Upload and the guide with the margin of 12; Welcome, sign-in, consent and the sheets not yet.
+
+## 2026-12-26 - The fuller app: menu, Orders, Dish, Insights, Account
+Spec: `docs/superpowers/specs/2026-12-26-app-tabs-design.md`. Branch `feat/app-tabs`.
+- A menu on every tab (Home, Orders, "+", Insights, Account) with 3D icons that stand upright.
+- Home greets the user and follows the month picked, or all months together; it ends with the five newest orders instead of all of them.
+- Orders: search by dish or restaurant, month, order, only over ₹500. Dish: total, saving, price of a plate, where from. Insights: what ordering less often saves, the fees by kind, the weekdays.
+- The name is asked once after sign-in, can be skipped, stays encrypted on the phone and goes with sign-out. The privacy notice says so (new hash).
+- All item lines and the fees are read now, in pages, not only six months of items.
+- Checks: 1,406 app tests with the coverage floor (97% statements, 93% branches), types, lint, formatting.
+- Checked on the owner's phone (debug build, 79 made-up orders), also with text at 1.3 times. Fixed there: the page showed below the menu; Continue was under the keyboard on the name step; an earlier month outlined its last day as today; "See all" kept an old search; the order filters did not fit the width; a five-paise round-off had its own fee line; a price that never moved drew a flat chart.
+- Owner's wishes of 2026-12-27: everything about a tenth smaller, and no white shine on the "+" (the name's ball keeps it).
+- Also theirs of 2026-12-27: every bottom sheet closes when dragged down; a pressed row lights up whole, with round corners; Insights says far more (the month day by day, where it went, dishes to cut down on, fees by size of order, weekdays, records); Home's chart is stacks of glossy 3D plates (chosen from three samples). Checked on the phone, also with text at 1.3 times.
+- The screens between the film and Home are new (owner, 2026-12-27, after a sample): Welcome with the name, steps 1 to 3 on top, "We take / We leave out", dishes going round the logo, a 3D envelope, "Open email app", "You're in" for about two seconds, a greeting by name. Gone through on the phone twice (a new and a known account, a wrong code, Back from "Your data"). Fixed there: the links under the code were behind the button while typing; the name field was cut off by two dp. While the dishes go round: 379 frames, none janky (debug build).
+- Then, also the owner's wish: the logo is the S of "Spendish" on Welcome, and links are small glass pills everywhere instead of underlined words. Seen on the phone on "Your data", the code and the name step; not yet on the other screens that have links.
+- _Not yet: the full gate, and a release build on the phone; "Open email app" pressed on the phone (Android names Gmail for it); the new sign-up screens with larger text or Reduce motion._

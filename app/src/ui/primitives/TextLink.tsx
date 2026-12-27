@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { tokens } from '../tokens';
 import { dimmed } from './pressed';
@@ -10,16 +10,19 @@ export type TextLinkProps = {
   disabled?: boolean;
   /** Which side of its parent it sits on. */
   align?: 'center' | 'start';
+  /** Emerald and without the pill: beside a title, where its place says what it is. */
+  plain?: boolean;
   /** `link` when it opens another screen; `button` when it does something here. */
   role?: 'button' | 'link';
 };
 
-/** An underlined line of text to press: the lesser action next to a button. */
+/** A small glass pill with words: the lesser action next to a button. */
 export function TextLink({
   label,
   onPress,
   disabled = false,
   align = 'center',
+  plain = false,
   role = 'button',
 }: TextLinkProps) {
   return (
@@ -31,13 +34,16 @@ export function TextLink({
       accessibilityState={{ disabled }}
       style={(state) => [styles.link, align === 'start' && styles.start, dimmed(state)]}
     >
-      <Text
-        weight="medium"
-        tone={disabled ? 'muted' : 'bone'}
-        style={[styles.label, align === 'center' && styles.centred]}
-      >
-        {label}
-      </Text>
+      <View style={!plain && styles.pill}>
+        <Text
+          variant="small"
+          weight="semibold"
+          tone={disabled ? 'muted' : plain ? 'emerald' : 'bone'}
+          style={align === 'center' && styles.centred}
+        >
+          {label}
+        </Text>
+      </View>
     </Pressable>
   );
 }
@@ -45,12 +51,19 @@ export function TextLink({
 const styles = StyleSheet.create({
   link: {
     minHeight: tokens.size.touchTarget,
-    // Only seen when large text wraps: keeps the lines off the next control.
-    paddingVertical: tokens.space.xs,
     alignItems: 'center',
     justifyContent: 'center',
   },
   start: { alignSelf: 'flex-start' },
-  label: { textDecorationLine: 'underline' },
+  pill: {
+    minHeight: tokens.size.pill,
+    justifyContent: 'center',
+    paddingHorizontal: tokens.space.md,
+    paddingVertical: tokens.space.xxs,
+    borderRadius: tokens.radius.pill,
+    borderWidth: tokens.size.hairline,
+    borderColor: tokens.color.glassBorder,
+    backgroundColor: tokens.color.glassFrom,
+  },
   centred: { textAlign: 'center' },
 });

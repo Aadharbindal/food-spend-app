@@ -1,0 +1,106 @@
+<!doctype html><meta charset=utf-8><title>Spendish logo</title><style>body{margin:0;background:#0A0A0B;color:#888;font:12px sans-serif}</style><canvas id=c></canvas><div id=s>idle</div>
+<script type=x id=fs>#version 300 es
+precision highp float; precision highp int;
+uniform sampler2D uPrev; uniform vec2 uRes; uniform int uFrame,uCutout,uTurning; uniform vec4 uA; uniform vec4 uB; /* A: spin, gap, slide, lean  B: hole, green, whole */ out vec4 o;
+uint seed; float rnd(){seed=seed*747796405u+2891336453u;uint w=((seed>>((seed>>28u)+4u))^seed)*277803737u;return float((w>>22u)^w)/4294967296.;}
+#define PI 3.14159265
+mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
+// a slab with the outline d2, half depth h, edge rounding r
+float slab(float d2,float z,float h,float r){vec2 w=vec2(d2,abs(z)-h)+r;return min(max(w.x,w.y),0.)+length(max(w,0.))-r;}
+vec2 un(vec2 a,vec2 b){return a.x<b.x?a:b;}
+float halfPlate(vec2 q,float side,float z,float m,float w){
+  float l=length(q),t=(l-m)/w,h=.115+.055*(1.-min(t*t,1.));
+  h-=.034*exp(-pow(t/.12,2.));               // the line between a plate's rim and its well
+  return slab(max(abs(l-m)-w,side+.005),z,h,.042);}
+uniform int uK;
+float bx(vec2 p,vec2 b,float r){vec2 q=abs(p)-b+r;return length(max(q,0.))+min(max(q.x,q.y),0.)-r;}
+float sm(float a,float b,float k){float h=max(k-abs(a-b),0.)/k;return min(a,b)-h*h*k*.25;}
+vec2 mapCut(vec3 p){
+  vec2 q=p.xy;
+  if(uK==0){ // gear with an emerald hub
+    float l=length(q),a=atan(q.y,q.x),n=PI/4.;a=mod(a+n*.5,n)-n*.5;vec2 t=l*vec2(cos(a),sin(a));
+    float d=sm(l-.47,bx(t-vec2(.50,0),vec2(.125,.105-.25*(t.x-.5)*.35),.045),.06);d=max(d,.255-l);
+    float g=slab(d,p.z,.15,.05);
+    float hub=length(vec2(l-.225,p.z-.02))-.062;
+    return un(vec2(g*.8,4.),vec2(hub*.9,1.));}
+  if(uK==1){ // house with an emerald door
+    vec2 h=vec2(abs(q.x),q.y);float wall=bx(q-vec2(0,-.20),vec2(.40,.32),.08);
+    vec2 e=vec2(.62,.02),t0=vec2(0.,.56);vec2 pa=h-t0,ba=e-t0;float roof=length(pa-ba*clamp(dot(pa,ba)/dot(ba,ba),0.,1.))-.085;
+    float tri=max(dot(h-t0,normalize(vec2(.54,.62))),-(h.y-.0));
+    float body=slab(min(wall,tri),p.z,.13,.05),rf=slab(roof,p.z,.19,.06);
+    float door=slab(bx(q-vec2(0,-.30),vec2(.125,.22),.06),p.z-.09,.09,.04);
+    return un(vec2(min(body,rf)*.8,4.),vec2(door*.9,1.));}
+  if(uK==2){ // a receipt with its total in emerald
+    float z=p.z-.05*sin(q.y*3.2);float zig=abs(mod(q.x+.1125,.225)-.1125)*.75;
+    float d=max(bx(q,vec2(.45,.62),.07),-(q.y+.60-zig));float s=slab(d,z,.075,.035);
+    float ln=1e3;ln=min(ln,bx(q-vec2(-.10,.36),vec2(.21,.045),.04));ln=min(ln,bx(q-vec2(-.04,.17),vec2(.27,.045),.04));
+    float tt=slab(bx(q-vec2(0,-.16),vec2(.31,.085),.07),z-.07,.06,.03);
+    return un(un(vec2(s*.75,4.),vec2(slab(ln,z-.07,.03,.015)*.8,3.)),vec2(tt*.8,1.));}
+  if(uK==3){ // three bars, the last one emerald
+    float a=slab(bx(q-vec2(-.42,-.30),vec2(.155,.28),.07),p.z,.15,.06),b=slab(bx(q-vec2(0,-.12),vec2(.155,.46),.07),p.z,.15,.06),c=slab(bx(q-vec2(.42,.04),vec2(.155,.62),.07),p.z,.15,.06);
+    return un(vec2(min(a,b)*.9,4.),vec2(c*.9,1.));}
+  if(uK==7){ // an open envelope, emerald, with the letter coming out of it: six beads for the six digits
+    vec2 h=vec2(abs(q.x),q.y);
+    float pocket=bx(q-vec2(0,-.30),vec2(.80,.50),.09);
+    vec2 n=normalize(vec2(-.60,.80));float vee=dot(h-vec2(0,-.30),n);
+    float front=max(pocket,vee-.02);
+    float hh=.050+.075*(1.-min(1.,dot((q-vec2(0,-.42))/vec2(.95,.62),(q-vec2(0,-.42))/vec2(.95,.62))));
+    float seam=abs(dot(h-vec2(0,-.36),normalize(vec2(.52,.80))));hh-=.016*exp(-pow(seam/.016,2.))*step(-.80,q.y)*smoothstep(.0,.05,-(vee));
+    float f=slab(front,p.z-.13,hh,.035);
+    float back=slab(pocket,p.z+.13,.045,.03);
+    float fl=max(dot(h-vec2(0,.76),normalize(vec2(.60,.80))),-(q.y-.10))-.03;fl=max(fl,h.x-.735);float flap=slab(fl,p.z+.15+.10*max(q.y-.2,0.),.035,.03);
+    vec2 lq=q-vec2(0,.16);float z=p.z-.02*sin(q.x*2.6);
+    float let=slab(bx(lq,vec2(.62,.56),.06),z,.030,.02);
+    float bead=1e3;for(int i=0;i<6;i++){bead=min(bead,length(vec3(q-vec2(-.40+.16*float(i),.30),z-.035))-.058);}
+    float ln=slab(bx(q-vec2(-.17,.53),vec2(.27,.038),.035),z-.03,.02,.012);
+    return un(un(vec2(min(min(f,back),flap)*.8,1.),vec2(let*.8,4.)),un(vec2(bead*.9,1.),vec2(ln*.8,3.)));}
+  if(uK>4){ // a dinner plate for the chart on Home: porcelain, then emerald
+    p.yz=rot(.46)*p.yz;float l=length(p.xz),y=p.y-.15*smoothstep(.42,.98,l)-.014*smoothstep(.54,.68,l);
+    float d=slab(l-.90,y,.062,.062)*.7;return vec2(d,uK==5?4.:1.);}
+  float pl=min(bx(q,vec2(.56,.15),.10),bx(q,vec2(.15,.56),.10));return vec2(slab(pl,p.z,.15,.08)*.85,4.);
+}
+vec2 map(vec3 p){
+  vec2 ground=vec2(p.z+1.1,0.);
+  p.yz=rot(-.14)*p.yz; // seen a little from above, never turned to the side
+  return un(ground,mapCut(p));}
+vec3 nor(vec3 p){vec2 e=vec2(.0009,-.0009);return normalize(e.xyy*map(p+e.xyy).x+e.yyx*map(p+e.yyx).x+e.yxy*map(p+e.yxy).x+e.xxx*map(p+e.xxx).x);}
+vec2 march(vec3 ro,vec3 rd){float t=.003;for(int i=0;i<140;i++){vec2 h=map(ro+rd*t);if(h.x<.0005)return vec2(t,h.y);t+=h.x*.92;if(t>14.)break;}return vec2(-1.);}
+vec3 box(vec3 d,vec3 c,vec2 s,vec3 e){c=normalize(c);vec3 u=normalize(cross(vec3(0,1,0),c)),v=cross(c,u);float k=dot(d,c);if(k<=0.)return vec3(0);vec2 q=abs(vec2(dot(d,u),dot(d,v))/k)/s;return e*smoothstep(1.,.80,q.x)*smoothstep(1.,.80,q.y);}
+vec3 env(vec3 d){vec3 L=mix(vec3(.012),vec3(.10,.105,.11),smoothstep(-.4,1.,d.y));
+  L+=box(d,vec3(-.65,.95,.85),vec2(.55,.30),vec3(9.)); L+=box(d,vec3(1.,.15,.35),vec2(.16,.8),vec3(3.2,3.6,3.4)); L+=box(d,vec3(-1.,-.25,.5),vec2(.10,.7),vec3(.6,2.6,1.6)); L+=box(d,vec3(.1,-1.,.6),vec2(.7,.16),vec3(.7,1.1,.9)); return L;}
+vec3 cosDir(vec3 n){float a=2.*PI*rnd(),z=2.*rnd()-1.;return normalize(n+vec3(sqrt(1.-z*z)*vec2(cos(a),sin(a)),z)*.999);}
+void main(){seed=uint(gl_FragCoord.x)*1973u+uint(gl_FragCoord.y)*9277u+uint(uFrame)*26699u+1u;for(int i=0;i<3;i++){rnd();seed^=seed>>15;}
+  vec2 uv=(gl_FragCoord.xy+vec2(rnd(),rnd())-.5*uRes)/uRes.y*2.;
+  vec3 ro=vec3(0,0,7.2),rd=normalize(vec3(uv*.172,-1.)),T=vec3(1),L=vec3(0);
+  for(int b=0;b<6;b++){vec2 h=march(ro,rd);if(b==0&&uCutout==1&&(h.x<0.||h.y<.5)){o=texelFetch(uPrev,ivec2(gl_FragCoord.xy),0);return;}if(h.x<0.){L+=T*env(rd);break;}
+    vec3 p=ro+rd*h.x,n=nor(p);float c=max(dot(n,-rd),0.);float F=(h.y>3.5?.075:uK==7?.085:.05)+.93*pow(1.-c,5.);
+    if(h.y<.5){ // the dark ground of the icon
+      float g=exp(-dot(p.xy,p.xy)*.55);vec3 a=mix(vec3(.0025,.0027,.003),vec3(.0065,.0075,.0072),g);
+      if(b==0)L+=T*vec3(.0002,.0012,.0008)*g; T*=a*1.1; rd=cosDir(n);}
+    else{vec3 a=h.y<1.5?vec3(.010,.66,.30):h.y<3.5?vec3(.10,.105,.11):vec3(.66,.655,.635);
+      if(uK==7&&h.y<1.5)a=vec3(.012,.62,.27);if(uK==5)a=vec3(.40,.39,.365);if(uK==6)a=vec3(.018,.50,.20);
+      if(rnd()<F){rd=normalize(reflect(rd,n)+.012*cosDir(n));}
+      else if(rnd()<(h.y>2.5||uK==7?.0:.30)){T*=a*1.45;rd=normalize(reflect(rd,n)+.12*cosDir(n));if(dot(rd,n)<0.)rd=reflect(rd,n);}
+      else{T*=a;rd=cosDir(n);}}
+    ro=p+n*.003;if(b>2){float q=min(max(T.x,max(T.y,T.z)),.95);if(rnd()>q)break;T/=q;}}
+  o=texelFetch(uPrev,ivec2(gl_FragCoord.xy),0)+vec4(min(L,vec3(9.)),1.);}</script>
+<script type=x id=show>#version 300 es
+precision highp float;uniform sampler2D uPrev;uniform float uN;out vec4 o;
+void main(){vec4 t=texelFetch(uPrev,ivec2(gl_FragCoord.xy),0);vec3 c=t.rgb/max(t.a,1.)*1.3;c=c*(2.51*c+.03)/(c*(2.43*c+.59)+.14);o=vec4(pow(clamp(c,0.,1.),vec3(1./2.2)),t.a/uN);}</script>
+<script>
+const $=i=>document.getElementById(i),cv=$('c'),gl=cv.getContext('webgl2',{preserveDrawingBuffer:true,premultipliedAlpha:false});gl.getExtension('EXT_color_buffer_float');
+function prog(f){const p=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,'#version 300 es\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}'],[gl.FRAGMENT_SHADER,f]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}gl.linkProgram(p);return p}
+window.render=async function({name,cutout=false,w=1024,spp=900,A=[0,0,1,.36],B=[.3,1,0,0],k=0,time=null,shutter=.011}){const P=window.P0??=prog($('fs').textContent.trim()),S=window.S0??=prog($('show').textContent.trim());cv.width=cv.height=w;
+const T=[0,1].map(()=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA32F,w,w);for(const k of[gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,gl.NEAREST);const f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);gl.clear(gl.COLOR_BUFFER_BIT);return{t,f}});
+gl.viewport(0,0,w,w);const u=n=>gl.getUniformLocation(P,n),t0=performance.now(),px=new Float32Array(4);
+for(let i=0;i<spp;i++){gl.useProgram(P);gl.bindTexture(gl.TEXTURE_2D,T[i&1].t);gl.uniform1i(u('uPrev'),0);gl.uniform2f(u('uRes'),w,w);gl.uniform1i(u('uFrame'),i);gl.uniform1i(u('uK'),k);gl.uniform1i(u('uCutout'),cutout?1:0);gl.uniform1i(u('uTurning'),time===null?0:1);if(time!==null){const q=pose(time+shutter*((i*.61803)%1-.5));A=q.A;B=q.B}gl.uniform4f(u('uA'),...A);gl.uniform4f(u('uB'),...B);gl.bindFramebuffer(gl.FRAMEBUFFER,T[1-(i&1)].f);gl.enable(gl.SCISSOR_TEST);for(let k=0;k<4;k++){gl.scissor(0,w*k/4,w,w/4);gl.drawArrays(gl.TRIANGLES,0,3);gl.readPixels(0,w*k/4,1,1,gl.RGBA,gl.FLOAT,px)}gl.disable(gl.SCISSOR_TEST);$('s').textContent=name+' '+i;if(i%4==3)await new Promise(r=>{const m=new MessageChannel;m.port1.onmessage=r;m.port2.postMessage(0)})}
+gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.useProgram(S);gl.bindTexture(gl.TEXTURE_2D,T[spp&1].t);gl.uniform1i(gl.getUniformLocation(S,'uPrev'),0);gl.uniform1f(gl.getUniformLocation(S,'uN'),spp);gl.drawArrays(gl.TRIANGLES,0,3);
+const b=await new Promise(r=>cv.toBlob(r,'image/png'));const r=await fetch('/save/'+name+'.png',{method:'POST',body:b});T.forEach(x=>{gl.deleteTexture(x.t);gl.deleteFramebuffer(x.f)});const m=name+' '+((performance.now()-t0)/1000).toFixed(1)+'s '+r.status+' gl'+gl.getError();return m}
+
+const cl=x=>Math.min(1,Math.max(0,x)),io=x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2,back=x=>1+2.2*Math.pow(x-1,3)+1.2*Math.pow(x-1,2);
+// The app's opening film. t in seconds: the plate turns once, is cut, and one half slides down into an S
+window.pose=t=>{t*=1.14;const sp=.5-.5*Math.cos(Math.PI*cl(t/.62)),cut=cl((t-.60)/.09),sl=cl((t-.67)/.40),s=sl<=0?0:back(sl),open=Math.sin(Math.PI*cl((t-.60)/.30));
+ return{A:[2*Math.PI*sp-.35*Math.sin(Math.PI*cl((t-.62)/.7)),.045*open,s,.36*s],B:[.30*io(cl((t-.60)/.34)),sp>.25?1:0,t<.60?1:0,0]}};
+window.icons=async()=>{const n=['gear','home','receipt','bars','plus'];for(let k=0;k<5;k++){document.title=await render({name:n[k],cutout:true,w:400,spp:260,k});}document.title='done'};window.plates=async()=>{for(const [k,name] of [[5,'plate'],[6,'plate-picked']])await render({name,cutout:true,w:512,spp:1400,k});document.title='done'};window.film=async(from=0,n=71,fps=60,w=720,spp=200)=>{for(let i=from;i<n;i++)await render({name:'open_'+String(i).padStart(3,'0'),cutout:true,w,spp,time:i/fps});document.title='done'};
+</script>
+<script>addEventListener('load',()=>(location.hash=='#mail'?render({name:'mail',cutout:true,w:1280,spp:1300,k:7}).then(()=>document.title='done'):icons()).catch(e=>document.title='ERR '+e))</script>

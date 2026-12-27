@@ -54,6 +54,7 @@ export function NoticeScreen() {
         <Icon icon={ArrowLeft} size="large" />
       </Pressable>
       <ScrollView
+        showsVerticalScrollIndicator={false}
         onScroll={onScroll}
         contentContainerStyle={[
           styles.content,
@@ -143,11 +144,11 @@ const styles = StyleSheet.create({
   back: {
     width: tokens.size.touchTarget,
     height: tokens.size.touchTarget,
-    marginLeft: tokens.space.sm,
+    marginLeft: tokens.space.corner,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  content: { paddingHorizontal: tokens.space.xl, gap: tokens.space.sm },
+  content: { paddingHorizontal: tokens.space.screen, gap: tokens.space.sm },
   section: { marginTop: tokens.space.md },
   item: { flexDirection: 'row', gap: tokens.space.xs },
   /** One width for every number, so the texts line up; a larger font may push it wider. */

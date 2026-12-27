@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/ui/primitives/Button';
@@ -9,16 +9,13 @@ import { SectionTitle } from '@/ui/SectionTitle';
 import { tokens } from '@/ui/tokens';
 
 import { CODE_LENGTH, CodeInput } from './CodeInput';
+import { openEmailApp } from './openEmailApp';
 import { RESEND_AFTER_MS } from './problemCopy';
 import type { CodeStepState } from './useCodeStep';
 import { useCountdown } from './useCountdown';
 import type { SentCode } from './useSentCode';
 
-type StepProps = {
-  step: CodeStepState;
-  /** Signed in already; the app is about to open. */
-  finishing: boolean;
-};
+type StepProps = { step: CodeStepState };
 export type CodeStepProps = StepProps & {
   sent: SentCode;
   /** Not for a user who has to sign in again: their address is fixed. */
@@ -30,8 +27,8 @@ export type CodeStepProps = StepProps & {
 const TITLE = 'Check your email';
 
 /** The 6-digit code from the email. */
-export function CodeStep({ step, sent, onChangeEmail, finishing, inSheet = false }: CodeStepProps) {
-  const blocked = step.busy !== null || finishing;
+export function CodeStep({ step, sent, onChangeEmail, inSheet = false }: CodeStepProps) {
+  const blocked = step.busy !== null;
 
   // Back means "another address", not "leave the sign-in".
   useEffect(() => {
@@ -48,11 +45,11 @@ export function CodeStep({ step, sent, onChangeEmail, finishing, inSheet = false
       {inSheet ? (
         <SectionTitle>{TITLE}</SectionTitle>
       ) : (
-        <Text variant="h1" weight="bold" accessibilityRole="header">
+        <Text variant="h1" weight="bold" accessibilityRole="header" style={styles.centred}>
           {TITLE}
         </Text>
       )}
-      <Text tone="muted" style={styles.lead}>
+      <Text tone="muted" style={[styles.lead, !inSheet && styles.centred]}>
         We sent a code to <Text weight="semibold">{sent.to}</Text>
       </Text>
       <CodeInput value={step.code} onChange={step.change} rejected={step.rejected} />
@@ -80,20 +77,40 @@ function Resend({ sentAt, disabled, onPress }: ResendProps) {
   );
 }
 
-/** The step's action, for the screen's footer. The code checks itself: this is to try again. */
-export function CodeAction({ step, finishing }: StepProps) {
+/**
+ * The step's action, for the screen's footer: to the email while digits are missing. A whole code
+ * checks itself, and Verify is to try again.
+ */
+export function CodeAction({ step }: StepProps) {
+  const [noEmailApp, setNoEmailApp] = useState(false);
+  if (step.code.length < CODE_LENGTH) {
+    return (
+      <>
+        {noEmailApp && <ProblemText>No email app opened. Open your email yourself.</ProblemText>}
+        <Button
+          kind="secondary"
+          label="Open email app"
+          onPress={() => {
+            setNoEmailApp(false);
+            openEmailApp().catch(() => setNoEmailApp(true));
+          }}
+        />
+      </>
+    );
+  }
   return (
     <Button
       kind="primary"
       label="Verify"
-      disabled={step.code.length < CODE_LENGTH || step.busy === 'resend'}
-      loading={step.busy === 'verify' || finishing}
+      disabled={step.busy === 'resend'}
+      loading={step.busy === 'verify'}
       onPress={step.verify}
     />
   );
 }
 
 const styles = StyleSheet.create({
+  centred: { textAlign: 'center' },
   lead: { marginTop: tokens.space.xxs },
   links: {
     flexDirection: 'row',

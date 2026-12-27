@@ -8,6 +8,9 @@
  * delete. Neither is decoration. `dim` is for shapes only, never for text.
  */
 
+/** Fired clay, a little warm: the logo's plate and the 3D icons. */
+const porcelain = '#EDE8DC';
+
 const color = {
   /** App background. */
   ink: '#0A0A0B',
@@ -19,6 +22,8 @@ const color = {
   red: '#FF4D5E',
   /** Primary text. */
   bone: '#F4F4F2',
+  /** A picked filter, the ring of the avatar, the thumb of a slider. */
+  porcelain,
   /** Secondary text. */
   muted: '#8B8F96',
   /** Body of a long text: calmer than bone over many lines. */
@@ -76,18 +81,8 @@ const color = {
   },
   /** The spend chart: the bright thread inside the curve, and the marker's gloss and edge. */
   chart: { core: '#C9FFE8', marker: '#7BFFCB', markerEdge: '#14A56B' },
-  /**
-   * The money bar. The first four are the material before the shader lights it; the swatches are
-   * what food and tax look like once lit (fees and discount use red and emerald).
-   */
-  moneyBar: {
-    food: '#E6DECC',
-    fees: '#FF2133',
-    tax: '#545E6E',
-    discount: '#0A9E5C',
-    foodSwatch: '#EDE8DC',
-    taxSwatch: '#7B838F',
-  },
+  /** The money bar and its legend; fees and the discount are `red` and `emerald`. */
+  moneyBar: { food: porcelain, tax: '#7B838F' },
   /** Calendar days: an empty day, then more and more spent. A heavy day is `red`. */
   heat: { empty: '#121315', low: '#12784D', middle: '#1FAF74' },
   /** Google's sign-in button, in the colours its branding rules fix. */
@@ -139,22 +134,22 @@ const font = {
  */
 const size = {
   /** The one big number of a screen. */
-  hero: { fontSize: 40, lineHeight: 44, letterSpacing: -1.8 },
+  hero: { fontSize: 36, lineHeight: 40, letterSpacing: -1.6 },
   /** The Welcome headline. */
-  display: { fontSize: 34, lineHeight: 40, letterSpacing: -1.2 },
+  display: { fontSize: 30, lineHeight: 36, letterSpacing: -1.1 },
   /** A screen's title. */
-  h1: { fontSize: 30, lineHeight: 36, letterSpacing: -1.2 },
+  h1: { fontSize: 26, lineHeight: 32, letterSpacing: -1 },
   /** Sums, section titles. */
-  h2: { fontSize: 22, lineHeight: 28, letterSpacing: -0.7 },
+  h2: { fontSize: 19, lineHeight: 24, letterSpacing: -0.6 },
   /** Row titles, buttons. */
-  h3: { fontSize: 16, lineHeight: 22, letterSpacing: -0.25 },
+  h3: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2 },
   /** Long text to read through: the privacy notice. */
   readingTitle: { fontSize: 20, lineHeight: 26, letterSpacing: -0.4 },
   reading: { fontSize: 16, lineHeight: 26, letterSpacing: 0 },
   /** Anything meant to be read, and what is typed into fields. */
-  body: { fontSize: 16, lineHeight: 24, letterSpacing: 0 },
+  body: { fontSize: 15, lineHeight: 22, letterSpacing: 0 },
   /** Supporting text, labels under numbers, field errors. */
-  small: { fontSize: 14, lineHeight: 20, letterSpacing: 0 },
+  small: { fontSize: 13, lineHeight: 18, letterSpacing: 0 },
   /** Dates, chart labels: never needed to complete a task. */
   caption: { fontSize: 12, lineHeight: 16, letterSpacing: 0 },
   /** Uppercase section labels. */
@@ -164,8 +159,10 @@ const size = {
   /** Icon sizes: thin line icons, stroke 1.75. */
   icon: { small: 16, medium: 20, large: 24, hero: 54, stroke: 1.75 },
   /** Component dimensions from the v3 mockups (dp). */
-  button: 54,
-  field: 56,
+  button: 50,
+  field: 50,
+  /** The search box on Orders; its touch area reaches `touchTarget`. */
+  search: 42,
   checkbox: 26,
   /** One digit of the sign-in code, and how far a complete code's boxes rise. */
   codeBox: {
@@ -173,6 +170,26 @@ const size = {
     rise: 4,
     digit: { fontSize: 26, lineHeight: 30, letterSpacing: 0 },
   },
+  /** The bar that stands where the next digit goes. */
+  caret: { width: 2, height: 24 },
+  /** The logo as the S of the app's name on Welcome (its height), and the steps of the sign-up above a screen. */
+  brand: 28,
+  stepBar: 4,
+  /**
+   * When the visual of a sign-in step has room to stay while the keyboard is up: the least height of
+   * the window, and the largest text size.
+   */
+  typingStage: { window: 780, fontScale: 1.15 },
+  /**
+   * Sign-in: the logo with dishes going round it. The stage's least height, its height while typing,
+   * the height everything is at full size from, the logo, a dish near the eye, and how far the dishes go out to the side.
+   */
+  orbit: { least: 150, typing: 124, full: 300, logo: 150, dish: 76, reach: 142 },
+  /**
+   * The envelope of the code step at its largest, and the stage's least height; while typing it
+   * leaves room for a problem and the links under the code.
+   */
+  envelope: { most: 230, least: 120, typing: 84 },
   /** The line that shows how far the privacy notice has been read. */
   readingLine: 4,
   /**
@@ -183,16 +200,16 @@ const size = {
   /** The large tile of a full-screen message, and the badge on its corner. */
   stateTile: { tile: 132, badge: 40 },
   /**
-   * The spend chart: the stage, its side margins, where the values run (top to bottom) and the
+   * The charts with a curve (the price of a plate, a month day by day): the stage, its side margins, where the values run (top to bottom) and the
    * fill ends (base), the curve with its glow, the marker with its halo (radii) and how far the halo
    * breathes, and the width of a month's label.
    */
   chart: {
-    height: 262,
-    padX: 30,
-    top: 40,
-    bottom: 216,
-    base: 232,
+    height: 156,
+    padX: 12,
+    top: 26,
+    bottom: 112,
+    base: 126,
     line: 3.5,
     glow: 8,
     dot: 7.5,
@@ -203,17 +220,51 @@ const size = {
     dash: [2, 5],
     stem: 1.5,
   },
+  /**
+   * The months on Home as stacks of plates: the stage, its side margins, where the stacks stand, how
+   * wide a plate is, how far each lies over the one under it, and the most of them in a stack.
+   */
+  plates: { height: 208, padX: 12, bottom: 180, width: 46, step: 7.6, most: 14 },
+  /** The amount bars on Insights: how thick, and the least of one. */
+  shareBar: { thick: 6, least: 0.03 },
   /** An order's photo on Home and a dish's on its order, and the photo an order opens with. */
-  thumb: 58,
-  orderPhoto: 300,
+  thumb: 50,
+  orderPhoto: 270,
   /** A top dish, and how far its photo reaches past each edge (a share of the card). */
-  dishCard: { width: 176, height: 226, bleed: 0.07 },
+  dishCard: { width: 156, height: 198, bleed: 0.07 },
   /**
    * A calendar day, how far each level (0 to 4) stands off the page, and the share of that by
    * which its key is also moved up.
    */
-  heatCell: { height: 38, lift: [0, 3, 5, 7, 11], rise: 0.35 },
-  moneyBar: 78,
+  heatCell: { height: 34, lift: [0, 3, 5, 7, 11], rise: 0.35 },
+  /** The money bar: how thick it is, and the height it can be tapped on. */
+  moneyBar: { thick: 16, height: 48 },
+  /**
+   * The menu at the bottom of every tab: its bar, the 3D icons in it, the round "+" and how far that
+   * stands out of the bar, and the distance to the navigation bar.
+   */
+  tabBar: { height: 62, icon: 30, add: 54, plus: 29, lift: 22, gap: 8 },
+  /** The user's initial on the emerald ball: in the menu, on Home, on Account. */
+  avatar: {
+    tab: { ball: 24, text: { fontSize: 12, lineHeight: 16, letterSpacing: 0 } },
+    small: { ball: 36, text: { fontSize: 17, lineHeight: 22, letterSpacing: 0 } },
+    large: { ball: 88, text: { fontSize: 39, lineHeight: 46, letterSpacing: -1 } },
+    /** The porcelain ring, and the dark gap between it and the ball. */
+    ring: 2,
+    gap: 2,
+  },
+  /** The 3D gear on Account. */
+  gear: 40,
+  /** A filter to press; its touch area reaches `touchTarget`. */
+  pill: 36,
+  /** A month in the picker, and the share of it that the costliest month fills. */
+  monthTile: { height: 92, fill: 0.44 },
+  /** The slider on Insights: its track, its thumb. */
+  slider: { track: 10, thumb: 26 },
+  /** The bars of the weekdays on Insights: the highest, and what a day without orders keeps. */
+  weekdays: { height: 64, least: 6 },
+  /** The emerald light from above on Home and Account. */
+  glow: 380,
   /** Swatches in legends. */
   swatch: 10,
   /**
@@ -244,7 +295,6 @@ const size = {
   paper: {
     page: 768,
     redact: { height: 322, least: 160, grow: 1.1, zoom: 1.24 },
-    stack: { height: 300, least: 160, grow: 0.84, zoom: 1.5 },
     guide: { height: 352, least: 160, grow: 1.1, zoom: 1.27 },
     /** `share`: at most this much of the window's height, as the list is what matters. */
     drop: { height: 266, share: 0.32, grow: 1.1, zoom: 1.42 },
@@ -256,6 +306,9 @@ const size = {
    */
   shadow: {
     button: { y: 10, blur: 28, opacity: 0.28 },
+    /** What stands on the page: the menu, a slider's thumb. */
+    menu: { y: 14, blur: 34, opacity: 0.75 },
+    thumb: { y: 5, blur: 12, opacity: 0.6 },
   },
   /** Hairline borders. */
   hairline: 1,
@@ -271,6 +324,10 @@ const space = {
   xl: 24,
   xxl: 32,
   xxxl: 48,
+  /** From the side of every screen and sheet to what is on it. */
+  screen: 12,
+  /** The same for a button with only an icon: its icon, not its larger touch area, is on `screen`. */
+  corner: 0,
 } as const;
 
 /** Corner radii (dp). */
@@ -349,8 +406,25 @@ const motion = {
    * glides; not when the last one was up for less than `shortest`: a fast spin needs no help.
    */
   frames: { dissolve: 160, shortest: 60 },
+  /**
+   * The dishes round the logo on Sign in: one round (ms), and the size and the light of one at the
+   * far side.
+   */
+  orbit: { round: 48000, far: { size: 0.7, light: 0.55 } },
+  /** The envelope floats: how far (dp), and how fast (radians a second). */
+  envelope: { by: 4, pace: 1.6 },
+  /** The bar where the next digit goes: how long it shows, and how long it does not (ms). */
+  caret: 530,
+  /** How long "You're in" stays before the app opens (ms): the tile has landed by then. */
+  signedIn: 2200,
   /** The kadhai: one turn by itself (ms), and by a drag (dp). */
   kadhai: { turn: 16000, turnDrag: 620 },
+  /**
+   * The plates on Home fall into place one by one: from how high (dp), over which share of the whole
+   * drawing each, and how much later the next month begins. `spring`: how far apart (dp) the plates of
+   * a month come for a moment as it is picked.
+   */
+  plates: { fall: 70, each: 0.3, apart: 0.05, spring: 2.6 },
   /** The chart marker's halo breathes this fast (radians a second). */
   halo: { pace: 2 },
   /**

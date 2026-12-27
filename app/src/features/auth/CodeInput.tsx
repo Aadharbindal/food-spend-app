@@ -13,6 +13,8 @@ import { useMotionPolicy } from '@/ui/motion/useMotionPolicy';
 import { Text } from '@/ui/primitives/Text';
 import { alpha, tokens } from '@/ui/tokens';
 
+import { Caret } from './Caret';
+
 export const CODE_LENGTH = 6;
 
 /** The code in whatever was typed or pasted: "Your code: 123 456" gives "123456". */
@@ -52,6 +54,8 @@ export function CodeInput({ value, onChange, rejected }: CodeInputProps) {
 
   const shown = rejected ?? value;
   const complete = rejected === null && value.length === CODE_LENGTH;
+  /** The box the next digit goes in. */
+  const next = rejected === null ? value.length : null;
   return (
     <Animated.View style={[styles.code, shake]}>
       <View
@@ -64,11 +68,13 @@ export function CodeInput({ value, onChange, rejected }: CodeInputProps) {
             key={index}
             style={[
               styles.box,
-              rejected === null && index <= value.length && styles.reached,
+              rejected === null && index < value.length && styles.filled,
+              index === next && styles.next,
               complete && styles.complete,
               rejected !== null && styles.rejected,
             ]}
           >
+            {index === next && <Caret />}
             <Text
               variant="h2"
               weight="bold"
@@ -116,7 +122,8 @@ const styles = StyleSheet.create({
     borderColor: tokens.color.dim,
     backgroundColor: tokens.color.sheetTo,
   },
-  reached: { borderColor: tokens.color.bone },
+  filled: { borderColor: tokens.color.muted },
+  next: { borderColor: tokens.color.emerald },
   complete: {
     borderColor: tokens.color.emerald,
     transform: [{ translateY: -tokens.size.codeBox.rise }],

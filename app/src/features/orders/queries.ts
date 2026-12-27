@@ -11,14 +11,15 @@ import { useQuery } from '@tanstack/react-query';
 
 import { ApiError } from '@/lib/errors';
 import { parseInstant } from '@/lib/format';
-import { summaryWindowStart, type ItemRow } from '@/lib/summary';
+import type { ItemRow } from '@/lib/summary';
 import { storedUserId, supabase } from '@/lib/supabase';
 import type { Tables } from '@/types/database';
 
 /** The order list. Invalidating it also refreshes everything else keyed under `'orders'`. */
 export const ORDERS_QUERY_KEY = ['orders'] as const;
-/** The item lines of the summary window, for the Home dishes. Under `'orders'`: see above. */
+/** Every item line, for the dishes and the search. Under `'orders'`: see above. */
 export const DISH_ITEMS_QUERY_KEY = ['orders', 'items'] as const;
+export const FEE_CHARGES_QUERY_KEY = ['orders', 'fees'] as const;
 export const orderQueryKey = (id: string) => ['order', id] as const;
 
 /**
@@ -250,27 +251,29 @@ export async function fetchOrder(id: string, now: Date): Promise<OrderDetail | n
   };
 }
 
-/**
- * The item lines of orders inside the summary window (`summaryWindowStart`, the window
- * `summarise` counts dishes in), with the columns `summarise` reads. The window is filtered on
- * the server, so older lines are never fetched.
- */
-export async function fetchDishItems(now: Date): Promise<ItemRow[]> {
-  const windowStart = summaryWindowStart(now).toISOString();
-  const rows = await readAllPages((from, to) =>
+/** Every item line of the user: a dish is looked for, and added up, over all their orders. */
+export function fetchDishItems(): Promise<ItemRow[]> {
+  return readAllPages((from, to) =>
     supabase
       .from('order_items')
-      .select('order_id, raw_name, line_kind, line_total, orders!inner(ordered_at)')
-      .gte('orders.ordered_at', windowStart)
+      .select('order_id, raw_name, variant_raw, line_kind, line_total, unit_price')
       .order('id')
       .range(from, to),
   );
-  return rows.map(({ order_id, raw_name, line_kind, line_total }) => ({
-    order_id,
-    raw_name,
-    line_kind,
-    line_total,
-  }));
+}
+
+export type FeeCharge = Pick<Tables<'order_charges'>, 'order_id' | 'kind' | 'label_raw' | 'amount'>;
+
+/** Every fee of the user: the charges in `fee_total`, which are all but discounts and taxes. */
+export function fetchFeeCharges(): Promise<FeeCharge[]> {
+  return readAllPages((from, to) =>
+    supabase
+      .from('order_charges')
+      .select('order_id, kind, label_raw, amount')
+      .not('kind', 'in', '(discount,tax)')
+      .order('id')
+      .range(from, to),
+  );
 }
 
 export function useOrders() {
@@ -282,5 +285,9 @@ export function useOrder(id: string) {
 }
 
 export function useDishItems() {
-  return useQuery({ queryKey: DISH_ITEMS_QUERY_KEY, queryFn: () => fetchDishItems(new Date()) });
+  return useQuery({ queryKey: DISH_ITEMS_QUERY_KEY, queryFn: fetchDishItems });
+}
+
+export function useFeeCharges() {
+  return useQuery({ queryKey: FEE_CHARGES_QUERY_KEY, queryFn: fetchFeeCharges });
 }

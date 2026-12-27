@@ -11,23 +11,19 @@ import { GoogleButton } from './GoogleButton';
 import { EMAIL_PROBLEM } from './problemCopy';
 import type { EmailStepState } from './useEmailStep';
 
-export type EmailStepProps = {
-  step: EmailStepState;
-  /** Signed in already; the app is about to open. */
-  finishing: boolean;
-};
+export type EmailStepProps = { step: EmailStepState };
 
 /** Google, or an address to send a code to. */
-export function EmailStep({ step, finishing }: EmailStepProps) {
+export function EmailStep({ step }: EmailStepProps) {
   const { email, busy, failure } = step;
   const googleFailed = failure?.from === 'google';
   return (
     <>
       <Text variant="h1" weight="bold" accessibilityRole="header">
-        Sign in
+        What’s your email?
       </Text>
       <Text tone="muted" style={styles.lead}>
-        One account for all your invoices.
+        We’ll send you a 6-digit code. There is no password.
       </Text>
       {googleSignInAvailable && (
         <View style={styles.google}>
@@ -38,7 +34,7 @@ export function EmailStep({ step, finishing }: EmailStepProps) {
           )}
           <GoogleButton
             label={googleFailed ? 'Try Google again' : 'Continue with Google'}
-            disabled={busy !== null || finishing}
+            disabled={busy !== null}
             onPress={step.google}
           />
           <View style={styles.or}>
@@ -52,6 +48,8 @@ export function EmailStep({ step, finishing }: EmailStepProps) {
       )}
       <TextField
         label="Email"
+        titled
+        valid={step.valid}
         error={failure?.from === 'email' ? EMAIL_PROBLEM[failure.problem] : undefined}
         value={email}
         onChangeText={step.change}
@@ -68,13 +66,13 @@ export function EmailStep({ step, finishing }: EmailStepProps) {
 }
 
 /** The step's action, for the screen's footer. */
-export function EmailAction({ step, finishing }: EmailStepProps) {
+export function EmailAction({ step }: EmailStepProps) {
   const { busy } = step;
   return (
     <Button
       kind={googleSignInAvailable ? 'secondary' : 'primary'}
       label={busy === 'email' ? 'Sending code' : 'Email me a code'}
-      disabled={!step.valid || busy === 'google' || finishing}
+      disabled={!step.valid || busy === 'google'}
       loading={busy === 'email'}
       onPress={step.sendCode}
     />

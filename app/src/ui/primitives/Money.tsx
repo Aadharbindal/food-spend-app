@@ -30,6 +30,9 @@ const TONE: Record<MoneyTone, TextTone> = { default: 'bone', fee: 'red', saving:
 /** An amount of money: Indian grouping, tabular digits, its colour saying what it means. */
 export function Money({ paise, size, tone = 'default', style, maxFontSizeMultiplier }: MoneyProps) {
   const { variant, weight } = SIZE[size];
+  const amount = formatMoney(paise);
+  // Beside the one big number of a screen, its paise step back.
+  const [rupees, paisePart] = size === 'hero' ? amount.split('.') : [amount];
   return (
     <Text
       variant={variant}
@@ -39,7 +42,17 @@ export function Money({ paise, size, tone = 'default', style, maxFontSizeMultipl
       style={style}
       maxFontSizeMultiplier={maxFontSizeMultiplier}
     >
-      {formatMoney(paise)}
+      {rupees}
+      {paisePart !== undefined && (
+        <Text
+          variant="h2"
+          weight="bold"
+          tone={TONE[tone] === 'bone' ? 'reading' : TONE[tone]}
+          tabular
+        >
+          .{paisePart}
+        </Text>
+      )}
     </Text>
   );
 }

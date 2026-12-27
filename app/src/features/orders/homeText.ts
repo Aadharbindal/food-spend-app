@@ -1,62 +1,69 @@
-/** What Home says about its months, and the rows of its list. Pure. */
+/** What Home says about its months, its greeting, and the rows of the order list. Pure. */
 import { formatMoney, formatMonthLong, parseInstant, toIndiaClock } from '@/lib/format';
-import type { Summary } from '@/lib/summary';
+import type { FoundOrder } from '@/lib/orderSearch';
+import { ALL_MONTHS, monthOf, type Period, type Summary } from '@/lib/summary';
 import type { TextTone } from '@/ui/primitives/Text';
 
 import type { OrderListRow } from './queries';
 
-type Months = Summary['months'];
-
-/** The month in India of an order, as `YYYY-MM`. */
-const monthOf = ({ ordered_at }: Pick<OrderListRow, 'ordered_at'>): string =>
-  toIndiaClock(parseInstant(ordered_at)).toISOString().slice(0, 'YYYY-MM'.length);
-
-/** The month of the oldest order, which may be long before the months shown. */
-export function firstMonth(orders: readonly OrderListRow[]): string | null {
-  const oldest = orders.at(-1); // Newest first, as they come.
-  return oldest === undefined ? null : monthOf(oldest);
+/** By the clock in India: the evening lasts until the morning begins at 5. */
+export function greeting(now: number): string {
+  const hour = toIndiaClock(now).getUTCHours();
+  if (hour >= 5 && hour < 12) return 'Good morning';
+  if (hour >= 12 && hour < 17) return 'Good afternoon';
+  return 'Good evening';
 }
 
+export const periodName = (period: Period): string =>
+  period === ALL_MONTHS ? 'All months' : formatMonthLong(period);
+
+const withYear = (month: string): string =>
+  `${formatMonthLong(month)} ${month.slice(0, 'YYYY'.length)}`;
+
 /**
- * How a month compares with the one before it: more is red, less is emerald. `first` is the
- * `firstMonth` of all orders: there is nothing before it to compare with.
+ * How a month compares with the one before it: more is red, less is emerald. `all` is every month
+ * since the first order, the newest first (`allMonths`).
  */
 export function monthChange(
-  months: Months,
-  index: number,
-  first: string | null,
+  all: Summary['months'],
+  period: Period,
 ): { text: string; tone: TextTone } {
-  if (first !== null && months[index]?.month === first) {
-    return { text: 'First month with orders', tone: 'muted' };
+  const oldest = all.at(-1);
+  if (period === ALL_MONTHS) {
+    return { text: oldest ? `Since ${withYear(oldest.month)}` : '', tone: 'muted' };
   }
-  const before = months[index - 1];
-  if (before === undefined) return { text: 'Oldest month shown', tone: 'muted' };
-  const change = (months[index]?.total ?? 0) - before.total;
+  const index = all.findIndex(({ month }) => month === period);
+  const month = all[index];
+  if (month === undefined) return { text: 'Before your first order', tone: 'muted' };
+  const before = all[index + 1];
+  if (before === undefined) return { text: 'First month with orders', tone: 'muted' };
+  const change = month.total - before.total;
   const name = formatMonthLong(before.month);
   if (change === 0) return { text: `Same as ${name}`, tone: 'muted' };
   const amount = formatMoney(Math.abs(change));
   if (change > 0) return { text: `${amount} more than ${name}`, tone: 'red' };
   // The running month is not over yet, so it has not been saved for good.
-  const soFar = index === months.length - 1 ? ' so far' : '';
-  return { text: `${amount} less than ${name}${soFar}`, tone: 'emerald' };
+  return { text: `${amount} less than ${name}${index === 0 ? ' so far' : ''}`, tone: 'emerald' };
 }
 
-export type HomeRow =
+export type ListRow =
   | { type: 'month'; key: string; title: string }
-  | { type: 'order'; key: string; order: OrderListRow };
+  | ({ type: 'order'; key: string } & FoundOrder<OrderListRow>);
 
-/** The orders, newest first as they come, under a heading for each month in India. */
-export function homeRows(orders: readonly OrderListRow[]): HomeRow[] {
-  const rows: HomeRow[] = [];
+/** The orders as they come; by date, under a heading for each month in India. */
+export function listRows(
+  found: readonly FoundOrder<OrderListRow>[],
+  { byMonth }: { byMonth: boolean },
+): ListRow[] {
+  const rows: ListRow[] = [];
   let current = '';
-  for (const order of orders) {
-    const month = monthOf(order);
-    if (month !== current) {
+  for (const each of found) {
+    const month = monthOf(parseInstant(each.order.ordered_at));
+    if (byMonth && month !== current) {
       current = month;
-      const title = `${formatMonthLong(month)} ${month.slice(0, 'YYYY'.length)}`;
-      rows.push({ type: 'month', key: month, title });
+      rows.push({ type: 'month', key: month, title: withYear(month) });
     }
-    rows.push({ type: 'order', key: order.id, order });
+    rows.push({ type: 'order', key: each.order.id, ...each });
   }
   return rows;
 }

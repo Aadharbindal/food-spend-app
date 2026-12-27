@@ -7,7 +7,6 @@ import {
   redactShare,
   sheetsAt,
   sheetsGone,
-  stackScene,
 } from './paperScenes';
 
 /** How much of the page (from the left) each black bar covers. */
@@ -31,15 +30,6 @@ describe('redact', () => {
     expect(redactShare(0)).toBe(0);
     expect(redactShare(4)).toBe(1);
     expect(redactShare(9.5)).toBe(0);
-  });
-});
-
-describe('stack', () => {
-  it('fans three different invoices, each casting a shadow on those behind', () => {
-    const sheets = stackScene(0);
-    expect(new Set(sheets.map(({ cell }) => cell)).size).toBe(3);
-    const farthest = sheets.reduce((best, sheet) => (sheet.z < best.z ? sheet : best));
-    expect(sheets.filter(({ shadow }) => !shadow)).toEqual([farthest]);
   });
 });
 
@@ -122,7 +112,6 @@ it('draws the falling sheet over the whole pile, never through it', () => {
 it('poses each scene from the numbers the worker is sent', () => {
   const moment = { at: 0.6, seconds: 2, total: 3 };
   expect(sheetsAt('redact', moment)).toEqual(redactScene(2, 0.6));
-  expect(sheetsAt('stack', moment)).toEqual(stackScene(2));
   expect(sheetsAt('guide', moment)).toEqual(guideScene(0.6, 2));
   expect(sheetsAt('drop', moment)).toEqual(dropScene(0.6, 2, 3));
 });

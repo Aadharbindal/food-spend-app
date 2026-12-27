@@ -3,6 +3,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { clearPendingConsent } from '@/features/consent/pendingConsent';
 import { forgetExport } from '@/features/settings/dataExport';
 import { clearPdfCache } from '@/lib/pdfCache';
+import { forgetName } from '@/lib/profileName';
 
 import { signOutOfGoogle } from './google';
 
@@ -13,6 +14,7 @@ import { signOutOfGoogle } from './google';
  */
 export function forgetUser(queryClient: QueryClient, next: 'nobody' | 'another user'): void {
   void clearPendingConsent().catch(() => undefined);
+  void forgetName().catch(() => undefined);
   void signOutOfGoogle();
   clearPdfCache();
   forgetExport();

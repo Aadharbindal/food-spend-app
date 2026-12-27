@@ -33,7 +33,7 @@ const styles = StyleSheet.create({
   footer: {
     gap: tokens.space.xs,
     paddingTop: tokens.space.md,
-    paddingHorizontal: tokens.space.xl,
+    paddingHorizontal: tokens.space.screen,
     backgroundColor: tokens.color.ink,
   },
 });

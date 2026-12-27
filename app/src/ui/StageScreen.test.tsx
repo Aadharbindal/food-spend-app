@@ -1,5 +1,5 @@
 import { act, render, screen, within } from '@testing-library/react-native';
-import { DeviceEventEmitter, Text } from 'react-native';
+import { DeviceEventEmitter, Dimensions, Text } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { StageScreen } from './StageScreen';
@@ -20,10 +20,15 @@ const keyboard = (up: boolean) =>
     }),
   );
 
-async function renderStage(): Promise<void> {
+async function renderStage(stageTyping?: number): Promise<void> {
   await render(
     <SafeAreaProvider initialMetrics={METRICS}>
-      <StageScreen stage={<Text>visual</Text>} stageLeast={LEAST} footer={<Text>action</Text>}>
+      <StageScreen
+        stage={<Text>visual</Text>}
+        stageLeast={LEAST}
+        {...(stageTyping !== undefined && { stageTyping })}
+        footer={<Text>action</Text>}
+      >
         <Text>words</Text>
       </StageScreen>
     </SafeAreaProvider>,
@@ -40,6 +45,33 @@ it('moves the visual off the screen while the keyboard is up, without unmounting
 
   await keyboard(false);
   expect(screen.getByTestId('stage')).not.toHaveStyle({ position: 'absolute' });
+});
+
+describe('a visual that stays while typing', () => {
+  const { window: needed } = tokens.size.typingStage;
+  const height = 84;
+  const usual = Dimensions.get('window');
+  const phone = (size: { height: number; fontScale: number }) =>
+    act(() => Dimensions.set({ window: { width: 360, scale: 3, ...size } }));
+  afterEach(() => act(() => Dimensions.set({ window: usual })));
+
+  it('gets small above the keyboard', async () => {
+    await phone({ height: needed, fontScale: 1 });
+    await renderStage(height);
+    await keyboard(true);
+    expect(screen.getByTestId('stage')).toHaveStyle({ height });
+    expect(screen.getByTestId('stage')).not.toHaveStyle({ position: 'absolute' });
+  });
+
+  it.each([
+    ['a short window', { height: needed - 1, fontScale: 1 }],
+    ['large text', { height: needed, fontScale: 1.5 }],
+  ])('makes way as any other in %s', async (_, size) => {
+    await phone(size);
+    await renderStage(height);
+    await keyboard(true);
+    expect(screen.getByTestId('stage')).toHaveStyle({ position: 'absolute' });
+  });
 });
 
 it('gives the visual all the room the words leave, and never less than its least', async () => {

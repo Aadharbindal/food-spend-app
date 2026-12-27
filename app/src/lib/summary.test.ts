@@ -1,4 +1,11 @@
-import { summarise, summaryWindowStart, type ItemRow, type OrderRow } from './summary';
+import {
+  ALL_MONTHS,
+  allMonths,
+  summarise,
+  summaryWindowStart,
+  type ItemRow,
+  type OrderRow,
+} from './summary';
 
 // 23 Dec 2026, 12:00 in India: the current month is December 2026 (31 days).
 const NOW = new Date('2026-12-23T06:30:00Z');
@@ -20,7 +27,14 @@ function item(
   lineTotal: number,
   lineKind: ItemRow['line_kind'] = 'item',
 ): ItemRow {
-  return { order_id: orderId, raw_name: rawName, line_total: lineTotal, line_kind: lineKind };
+  return {
+    order_id: orderId,
+    raw_name: rawName,
+    variant_raw: null,
+    unit_price: lineTotal,
+    line_total: lineTotal,
+    line_kind: lineKind,
+  };
 }
 
 describe('summarise', () => {
@@ -37,7 +51,7 @@ describe('summarise', () => {
     ]);
     expect(empty.heat).toHaveLength(31);
     expect(empty.heat.every((cell) => cell.total === 0)).toBe(true);
-    expect(empty).toMatchObject({ monthTotal: 0, feeTotal: 0, orderCount: 0 });
+    expect(empty).toMatchObject({ total: 0, feeTotal: 0, orderCount: 0 });
     expect(empty.topDishes).toEqual([]);
 
     const only = order('2026-12-18T15:42:00Z', 48650, 5400);
@@ -46,8 +60,10 @@ describe('summarise', () => {
     const { average, ...rest } = one;
     expect(JSON.stringify(rest)).not.toContain('null');
     expect(average).toBe(48650);
-    expect(one).toMatchObject({ monthTotal: 48650, feeTotal: 5400, orderCount: 1 });
-    expect(one.topDishes).toEqual([{ name: 'Paneer Tikka', total: 32000, count: 1 }]);
+    expect(one).toMatchObject({ total: 48650, feeTotal: 5400, orderCount: 1 });
+    expect(one.topDishes).toEqual([
+      { key: 'paneer tikka', name: 'Paneer Tikka', total: 32000, count: 1 },
+    ]);
   });
 
   it("groups 'Chicken Dum Biryani' and 'chicken  dum biryani' as one dish", () => {
@@ -63,8 +79,8 @@ describe('summarise', () => {
       NOW,
     );
     expect(summary.topDishes).toEqual([
-      { name: 'Chicken Dum Biryani', total: 58000, count: 2 },
-      { name: 'Raita', total: 4000, count: 1 },
+      { key: 'chicken dum biryani', name: 'Chicken Dum Biryani', total: 58000, count: 2 },
+      { key: 'raita', name: 'Raita', total: 4000, count: 1 },
     ]);
   });
 
@@ -76,11 +92,11 @@ describe('summarise', () => {
     items.push(item(first.id, 'f', 500));
     const summary = summarise([first], items, NOW);
     expect(summary.topDishes).toEqual([
-      { name: 'F', total: 6500, count: 1 },
-      { name: 'E', total: 5000, count: 1 },
-      { name: 'D', total: 4000, count: 1 },
-      { name: 'C', total: 3000, count: 1 },
-      { name: 'B', total: 2000, count: 1 },
+      { key: 'f', name: 'F', total: 6500, count: 1 },
+      { key: 'e', name: 'E', total: 5000, count: 1 },
+      { key: 'd', name: 'D', total: 4000, count: 1 },
+      { key: 'c', name: 'C', total: 3000, count: 1 },
+      { key: 'b', name: 'B', total: 2000, count: 1 },
     ]);
   });
 
@@ -109,25 +125,49 @@ describe('summarise', () => {
     expect(summary.topDishes.map((dish) => dish.name)).toEqual(['Thali Combo', 'Extra Butter']);
   });
 
-  it("counts the six months' orders in the dishes, and only this month's in fees and order count", () => {
+  it('counts the dishes, fees and orders of the period: this month, another one, or all', () => {
     const current = order('2026-12-05T08:00:00Z', 20000, 3000);
     const earlier = order('2026-07-05T08:00:00Z', 50000, 9000);
     // 18:00Z on 30 Jun is 23:30 on 30 Jun in India: just before the window opens.
     const older = order('2026-06-30T18:00:00Z', 90000, 1000);
-    const summary = summarise(
-      [current, earlier, older],
-      [
-        item(current.id, 'Dosa', 15000),
-        item(earlier.id, 'Pizza', 45000),
-        item(older.id, 'Thali', 80000),
-      ],
-      NOW,
-    );
-    expect(summary).toMatchObject({ feeTotal: 3000, orderCount: 1 });
-    expect(summary.topDishes).toEqual([
-      { name: 'Pizza', total: 45000, count: 1 },
-      { name: 'Dosa', total: 15000, count: 1 },
+    const orders = [current, earlier, older];
+    const items = [
+      item(current.id, 'Dosa', 15000),
+      item(earlier.id, 'Pizza', 45000),
+      item(older.id, 'Thali', 80000),
+    ];
+    const dishes = (period?: string) =>
+      summarise(orders, items, NOW, period).topDishes.map(({ name }) => name);
+    expect(summarise(orders, items, NOW)).toMatchObject({ feeTotal: 3000, orderCount: 1 });
+    expect(dishes()).toEqual(['Dosa']);
+    expect(summarise(orders, items, NOW, '2026-07')).toMatchObject({
+      total: 50000,
+      feeTotal: 9000,
+      orderCount: 1,
+    });
+    expect(dishes('2026-07')).toEqual(['Pizza']);
+    const all = summarise(orders, items, NOW, ALL_MONTHS);
+    expect(all).toMatchObject({ total: 160000, feeTotal: 13000, orderCount: 3, heat: [] });
+    expect(all.months.at(-1)?.month).toBe('2026-12');
+    expect(dishes(ALL_MONTHS)).toEqual(['Thali', 'Pizza', 'Dosa']);
+  });
+
+  it('keeps showing the last six months for one of them, and the six before for an older one', () => {
+    const shown = (period: string) => summarise([], [], NOW, period).months.map((m) => m.month);
+    expect(shown('2026-07')).toEqual(shown('2026-12'));
+    expect(shown('2026-02')).toEqual([
+      '2026-01',
+      '2026-02',
+      '2026-03',
+      '2026-04',
+      '2026-05',
+      '2026-06',
     ]);
+    // Picking one of those moves none of them.
+    expect(shown('2026-06')).toEqual(shown('2026-02'));
+    expect(shown('2026-01')).toEqual(shown('2026-02'));
+    expect(shown('2025-12').at(-1)).toBe('2025-12');
+    expect(summarise([], [], NOW, '2026-02').heat).toHaveLength(28);
   });
 
   it('shows a dish under its most frequent spelling, ties going to the first by code point', () => {
@@ -165,7 +205,7 @@ describe('summarise', () => {
   it('puts an order in its Asia/Kolkata month', () => {
     // 19:00Z on 30 Nov is 00:30 on 1 Dec in India.
     const summary = summarise([order('2026-11-30T19:00:00Z', 30000)], [], NOW);
-    expect(summary).toMatchObject({ monthTotal: 30000 });
+    expect(summary).toMatchObject({ total: 30000 });
   });
 
   it('reads the current month in Asia/Kolkata too', () => {
@@ -210,6 +250,24 @@ describe('summarise', () => {
       NOW,
     );
     expect(summary.average).toBe(15001);
+  });
+});
+
+describe('allMonths', () => {
+  it('lists every month since the first order, the newest first, also the empty ones', () => {
+    const orders = [
+      order('2026-12-10T08:00:00Z', 20000),
+      order('2026-10-10T08:00:00Z', 5000),
+      // 1 October in India.
+      order('2026-09-30T20:00:00Z', 1000),
+    ];
+    expect(allMonths(orders, NOW)).toEqual([
+      { month: '2026-12', total: 20000 },
+      { month: '2026-11', total: 0 },
+      { month: '2026-10', total: 6000 },
+    ]);
+    expect(allMonths([order('2025-12-31T08:00:00Z', 1)], NOW)).toHaveLength(13);
+    expect(allMonths([], NOW)).toEqual([{ month: '2026-12', total: 0 }]);
   });
 });
 
