@@ -13,20 +13,34 @@ import re
 from collections.abc import Mapping
 from functools import cache
 from pathlib import Path
-from typing import Any, Self
+from typing import Any, Literal, Self
 
-from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from psycopg import ProgrammingError
+from psycopg.conninfo import conninfo_to_dict
+from pydantic import AnyHttpUrl, Field, SecretStr, ValidationError, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict, SettingsError
 
 from app.config.version import parse_version
 from app.parsers.limits import PARSE_TIMEOUT_SECONDS
 
-__all__ = ["ENV_FILE", "KEY_BYTES", "SHA256_HEX", "Settings", "get_settings", "key_bytes"]
+__all__ = [
+    "ENV_FILE",
+    "KEY_BYTES",
+    "SETTINGS_ERRORS",
+    "SHA256_HEX",
+    "Settings",
+    "check_key_map",
+    "get_settings",
+    "key_bytes",
+    "verifies_the_server",
+]
 
 # api/.env, found from this file so the working directory does not matter.
 ENV_FILE: Path | None = Path(__file__).resolve().parents[3] / ".env"
 KEY_BYTES = 32
 SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+# What settings that do not load raise; the second when a key map is not JSON at all.
+SETTINGS_ERRORS = (ValidationError, SettingsError)
 
 
 def _default_jwt_issuer(validated: dict[str, Any]) -> str:
@@ -48,9 +62,7 @@ def key_bytes(keys: Mapping[str, SecretStr], kid: str) -> bytes:
     return raw
 
 
-def _check_key_map(
-    name: str, keys: dict[str, SecretStr], active_name: str, active_kid: str
-) -> None:
+def check_key_map(name: str, keys: dict[str, SecretStr], active_name: str, active_kid: str) -> None:
     """The active kid must exist and every key must be base64 for exactly 32 bytes.
 
     Messages name the setting and key id only, never the key itself.
@@ -66,6 +78,14 @@ def _check_key_map(
             ) from None
 
 
+def verifies_the_server(database_url: SecretStr) -> bool:
+    """Whether the connection checks the database server's certificate and name."""
+    try:
+        return conninfo_to_dict(database_url.get_secret_value()).get("sslmode") == "verify-full"
+    except ProgrammingError:  # malformed; its message could quote the password
+        return False
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=ENV_FILE,
@@ -75,6 +95,9 @@ class Settings(BaseSettings):
         hide_input_in_errors=True,
     )
 
+    # Where this runs. The container image sets "hosted", which turns unsafe settings into
+    # start-up errors (`_check_hosted`); "local" is a developer's machine or CI.
+    deployment: Literal["local", "hosted"] = "local"
     database_url: SecretStr
     supabase_url: AnyHttpUrl
     supabase_service_role_key: SecretStr
@@ -94,19 +117,22 @@ class Settings(BaseSettings):
     # is documented at M4). Deletion-ledger entries are kept this many days plus 30, so every
     # account a restore could bring back is deleted again (`fsa-jobs replay-deletions`).
     backup_window_days: int = Field(default=7, ge=0)
+    # The Google Cloud Storage bucket of the deletion ledger, outside the Supabase project so a
+    # database restore cannot rewind it. None: the local stack's `deletion-ledger` bucket.
+    deletion_ledger_gcs_bucket: str | None = None
     # Serve /docs, /redoc and /openapi.json. Local development only: anywhere else they would
     # map the whole API for anyone. `fsa-api-openapi` renders the schema either way.
     expose_api_docs: bool = False
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        _check_key_map(
+        check_key_map(
             "invoice_master_keys",
             self.invoice_master_keys,
             "active_master_kid",
             self.active_master_kid,
         )
-        _check_key_map(
+        check_key_map(
             "consent_hmac_keys", self.consent_hmac_keys, "active_hmac_kid", self.active_hmac_kid
         )
         if not SHA256_HEX.fullmatch(self.consent_notice_sha256):
@@ -119,7 +145,25 @@ class Settings(BaseSettings):
                 "(max_waiting_parses / max_concurrent_parses + 1) x the parse timeout: a "
                 "queued upload's row must not look abandoned while it waits"
             )
+        if self.deployment == "hosted":
+            self._check_hosted()
         return self
+
+    def _check_hosted(self) -> None:
+        """Refuses what is only acceptable on a developer's machine. Messages name the setting,
+        never its value."""
+        if self.supabase_url.scheme != "https":
+            raise ValueError("supabase_url must be https on a hosted deployment")
+        if not verifies_the_server(self.database_url):
+            raise ValueError("database_url must set sslmode=verify-full on a hosted deployment")
+        if not self.deletion_ledger_gcs_bucket:
+            raise ValueError("deletion_ledger_gcs_bucket is required on a hosted deployment")
+        if self.expose_api_docs:
+            raise ValueError("expose_api_docs must be off on a hosted deployment")
+        # A worker needs a moment to protect itself (`app.parsers.isolation`). With no second
+        # worker beside it, nobody is there to use that moment.
+        if self.max_concurrent_parses != 1:
+            raise ValueError("max_concurrent_parses must be 1 on a hosted deployment")
 
     def longest_parse_wait_seconds(self) -> float:
         """How long the last queued upload can take to finish parsing: the queue ahead of it

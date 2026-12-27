@@ -1,0 +1,6 @@
+# Nothing reaches the build unless it is named here: env files and tests stay out.
+*
+!pyproject.toml
+!uv.lock
+!src
+**/__pycache__

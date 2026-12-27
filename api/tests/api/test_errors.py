@@ -185,7 +185,12 @@ def test_error_responses_groups_codes_by_status() -> None:
 
 def test_error_responses_keeps_one_entry_per_status() -> None:
     responses = error_responses(ApiErrorCode.UNAUTHORIZED, ApiErrorCode.CONSENT_REQUIRED)
-    assert set(responses) == {HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN}
+    # Refused tokens are limited, so a route that answers 401 can answer 429 as well.
+    assert set(responses) == {
+        HTTPStatus.UNAUTHORIZED,
+        HTTPStatus.FORBIDDEN,
+        HTTPStatus.TOO_MANY_REQUESTS,
+    }
     assert "`consent_required`" in responses[HTTPStatus.FORBIDDEN]["description"]
     assert "`unauthorized`" not in responses[HTTPStatus.FORBIDDEN]["description"]
 

@@ -23,24 +23,43 @@ export type AppConfig = {
 type PublicEnv = Record<
   'EXPO_PUBLIC_SUPABASE_URL' | 'EXPO_PUBLIC_SUPABASE_ANON_KEY' | 'EXPO_PUBLIC_API_URL',
   string | undefined
-> & { EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?: string | undefined };
+> & {
+  EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?: string | undefined;
+  EXPO_PUBLIC_ALLOW_HTTP?: string | undefined;
+};
 
-const httpUrl = z.url({ protocol: /^https?$/ }).transform((url) => url.replace(/\/+$/, ''));
+const urlOver = (protocol: RegExp) =>
+  z.url({ protocol }).transform((url) => url.replace(/\/+$/, ''));
 
-const schema = z.object({
-  EXPO_PUBLIC_SUPABASE_URL: httpUrl,
-  EXPO_PUBLIC_SUPABASE_ANON_KEY: z.string().min(1),
-  EXPO_PUBLIC_API_URL: httpUrl,
-  // Optional: `NAME=` in .env means "not set", like leaving the line out.
-  EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: z
-    .union([z.literal(''), z.string().regex(/^[\w-]+\.apps\.googleusercontent\.com$/)])
-    .optional(),
-  appVersion: z.string().regex(/^\d{1,6}\.\d{1,6}\.\d{1,6}$/),
-});
+const schemaFor = (url: ReturnType<typeof urlOver>) =>
+  z.object({
+    EXPO_PUBLIC_SUPABASE_URL: url,
+    EXPO_PUBLIC_SUPABASE_ANON_KEY: z.string().min(1),
+    EXPO_PUBLIC_API_URL: url,
+    // Optional: `NAME=` in .env means "not set", like leaving the line out.
+    EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: z
+      .union([z.literal(''), z.string().regex(/^[\w-]+\.apps\.googleusercontent\.com$/)])
+      .optional(),
+    appVersion: z.string().regex(/^\d{1,6}\.\d{1,6}\.\d{1,6}$/),
+  });
 
-/** Validates the settings. The error names the bad settings only, never their values. */
-export function parseConfig(env: PublicEnv, appVersion: string | undefined): AppConfig {
-  const result = schema.safeParse({ ...env, appVersion });
+const HTTPS_ONLY = schemaFor(urlOver(/^https$/));
+const HTTP_TOO = schemaFor(urlOver(/^https?$/));
+
+/**
+ * Validates the settings. The error names the bad settings only, never their values.
+ *
+ * A session and invoices travel to these addresses, so a release build takes `https` only. Plain
+ * `http` is for the local stack: in development, and in the measuring build, which asks for it
+ * with EXPO_PUBLIC_ALLOW_HTTP=1 (docs/ops/measure-release-build.md).
+ */
+export function parseConfig(
+  env: PublicEnv,
+  appVersion: string | undefined,
+  isDevelopment: boolean,
+): AppConfig {
+  const allowsHttp = isDevelopment || env.EXPO_PUBLIC_ALLOW_HTTP === '1';
+  const result = (allowsHttp ? HTTP_TOO : HTTPS_ONLY).safeParse({ ...env, appVersion });
   if (!result.success) {
     const names = [...new Set(result.error.issues.map((issue) => String(issue.path[0])))];
     throw new Error(`Invalid app configuration: ${names.join(', ')}`);
@@ -63,6 +82,8 @@ export const config: AppConfig = parseConfig(
     EXPO_PUBLIC_SUPABASE_ANON_KEY: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
     EXPO_PUBLIC_API_URL: process.env.EXPO_PUBLIC_API_URL,
     EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
+    EXPO_PUBLIC_ALLOW_HTTP: process.env.EXPO_PUBLIC_ALLOW_HTTP,
   },
   version,
+  __DEV__,
 );

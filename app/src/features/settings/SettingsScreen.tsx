@@ -96,6 +96,9 @@ export function SettingsScreen() {
               onPress={deletion.ask}
             />
           </Group>
+          <Group title="About">
+            <ActionRow label="Open-source licences" onPress={() => router.navigate('/licences')} />
+          </Group>
           <Text variant="small" tone="muted">
             {`Spendish ${config.appVersion} · Privacy notice ${NOTICE.version}`}
           </Text>

@@ -6,9 +6,9 @@
   ``storage_path`` and its inverse ``attempt_time``, ``is_storage_path``, the whole-bucket
   listing (``list_all``), ``delete_blobs_best_effort`` (cleanup after a commit) and the bucket's
   size limits.
-- ``ledger``: ``DeletionLedger`` (``deletion-ledger``), one entry per deleted account, in a
-  private Storage bucket. Storage keeps its metadata in the project's database, so a restore
-  most likely rewinds the ledger too; M4 moves it out of the Supabase project.
+- ``ledger``: ``DeletionLedger``, one entry per deleted account, kept in Google Cloud Storage when
+  hosted and in the local stack's ``deletion-ledger`` bucket otherwise.
+- ``google``: ``GoogleBucket`` and ``MetadataToken``, the Google Cloud Storage client.
 """
 
 from app.storage.bucket import NO_SUCH_KEY, ListedObject, StorageError
@@ -16,6 +16,7 @@ from app.storage.ledger import (
     LEDGER_BUCKET,
     DeletionLedger,
     LedgerEntry,
+    SupabaseLedgerObjects,
     entry_user_id,
     open_deletion_ledger,
 )
@@ -42,6 +43,7 @@ __all__ = [
     "LedgerEntry",
     "ListedObject",
     "StorageError",
+    "SupabaseLedgerObjects",
     "attempt_time",
     "delete_blobs_best_effort",
     "entry_user_id",

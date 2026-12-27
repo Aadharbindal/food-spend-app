@@ -10,6 +10,10 @@ settings with the jobs' own ``DATABASE_URL``; see ``api/.env.jobs.example``), ``
 logs JSON lines on stderr and exits 0 (done, nothing to do, or already running), 1 (an item or
 the run failed) or 2 (a configuration or permission error). See ``app.jobs.runner``.
 
+``fsa-jobs scheduled hourly|daily|weekly`` runs every job of that cadence (``SCHEDULES``), one
+after the other, so the scheduler needs one entry per cadence. It prints one summary line per job
+and exits with the worst of their codes.
+
 ``context_factory`` builds each run's ``JobContext`` from the options. It is a seam: the tests
 replace it to build the context from the test stack's settings and a ``FakeClock``.
 """
@@ -17,16 +21,16 @@ replace it to build the context from the test stack's settings and a ``FakeClock
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Final, NoReturn
 
 import typer
-from pydantic import ValidationError
 
-from app.config import Settings
+from app.config import SETTINGS_ERRORS, Settings
 from app.config.logging import configure_logging
 from app.jobs.deletions import FINISH_DELETIONS, PURGE_DELETION_LEDGER, REPLAY_DELETIONS
 from app.jobs.owner import (
@@ -46,14 +50,17 @@ from app.jobs.runner import (
     DEFAULT_BATCH_SIZE,
     Job,
     JobContext,
+    JobSummary,
     open_job_context,
     report_config_error,
+    report_run_error,
     run_job,
 )
 from app.jobs.sweep_orphans import SWEEP_ORPHANS
 
 __all__ = [
     "DEFAULT_ENV_FILE",
+    "SCHEDULES",
     "CliOptions",
     "ContextFactory",
     "app",
@@ -115,7 +122,7 @@ OrderOption = Annotated[
 def context_from_env_file(job: Job, options: CliOptions) -> Generator[JobContext]:
     """The production context: settings from ``options.env_file`` (and the environment, which
     wins over the file), and the database's clock (``open_job_context``). Settings that do not
-    load raise ``ValidationError``."""
+    load raise one of ``SETTINGS_ERRORS``."""
     settings = Settings(_env_file=options.env_file)  # pyright: ignore[reportCallIssue] - pydantic-settings init option
     with open_job_context(
         settings, None, job, dry_run=options.dry_run, batch_size=options.batch_size
@@ -126,14 +133,20 @@ def context_from_env_file(job: Job, options: CliOptions) -> Generator[JobContext
 context_factory: ContextFactory = context_from_env_file
 
 
-def _run(job: Job, options: CliOptions) -> NoReturn:
-    """Runs ``job`` in a context from ``context_factory`` and exits with the run's code."""
+def _summary_of(job: Job, options: CliOptions) -> JobSummary:
+    """Runs ``job`` in a context from ``context_factory``; its summary line is printed."""
     try:
         with context_factory(job, options) as context:
-            summary = run_job(context, job)
-    except ValidationError as error:
-        summary = report_config_error(job.command, error)
-    raise typer.Exit(summary.exit_code)
+            return run_job(context, job)
+    except SETTINGS_ERRORS as error:
+        return report_config_error(job.command, error)
+    except Exception as error:  # reported by class; in a group the next job still runs
+        return report_run_error(job.command, error)
+
+
+def _run(job: Job, options: CliOptions) -> NoReturn:
+    """Runs ``job`` and exits with its code."""
+    raise typer.Exit(_summary_of(job, options).exit_code)
 
 
 @app.callback()
@@ -210,6 +223,36 @@ _COMMANDS: Final[tuple[tuple[Job, str], ...]] = (
 )
 for _job, _help_text in _COMMANDS:
     _register(_job, _help_text)
+
+
+class _Cadence(StrEnum):
+    HOURLY = "hourly"
+    DAILY = "daily"
+    WEEKLY = "weekly"
+
+
+# What each schedule runs, in this order. The runbook's table says the same (a test compares them).
+SCHEDULES: Final[Mapping[str, tuple[Job, ...]]] = {
+    _Cadence.HOURLY: (RESET_STUCK, SWEEP_ORPHANS),
+    _Cadence.DAILY: (FINISH_DELETIONS, PURGE_PDFS, PURGE_FAILED, PURGE_DELETION_LEDGER),
+    _Cadence.WEEKLY: (PURGE_SECURITY_EVENTS, PURGE_CONSENT_AUDIT),
+}
+
+
+@app.command(
+    "scheduled",
+    help="Run every job of one schedule, one after the other: what the scheduler calls. A job "
+    "that fails does not stop the next. Prints one summary line per job and exits with the "
+    "worst of their codes.",
+)
+def _scheduled(
+    cadence: Annotated[_Cadence, typer.Argument(help="The schedule.")],
+    env_file: EnvFileOption = DEFAULT_ENV_FILE,
+    dry_run: DryRunOption = False,
+    batch_size: BatchSizeOption = DEFAULT_BATCH_SIZE,
+) -> None:
+    options = CliOptions(env_file, dry_run, batch_size)
+    raise typer.Exit(max(_summary_of(job, options).exit_code for job in SCHEDULES[cadence]))
 
 
 @app.command(

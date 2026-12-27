@@ -27,19 +27,31 @@ VALID_ENV = {
     "MIN_APP_VERSION": "1.2.3",
 }
 
+# What a hosted deployment changes: every one of these is checked at start-up.
+HOSTED_ENV = {
+    "DEPLOYMENT": "hosted",
+    "DATABASE_URL": "postgresql://user:pw-secret@db.example.test/postgres?sslmode=verify-full",
+    "SUPABASE_URL": "https://project.example.test",
+    "DELETION_LEDGER_GCS_BUCKET": "ledger",
+    "MAX_CONCURRENT_PARSES": "1",
+    "MAX_WAITING_PARSES": "3",
+}
+
 
 @pytest.fixture
 def env(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     """Sets every variable in VALID_ENV; tests change or delete entries through monkeypatch."""
-    for name, value in VALID_ENV.items():
-        monkeypatch.setenv(name, value)
     for name in (
         "JWT_ISSUER",
         "MAX_CONCURRENT_PARSES",
         "MAX_WAITING_PARSES",
         "STALE_PROCESSING_SECONDS",
+        *HOSTED_ENV,
+        "EXPOSE_API_DOCS",
     ):
         monkeypatch.delenv(name, raising=False)
+    for name, value in VALID_ENV.items():
+        monkeypatch.setenv(name, value)
     return VALID_ENV
 
 
@@ -152,3 +164,42 @@ def test_key_bytes_refuses_a_malformed_key_without_showing_it(value: str) -> Non
     with pytest.raises(ValueError, match="base64") as refused:
         key_bytes({"k": SecretStr(value)}, "k")
     assert value.strip() not in str(refused.value)
+
+
+@pytest.fixture
+def hosted_env(env: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in HOSTED_ENV.items():
+        monkeypatch.setenv(name, value)
+
+
+def test_a_local_deployment_is_the_default(env: dict[str, str]) -> None:
+    loaded = load()
+    assert loaded.deployment == "local"
+    assert loaded.deletion_ledger_gcs_bucket is None
+
+
+def test_hosted_settings_load(hosted_env: None) -> None:
+    loaded = load()
+    assert loaded.deployment == "hosted"
+    assert loaded.deletion_ledger_gcs_bucket == "ledger"
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("SUPABASE_URL", "http://project.example.test"),
+        ("DATABASE_URL", "postgresql://user:pw-secret@db.example.test/postgres"),
+        ("DATABASE_URL", "postgresql://user:pw-secret@db.example.test/postgres?sslmode=require"),
+        ("DATABASE_URL", "postgresql://user:pw-secret@db.example.test:port/postgres?x=1"),
+        ("DELETION_LEDGER_GCS_BUCKET", ""),
+        ("EXPOSE_API_DOCS", "true"),
+        ("MAX_CONCURRENT_PARSES", "2"),
+    ],
+)
+def test_hosted_refuses(
+    hosted_env: None, monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    monkeypatch.setenv(name, value)
+    with pytest.raises(ValidationError, match=name.lower()) as error:
+        load()
+    assert "pw-secret" not in str(error.value)

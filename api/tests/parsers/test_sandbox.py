@@ -358,3 +358,29 @@ def test_child_env_keys_are_case_sensitive_on_posix() -> None:
 
 def test_sandbox_result_is_parse_outcome() -> None:
     assert sandbox.SandboxResult is ParseOutcome
+
+
+def test_the_parent_hides_its_memory_before_the_worker_starts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events: list[str] = []
+
+    def no_process(*_args: Any, **_kwargs: Any) -> None:
+        events.append("start")
+        raise OSError
+
+    monkeypatch.setattr(sandbox, "hide_process_memory", lambda: events.append("hide"))
+    monkeypatch.setattr(subprocess, "Popen", no_process)
+    parse_pdf_sandboxed(build_simple_pdf(["text"]))
+    assert events == ["hide", "start"]
+
+
+def test_a_parent_that_cannot_hide_its_memory_starts_no_worker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refused() -> None:
+        raise OSError
+
+    monkeypatch.setattr(sandbox, "hide_process_memory", refused)
+    outcome = parse_pdf_sandboxed(build_simple_pdf(["text"]))
+    assert outcome == ParseOutcome.failed(ErrorCode.PDF_UNPROCESSABLE)

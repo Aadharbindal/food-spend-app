@@ -30,8 +30,9 @@ import jwt
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from app.api.errors import ApiError, ApiErrorCode, error_for, unauthorized
-from app.api.state import clock_of, pool_of
+from app.api.auth_failures import client_address
+from app.api.errors import ApiError, ApiErrorCode, error_for, rate_limited, unauthorized
+from app.api.state import auth_failures_of, clock_of, pool_of, settings_of
 from app.config.clock import Clock
 from app.config.logging import request_id_var
 from app.db.pool import Conn
@@ -53,6 +54,7 @@ __all__ = [
     "current_caller",
     "deletion_caller",
     "jwks_url_for",
+    "refused",
 ]
 
 logger = logging.getLogger(__name__)
@@ -70,6 +72,8 @@ IAT_FUTURE_SKEW = timedelta(seconds=60)
 RECENT_SIGN_IN = timedelta(minutes=5)
 JWKS_TIMEOUT_SECONDS = 5.0
 AUTH_FAILED_EVENT = "auth_failed"
+# The reason of a token that was ours and has run out: only given once its signature is verified.
+EXPIRED = "expired"
 
 
 class TokenRejectedError(Exception):
@@ -104,7 +108,7 @@ def check_time_claims(claims: Mapping[str, object], now: datetime) -> None:
     ``nbf``, when present, must not be in the future."""
     timestamp = now.timestamp()
     if timestamp >= _numeric_date(claims, "exp"):
-        raise TokenRejectedError("expired")
+        raise TokenRejectedError(EXPIRED)
     if _numeric_date(claims, "iat") > timestamp + IAT_FUTURE_SKEW.total_seconds():
         raise TokenRejectedError("iat_in_future")
     if "nbf" in claims and timestamp < _numeric_date(claims, "nbf"):
@@ -282,24 +286,30 @@ def _is_tombstoned(conn: Conn, user_id: uuid.UUID) -> bool:
     return row is not None and bool(row[0])
 
 
-def _refused(request: Request, rejection: TokenRejectedError) -> ApiError:
+def refused(request: Request, rejection: TokenRejectedError) -> ApiError:
     """401 ``unauthorized`` for a refused caller, after logging the fixed reason and recording an
-    ``auth_failed`` security event (no subject: the token is not trusted)."""
+    ``auth_failed`` security event (no subject: the token is not trusted). An address with too
+    many refusals gets 429 instead, and no event (``app.api.auth_failures``). An expired token is
+    still answered 401 there, also without an event: the app renews its session on a 401 only."""
     logger.info("auth rejected", extra={"fields": {"reason": rejection.reason}})
+    address = client_address(request, settings_of(request).deployment)
+    retry_after = auth_failures_of(request).refuse(address)
+    if retry_after is not None:
+        return unauthorized() if rejection.reason == EXPIRED else rate_limited(retry_after)
     record_security_event(pool_of(request), AUTH_FAILED_EVENT, request_id_var.get())
     return unauthorized()
 
 
 def _verified_caller(request: Request, credentials: HTTPAuthorizationCredentials | None) -> Caller:
     """The caller the bearer token names, after verifying it (no database work). A missing or
-    bad token is refused (``_refused``)."""
+    bad token is refused (``refused``)."""
     verifier = cast(JwksVerifier, request.app.state.jwks_verifier)
     try:
         if credentials is None:  # no header, or a scheme other than Bearer
             raise TokenRejectedError("no_bearer_token")
         return caller_from_claims(verifier.verify(credentials.credentials))
     except TokenRejectedError as rejection:
-        raise _refused(request, rejection) from None
+        raise refused(request, rejection) from None
 
 
 def current_caller(
@@ -315,7 +325,7 @@ def current_caller(
     with pool_of(request).connection() as conn:
         tombstoned = _is_tombstoned(conn, caller.user_id)
     if tombstoned:
-        raise _refused(request, TokenRejectedError("tombstoned"))
+        raise refused(request, TokenRejectedError("tombstoned"))
     return caller
 
 

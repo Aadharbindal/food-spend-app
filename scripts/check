@@ -5,6 +5,10 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+# Run as a hook, git names its repository in variables (GIT_DIR and others). A git command that a
+# test or a tool runs in another folder would then work on this repository instead.
+unset $(git rev-parse --local-env-vars)
+
 section() { printf '\n==> %s\n' "$1"; }
 
 cd "$repo_root/api"

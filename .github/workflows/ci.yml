@@ -69,6 +69,14 @@ jobs:
       - run: cp .env.example .env
       - run: npx expo prebuild --platform android --no-install && cd android && ./gradlew assembleRelease -x lint
 
+  # The hosted image (api/Dockerfile): builds it and checks how it runs. It is not published.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash scripts/check-image
+
   secrets:
     runs-on: ubuntu-latest
     # gitleaks-action lists the PR's commits through the API on pull_request events.

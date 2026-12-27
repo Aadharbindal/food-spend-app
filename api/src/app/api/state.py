@@ -16,6 +16,7 @@ import anyio
 from fastapi import Request
 
 from app.api.admission import AdmissionGate
+from app.api.auth_failures import AuthFailures
 from app.config import Settings
 from app.config.clock import Clock
 from app.config.logging import request_id_var
@@ -26,6 +27,7 @@ from app.storage import DeletionLedger, InvoiceStore
 __all__ = [
     "RequestContext",
     "auth_admin_of",
+    "auth_failures_of",
     "clock_of",
     "deletion_ledger_of",
     "invoice_store_of",
@@ -47,6 +49,11 @@ def settings_of(request: Request) -> Settings:
 def clock_of(request: Request) -> Clock:
     """The running app's time source (``create_app`` stores it; tests freeze it)."""
     return cast(Clock, request.app.state.clock)
+
+
+def auth_failures_of(request: Request) -> AuthFailures:
+    """The running app's count of refused tokens (``create_app`` stores it)."""
+    return cast(AuthFailures, request.app.state.auth_failures)
 
 
 def invoice_store_of(request: Request) -> InvoiceStore:

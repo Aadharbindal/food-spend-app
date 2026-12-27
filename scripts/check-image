@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Builds the hosted image (api/Dockerfile) and checks how it behaves when it runs: CI's `image` job
+# and developers use this same script. Needs Docker; starts no database. Set IMAGE to check an
+# image that is already built.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+# Git Bash on Windows would otherwise turn the container's paths into Windows ones.
+export MSYS_NO_PATHCONV=1
+
+image=${IMAGE:-spendish-api:check}
+container=spendish-image-check
+[ -n "${IMAGE:-}" ] || docker build --quiet --tag "$image" api >/dev/null
+
+trap 'docker rm --force "$container" >/dev/null 2>&1 || true' EXIT
+
+fail() {
+  echo "ERROR: $1" >&2
+  exit 1
+}
+run() { docker run --rm --network none "$image" "$@"; }
+
+[ "$(run id -u)" = 10001 ] || fail "the image runs as another user"
+run fsa-jobs --help >/dev/null || fail "fsa-jobs does not start"
+run fsa-backup --help >/dev/null || fail "fsa-backup does not start"
+[[ "$(run pg_dump --version)" == *" 17."* ]] || fail "pg_dump is not version 17"
+echo "image: user, commands and pg_dump are right"
+
+# Made-up settings that a hosted start accepts. Nothing is reached with them.
+key=$(run python -c 'import base64; print(base64.b64encode(bytes(32)).decode())')
+settings=(
+  --env "DATABASE_URL=postgresql://nobody@db.invalid/postgres?sslmode=verify-full"
+  --env SUPABASE_URL=https://project.invalid
+  --env SUPABASE_SERVICE_ROLE_KEY=made-up
+  --env "INVOICE_MASTER_KEYS={\"m1\": \"$key\"}" --env ACTIVE_MASTER_KID=m1
+  --env "CONSENT_HMAC_KEYS={\"h1\": \"$key\"}" --env ACTIVE_HMAC_KID=h1
+  --env CONSENT_NOTICE_VERSION=check --env "CONSENT_NOTICE_SHA256=$(printf 'ab%.0s' {1..32})"
+  --env MIN_APP_VERSION=0.1.0
+  --env MAX_CONCURRENT_PARSES=1 --env MAX_WAITING_PARSES=3
+)
+start() { docker run --detach --name "$container" --memory 1g "$@" "${settings[@]}" "$image" >/dev/null; }
+
+start
+code=$(timeout 60 docker wait "$container") || fail "it starts without a ledger bucket"
+[ "$code" != 0 ] || fail "it stopped without an error although the ledger bucket is missing"
+[[ "$(docker logs "$container" 2>&1)" == *deletion_ledger_gcs_bucket* ]] || fail "it stopped for another reason"
+docker rm "$container" >/dev/null
+echo "image: refuses to start without the ledger bucket"
+
+start --env DELETION_LEDGER_GCS_BUCKET=made-up
+# Every route asks for the app's version, this one too.
+health='import urllib.request as r
+ask = r.Request("http://127.0.0.1:8080/v1/health", headers={"X-App-Version": "0.1.0"})
+print(r.urlopen(ask, timeout=2).status)'
+for _ in $(seq 30); do
+  status=$(docker exec "$container" python -c "$health" 2>/dev/null) && break
+  sleep 1
+done
+[ "${status:-}" = 200 ] || fail "/v1/health did not answer 200"
+first=$(docker exec "$container" python -c 'print(open("/proc/1/comm").read().strip())')
+[ "$first" = uvicorn ] || fail "the first process is '$first', not the server"
+echo "image: /v1/health answers 200"
+
+# In the running server's container, so both share its 1 GiB: the largest synthetic invoice, read
+# by the real worker under its limits and its system-call filter.
+parse='import sys
+from app.parsers.sandbox import parse_pdf_sandboxed
+outcome = parse_pdf_sandboxed(sys.stdin.buffer.read())
+print("status:", outcome.status)
+sys.exit(outcome.error_code is not None)'
+docker exec --interactive "$container" python -c "$parse" \
+  <api/tests/fixtures/synth/zomato_unicode_names.pdf || fail "the sandboxed parse failed"
+echo "image: an invoice parses in the sandbox"
+
+docker stop --time 20 "$container" >/dev/null
+code=$(docker inspect --format '{{.State.ExitCode}}' "$container")
+[ "$code" = 0 ] || fail "the server did not stop cleanly on SIGTERM (exit $code)"
+echo "image: stops cleanly"

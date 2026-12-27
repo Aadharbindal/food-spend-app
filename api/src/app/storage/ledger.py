@@ -1,15 +1,15 @@
-"""The deletion ledger: the private ``deletion-ledger`` bucket, through the Supabase Storage HTTP
-API (M2c-2 spec 6.13).
+"""The deletion ledger: which accounts were deleted, kept where a database restore cannot rewind
+it (M2c-2 spec 6.13).
 
-A database restore rewinds every table, so the record that an account was deleted must live
-where a restore cannot reach it. Today it is a Storage bucket of the same Supabase project, and
-Storage keeps its object metadata in that database (``storage.objects``), so a hosted backup or
-PITR restore most likely rewinds the ledger too. M4 moves it to a store outside the project;
-this class (``record``, ``names``, ``entry``, ``remove``) is the seam, so only its backend
-changes. One object per deleted account, named ``{user_id}``, whose JSON body holds the
-deletion time only, ``{"deleted_at": "<ISO 8601 with offset>"}``. A user id is a random UUID and
-the body holds no email or hash. The bucket (migration ``*_deletion_ledger_bucket.sql``) is
-private, takes JSON only, at most 256 bytes an object, and gives clients no access at all.
+``DeletionLedger`` holds the rules and ``LedgerObjects`` is where the entries are stored. A hosted
+deployment keeps them in Google Cloud Storage (``google.GoogleBucket``), outside the Supabase
+project. The local stack keeps them in its own ``deletion-ledger`` bucket
+(``SupabaseLedgerObjects``), whose metadata a restore of the same database would rewind.
+
+One object per deleted account, named ``{user_id}``, whose JSON body holds the deletion time
+only, ``{"deleted_at": "<ISO 8601 with offset>"}``. A user id is a random UUID and the body holds
+no email or hash. The local bucket (migration ``*_deletion_ledger_bucket.sql``) is private, takes
+JSON only, at most 256 bytes an object, and gives clients no access at all.
 
 ``DELETE /v1/me`` and ``fsa-jobs finish-deletions`` write an entry once the account's tombstone
 has committed (``app.db.deletion``); ``replay-deletions`` reads the ledger after a restore and
@@ -20,8 +20,8 @@ or a replay's new tombstone) never extends its retention. Readers list the names
 then read each entry on its own (``entry``): an entry removed in between reads as None, and an
 object of another shape fails only its own read, so a job counts it ``failed`` and goes on.
 
-Like ``InvoiceStore`` it is a ``BucketClient``: errors carry only the operation, the status and
-Storage's code, never a user id, the key or a body.
+Errors (``StorageError``) carry only the operation, the status and Storage's code, never a user
+id, a key or a body.
 """
 
 from __future__ import annotations
@@ -33,25 +33,30 @@ from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Final
+from http import HTTPStatus
+from typing import Final, Protocol
 
 import httpx
 from pydantic import AwareDatetime, BaseModel, ConfigDict, SecretStr, TypeAdapter
 
 from app.config import SERVICE_HTTP_TIMEOUT, Settings
+from app.config.clock import utc_now
 from app.storage.bucket import (
     KEY_ALREADY_EXISTS,
     PREFIX_PAGE_SIZE,
     UUID_NAME,
     BucketClient,
     StorageError,
-    parsed_body,
+    parsed_json,
 )
+from app.storage.google import GoogleBucket, MetadataToken
 
 __all__ = [
     "LEDGER_BUCKET",
     "DeletionLedger",
     "LedgerEntry",
+    "LedgerObjects",
+    "SupabaseLedgerObjects",
     "entry_user_id",
     "open_deletion_ledger",
 ]
@@ -88,12 +93,27 @@ class _EntryBody(BaseModel):
 _ENTRY_BODY = TypeAdapter(_EntryBody)
 
 
-class DeletionLedger(BucketClient):
-    """Records, lists and removes deletion-ledger entries.
+class LedgerObjects(Protocol):
+    """Where the entries are stored: the objects of one private bucket."""
 
-    ``http`` is shared and owned by the caller (the app lifespan, a job context, or a test);
-    each request carries the service-role key in its own headers. ``page_size`` is the list
-    page and the remove batch (tests pass a small one)."""
+    def put_new(self, name: str, body: bytes, content_type: str) -> bool:
+        """Stores ``body`` unless ``name`` exists: False then, and the object stays as it is."""
+        ...
+
+    def names(self) -> list[str]: ...
+
+    def read(self, name: str) -> bytes | None:
+        """The object's bytes; None when there is no such object."""
+        ...
+
+    def remove(self, names: Sequence[str]) -> int:
+        """Deletes these objects; answers how many were there."""
+        ...
+
+
+class SupabaseLedgerObjects(BucketClient):
+    """The entries in the Supabase project's own ``deletion-ledger`` bucket. ``page_size`` is the
+    list page and the remove batch (tests pass a small one)."""
 
     def __init__(
         self,
@@ -113,24 +133,48 @@ class DeletionLedger(BucketClient):
             page_size=page_size,
         )
 
-    def record(self, user_id: uuid.UUID, deleted_at: datetime) -> None:
-        """Writes the entry of ``user_id`` unless it has one (a put without upsert, whose
-        "already exists" answer counts as done): idempotent, and the first deletion time stays.
-        Any other Storage failure raises ``StorageError``."""
-        if deleted_at.tzinfo is None:
-            raise ValueError("a deletion time must be timezone-aware")
-        body = json.dumps({"deleted_at": deleted_at.isoformat()}).encode()
+    def put_new(self, name: str, body: bytes, content_type: str) -> bool:
         try:
-            self._put(str(user_id), body, "application/json", upsert=False)
+            self._put(name, body, content_type, upsert=False)
         except StorageError as error:
             if error.code != KEY_ALREADY_EXISTS:
                 raise
+            return False
+        return True
 
     def names(self) -> list[str]:
-        """The name of every object in the ledger, page by page, unchecked: a reader checks
-        each one as it reads it (``entry``, ``entry_user_id``), so one object of another shape
-        fails only its own item."""
         return [listed.name for listed in self._list_prefix("")]
+
+    def read(self, name: str) -> bytes | None:
+        response = self._send("get", "GET", name, missing_ok=True)
+        return response.content if response.is_success else None
+
+    def remove(self, names: Sequence[str]) -> int:
+        return self._delete_in_batches(names)
+
+
+class DeletionLedger:
+    """Records, lists and removes deletion-ledger entries."""
+
+    def __init__(self, objects: LedgerObjects) -> None:
+        self._objects = objects
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({self._objects!r})"
+
+    def record(self, user_id: uuid.UUID, deleted_at: datetime) -> None:
+        """Writes the entry of ``user_id`` unless it has one: idempotent, and the first deletion
+        time stays. A storage failure raises ``StorageError``."""
+        if deleted_at.tzinfo is None:
+            raise ValueError("a deletion time must be timezone-aware")
+        body = json.dumps({"deleted_at": deleted_at.isoformat()}).encode()
+        self._objects.put_new(str(user_id), body, "application/json")
+
+    def names(self) -> list[str]:
+        """The name of every object in the ledger, unchecked: a reader checks each one as it
+        reads it (``entry``, ``entry_user_id``), so one object of another shape fails only its
+        own item."""
+        return self._objects.names()
 
     def entry(self, name: str) -> LedgerEntry | None:
         """The entry named ``name`` (a listed name), or None when there is none (never written,
@@ -140,21 +184,31 @@ class DeletionLedger(BucketClient):
         not ``{"deleted_at": <aware ISO time>}`` raises ``StorageError`` code ``BadBody``:
         nothing this app writes has either shape, and no time is guessed for it."""
         user_id = entry_user_id(name)
-        response = self._send("get", "GET", name, missing_ok=True)
-        if not response.is_success:  # NoSuchKey: no entry by that name
+        body = self._objects.read(name)
+        if body is None:
             return None
-        body = parsed_body(_ENTRY_BODY, response, "get")
-        return LedgerEntry(user_id, body.deleted_at)
+        entry = parsed_json(_ENTRY_BODY, body, "get", HTTPStatus.OK)
+        return LedgerEntry(user_id, entry.deleted_at)
 
     def remove(self, user_ids: Sequence[uuid.UUID]) -> int:
-        """Removes the entries of these users, ``page_size`` per call, and answers how many
-        Storage removed (an entry already gone is neither counted nor an error)."""
-        return self._delete_in_batches([str(user_id) for user_id in user_ids])
+        """Removes the entries of these users, and answers how many were there (an entry already
+        gone is neither counted nor an error)."""
+        return self._objects.remove([str(user_id) for user_id in user_ids])
 
 
 @contextmanager
 def open_deletion_ledger(settings: Settings) -> Generator[DeletionLedger]:
-    """A ``DeletionLedger`` for ``settings`` on an HTTP client of its own, closed with the block.
+    """The ledger where ``settings`` keep it, on an HTTP client of its own, closed with the block.
     The app lifespan opens one per app, like the invoice store."""
     with httpx.Client(timeout=SERVICE_HTTP_TIMEOUT) as http:
-        yield DeletionLedger(str(settings.supabase_url), settings.supabase_service_role_key, http)
+        yield DeletionLedger(_ledger_objects(settings, http))
+
+
+def _ledger_objects(settings: Settings, http: httpx.Client) -> LedgerObjects:
+    if settings.deletion_ledger_gcs_bucket:
+        # Token lifetimes follow real time, whatever clock the app's rules run on.
+        token = MetadataToken(http, utc_now)
+        return GoogleBucket(settings.deletion_ledger_gcs_bucket, http, token)
+    return SupabaseLedgerObjects(
+        str(settings.supabase_url), settings.supabase_service_role_key, http
+    )

@@ -48,21 +48,28 @@ def test_malformed_pdf_raises_so_the_worker_exits_nonzero() -> None:
         worker.outcome_for_pdf(b"%PDF-1.7\nnot a pdf", max_pages=10)
 
 
-def test_main_limits_memory_first_then_prints_json_only(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_main_applies_every_limit_before_it_reads_the_pdf(monkeypatch: pytest.MonkeyPatch) -> None:
     events: list[str] = []
 
     def fake_limit(max_bytes: int) -> None:
         events.append(f"limit {max_bytes}")
 
-    stdin = io.TextIOWrapper(io.BytesIO(build.pages(11)))
+    class Stdin(io.BytesIO):
+        def read(self, size: int | None = -1) -> bytes:
+            events.append("read")
+            return super().read(size)
+
+    stdin = io.TextIOWrapper(Stdin(build.pages(11)))
     stdout = io.TextIOWrapper(io.BytesIO())
     monkeypatch.setattr(worker, "limit_memory", fake_limit)
+    monkeypatch.setattr(worker, "hide_process_memory", lambda: events.append("hide"))
+    monkeypatch.setattr(worker, "block_network_and_programs", lambda: events.append("isolate"))
     monkeypatch.setattr(sys, "stdin", stdin)
     monkeypatch.setattr(sys, "stdout", stdout)
 
     assert worker.main(["--max-pages", "10", "--max-memory-mb", "512"]) == 0
 
-    assert events == [f"limit {512 * 1024 * 1024}"]
+    assert events == [f"limit {512 * 1024 * 1024}", "hide", "isolate", "read"]
     printed = stdout.buffer.getvalue()  # type: ignore[attr-defined]
     assert ParseOutcome.model_validate_json(printed) == ParseOutcome.failed(
         ErrorCode.TOO_MANY_PAGES

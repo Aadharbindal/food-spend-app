@@ -15,6 +15,7 @@ import anyio
 from fastapi import FastAPI
 
 from app.api.auth import JwksVerifier, jwks_url_for
+from app.api.auth_failures import AuthFailures
 from app.api.errors import install_error_handlers
 from app.api.middleware import RequestContextMiddleware
 from app.api.routers import build_v1_router
@@ -68,6 +69,7 @@ def create_app(settings: Settings | None = None, *, clock: Clock = utc_now) -> F
     )
     app.state.settings = settings
     app.state.clock = clock
+    app.state.auth_failures = AuthFailures(clock)
     # Fetches the JWKS lazily, on the first authenticated request.
     app.state.jwks_verifier = JwksVerifier(
         jwks_url_for(str(settings.supabase_url)), settings.jwt_issuer, clock

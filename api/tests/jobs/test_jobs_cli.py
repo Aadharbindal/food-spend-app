@@ -66,6 +66,13 @@ def test_the_env_file_supplies_the_settings(tmp_path: Path, jobs_settings: Setti
 
 
 @pytest.mark.usefixtures("no_settings_in_the_environment")
+def test_a_key_map_that_is_not_json_exits_2(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env.jobs"
+    env_file.write_text("INVOICE_MASTER_KEYS={m1: x\n", encoding="utf-8")
+    result = CliRunner().invoke(cli.app, ["reset-stuck", "--env-file", str(env_file)])
+    assert (result.exit_code, json.loads(result.stdout)["outcome"]) == (2, "config_error")
+
+
 def test_refused_settings_exit_2_naming_only_the_class(
     tmp_path: Path, log_output: io.StringIO
 ) -> None:

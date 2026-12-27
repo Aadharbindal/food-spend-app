@@ -1,4 +1,5 @@
 """`DeletionLedger` against the real local Storage API (no mocks), plus its no-network parts.
+The rules every backend must keep also run on `GoogleBucket` over `FakeGoogle` (`backend`).
 
 Entries are named for random user ids that belong to no account; every test removes what it
 recorded. Other tests' entries may be in the bucket meanwhile, so each test looks only at its
@@ -10,22 +11,28 @@ from __future__ import annotations
 import json
 import secrets
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta, timezone
 
 import httpx
 import pytest
 from pydantic import SecretStr
 from tests.db_harness import Stack, admin_rows
-from tests.upload_support import delete_blob, put_blob
+from tests.google_fake import BUCKET, TOKEN, FakeGoogle
+from tests.upload_support import put_blob
 
+from app.config import Settings
 from app.storage import (
     LEDGER_BUCKET,
     DeletionLedger,
     LedgerEntry,
     StorageError,
+    SupabaseLedgerObjects,
     entry_user_id,
+    open_deletion_ledger,
 )
+from app.storage.google import GoogleBucket
 
 FAKE_KEY = f"sb_secret_{secrets.token_urlsafe(24)}"
 UNREACHABLE_URL = "http://127.0.0.1:1"  # nothing listens on port 1
@@ -42,6 +49,43 @@ def user_ids(ledger: DeletionLedger) -> Iterator[list[uuid.UUID]]:
     finally:
         if ids:
             ledger.remove(ids)
+
+
+def unreachable_ledger(http: httpx.Client) -> DeletionLedger:
+    return DeletionLedger(SupabaseLedgerObjects(UNREACHABLE_URL, SecretStr(FAKE_KEY), http))
+
+
+@dataclass
+class Backend:
+    """One place the ledger can live. `write_raw` stores a body the ledger would not write.
+    Entries of the `ids` are removed after the test."""
+
+    ledger: DeletionLedger
+    write_raw: Callable[[str, bytes], None]
+    ids: list[uuid.UUID] = field(default_factory=list[uuid.UUID])
+
+    def new_id(self) -> uuid.UUID:
+        self.ids.append(uuid.uuid4())
+        return self.ids[-1]
+
+
+@pytest.fixture(params=[pytest.param("supabase", marks=pytest.mark.db), "google"])
+def backend(request: pytest.FixtureRequest) -> Iterator[Backend]:
+    if request.param == "google":
+        google = FakeGoogle()
+        objects = GoogleBucket(BUCKET, google.client(), lambda: TOKEN)
+        yield Backend(DeletionLedger(objects), google.objects.__setitem__)
+        return
+    stack: Stack = request.getfixturevalue("stack")
+
+    def write_raw(name: str, body: bytes) -> None:
+        put_blob(stack, name, body, bucket=LEDGER_BUCKET, content_type="application/json")
+
+    made = Backend(request.getfixturevalue("ledger"), write_raw)
+    try:
+        yield made
+    finally:
+        made.ledger.remove(made.ids)
 
 
 def entries_of(ledger: DeletionLedger, ids: list[uuid.UUID]) -> dict[uuid.UUID, datetime]:
@@ -65,24 +109,18 @@ def stored_body(stack: Stack, user_id: uuid.UUID) -> tuple[int, str]:
 # --- against the local stack ---------------------------------------------------------------
 
 
-@pytest.mark.db
-def test_ledger_record_is_idempotent(
-    ledger: DeletionLedger, stack: Stack, user_ids: list[uuid.UUID]
-) -> None:
+def test_ledger_record_is_idempotent(backend: Backend) -> None:
     """Recording a deletion again (a retried `DELETE /v1/me`, `finish-deletions`, or a replay's
     new tombstone) is a put-if-absent: no error, still one entry, and the first time stays, so a
     replay never extends the entry's retention."""
-    user_id = uuid.uuid4()
-    user_ids.append(user_id)
+    user_id, ledger = backend.new_id(), backend.ledger
 
     ledger.record(user_id, DELETED_AT)
     ledger.record(user_id, DELETED_AT.astimezone(IST))  # the same instant, in another zone
     ledger.record(user_id, DELETED_AT + timedelta(days=1))  # a later deletion of the same id
 
-    assert entries_of(ledger, user_ids) == {user_id: DELETED_AT}
-    size, mimetype = stored_body(stack, user_id)
-    assert mimetype == "application/json"
-    assert size <= 256  # the bucket's file_size_limit
+    assert entries_of(ledger, backend.ids) == {user_id: DELETED_AT}
+    assert ledger.names().count(str(user_id)) == 1
 
 
 @pytest.mark.db
@@ -106,6 +144,9 @@ def test_ledger_body_holds_the_deletion_time_only(
     body = json.loads(response.content)
     assert list(body) == ["deleted_at"]
     assert datetime.fromisoformat(body["deleted_at"]) == DELETED_AT
+    size, mimetype = stored_body(stack, user_id)
+    assert mimetype == "application/json"
+    assert size <= 256  # the bucket's file_size_limit
 
 
 @pytest.mark.db
@@ -117,7 +158,9 @@ def test_ledger_lists_every_page(stack: Stack, user_ids: list[uuid.UUID]) -> Non
     user_ids.extend(ids)
     with httpx.Client(timeout=30) as http:
         small_pages = DeletionLedger(
-            stack.api_url, SecretStr(stack.service_role_key), http, page_size=2
+            SupabaseLedgerObjects(
+                stack.api_url, SecretStr(stack.service_role_key), http, page_size=2
+            )
         )
         for offset, user_id in enumerate(ids):
             small_pages.record(user_id, DELETED_AT + timedelta(seconds=offset))
@@ -132,28 +175,24 @@ def test_ledger_lists_every_page(stack: Stack, user_ids: list[uuid.UUID]) -> Non
         assert not {str(user_id) for user_id in ids} & set(small_pages.names())
 
 
-@pytest.mark.db
-def test_ledger_remove_is_idempotent(ledger: DeletionLedger, user_ids: list[uuid.UUID]) -> None:
-    kept, removed = uuid.uuid4(), uuid.uuid4()
-    user_ids.extend([kept, removed])
+def test_ledger_remove_is_idempotent(backend: Backend) -> None:
+    kept, removed, ledger = backend.new_id(), backend.new_id(), backend.ledger
     ledger.record(kept, DELETED_AT)
     ledger.record(removed, DELETED_AT)
 
     assert ledger.remove([removed]) == 1
 
-    assert entries_of(ledger, user_ids) == {kept: DELETED_AT}
+    assert entries_of(ledger, backend.ids) == {kept: DELETED_AT}
     assert ledger.remove([removed]) == 0  # already gone: not an error, not counted
     assert ledger.remove([]) == 0
 
 
-@pytest.mark.db
 def test_an_entry_never_recorded_or_removed_after_the_listing_reads_as_none(
-    ledger: DeletionLedger, user_ids: list[uuid.UUID]
+    backend: Backend,
 ) -> None:
     """Task 7 review Minor 1: an entry removed between the listing and its read (a purge running
     meanwhile) reads as None, so a reader skips it rather than fail."""
-    user_id = uuid.uuid4()
-    user_ids.append(user_id)
+    user_id, ledger = backend.new_id(), backend.ledger
     ledger.record(user_id, DELETED_AT)
     assert str(user_id) in ledger.names()
 
@@ -163,7 +202,6 @@ def test_an_entry_never_recorded_or_removed_after_the_listing_reads_as_none(
     assert ledger.entry(str(uuid.uuid4())) is None
 
 
-@pytest.mark.db
 @pytest.mark.parametrize(
     "body",
     [
@@ -176,18 +214,15 @@ def test_an_entry_never_recorded_or_removed_after_the_listing_reads_as_none(
     ids=["time not a time", "naive time", "no time", "extra field", "not json"],
 )
 def test_an_entry_with_a_body_of_another_shape_fails_its_read(
-    ledger: DeletionLedger, stack: Stack, body: bytes
+    backend: Backend, body: bytes
 ) -> None:
     """Nothing this app writes has that shape: reading the entry fails (`BadBody`) rather than
     guess a time (the jobs count it `failed` and go on). The listing still names it."""
-    object_name = str(uuid.uuid4())
-    put_blob(stack, object_name, body, bucket=LEDGER_BUCKET, content_type="application/json")
-    try:
-        assert object_name in ledger.names()
-        with pytest.raises(StorageError) as caught:
-            ledger.entry(object_name)
-    finally:
-        delete_blob(stack, object_name, bucket=LEDGER_BUCKET)
+    object_name = str(backend.new_id())
+    backend.write_raw(object_name, body)
+    assert object_name in backend.ledger.names()
+    with pytest.raises(StorageError) as caught:
+        backend.ledger.entry(object_name)
     assert caught.value.code == "BadBody"
     assert object_name not in str(caught.value)
 
@@ -202,7 +237,7 @@ def test_an_entry_named_otherwise_is_refused_before_any_request(name: str) -> No
     refused (`ValueError`, naming nothing) before a request is sent, as a read and as a user
     id."""
     with httpx.Client(timeout=2) as http:
-        ledger = DeletionLedger(UNREACHABLE_URL, SecretStr(FAKE_KEY), http)
+        ledger = unreachable_ledger(http)
         with pytest.raises(ValueError, match="named for a user id") as caught:
             ledger.entry(name)
     assert name not in str(caught.value)
@@ -219,7 +254,7 @@ def test_entry_user_id_reads_a_user_id_name() -> None:
 def test_a_refused_record_raises_naming_nothing_secret(stack: Stack) -> None:
     user_id = uuid.uuid4()
     with httpx.Client(timeout=30) as http:
-        wrong_key = DeletionLedger(stack.api_url, SecretStr(FAKE_KEY), http)
+        wrong_key = DeletionLedger(SupabaseLedgerObjects(stack.api_url, SecretStr(FAKE_KEY), http))
         with pytest.raises(StorageError) as caught:
             wrong_key.record(user_id, DELETED_AT)
     assert str(caught.value).startswith("storage put failed with HTTP")
@@ -232,7 +267,7 @@ def test_a_refused_record_raises_naming_nothing_secret(stack: Stack) -> None:
 
 def test_record_refuses_a_time_without_a_zone() -> None:
     with httpx.Client(timeout=2) as http:
-        ledger = DeletionLedger(UNREACHABLE_URL, SecretStr(FAKE_KEY), http)
+        ledger = unreachable_ledger(http)
         with pytest.raises(ValueError, match="timezone-aware"):
             ledger.record(uuid.uuid4(), DELETED_AT.replace(tzinfo=None))
 
@@ -240,9 +275,9 @@ def test_record_refuses_a_time_without_a_zone() -> None:
 def test_a_transport_failure_names_nothing_secret() -> None:
     user_id = uuid.uuid4()
     with httpx.Client(timeout=2) as http:
-        ledger = DeletionLedger(UNREACHABLE_URL, SecretStr(FAKE_KEY), http)
+        ledger = unreachable_ledger(http)
         assert FAKE_KEY not in repr(ledger)
-        assert repr(ledger) == "DeletionLedger(bucket='deletion-ledger')"
+        assert repr(ledger) == "DeletionLedger(SupabaseLedgerObjects(bucket='deletion-ledger'))"
         with pytest.raises(StorageError) as caught:
             ledger.record(user_id, DELETED_AT)
     assert str(caught.value) == "storage put failed: no response"
@@ -252,3 +287,12 @@ def test_a_transport_failure_names_nothing_secret() -> None:
 def test_ledger_entry_is_a_user_id_and_a_time() -> None:
     entry = LedgerEntry(uuid.uuid4(), DELETED_AT)
     assert (entry.user_id.version, entry.deleted_at) == (4, DELETED_AT)
+
+
+@pytest.mark.db
+def test_the_ledger_lives_where_the_settings_say(stack_settings: Settings) -> None:
+    hosted = stack_settings.model_copy(update={"deletion_ledger_gcs_bucket": "elsewhere"})
+    with open_deletion_ledger(hosted) as ledger:
+        assert repr(ledger) == "DeletionLedger(GoogleBucket(bucket='elsewhere'))"
+    with open_deletion_ledger(stack_settings) as ledger:
+        assert "SupabaseLedgerObjects" in repr(ledger)
