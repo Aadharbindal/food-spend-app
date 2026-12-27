@@ -1,0 +1,90 @@
+name: android-release
+
+# Builds the APK for the testers and signs it with our own key. Started by hand from main.
+# docs/ops/release-runbook.md says how to use it.
+#
+# Two jobs, because the build runs the code of hundreds of packages: it gets no signing secret. Only
+# `sign`, which runs our script and Android's own tools, is in the `release` environment, and the
+# owner approves it there.
+#
+# The repository is public, so its artifacts are too: every APK is sealed before it is uploaded.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SPENDISH_RELEASE_BUILD: "1"
+      # Public values, inside every APK. They are secrets here only to stay out of the log.
+      EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+      EXPO_PUBLIC_API_URL: ${{ secrets.EXPO_PUBLIC_API_URL }}
+      EXPO_PUBLIC_UPDATE_URL: ${{ secrets.EXPO_PUBLIC_UPDATE_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Without one of them the app builds, and then stops when a tester opens it.
+      - name: Check that the settings are there
+        run: |
+          for name in SUPABASE_URL API_URL UPDATE_URL; do
+            value=EXPO_PUBLIC_$name
+            [[ "${!value}" == https://* ]] || { echo "ERROR: $value is not an https address" >&2; exit 1; }
+          done
+          [[ "$EXPO_PUBLIC_SUPABASE_ANON_KEY" == sb_publishable_* ]] ||
+            { echo "ERROR: EXPO_PUBLIC_SUPABASE_ANON_KEY is not a publishable key" >&2; exit 1; }
+      # The app asks for consent to the same notice, so a draft must not get into a release.
+      - name: Check that the privacy notice is final
+        run: bash scripts/build-site "$RUNNER_TEMP/site"
+      - uses: ./.github/actions/release-apk
+        with:
+          architectures: armeabi-v7a,arm64-v8a
+      - name: Seal
+        env:
+          APK_PASSPHRASE: ${{ secrets.APK_PASSPHRASE }}
+        run: bash scripts/seal-apk seal app/android/app/build/outputs/apk/release/app-release.apk unsigned.sealed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned
+          path: unsigned.sealed
+          retention-days: 3
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned
+      - name: Sign
+        env:
+          APK_PASSPHRASE: ${{ secrets.APK_PASSPHRASE }}
+          RELEASE_KEYSTORE: ${{ secrets.RELEASE_KEYSTORE }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_CERT_SHA256: ${{ vars.RELEASE_CERT_SHA256 }}
+        run: |
+          VERSION=$(node -p "require('./app/package.json').version")
+          export VERSION
+          PATH="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1):$PATH"
+          bash scripts/seal-apk open unsigned.sealed unsigned.apk
+          bash scripts/sign-apk unsigned.apk "spendish-$VERSION.apk"
+          bash scripts/seal-apk seal "spendish-$VERSION.apk" "spendish-$VERSION.apk.sealed"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spendish
+          path: spendish-*.apk.sealed
+          retention-days: 7
+          if-no-files-found: error

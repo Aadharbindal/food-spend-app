@@ -1,0 +1,53 @@
+name: Build a release APK
+description: >
+  Builds app/ as a release and leaves it at app/android/app/build/outputs/apk/release/app-release.apk,
+  signed with the template's public debug key. The app's EXPO_PUBLIC_* settings come from the
+  workflow's environment.
+
+inputs:
+  architectures:
+    description: What the native code is built for, separated by commas.
+    required: true
+  local:
+    description: >
+      "true" for the measuring build (docs/ops/measure-release-build.md), which talks to a stack on
+      the same machine over adb reverse. api/tests/repo/test_measure_workflow.py pins who sets it.
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: app/package-lock.json
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: 17
+    - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+    # The phone's own ports, which `adb reverse` leads to the stack. A release build otherwise
+    # refuses http addresses (app/src/lib/config.ts). The key is not a secret: every local Supabase
+    # stack has it, built into the CLI. A db test compares it with the running stack.
+    - if: inputs.local == 'true'
+      shell: bash
+      env:
+        SPENDISH_MEASURE_BUILD: "1"
+        EXPO_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+        EXPO_PUBLIC_API_URL: http://127.0.0.1:8000
+        EXPO_PUBLIC_ALLOW_HTTP: "1"
+        EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH # gitleaks:allow
+      # For the steps that follow.
+      run: env | grep -E '^(SPENDISH_MEASURE_BUILD|EXPO_PUBLIC_[A-Z_]+)=' >>"$GITHUB_ENV"
+    - shell: bash
+      working-directory: app
+      run: npm ci --no-audit --no-fund
+    - shell: bash
+      working-directory: app
+      run: npx expo prebuild --platform android --no-install
+    - shell: bash
+      working-directory: app/android
+      env:
+        ARCHITECTURES: ${{ inputs.architectures }}
+      run: ./gradlew assembleRelease -x lint "-PreactNativeArchitectures=$ARCHITECTURES"

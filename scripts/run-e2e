@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Goes through the app on a connected emulator or phone, against the local stack: sign in, upload,
+# correct, delete the account (e2e/). Used by .github/workflows/e2e.yml.
+#
+#   scripts/run-e2e <measuring build's APK> <folder for the results>
+#
+# Needs adb, maestro and uv on PATH, and a local stack that has the mail inbox (`npm run db:start`).
+# It starts the API itself. The user is a new one each time and is deleted at the end.
+set -euo pipefail
+
+apk=$1
+results=$2
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+mkdir -p "$results"
+
+APP_VERSION=$(node -p "require('./app/package.json').version")
+API=http://127.0.0.1:8000
+
+# The template's settings with this stack's secret key and new encryption keys, as environment
+# variables: nothing is written to a file.
+start_api() {
+  local name value
+  while IFS='=' read -r name value; do
+    export "$name=$value"
+  done < <(grep -E '^[A-Z0-9_]+=' api/.env.example)
+  local new_key='import base64, os; print(base64.b64encode(os.urandom(32)).decode())'
+  SUPABASE_SERVICE_ROLE_KEY=$(npx --no-install supabase status -o json 2>/dev/null |
+    node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).SECRET_KEY')
+  export SUPABASE_SERVICE_ROLE_KEY
+  cd api
+  INVOICE_MASTER_KEYS="{\"m1\": \"$(uv run python -c "$new_key")\"}"
+  CONSENT_HMAC_KEYS="{\"h1\": \"$(uv run python -c "$new_key")\"}"
+  export INVOICE_MASTER_KEYS CONSENT_HMAC_KEYS
+  exec uv run uvicorn app.api.app:create_app --factory --no-access-log
+}
+
+start_api >"$results/api.log" 2>&1 &
+api=$!
+trap 'kill "$api" 2>/dev/null || true' EXIT
+until curl --silent --fail --output /dev/null --header "X-App-Version: $APP_VERSION" "$API/v1/health"; do
+  if ! kill -0 "$api" 2>/dev/null || [ "$SECONDS" -gt 120 ]; then
+    echo "ERROR: the API did not start" >&2
+    tail -20 "$results/api.log" >&2
+    exit 1
+  fi
+  sleep 2
+done
+
+adb reverse tcp:54321 tcp:54321
+adb reverse tcp:8000 tcp:8000
+adb install -r "$apk"
+adb push api/tests/fixtures/synth/zomato_packaging_charge.pdf /sdcard/Download/invoice.pdf
+# Without this the file picker does not know the file yet.
+adb shell content call --method scan_volume --uri content://media --arg external_primary
+
+maestro test --env "EMAIL=e2e-$(date +%s)@example.com" --debug-output "$results" \
+  --flatten-debug-output e2e

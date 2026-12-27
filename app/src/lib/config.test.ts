@@ -40,6 +40,15 @@ describe('parseConfig', () => {
     expect(() => parse('my-client')).toThrow(/EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID/);
   });
 
+  it('takes the address of new versions as it is, and treats an empty one as not set', () => {
+    const parse = (value: string) =>
+      parseConfig({ ...VALID_ENV, EXPO_PUBLIC_UPDATE_URL: value }, '0.1.0', true);
+    const folder = 'https://files.example.com/folder?id=1&open=1';
+    expect(parse(folder).updateUrl).toBe(folder);
+    expect(parse('')).not.toHaveProperty('updateUrl');
+    expect(() => parse('http://files.example.com')).toThrow(/EXPO_PUBLIC_UPDATE_URL/);
+  });
+
   it.each([
     ['a missing Supabase URL', { ...VALID_ENV, EXPO_PUBLIC_SUPABASE_URL: undefined }],
     ['a Supabase URL that is not http(s)', { ...VALID_ENV, EXPO_PUBLIC_SUPABASE_URL: 'ftp://x' }],

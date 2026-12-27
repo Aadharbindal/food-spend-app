@@ -17,6 +17,8 @@ export type AppConfig = {
   apiUrl: string;
   /** Google's OAuth *Web* client ID. Without one there is no Google sign-in in the app. */
   googleWebClientId?: string;
+  /** Where a new version is downloaded. Without one it comes from Google Play. */
+  updateUrl?: string;
   appVersion: string;
 };
 
@@ -25,6 +27,7 @@ type PublicEnv = Record<
   string | undefined
 > & {
   EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?: string | undefined;
+  EXPO_PUBLIC_UPDATE_URL?: string | undefined;
   EXPO_PUBLIC_ALLOW_HTTP?: string | undefined;
 };
 
@@ -40,6 +43,7 @@ const schemaFor = (url: ReturnType<typeof urlOver>) =>
     EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: z
       .union([z.literal(''), z.string().regex(/^[\w-]+\.apps\.googleusercontent\.com$/)])
       .optional(),
+    EXPO_PUBLIC_UPDATE_URL: z.union([z.literal(''), z.url({ protocol: /^https$/ })]).optional(),
     appVersion: z.string().regex(/^\d{1,6}\.\d{1,6}\.\d{1,6}$/),
   });
 
@@ -72,6 +76,7 @@ export function parseConfig(
     ...(parsed.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID
       ? { googleWebClientId: parsed.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID }
       : {}),
+    ...(parsed.EXPO_PUBLIC_UPDATE_URL ? { updateUrl: parsed.EXPO_PUBLIC_UPDATE_URL } : {}),
     appVersion: parsed.appVersion,
   };
 }
@@ -82,6 +87,7 @@ export const config: AppConfig = parseConfig(
     EXPO_PUBLIC_SUPABASE_ANON_KEY: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
     EXPO_PUBLIC_API_URL: process.env.EXPO_PUBLIC_API_URL,
     EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
+    EXPO_PUBLIC_UPDATE_URL: process.env.EXPO_PUBLIC_UPDATE_URL,
     EXPO_PUBLIC_ALLOW_HTTP: process.env.EXPO_PUBLIC_ALLOW_HTTP,
   },
   version,

@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Seals a file with a passphrase, or opens it again. Anybody with a GitHub account can download the
+# artifacts of a public repository, and the testers' APK holds their private link. Used by
+# .github/workflows/android-release.yml, and by the owner to open the finished APK.
+#
+#   scripts/seal-apk seal|open <from> <to>
+#
+# The passphrase is APK_PASSPHRASE; without it the script asks.
+set -euo pipefail
+
+case $1 in
+  seal) direction=-e ;;
+  open) direction=-d ;;
+  *) echo "usage: scripts/seal-apk seal|open <from> <to>" >&2; exit 2 ;;
+esac
+if [ -z "${APK_PASSPHRASE:-}" ] && [ -t 0 ]; then
+  read -rsp "Passphrase: " APK_PASSPHRASE
+  echo
+fi
+if [ "${#APK_PASSPHRASE}" -lt 20 ]; then
+  echo "ERROR: APK_PASSPHRASE must have at least 20 characters" >&2
+  exit 1
+fi
+export APK_PASSPHRASE
+if ! openssl enc "$direction" -aes-256-cbc -pbkdf2 -iter 600000 -salt \
+  -pass env:APK_PASSPHRASE -in "$2" -out "$3" 2>/dev/null; then
+  rm -f "$3"
+  echo "ERROR: could not $1 the file (wrong passphrase?)" >&2
+  exit 1
+fi

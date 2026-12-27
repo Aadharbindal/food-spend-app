@@ -790,7 +790,7 @@ All app data is in the app's own storage, which Android keeps from other apps.
   - **A move to an iPhone** (Android 16 QPR2 and later) has rules of its own, which need the ids of
     an iOS app. There is none yet, so none are set; they come with the iOS app.
 
-### 2.15 The hosted setup (M4a and M4b: built, not deployed yet)
+### 2.15 The hosted setup (M4a to M4c: built, not deployed yet)
 
 What is built for the hosted environments. The tests below ran against fakes and local
 containers; "M4b" marks what is checked once the real project exists.
@@ -824,6 +824,11 @@ containers; "M4b" marks what is checked once the real project exists.
     nothing secret is printed: `jobs/test_backup.py`. Its user may add backups but
     neither read nor delete them, and they go after 7 days (the vault, above).
   - **The app** accepts only `https` addresses in a release build: `src/lib/config.test.ts`.
+  - **The testers' APK** is signed in a job that runs none of the app's packages and that the owner
+    approves; the job that builds it cannot read the key. `scripts/sign-apk` signs only
+    `app.spendish` in the expected version, not debuggable, and checks that the key is the pinned
+    one. Artifacts of a public repository are public, so each APK, which holds the testers' link,
+    is sealed with a passphrase before it is uploaded: `repo/test_android_release.py`.
 - **Residual**
   - **The backup key.** Whoever has it and a backup reads every order, email and sign-in record.
     It is separate from the app's keys; the owner keeps a copy outside the cloud accounts, since
@@ -837,7 +842,14 @@ containers; "M4b" marks what is checked once the real project exists.
     small test; the sign-in service limits how often one can ask.
   - **Free hosting.** Render handles invoices in Singapore and holds the keys in its settings. Its
     free services sleep, share 750 hours a month and may stop until the next month.
-  - **The owner's accounts** (Supabase, Render, GitHub, Gmail) each open a large part of all this:
+  - **The signing key.** Whoever has it and its password can sign an update that replaces the app on a
+    tester's phone and reads its data. Lost, no update can ever be signed. The owner keeps two copies
+    apart from the password (release runbook, section 1.1).
+  - **The build** runs the code of hundreds of npm and Gradle packages, pinned by lockfiles only for
+    npm. What they put into the APK gets signed; the owner's test before each release is the check.
+  - **The update link** opens the owner's shared folder. Android refuses another key's update of an
+    installed app, but not a first install from a folder somebody took over.
+  - **The owner's accounts** (Supabase, Render, GitHub, Gmail, the folder with the APK) each open a large part of all this:
     2-step verification on every one.
   - **No limit at the network's edge** (SP7): the instance cap, the per-user limits and the limit
     on refused tokens apply until then.

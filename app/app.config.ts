@@ -73,6 +73,35 @@ const DATA_STAYS_HERE: XmlResource = {
  */
 const isMeasureBuild = () => process.env.SPENDISH_MEASURE_BUILD === '1';
 
+/**
+ * The app that testers get (docs/ops/release-runbook.md). Only the release workflow builds it.
+ * Every other build has a package of its own, so none can take its place on a phone.
+ */
+const isReleaseBuild = () => process.env.SPENDISH_RELEASE_BUILD === '1';
+
+/** What the build is called, and as which app Android installs it. */
+function identity(): { name: string; androidPackage: string } {
+  if (isMeasureBuild()) {
+    if (isReleaseBuild()) throw new Error('A build is for measuring or for release, not both');
+    return { name: 'Spendish Measure', androidPackage: 'app.spendish.dev.measure' };
+  }
+  return {
+    name: 'Spendish',
+    androidPackage: isReleaseBuild() ? 'app.spendish' : 'app.spendish.dev',
+  };
+}
+
+const PART_LIMIT = 1000;
+
+/** Android refuses an update with a lower number than the installed app's: `1.2.3` is 1002003. */
+export function versionCodeOf(appVersion: string): number {
+  const parts = appVersion.split('.').map(Number);
+  if (parts.length !== 3 || !parts.every((part) => Number.isInteger(part) && part < PART_LIMIT)) {
+    throw new Error(`The version must be three numbers below ${PART_LIMIT}, not ${appVersion}`);
+  }
+  return parts.reduce((code, part) => code * PART_LIMIT + part, 0);
+}
+
 /** Android's network security config: http to these two names, https to everything else. */
 const LOCAL_HTTP_ONLY: XmlResource = {
   attribute: 'android:networkSecurityConfig',
@@ -111,11 +140,11 @@ const GEIST_FACES = [
 ] as const;
 
 export default ({ config }: ConfigContext): ExpoConfig => {
-  const measuring = isMeasureBuild();
+  const { name, androidPackage } = identity();
   const base = withSingleTaskLaunchMode({
     ...config,
     // The owner chose the name on 2026-12-26; the mockups still show the old working name.
-    name: measuring ? 'Spendish Measure' : 'Spendish',
+    name,
     slug: 'spendish',
     // The single app version: X-App-Version sends it and the API compares it with MIN_APP_VERSION.
     version,
@@ -129,7 +158,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     backgroundColor: INK,
     runtimeVersion: { policy: 'fingerprint' },
     android: {
-      package: measuring ? 'app.spendish.dev.measure' : 'app.spendish.dev',
+      package: androidPackage,
+      versionCode: versionCodeOf(version),
       // Invoices and the session never leave the phone through Android's backup (foundation 7.8);
       // DATA_STAYS_HERE adds the move to a new phone.
       allowBackup: false,
@@ -189,5 +219,5 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     experiments: { typedRoutes: true },
   });
   const app = withXmlResource(base, DATA_STAYS_HERE);
-  return measuring ? withXmlResource(app, LOCAL_HTTP_ONLY) : app;
+  return isMeasureBuild() ? withXmlResource(app, LOCAL_HTTP_ONLY) : app;
 };

@@ -1,0 +1,10 @@
+# The flows run in this order, as one user (scripts/run-e2e).
+flows:
+  - "flows/*"
+executionOrder:
+  continueOnFailure: false
+  flowsOrder:
+    - sign-in
+    - upload
+    - correct
+    - delete-account

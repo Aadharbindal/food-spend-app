@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Signs a built APK with the release key, after checking that it is the released app, and then
+# checks the signature. Used by .github/workflows/android-release.yml;
+# api/tests/repo/test_android_release.py pins it.
+#
+#   scripts/sign-apk <built.apk> <signed.apk>
+#
+# From the environment: VERSION (what the APK must be), RELEASE_KEYSTORE (the PKCS12 file in
+# base64), RELEASE_KEYSTORE_PASSWORD, RELEASE_CERT_SHA256 (the certificate's fingerprint, public).
+# Needs aapt2 and apksigner (Android's build tools) on PATH.
+set -euo pipefail
+
+built=$1
+signed=$2
+PACKAGE=app.spendish
+KEY_ALIAS=spendish
+
+fail() {
+  echo "ERROR: $1" >&2
+  exit 1
+}
+
+badging=$(aapt2 dump badging "$built")
+[[ "$badging" == "package: name='$PACKAGE' "* ]] || fail "the APK is not $PACKAGE"
+[[ "$badging" == *" versionName='$VERSION'"* ]] || fail "the APK is not version $VERSION"
+[[ "$badging" != *application-debuggable* ]] || fail "the APK can be debugged"
+
+# Android takes an update only from the same key, so a wrong key must not get as far as a tester.
+expected=$(tr -d ': \n' <<<"${RELEASE_CERT_SHA256:-}" | tr '[:upper:]' '[:lower:]')
+[[ "$expected" =~ ^[0-9a-f]{64}$ ]] || fail "RELEASE_CERT_SHA256 is not a SHA-256 fingerprint"
+
+keystore=$(mktemp)
+trap 'rm -f "$keystore"' EXIT
+base64 --decode <<<"$RELEASE_KEYSTORE" >"$keystore"
+# This replaces the debug key's signature.
+apksigner sign --ks "$keystore" --ks-type PKCS12 --ks-key-alias "$KEY_ALIAS" \
+  --ks-pass env:RELEASE_KEYSTORE_PASSWORD --v4-signing-enabled false --out "$signed" "$built"
+
+certificates=$(apksigner verify --print-certs "$signed" | sed -n 's/.*certificate SHA-256 digest: //p')
+if [ "$(sort -u <<<"$certificates")" != "$expected" ]; then
+  rm -f "$signed"
+  fail "the APK is signed with another key than RELEASE_CERT_SHA256 names"
+fi
+echo "signed $PACKAGE $VERSION"
+sha256sum "$signed"

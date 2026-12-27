@@ -1,0 +1,27 @@
+# A new user: what we take, the consent, the code from the email, no name.
+appId: app.spendish.dev.measure
+name: sign-in
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: Get started
+    timeout: 60000
+- tapOn: Get started
+- scrollUntilVisible:
+    element: I have read the notice and I agree
+    centerElement: true
+- tapOn: I am 18 or older
+- tapOn: I have read the notice and I agree
+- tapOn: Agree and continue
+- tapOn: Email
+- inputText: ${EMAIL}
+- tapOn: Email me a code
+- runFlow: ../steps/enter-code.yaml
+- extendedWaitUntil:
+    visible: Skip for now
+    timeout: 60000
+- tapOn: Skip for now
+- extendedWaitUntil:
+    visible: Add invoices
+    timeout: 60000
