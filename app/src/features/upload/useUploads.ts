@@ -4,6 +4,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useAuthGate } from '@/features/auth/AuthGate';
 import { ORDERS_QUERY_KEY } from '@/features/orders/queries';
 import { onForeground } from '@/lib/foreground';
+import { wakeServer } from '@/lib/serverWake';
 import { forUpload } from '@/lib/shareNews';
 import { isResting, readQueue, start, subscribeQueue } from '@/lib/uploadQueue';
 
@@ -18,8 +19,12 @@ export function useUploads(): void {
   const ready = useAuthGate().phase === 'ready';
   useEffect(() => {
     if (!ready) return;
-    start();
-    return onForeground(start);
+    const goOn = () => {
+      wakeServer();
+      start();
+    };
+    goOn();
+    return onForeground(goOn);
   }, [ready]);
   useOpenOnShare(ready);
   useRereadOrders();

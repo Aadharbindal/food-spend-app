@@ -1,6 +1,6 @@
 import { FlashList } from '@shopify/flash-list';
 import { router, useIsFocused } from 'expo-router';
-import { X } from 'lucide-react-native';
+import { Clock, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useOrders } from '@/features/orders/queries';
 import { GuideLink } from '@/features/settings/GuideLink';
 import { leave } from '@/lib/leave';
+import { useServerStarting, wakeServer } from '@/lib/serverWake';
 import {
   finishBatch,
   isFinished,
@@ -15,6 +16,7 @@ import {
   useUploadQueue,
   type QueueItem,
 } from '@/lib/uploadQueue';
+import { Banner } from '@/ui/primitives/Banner';
 import { Button } from '@/ui/primitives/Button';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { ProblemText } from '@/ui/primitives/ProblemText';
@@ -41,6 +43,8 @@ export function UploadScreen() {
   const orderOf = useMemo(() => new Map(orders?.map((order) => [order.id, order])), [orders]);
   const busy = !isFinished(queue);
   const serverDown = busy && isServerDown(queue);
+  const serverStarting = useServerStarting();
+  useEffect(wakeServer, []);
   const summedUp = useSumUpWhen(!busy && items.some(({ state }) => state === 'done'));
   const news = useShareNews(summedUp);
   // With files on the list the title is about them, and a notice tells of the share.
@@ -69,6 +73,9 @@ export function UploadScreen() {
             {isAllFailed(queue) ? <View style={styles.noStage} /> : <PaperStage items={items} />}
             <View style={styles.header}>
               <UploadTitle nothingShared={nothingShared} />
+              {serverStarting && (
+                <Banner icon={Clock} message="Starting our server. This can take a minute." />
+              )}
               {busy && <UploadNotice {...queue} />}
               {!nothingShared && <ShareNotice news={news} />}
               {failed && <ProblemText>Your files couldn’t be opened. Try again.</ProblemText>}
