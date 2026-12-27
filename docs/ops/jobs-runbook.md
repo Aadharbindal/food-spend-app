@@ -34,6 +34,23 @@ uv run fsa-jobs <command> [--env-file PATH] [--dry-run] [--batch-size N] [comman
   one is running does nothing and reports `already_running` (exit 0). Different commands may run
   at the same time.
 
+### The backup (`fsa-backup`)
+
+A program of its own, run nightly, because it needs what no job should have: a login that reads
+the whole database (a member of `fsa_backup`) and the backup keys. Its settings are in
+`.env.backup` (copy `api/.env.backup.example`); it holds none of the app's keys.
+
+```sh
+uv run fsa-backup run                              # dump, seal, upload
+uv run fsa-backup open <sealed file> --out <file>  # breach runbook, section 5
+```
+
+`run` needs `pg_dump` 17 on the PATH (the image has it) and a Google service account, so it runs
+only on the hosted setup. It prints the same kind of summary line, with the same exit codes as in
+section 2. Exit 1 means **there is no new backup**: `pg_dump` failed, the dump is over 256 MiB, or
+the upload was refused. Its error output is not logged, as it may quote data; run `pg_dump` by hand
+to see the cause.
+
 ## 2. Output and exit codes
 
 Every job prints **exactly one JSON line on stdout**, so `fsa-jobs scheduled` prints one per job.
@@ -101,7 +118,7 @@ stuck deletion, run `finish-deletions`.
 
 | Command | When | What it does | Counts | Notes |
 |---|---|---|---|---|
-| `replay-deletions` | **Mandatory after any database restore** (breach runbook, section 5) | Lists the ledger and deletes again every account the restore brought back (its Auth user exists). Keeps each entry's first deletion time. Until M4 moves the ledger out of the Supabase project, a restore most likely rewinds the ledger too (breach runbook, section 5) | `replayed`, `already_gone`, `would_replay`, `failed` | Run `--dry-run` first to see how many accounts came back. `failed`: an entry that is not a user id, or a deletion step raised; run again |
+| `replay-deletions` | **Mandatory after any database restore** (breach runbook, section 5) | Lists the ledger and deletes again every account the restore brought back (its Auth user exists). Keeps each entry's first deletion time. The hosted ledger is outside the database, so a restore does not rewind it | `replayed`, `already_gone`, `would_replay`, `failed` | Run `--dry-run` first to see how many accounts came back. `failed`: an entry that is not a user id, or a deletion step raised; run again |
 | `reparse [--order ID]` | After a parser release | Re-parses the orders of invoices an older parser read. Never touches a corrected order; never takes a worse parse | `reparsed`, `skipped_corrected`, `skipped_worse`, `no_fit`, `skipped_no_source`, `skipped_tombstoned`, `already_gone`, `would_reparse`, `failed`; per invoice `no_source`, `no_order` | Run `--dry-run` first. `failed`: a snapshot that does not replay, a PDF that does not parse, sealed data that does not open, or an order changed under the run; the order is left as it was. `no_source` repeats on every run: re-parsing needs the PDF or a snapshot, and that invoice has neither |
 | `rewrap-keys` | After a master-key rotation (breach runbook, section 3.3) | Re-wraps every DEK whose `master_key_id` is not `ACTIVE_MASTER_KID`. The DEK and `dek_id` do not change, so every blob still opens | `rewrapped`, `already_active`, `would_rewrap`, `failed` | `failed`: the row's kid is missing from `INVOICE_MASTER_KEYS`, or its key does not unwrap the row. **Removal rule:** remove the old master key only when every API instance runs with the new active kid **and** a later `rewrap-keys --dry-run` reports `would_rewrap` 0 and `failed` 0. A run with no failures is not enough |
 
@@ -111,7 +128,7 @@ stuck deletion, run `finish-deletions`.
 |---|---|---|---|
 | `resolve-feedback <feedback_id>` | Resolves a feedback report, releasing its PDF pin; the next `purge-pdfs` applies the normal rule. Writes `feedback_resolved` (`details = {"feedback_id"}`) | `resolved`, `already_resolved`, `would_resolve`, `not_found` | `not_found` exits 1 |
 | `clear-merchant-name <merchant_id>` | Clears a merchant's published name and its name reports (R21), so two users must report a name again. Writes `merchant_name_cleared` (`details = {"merchant_id", "old_name"}`; the old name is written only there, never to the log or the summary) | `cleared`, `would_clear`, `not_found` | Answers `not_found` (exit 1) **both for an unknown id and for a merchant with no published name**; the exit code does not tell the two apart |
-| `inactivity-report [--ids]` | Counts the live accounts whose `last_active_at` is more than 3 years old; with `--ids`, lists their user ids in the summary's `"ids"`. Changes nothing (the warning email and deletion come at M4) | `inactive` | Read only; no event |
+| `inactivity-report [--ids]` | Counts the live accounts whose `last_active_at` is more than 3 years old; with `--ids`, lists their user ids in the summary's `"ids"`. Changes nothing (the warning email and deletion come at SP7) | `inactive` | Read only; no event |
 
 The owner tools write no `job_run`: their own event is their audit, written in the same
 transaction as the change. A dry run does the change and its event in a transaction it then

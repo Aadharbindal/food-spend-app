@@ -13,7 +13,7 @@ PLACEHOLDER items before staging.
 
 - Owner and on-call: [PLACEHOLDER: name and phone, kept outside the repository].
 - Grievance contact shown to users: the notice's grievance address (`docs/legal/privacy-notice-v1.md`, section 7).
-- Supabase support and the API host's support: [PLACEHOLDER: chosen at M4].
+- Supabase support and Google Cloud support: [PLACEHOLDER: links and account ids, set up in M4b].
 - Keep an **incident log** from the first minute: time (IST and UTC), what was seen, who did
   what. The DPDP report to the Board (section 6) is built from it. Keep it outside the
   repository; it may hold personal data.
@@ -27,7 +27,7 @@ personal data). Signs to look for:
 
 | Event | Normal | Look into |
 |---|---|---|
-| `auth_failed` | A few per day (expired tokens) | A burst: token forging or a stolen-token replay. Rate limiting at the edge is M4 |
+| `auth_failed` | A few per day (expired tokens) | A burst: token forging or a stolen-token replay. The API answers 429 after 20 a minute from one address (writing no more events), so a flood shows as many addresses or as 429s in the request log. Limits at the edge are SP7 |
 | `export_requested` | Rare; at most 5 per account per day (rate limit) | Many accounts exporting in a short time, or one account at the limit every day: a stolen token or account takeover |
 | `account_deleted` | Rare | A burst: stolen tokens used to delete accounts (each needs a sign-in within 5 minutes) |
 | `pdf_viewed` | Users viewing their PDFs | A burst from few subjects |
@@ -161,26 +161,33 @@ data.
 
 A database restore rewinds every table, `consent_audit` and `profiles` included, so accounts
 deleted after the backup come back. The deletion ledger (one object per deleted account: the
-user id and the deletion time) exists to survive the restore. **Today it does not:** it is the
-Storage bucket `deletion-ledger` of the same Supabase project, and Supabase keeps Storage
-metadata in that database (`storage.objects`), so a restore is expected to rewind the ledger
-too, losing exactly the entries written after the backup point.
+user id and the deletion time) survives it: on the hosted project it is a Google Cloud Storage
+bucket of its own (`DELETION_LEDGER_GCS_BUCKET`), not part of the database.
 
-1. **Before launch (M4), move the ledger to a store outside the Supabase project** (a separate
-   provider's bucket or a separate project, reached by its own credentials; `DeletionLedger`
-   is the seam). Then verify once on the chosen plan: write a ledger entry, take a backup
-   point, write a second entry, restore, and check that both entries are still listed. Until
-   the move, a restore can bring back accounts deleted after the backup point unseen.
-2. Stop the API (or put it in maintenance) and the job scheduler.
-3. Restore the database.
-4. Make sure `INVOICE_MASTER_KEYS` holds every kid the restored `user_keys` rows use (section
+The backups are ours (`fsa-backup`, nightly, kept 7 days): the schemas `public`, `auth` and
+`supabase_migrations`, sealed with a key from `BACKUP_KEYS`. The invoice PDFs are not in them.
+**The steps are to be rehearsed in M4b**, with test accounts and an empty local stack; until then
+they are a plan, not a proven procedure.
+
+1. Stop the API (or put it in maintenance) and the job scheduler.
+2. Download the newest backup from before the damage, keeping its name
+   (`<UTC time>-<key id>.dump.sealed`): the name is part of the seal. The backup job's own account
+   cannot read the bucket; use the owner's.
+3. Open it on a computer with an encrypted disk, with an env file that holds only `BACKUP_KEYS`
+   (the owner's copy of the key):
+   `fsa-backup open <file> --out restore.dump --env-file <env file>`. A changed name, a wrong key
+   or a damaged file is refused.
+4. Restore it with `pg_restore` (version 17) into the target database: a new project, or an empty
+   local stack for a rehearsal. Then **delete `restore.dump`**: it holds everyone's data in the
+   clear.
+5. Make sure `INVOICE_MASTER_KEYS` holds every kid the restored `user_keys` rows use (section
    3.3, step 5) and `CONSENT_HMAC_KEYS` every kid the restored rows use.
-5. **Mandatory:** `fsa-jobs replay-deletions --dry-run`, then `fsa-jobs replay-deletions`. It
+6. **Mandatory:** `fsa-jobs replay-deletions --dry-run`, then `fsa-jobs replay-deletions`. It
    deletes again every account the ledger names whose Auth user is back. Exit 1: run it again;
    if a `failed` count stays, investigate before reopening.
-6. Run `fsa-jobs finish-deletions`, `reset-stuck`, `purge-pdfs` and `sweep-orphans`, then start
+7. Run `fsa-jobs finish-deletions`, `reset-stuck`, `purge-pdfs` and `sweep-orphans`, then start
    the API and the scheduler again.
-7. Record in the incident log what the restore rewound (the backup point), and how many
+8. Record in the incident log what the restore rewound (the backup point), and how many
    accounts `replay-deletions` deleted again.
 
 ## 6. The DPDP clock and notifications

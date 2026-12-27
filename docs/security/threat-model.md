@@ -10,8 +10,8 @@ database writes (`app.db`), envelope encryption (`app.crypto`), invoice storage
 `DELETE /v1/orders/{id}` and `POST /v1/feedback` (M2c-1, section 2.11), the email-change
 re-consent (M2c-2, section 2.12) and the maintenance jobs, `fsa-jobs` in `app.jobs`, with the
 `fsa_jobs` database role and the deletion ledger (M2c-2, section 2.13), and what the Android app
-keeps on the phone (M3, section 2.14). The hosted environments (M4) get their own section when
-they are built. The breach procedure is
+keeps on the phone (M3, section 2.14). What the hosted
+environments add (M4a) is in section 2.15. The breach procedure is
 `docs/security/breach-runbook.md`; the jobs' operating guide is `docs/ops/jobs-runbook.md`.
 
 Each control names the test that pins it. Test paths are under `api/tests/` unless they start
@@ -29,7 +29,8 @@ with `supabase/tests/` (pgTAP); in section 2.14 they are under `app/`. Residual 
 | Tokens | Supabase access tokens (bearer), the service-role key (API host env and the jobs' env file) | Never logged or returned; the service-role key is used for Storage calls and the Auth admin API (read the account email, delete the Auth user) only |
 | Consent evidence | `consent_audit`, `profiles`, `account_subject_hashes` (each hash an account consented under, with its window) | Append-only audit (purged only by `fsa_jobs`, 3 years after the last event); the subject is an HMAC of the email, never the email; `account_subject_hashes` has no client grant |
 | Security events | `security_events` | Append-only for `fsa_api` (SELECT and INSERT only); purged only by `fsa_jobs` after 1 year; the subject is an HMAC of the email; `details` is a JSON object of at most 2 KB with counts and ids, plus the merchant's old name for `merchant_name_cleared` (a restaurant name, not a customer's), never customer personal data |
-| Deletion ledger | Storage bucket `deletion-ledger` (private, JSON only, at most 256 bytes an object, no client policy): one object `{user_id}` per deleted account, body `{"deleted_at"}` | No email or hash; kept for `BACKUP_WINDOW_DAYS` + 30 days. Meant to survive a database restore, but Supabase keeps Storage metadata (`storage.objects`) in the same database, so a restore most likely rewinds it too: M4 moves it to a store outside the Supabase project (section 2.13, Residual) |
+| Deletion ledger | One object `{user_id}` per deleted account, body `{"deleted_at"}` only. Hosted: a private Google Cloud Storage bucket, outside the Supabase project. Local: the Storage bucket `deletion-ledger` (private, JSON only, at most 256 bytes an object, no client policy) | No email or hash; kept for `BACKUP_WINDOW_DAYS` + 30 days. It survives a database restore because it is not in that database (section 2.13) |
+| Database backups | Google Cloud Storage bucket: `public`, `auth` and the migration history, sealed with AES-256-GCM under a key of their own | The orders of every account, emails and sign-in records. Deleted by the bucket after 7 days (section 2.15) |
 | The data export (in transit) | `GET /v1/me/export` response: every row the account holds, its decrypted snapshots, the merchants its orders name, its own consent rows and the account email | Not stored by the API; TLS in transit (M4), `Cache-Control: no-store`, sent as an attachment; never logged; no key material, `invoices.layout_fingerprint` or `invoices.storage_path` in it |
 | A decrypted invoice PDF (in transit) | `GET /v1/invoices/{id}/pdf` response (the API opens the sealed blob with the user's DEK) | Not stored by the API in plaintext; no signed URL is ever issued (the DEK never leaves the API); `Cache-Control: no-store`, `Content-Disposition: attachment; filename="invoice.pdf"`; never logged |
 | What the app keeps on the phone | The app's private storage: the session, an email address and code time during a sign-in, a pending consent, queued invoice copies, an opened PDF, an export file, fingerprints of shared files | Android's app sandbox, left out of Android's backup and of a move to a new phone; the session and the sign-in address are also encrypted with keys in the Android Keystore. Section 2.14 lists each with its lifetime |
@@ -107,10 +108,11 @@ with `supabase/tests/` (pgTAP); in section 2.14 they are under `app/`. Residual 
     is no server-side revocation list. Within 5 minutes of a sign-in it can also delete the
     account.
   - **Each rejected token costs one `auth_failed` insert** into `security_events` (and one
-    pooled connection checkout). There is no rate limit on authentication failures in M2b, so
-    an unauthenticated flood of bad tokens turns into database writes. Mitigation before launch
-    (M4): rate limiting at the edge or proxy in front of the API, and a cap or sampling on the
-    event.
+    pooled connection checkout), up to 20 a minute per client address. After that the API answers
+    429 without looking at the token or touching the database (`app.api.auth_failures`,
+    `api/test_auth_failures.py`). The address is the one the platform's front end appends, never
+    one the client sent, and is not stored or logged. The count is per instance and in memory, and
+    many addresses still get through: limits at the network's edge are SP7.
   - A hard-deleted user (after `DELETE /v1/me` step 5, or an operator delete) has no profile row
     and keeps a valid token until expiry. Every guarded route answers it 401 `unauthorized`: the
     rate limit, the first dependency of each, cannot reference the gone Auth user
@@ -144,11 +146,11 @@ with `supabase/tests/` (pgTAP); in section 2.14 they are under `app/`. Residual 
   `test_not_a_pdf_is_415_and_creates_no_row`, `test_failed_invoice_stores_no_pdf`),
   `tests/fixtures/hostile` (synthetic hostile PDFs).
 - **Residual**
-  - **No OS network sandbox for the parser.** The worker has no secrets in its environment, but
-    on Windows and in the default Linux setup it can still open network connections. A parser
-    exploit (pdfplumber/pdfminer) could reach the network or the local filesystem with the API
-    user's rights. Before launch: run the worker in a container or under seccomp/network
-    namespaces with no egress.
+  - **The worker's isolation is Linux only.** There it marks itself unreadable and installs a
+    seccomp filter before it reads the PDF: no new socket, program or process, no reading of
+    another process. Without the filter the parse fails (`app.parsers.isolation`,
+    `parsers/test_isolation.py`). On Windows, used for development only, none of this applies. The
+    worker can still read the files of the API's user, which hold no secret in the image.
   - The POSIX worker deadline if the caller itself is killed (backlog "P1 leftovers").
 
 ### 2.4 A crafted PDF used against shared data (R21 merchant-name squatting)
@@ -221,7 +223,7 @@ with `supabase/tests/` (pgTAP); in section 2.14 they are under `app/`. Residual 
   `test_rate_limit_refuses_a_connection_inside_a_transaction`).
 - **Residual**: the request body (at most about 5 MiB) is read before the admission gate, and
   there is no per-IP limit; many accounts can still load the parse queue. Edge rate limiting is
-  an M4 item.
+  an SP7 item.
 
 ### 2.6 Races and retries (atomicity, stale re-claims)
 
@@ -337,7 +339,8 @@ with `supabase/tests/` (pgTAP); in section 2.14 they are under `app/`. Residual 
   `supabase/tests/005_user_keys_test.sql`.
 - **Residual**: orders, items, charges and merchant names are plaintext in the database (they
   hold no address, phone or customer name, but they are the user's spending history). A
-  database backup exposes them. Hosted backups must be encrypted and access-controlled (M4).
+  database backup exposes them. Hosted backups are
+  sealed before they are stored (section 2.15).
 
 ### 2.10 A compromised API host
 
@@ -359,8 +362,9 @@ with `supabase/tests/` (pgTAP); in section 2.14 they are under `app/`. Residual 
     `fsa_jobs`, which can purge events older than 1 year and `consent_audit` rows 3 years past
     their last event, nothing younger (the ages are fixed inside the functions). A compromised
     jobs host is as bad as a compromised API host, plus that purge.
-  - Later: a KMS or secrets manager for the master key, a Storage role narrower than the service
-    role, and host hardening (M4).
+  - M4b: the secrets come from Google Secret Manager, one secret per value, and each service
+    account reads only its own. Later: a KMS for the master key and a Storage role narrower than
+    the service role.
 
 ### 2.11 Data rights: export, account deletion, PDF view, corrections and deletes (M2c-1)
 
@@ -638,12 +642,11 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
 
 - **Controls: the deletion ledger** (spec 6.13, `app.storage.ledger`)
   - A database restore rewinds every table, so the record of a deletion must live where a
-    restore cannot reach it. Today it is the private Storage bucket `deletion-ledger`: one
-    object `{user_id}` per deleted account, body `{"deleted_at": ...}` only (no email, no
-    hash). JSON only, at most 256 bytes an object, no client policy. Supabase keeps Storage
-    metadata in `storage.objects`, a table of the same database, so a restore most likely
-    rewinds the ledger too (see Residual): until M4 moves it out of the project, the ledger
-    does not yet meet its purpose on a hosted restore.
+    restore cannot reach it. Hosted, it is a Google Cloud Storage bucket
+    (`DELETION_LEDGER_GCS_BUCKET`, `app.storage.google`), reached with the service account's own
+    identity and no key file; a hosted API or job does not start without it. Locally it is the
+    private Storage bucket `deletion-ledger`. Either holds one object `{user_id}` per deleted
+    account, body `{"deleted_at": ...}` only (no email, no hash).
   - `DELETE /v1/me` and `finish-deletions` write it right after the tombstone commits. A failed
     put fails the step (500), and the retry or `finish-deletions` writes it.
   - Put-if-absent: the first deletion time stays, so a retry or a replay's new tombstone never
@@ -661,7 +664,8 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
   (the role, its membership, the `security_events` revoke, the `details` CHECK),
   `001_grants_test.sql`, `012_deletion_ledger_test.sql` (the bucket is private, no client
   policy), `db/test_security_events.py::test_record_security_event_stores_details`,
-  `storage/test_ledger.py` (`test_ledger_body_holds_the_deletion_time_only`,
+  `storage/test_google.py`, `storage/test_ledger.py` (both backends:
+  `test_ledger_body_holds_the_deletion_time_only`,
   `test_ledger_record_is_idempotent`, `test_an_entry_named_otherwise_is_refused_before_any_request`),
   `api/test_me_delete.py` (`test_delete_me_writes_a_ledger_entry`,
   `test_a_ledger_put_failure_answers_500_and_the_retry_writes_it`), `jobs/test_runner.py`
@@ -670,21 +674,13 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
   `test_a_run_that_changed_data_writes_one_job_run_event`, `test_a_dry_run_writes_no_job_run_event`,
   `test_a_failing_audit_write_never_replaces_the_works_error`).
 - **Residual**
-  - **Storage and restores.** Supabase Storage resolves every list and read through
-    `storage.objects`, a table of the project's own database, so a database backup or PITR
-    restore is expected to rewind the ledger: the entries written after the backup point,
-    exactly the ones `replay-deletions` needs, would vanish. M4 moves the ledger to a store
-    outside the Supabase project (a separate provider's bucket or a separate project, reached
-    by its own credentials); `DeletionLedger` (`record`, `names`, `entry`, `remove`) is the
-    seam, so only its backend changes. Verify the expected answer once on the chosen plan
-    (breach runbook, section 5).
-  - **Hosted duplicate put.** The ledger's put-if-absent reads Storage's duplicate answer.
-    Locally Storage answers `KeyAlreadyExists`; the hosted Storage may answer 409 `Duplicate`.
-    Check before the first hosted deploy (backlog).
+  - **Not rehearsed yet.** The Google backend is tested against a fake of Google's documented
+    answers. M4b runs it against the real bucket and rehearses a restore (breach runbook,
+    section 5).
   - **A compromised jobs host** holds the keys, the service-role key and a login that can purge
     events older than 1 year and `consent_audit` rows past 3 years (section 2.10).
   - **Inactivity.** `inactivity-report` only counts; the 48-hour warning email and the deletion
-    after 3 years of inactivity come at M4, so the notice's inactivity row is not enforced yet.
+    after 3 years of inactivity come at SP7 (nobody can reach 3 years before then), so the notice's inactivity row is not enforced yet.
 
 ### 2.14 The phone: a lost phone, a shared phone, another app (M3)
 
@@ -788,30 +784,67 @@ All app data is in the app's own storage, which Android keeps from other apps.
   - **A move to an iPhone** (Android 16 QPR2 and later) has rules of its own, which need the ids of
     an iOS app. There is none yet, so none are set; they come with the iOS app.
 
+### 2.15 The hosted setup (M4a: built, not deployed yet)
+
+What M4a built for the hosted environments. The tests below ran against fakes and local
+containers; "M4b" marks what is checked once the real project exists.
+
+- **Controls**
+  - **A hosted process refuses weak settings.** With `DEPLOYMENT=hosted`, which the image sets,
+    the API and the jobs do not start without `https` to Supabase, `sslmode=verify-full` to the
+    database, the Google ledger bucket and one parse at a time, or with the API docs on:
+    `config/test_settings.py`. `fsa-backup` asks for the verified connection too.
+  - **The image** (`api/Dockerfile`): base images pinned by digest, only the code and its lockfile
+    in the build, a plain user (id 10001), and no shell left in front of the server, so no other
+    process holds the secrets: `repo/test_image.py`, and `scripts/check-image`, which CI runs.
+  - **The PDF worker** cannot open a socket, start a program or read another process:
+    section 2.3.
+  - **Refused tokens** are limited per client address before anything is written: section 2.1.
+  - **The deletion ledger** lives in Google Cloud Storage, outside the database a restore rewinds:
+    section 2.13.
+  - **Backups.** `fsa-backup` dumps `public`, `auth` and the migration history as `fsa_backup`, a
+    role that reads everything and changes nothing (`015_backup_role_test.sql`). The dump is
+    sealed (AES-256-GCM, a key of its own, bound to the object's name) before it leaves the
+    process, and is never written to disk. The password is not among `pg_dump`'s arguments, and
+    nothing secret is printed: `jobs/test_backup.py`. The service account may add backups but
+    neither read nor delete them, and the bucket drops them after 7 days (M4b).
+  - **The app** accepts only `https` addresses in a release build: `src/lib/config.test.ts`.
+- **Residual**
+  - **The backup key.** Whoever has it and a backup reads every order, email and sign-in record.
+    It is separate from the app's keys; the owner keeps a copy outside the cloud account, since
+    without it no backup opens.
+  - **The backup login** reads the whole database. It exists only in the backup job's settings.
+  - **Invoice PDFs are not backed up.** Losing the whole project loses the held PDFs (30 days at
+    most); the orders are in the database.
+  - **An opened backup is plain data** on the computer that restores it: delete it afterwards
+    (breach runbook, section 5).
+  - **No limit at the network's edge** (SP7): the instance cap, the per-user limits and the limit
+    on refused tokens apply until then.
+
 ## 3. Residual risks (summary)
 
 | Risk | Where it is handled next |
 |---|---|
-| Master key and service-role key on the API host | M4: KMS / secrets manager, narrower Storage credential |
+| Master key and service-role key on the API host | M4b: Google Secret Manager, one identity per service; later a KMS and a narrower Storage credential |
 | P1 wrapped-name rule is a heuristic | More real samples (backlog m9); parser work in SP2/SP5 |
-| No OS network sandbox for the parser worker | Before launch (M4): container or seccomp/namespaces, no egress |
-| Each bad token costs one `auth_failed` insert; no auth-failure rate limit | M4: edge rate limiting; cap or sample the event |
+| The parser worker's isolation: built in M4a (Linux) | Checked on the hosted service in M4b |
+| Refused tokens: limited per client address since M4a, in memory and per instance | Checked behind the real front end in M4b; edge limits at SP7 |
 | R21 name squatting by two colluding accounts | Owner clears it with `fsa-jobs clear-merchant-name` (M2c-2, audited); one report can land just after a clear but cannot publish alone |
 | Homoglyph and fabricated-GSTIN merchant names | Rendered as plain text (M3, section 2.14); revisit if abuse appears |
 | No app lock: an unlocked phone shows the user's orders | Accepted for M3 (section 2.14); an optional lock is a product decision |
 | Queued PDFs, an opened PDF and a fresh export are plain files in the app's storage | Accepted: short lives, Android's sandbox, no backup or transfer (section 2.14) |
 | A stolen access token works until it expires (and can delete the account within 5 minutes of its sign-in) | Supabase token lifetime; `DELETE /v1/me` needs a recent `amr` sign-in |
-| Plaintext order history in database backups | M4: encrypted, access-controlled hosted backups |
-| No per-IP or per-network upload limit | M4: edge rate limiting |
+| Order history in database backups: sealed since M4a (section 2.15). The backup key opens all of it | Kept apart from the app's keys; first real backup and restore in M4b |
+| No per-IP or per-network upload limit | SP7: edge rate limiting (needs a paid load balancer) |
 | Blobs no row names (failed cleanups, earlier attempts, best-effort deletes after `DELETE /v1/orders` and `DELETE /v1/invoices`, `purge-pdfs` Storage failures) stay until swept | Hourly `sweep-orphans` (M2c-2), sparing in-flight uploads |
 | Blob put after an account's prefix delete (unreadable; DEK shredded) | Hourly `sweep-orphans` (M2c-2) |
 | A DEK re-created after the deletion's shred lives until step 5 | Step 5's cascade, or the daily `finish-deletions` (M2c-2) |
 | An interrupted account deletion waits up to a day | The daily `finish-deletions` (M2c-2; tombstoned more than 1 hour ago) |
 | Email change: time-of-check gap between the Auth read and the consent transaction; an HMAC rotation closes another account's window only for the same key's hash | Accepted (M2c-2, section 2.12) |
 | Retiring an HMAC key forces re-consent for accounts not consented since the rotation | Keep old kids (breach runbook 3.4) |
-| The deletion ledger lives in the project's Storage, which a database restore most likely rewinds; hosted duplicate-put answer unverified | M4: move the ledger outside the Supabase project (`DeletionLedger` is the seam); deploy checks (breach runbook 5; backlog) |
-| A compromised jobs host can purge audit rows past their retention age | M4: secrets manager, host hardening |
-| Inactivity deletion (3 years, 48-hour warning) is reported, not enforced | M4 (SMTP) |
+| The deletion ledger: outside the Supabase project since M4a, tested against a fake only | M4b: the real bucket and a rehearsed restore (breach runbook 5) |
+| A compromised jobs host can purge audit rows past their retention age | M4b: secrets manager, a service account of its own |
+| Inactivity deletion (3 years, 48-hour warning) is reported, not enforced | SP7 |
 | Hosted Storage must support list-v2 (with `created_at`) for the prefix delete and the sweep | Deploy-time check (M4) |
 | Ingest compares `uploaded_at` (set by the API host's clock) with the database's `clock_timestamp()`: clock skew beyond about the stale window (`STALE_PROCESSING_SECONDS`) makes every upload fail closed (500) | Deploy-time check (M4): the API host is NTP-synced with the database (backlog) |
 | Shared merchants named only by a deleted user's orders stay | Accepted: shared reference data, not personal data |
