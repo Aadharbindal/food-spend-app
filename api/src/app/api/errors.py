@@ -152,9 +152,11 @@ ERROR_STATUS: Mapping[ApiErrorCode, HTTPStatus] = MappingProxyType(
 
 def error_responses(*codes: ApiErrorCode) -> dict[int | str, dict[str, Any]]:
     """The ``responses`` entry documenting these error codes with the error body: one entry per
-    status, whose description names every code given for it."""
+    status, whose description names every code given for it. A route that can refuse a token can
+    also limit refused tokens, so ``UNAUTHORIZED`` brings ``RATE_LIMITED`` with it."""
     descriptions: dict[int | str, list[str]] = {}
-    for code in codes:
+    limited = (ApiErrorCode.RATE_LIMITED,) if ApiErrorCode.UNAUTHORIZED in codes else ()
+    for code in dict.fromkeys((*codes, *limited)):
         status, meaning = _HTTP_ERRORS[code]
         descriptions.setdefault(status, []).append(f"{meaning} (`{code.value}`).")
     return {

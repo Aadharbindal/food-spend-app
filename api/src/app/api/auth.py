@@ -30,8 +30,9 @@ import jwt
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from app.api.errors import ApiError, ApiErrorCode, error_for, unauthorized
-from app.api.state import clock_of, pool_of
+from app.api.auth_failures import client_address
+from app.api.errors import ApiError, ApiErrorCode, error_for, rate_limited, unauthorized
+from app.api.state import auth_failures_of, clock_of, pool_of, settings_of
 from app.config.clock import Clock
 from app.config.logging import request_id_var
 from app.db.pool import Conn
@@ -284,8 +285,13 @@ def _is_tombstoned(conn: Conn, user_id: uuid.UUID) -> bool:
 
 def _refused(request: Request, rejection: TokenRejectedError) -> ApiError:
     """401 ``unauthorized`` for a refused caller, after logging the fixed reason and recording an
-    ``auth_failed`` security event (no subject: the token is not trusted)."""
+    ``auth_failed`` security event (no subject: the token is not trusted). An address with too
+    many refusals gets 429 instead, and no event (``app.api.auth_failures``)."""
     logger.info("auth rejected", extra={"fields": {"reason": rejection.reason}})
+    address = client_address(request, settings_of(request).deployment)
+    retry_after = auth_failures_of(request).refuse(address)
+    if retry_after is not None:
+        return rate_limited(retry_after)
     record_security_event(pool_of(request), AUTH_FAILED_EVENT, request_id_var.get())
     return unauthorized()
 
