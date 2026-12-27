@@ -272,7 +272,7 @@ Branch `fix/home-month-comparison`.
 Spec: `docs/superpowers/specs/2026-12-27-m4-staging-distribution-design.md`. Plan: `docs/superpowers/plans/2026-12-27-m4a-ready-to-host.md`. Branch `feat/m4a-ready-to-host`.
 - A hosted API or job refuses weak settings: plain `http`, an unverified database connection, no Google ledger bucket, more than one parse at a time, API docs on.
 - On Linux the PDF worker gives up sockets, new programs and reading other processes before it opens the file. Without that protection a parse fails.
-- After 20 refused tokens a minute from one address the API answers 429 without touching the database.
+- After 20 refused tokens a minute from one address the API answers 429 and writes nothing more; a valid token still works from there.
 - The deletion ledger can live in Google Cloud Storage, outside the database a restore rewinds.
 - `fsa-jobs scheduled hourly|daily|weekly` runs a whole cadence. `fsa-backup` makes and opens sealed backups, with a login and a key of its own.
 - A container image, checked in CI. The app takes only `https` in a release build and lists its open-source licences in Settings.

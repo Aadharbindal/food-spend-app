@@ -109,8 +109,8 @@ with `supabase/tests/` (pgTAP); in section 2.14 they are under `app/`. Residual 
     account.
   - **Each rejected token costs one `auth_failed` insert** into `security_events` (and one
     pooled connection checkout), up to 20 a minute per client address. After that the API answers
-    429 without looking at the token or touching the database (`app.api.auth_failures`,
-    `api/test_auth_failures.py`). The address is the one the platform's front end appends, never
+    429 and writes nothing (`app.api.auth_failures`, `api/test_auth_failures.py`). Every token is
+    still verified first, so a valid one works from an address an attacker shares. The address is the one the platform's front end appends, never
     one the client sent, and is not stored or logged. The count is per instance and in memory, and
     many addresses still get through: limits at the network's edge are SP7.
   - A hard-deleted user (after `DELETE /v1/me` step 5, or an operator delete) has no profile row
