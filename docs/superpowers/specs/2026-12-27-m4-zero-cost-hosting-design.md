@@ -50,7 +50,10 @@ largest synthetic invoice took 13.2 s (1.1 s with a full CPU). Highest memory in
   takes 4 to 5 s with a tenth of a CPU, well inside the 45 s limit.
 - The real client is in `CF-Connecting-IP`. A request that brings that header itself is refused with
   403. The last entry of `X-Forwarded-For` is one of Render's own proxies, and it changes.
-- `pg_cron`, `pg_net` and Vault work on Supabase's free plan.
+- `pg_cron`, `pg_net` and Vault work on Supabase's free plan, and `vault.sql` runs in its SQL editor.
+- A sleeping service does not always hold the first request: Render answered 502 at once, and still did
+  almost two minutes later. The app asks until the server is up, and an upload is tried for about four
+  minutes. The jobs' second call, five minutes later, covers the timers.
 
 **Not known yet:** whether a free Gmail account works as Supabase's mail server.
 
@@ -80,8 +83,8 @@ Home, Orders and Insights read Supabase directly, so a sleeping API does not slo
   times the slowest measured run. The longest wait is then 90 s, under the 120 s stale limit. The
   timeout becomes a setting; 15 s stays the default elsewhere.
 - **Waking.** The app calls `/v1/health` when it opens and when Upload opens, and while it waits it
-  says that the server is starting. Requests wait long enough for a wake-up. The upload queue already
-  survives a failure.
+  says that the server is starting. Requests wait long enough for a wake-up. Where the host answers
+  502 instead, the app asks again for four minutes, and so does the upload queue.
 - **Refused-token limit.** The client's address is read the way Render is seen to send it. If it
   cannot be read reliably, one limit for all addresses replaces it; valid tokens are never limited.
 - Supabase replaces its `service_role` key in early 2027. The hosted project starts with the new

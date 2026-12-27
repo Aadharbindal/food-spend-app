@@ -193,6 +193,14 @@ export function isApiErrorCode(value: string): value is ApiErrorCode {
   return isErrorCode(value) && !(CLIENT_CODES as readonly string[]).includes(value);
 }
 
+/**
+ * Whether a status is the host's own answer for a server that is not up, such as one that is still
+ * waking. Our API never sends these.
+ */
+export function isServerDown(status: number): boolean {
+  return status === 502 || status === 503 || status === 504;
+}
+
 /** Any thrown value as an `ApiError`: what is not one is `unexpected`, and its text is dropped. */
 export function toApiError(error: unknown): ApiError {
   return error instanceof ApiError ? error : new ApiError('unexpected', 0);
