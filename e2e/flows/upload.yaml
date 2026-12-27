@@ -14,6 +14,8 @@ name: upload
 - tapOn: Show roots
 - tapOn: Downloads
 - tapOn: invoice.pdf.*
+# The picker takes several files, so a tap only marks one.
+- tapOn: Select
 - extendedWaitUntil:
     visible: 1 order added
     timeout: 120000
