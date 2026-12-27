@@ -51,3 +51,13 @@ updates:
       interval: weekly
     commit-message:
       prefix: "chore(deps)"
+  - package-ecosystem: docker
+    directory: /api
+    schedule:
+      interval: weekly
+    # The Python version is moved by hand, with api/.python-version and the lockfile.
+    ignore:
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+    commit-message:
+      prefix: "chore(deps)"
