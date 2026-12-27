@@ -167,6 +167,8 @@ describe('app.config', () => {
 
 /** The config with a build flag set, for one describe block; the flag is put back after each test. */
 function withFlag(flagName: 'SPENDISH_MEASURE_BUILD' | 'SPENDISH_RELEASE_BUILD') {
+  // The rule is about code in the app, where Metro fills in the values. This runs in Node.
+  // eslint-disable-next-line expo/no-dynamic-env-var
   const before = process.env[flagName];
   const set = (flag: string | undefined) => {
     if (flag === undefined) delete process.env[flagName];
