@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { Button } from '@/ui/primitives/Button';
 import { Checkbox } from '@/ui/primitives/Checkbox';
+import { GlassCard } from '@/ui/primitives/GlassCard';
 import { ProblemText } from '@/ui/primitives/ProblemText';
 import { Text } from '@/ui/primitives/Text';
 import { TextLink } from '@/ui/primitives/TextLink';
@@ -12,6 +13,8 @@ import { tokens } from '@/ui/tokens';
 import { InvoicePaper } from '@/ui/visuals/InvoicePaper';
 
 export type ConsentFormProps = {
+  /** The way back and the steps, when signing up. */
+  header?: ReactNode;
   title: string;
   /** Why it is asked again; not needed the first time. */
   body?: string;
@@ -22,13 +25,19 @@ export type ConsentFormProps = {
   wayOut?: ReactNode;
 };
 
-const FACTS = [
-  { value: '30 days', label: 'then PDFs are deleted' },
-  { value: 'Any time', label: 'export or delete it all' },
-];
+/** What the black bars on the invoice show, in words. */
+const KEPT = ['Dishes', 'Prices and fees', 'Restaurant, date'];
+const LEFT_OUT = ['Your name', 'Your address', 'Your phone'];
 
 /** "Your data" (screen 2): what is kept, the full notice one tap away, two ticks and Agree. */
-export function ConsentForm({ title, body, onAgree, busy = false, wayOut }: ConsentFormProps) {
+export function ConsentForm({
+  header,
+  title,
+  body,
+  onAgree,
+  busy = false,
+  wayOut,
+}: ConsentFormProps) {
   const [adult, setAdult] = useState(false);
   const [read, setRead] = useState(false);
   const [notSaved, setNotSaved] = useState(false);
@@ -40,6 +49,7 @@ export function ConsentForm({ title, body, onAgree, busy = false, wayOut }: Cons
 
   return (
     <StageScreen
+      header={header}
       stage={<InvoicePaper scene="redact" />}
       stageLeast={tokens.size.paper.redact.least}
       footer={
@@ -66,44 +76,63 @@ export function ConsentForm({ title, body, onAgree, busy = false, wayOut }: Cons
           {body}
         </Text>
       )}
-      {/* What the black bars show, in words. The original PDF, which has it all, is the next fact. */}
-      <Text tone="muted" style={styles.body}>
-        We take dishes and prices from your invoices, not your name, address or phone.
+      <GlassCard style={styles.facts}>
+        <Facts title="We take" facts={KEPT} />
+        <View style={styles.divider} />
+        <Facts title="We leave out" facts={LEFT_OUT} struck />
+      </GlassCard>
+      {/* The PDF itself has it all, so what becomes of it is said right here. */}
+      <Text variant="small" tone="muted" style={styles.body}>
+        The PDF itself is deleted after 30 days. Export or delete everything any time.
       </Text>
-      <View style={styles.facts}>
-        {FACTS.map(({ value, label }) => (
-          <View key={value} style={styles.fact} accessible>
-            <Text variant="h2" weight="bold">
-              {value}
-            </Text>
-            <Text variant="small" tone="muted">
-              {label}
-            </Text>
-          </View>
-        ))}
-      </View>
       <TextLink
         role="link"
         align="start"
         label="Read the full privacy notice"
         onPress={() => router.navigate('/notice')}
       />
-      <View style={styles.ticks}>
+      <GlassCard style={styles.ticks}>
         <Checkbox label="I am 18 or older" checked={adult} onChange={setAdult} />
+        <View style={styles.rule} />
         <Checkbox label="I have read the notice and I agree" checked={read} onChange={setRead} />
-      </View>
+      </GlassCard>
     </StageScreen>
+  );
+}
+
+type FactsProps = { title: string; facts: string[]; struck?: boolean };
+
+/** One side of the comparison; a screen reader hears it as one sentence. */
+function Facts({ title, facts, struck = false }: FactsProps) {
+  return (
+    <View style={styles.side} accessible accessibilityLabel={`${title}: ${facts.join(', ')}`}>
+      <Text variant="small" tone="muted">
+        {title}
+      </Text>
+      {facts.map((fact) => (
+        <Text
+          key={fact}
+          weight="semibold"
+          tone={struck ? 'muted' : 'bone'}
+          style={struck && styles.struck}
+        >
+          {fact}
+        </Text>
+      ))}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   body: { marginTop: tokens.space.xs },
-  facts: {
-    flexDirection: 'row',
-    gap: tokens.space.xl,
-    marginTop: tokens.space.sm,
-    marginBottom: tokens.space.xs,
+  facts: { flexDirection: 'row', marginTop: tokens.space.sm, paddingVertical: tokens.space.sm },
+  side: { flex: 1, paddingHorizontal: tokens.space.md, gap: tokens.space.xxs / 2 },
+  struck: { textDecorationLine: 'line-through', textDecorationColor: tokens.color.red },
+  divider: { width: tokens.size.hairline, backgroundColor: tokens.color.glassBorder },
+  ticks: {
+    marginTop: tokens.space.xs,
+    paddingHorizontal: tokens.space.md,
+    paddingVertical: tokens.space.xxs,
   },
-  fact: { flex: 1 },
-  ticks: { gap: tokens.space.xs, marginTop: tokens.space.xs },
+  rule: { height: tokens.size.hairline, backgroundColor: tokens.color.glassBorder },
 });

@@ -15,7 +15,7 @@ export type BannerProps = {
   tone?: Extract<Tone, 'neutral' | 'fee'>;
   icon?: LucideIcon;
   /**
-   * Makes the whole banner one button, with this word underlined at its end. Screen readers then
+   * Makes the whole banner one button, with this word in emerald at its end. Screen readers then
    * find it, and do not announce every change of it.
    */
   action?: { label: string; onPress: () => void };
@@ -54,7 +54,7 @@ export function Banner({ message, tone = 'neutral', icon, action }: BannerProps)
         {message}
       </Text>
       {action && (
-        <Text variant="small" weight="medium" style={styles.action}>
+        <Text variant="small" weight="semibold" tone="emerald">
           {action.label}
         </Text>
       )}
@@ -85,5 +85,4 @@ const styles = StyleSheet.create({
   },
   pressable: { minHeight: tokens.size.touchTarget },
   message: { flex: 1 },
-  action: { textDecorationLine: 'underline' },
 });

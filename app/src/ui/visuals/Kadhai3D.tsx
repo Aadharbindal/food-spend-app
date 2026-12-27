@@ -103,5 +103,5 @@ export function Kadhai3D() {
 }
 
 const styles = StyleSheet.create({
-  stage: { height: kadhai.height, flexGrow: 1, flexShrink: 1, backgroundColor: tokens.color.ink },
+  stage: { height: kadhai.height, flexGrow: 1, flexShrink: 1 },
 });

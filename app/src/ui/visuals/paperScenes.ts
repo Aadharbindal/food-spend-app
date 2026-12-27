@@ -1,12 +1,12 @@
 /**
- * The four paper scenes (spec 5.2): where every sheet is at a given moment. Pure functions of
+ * The three paper scenes (spec 5.2): where every sheet is at a given moment. Pure functions of
  * time, so they run on the UI thread and are unit-tested without drawing. The poses are the
  * approved sample's (docs/design/m3/render3d/parts.html, "live 3D").
  */
 import { tokens } from '../tokens';
 import type { Sheet } from './paperMesh';
 
-export type PaperScene = 'redact' | 'stack' | 'guide' | 'drop';
+export type PaperScene = 'redact' | 'guide' | 'drop';
 
 /** One moment of a scene, in plain numbers. */
 export type PaperMoment = {
@@ -21,7 +21,7 @@ export type PaperMoment = {
 /** Which picture of the atlas a sheet shows, per scene (the order `paperAtlas` draws them in). */
 export const CELLS = {
   redact: { page: 0, redacted: 1 },
-  /** Three different invoices, for `stack` and `drop`. */
+  /** `drop`: three different invoices. */
   invoices: 3,
   guide: { phone: 0, phoneChosen: 1, invoice: 2 },
 } as const;
@@ -95,30 +95,6 @@ export function redactScene(seconds: number, share: number): Sheet[] {
     });
   });
   return sheets;
-}
-
-/** Sign in: three invoices floating in a fan. */
-export function stackScene(seconds: number): Sheet[] {
-  'worklet';
-  const poses = [
-    { x: -0.6, y: 0.06, z: -0.5, turnY: 0.34, turnZ: 0.3, cell: 2 },
-    { x: 0.6, y: 0.02, z: -0.32, turnY: -0.4, turnZ: -0.26, cell: 1 },
-    { x: 0, y: -0.02, z: 0.18, turnY: -0.12, turnZ: 0.05, cell: 0 },
-  ];
-  return poses.map((pose, index) => ({
-    ...pose,
-    columns: 9,
-    rows: 12,
-    y: pose.y + 0.045 * Math.sin(seconds * 0.8 + index * 2),
-    turnX: -0.3 + 0.05 * Math.sin(seconds * 0.6 + index),
-    turnY: pose.turnY + 0.09 * Math.sin(seconds * 0.5 + index * 1.7),
-    scale: 0.8,
-    bend: 0.24,
-    corner: 0.3,
-    ripple: 0.5,
-    phase: seconds * 0.7 + index,
-    shadow: index > 0,
-  }));
 }
 
 /** The last moment (seconds) of a guide step, just before the next one starts moving. */
@@ -230,8 +206,6 @@ export function sheetsAt(scene: PaperScene, { at, seconds, total }: PaperMoment)
   switch (scene) {
     case 'redact':
       return redactScene(seconds, at);
-    case 'stack':
-      return stackScene(seconds);
     case 'guide':
       return guideScene(at, seconds);
     case 'drop':

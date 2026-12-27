@@ -29,6 +29,9 @@ jest.mock('@/features/launch/LaunchFilm', () => ({
   LaunchFilm: jest.fn(({ children }: { children: ReactNode }) => children),
 }));
 jest.mock('@/ui/visuals/Kadhai3D', () => ({ Kadhai3D: () => null }));
+jest.mock('@/ui/visuals/DishOrbit', () => ({ DishOrbit: () => null }));
+jest.mock('@/ui/visuals/Envelope', () => ({ Envelope: () => null }));
+jest.mock('@/ui/visuals/SuccessTile', () => ({ SuccessTile: () => null }));
 jest.mock('@/ui/visuals/InvoicePaper', () => ({ InvoicePaper: () => null }));
 jest.mock('@/ui/visuals/SpendPlates', () => ({ SpendPlates: () => null }));
 jest.mock('@/ui/visuals/SpendChart', () => ({ SpendChart: () => null }));

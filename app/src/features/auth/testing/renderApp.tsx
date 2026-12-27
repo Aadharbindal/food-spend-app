@@ -5,6 +5,8 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { renderRouter } from 'expo-router/testing-library';
 
+import { tokens } from '@/ui/tokens';
+
 export async function renderApp(initialUrl = '/') {
   const app = await renderRouter('./src/app', { initialUrl });
   // One read waits for another: the gate's, then the user's name, then the orders of the tabs.
@@ -18,6 +20,12 @@ export async function settle(): Promise<void> {
     for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
     await jest.advanceTimersByTimeAsync(50);
   });
+}
+
+/** Lets "You're in" go by, which a new sign-in shows before the app opens. */
+export async function passGreeting(): Promise<void> {
+  await act(() => jest.advanceTimersByTimeAsync(tokens.motion.signedIn));
+  await settle();
 }
 
 export async function press(name: string, role: 'button' | 'checkbox' | 'link' | 'tab' = 'button') {

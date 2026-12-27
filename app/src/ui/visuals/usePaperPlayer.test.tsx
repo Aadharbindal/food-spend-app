@@ -121,13 +121,13 @@ it('keeps the last picture when a scene could not be drawn, and lets old ones go
 it('goes over to a new scene, even with the old one still being drawn', async () => {
   const view = await render(<Probe />);
   await settled();
-  await view.rerender(<Probe scene="stack" picture={{ ...PICTURE }} />);
+  await view.rerender(<Probe scene="guide" picture={{ ...PICTURE }} />);
   await moveTo(1);
   expect(mockWorker.asked.map(({ scene }) => scene)).toEqual(['drop']);
   await drawn();
   await drawn();
   await moveTo(2);
-  expect(mockWorker.asked.slice(1).every(({ scene }) => scene === 'stack')).toBe(true);
+  expect(mockWorker.asked.slice(1).every(({ scene }) => scene === 'guide')).toBe(true);
   expect(mockWorker.asked.at(-1)?.at).toBe(2);
 });
 

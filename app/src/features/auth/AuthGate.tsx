@@ -13,6 +13,7 @@ import { savePendingConsent } from '@/features/consent/pendingConsent';
 import { useConsentStatus, type ConsentStatus } from '@/features/consent/useConsentStatus';
 import { useQueueOwner } from '@/features/upload/useQueueOwner';
 import { appGate, type Blocks } from '@/lib/appGate';
+import { tokens } from '@/ui/tokens';
 
 import { forgetUser } from './forgetUser';
 import { forgetStoredCode, useSentCode, type SentCode } from './useSentCode';
@@ -25,6 +26,7 @@ import { useSession, type SessionState, type SignOutOptions } from './useSession
  * - `signedOut`: onboarding.
  * - `checking`: signed in; their consent is being sent or looked up. Whoever was signed in when the
  *   app was opened does not wait for the lookup: they are `ready`, and a late answer moves them on.
+ *   A new sign-in stays here for a moment even when nothing is left to check: its screen says so.
  * - `sending`: as `checking`, for a user the app was opened with whose consent is on its way.
  * - `consent`: they have to accept the notice before going on.
  * - `consentFailed`: they accepted it, but the API could not record it.
@@ -110,13 +112,25 @@ export function AuthGateProvider({ children }: { children: ReactNode }) {
     if (newlySignedIn) forgetStoredCode();
   }, [userId, newlySignedIn]);
   const { status: consent, sync } = useConsentStatus(userId);
-  const phase = gatePhase(
+  const [greeted, setGreeted] = useState(false);
+  useEffect(() => {
+    if (!newlySignedIn) return;
+    const timer = setTimeout(() => setGreeted(true), tokens.motion.signedIn);
+    return () => {
+      clearTimeout(timer);
+      setGreeted(false);
+    };
+  }, [userId, newlySignedIn]);
+  /** Whose app has been open: its screens then stay, under whatever else the user is asked. */
+  const [openFor, setOpenFor] = useState<string | null>(null);
+  const found = gatePhase(
     sentCode === undefined ? { status: 'loading' } : session,
     blocks,
     consent.outcome,
   );
-  /** Whose app has been open: its screens then stay, under whatever else the user is asked. */
-  const [openFor, setOpenFor] = useState<string | null>(null);
+  // Not for whoever signs in again with the app open, to delete the account.
+  const greeting = newlySignedIn && !greeted && openFor !== userId;
+  const phase = found === 'ready' && greeting ? 'checking' : found;
   const openNow = phase === 'ready' ? userId : openFor === userId ? openFor : null;
   if (openNow !== openFor) setOpenFor(openNow);
 

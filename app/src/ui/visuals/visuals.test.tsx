@@ -509,7 +509,7 @@ describe('SuccessTile', () => {
 });
 
 describe('InvoicePaper', () => {
-  it.each(['redact', 'stack', 'guide', 'drop'] as const)(
+  it.each(['redact', 'guide', 'drop'] as const)(
     'the %s scene is a labelled sample, never the user’s invoice',
     async (scene) => {
       await show(<InvoicePaper scene={scene} />, `invoice-paper-${scene}`);

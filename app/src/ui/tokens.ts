@@ -170,6 +170,26 @@ const size = {
     rise: 4,
     digit: { fontSize: 26, lineHeight: 30, letterSpacing: 0 },
   },
+  /** The bar that stands where the next digit goes. */
+  caret: { width: 2, height: 24 },
+  /** The logo as the S of the app's name on Welcome (its height), and the steps of the sign-up above a screen. */
+  brand: 28,
+  stepBar: 4,
+  /**
+   * When the visual of a sign-in step has room to stay while the keyboard is up: the least height of
+   * the window, and the largest text size.
+   */
+  typingStage: { window: 780, fontScale: 1.15 },
+  /**
+   * Sign-in: the logo with dishes going round it. The stage's least height, its height while typing,
+   * the height everything is at full size from, the logo, a dish near the eye, and how far the dishes go out to the side.
+   */
+  orbit: { least: 150, typing: 124, full: 300, logo: 150, dish: 76, reach: 142 },
+  /**
+   * The envelope of the code step at its largest, and the stage's least height; while typing it
+   * leaves room for a problem and the links under the code.
+   */
+  envelope: { most: 230, least: 120, typing: 84 },
   /** The line that shows how far the privacy notice has been read. */
   readingLine: 4,
   /**
@@ -275,7 +295,6 @@ const size = {
   paper: {
     page: 768,
     redact: { height: 322, least: 160, grow: 1.1, zoom: 1.24 },
-    stack: { height: 300, least: 160, grow: 0.84, zoom: 1.5 },
     guide: { height: 352, least: 160, grow: 1.1, zoom: 1.27 },
     /** `share`: at most this much of the window's height, as the list is what matters. */
     drop: { height: 266, share: 0.32, grow: 1.1, zoom: 1.42 },
@@ -387,6 +406,17 @@ const motion = {
    * glides; not when the last one was up for less than `shortest`: a fast spin needs no help.
    */
   frames: { dissolve: 160, shortest: 60 },
+  /**
+   * The dishes round the logo on Sign in: one round (ms), and the size and the light of one at the
+   * far side.
+   */
+  orbit: { round: 48000, far: { size: 0.7, light: 0.55 } },
+  /** The envelope floats: how far (dp), and how fast (radians a second). */
+  envelope: { by: 4, pace: 1.6 },
+  /** The bar where the next digit goes: how long it shows, and how long it does not (ms). */
+  caret: 530,
+  /** How long "You're in" stays before the app opens (ms): the tile has landed by then. */
+  signedIn: 2200,
   /** The kadhai: one turn by itself (ms), and by a drag (dp). */
   kadhai: { turn: 16000, turnDrag: 620 },
   /**

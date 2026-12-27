@@ -53,6 +53,15 @@ of every month in one long list. The user should choose what to see.
 - **About a tenth smaller than the sample** (owner, 2026-12-27): text, buttons, photos, the chart and
   the menu; nothing under 12. Home's top dishes fit above the menu on the owner's phone.
 - **The "+" has no white shine; the name's ball keeps its own** (owner, 2026-12-27).
+- **From the opening film to Home** (owner, 2026-12-27, after a sample): Welcome carries the name, its S the logo itself;
+  "Your data", signing in and the name are steps 1 to 3 with a bar and a way back on top.
+  Your data says side by side what we take and what we leave out. Sign in has the logo with dishes
+  going round it, the code an open envelope and a button to the phone's email app; both stay, small,
+  while the keyboard is up, unless the window is short or the text large. The box of the next digit
+  is emerald with a caret. A new sign-in is confirmed ("You're in") for about two seconds before the
+  app opens; whoever signs in again to delete the account does not see it.
+- **Links are small glass pills**, never underlined (owner, 2026-12-27): `TextLink`, everywhere. The word
+  that ends a banner is emerald.
 - The sample's "PDFs kept for 30 days" row on Account is left out: it led nowhere, and Settings
   already has the count.
 
@@ -60,7 +69,8 @@ of every month in one long list. The user should choose what to see.
 
 - `app/src/lib/`: `summary` (a period), `dishStats`, `habits`, `insights`, `orderSearch`, `profileName`.
 - `app/src/ui/`: `haptics`, `StatTile`, `motion/useSheetDrag`, primitives `Pill`, `Avatar`, `StepSlider`, `Glow`,
-  `PressableRow`, visuals `SpendPlates` (Home), `RunChart` (Insights).
+  `PressableRow`, visuals `SpendPlates` (Home), `RunChart` (Insights), `DishOrbit` and `Envelope`
+  (sign-in), `StepHeader`.
 - `app/src/features/`: `tabs/`, `orders/` (Home, Orders, Dish, the month picker), `insights/`,
   `account/`.
 - `app/src/app/(main)/(tabs)/` and `(main)/dish.tsx`.

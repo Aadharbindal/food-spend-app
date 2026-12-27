@@ -44,19 +44,13 @@ it('a closed sheet leaves the screen as it was', async () => {
   expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeTruthy();
 });
 
-it('the email way does nothing any more while a Google sign-in is finishing', async () => {
-  const email = () => screen.getByLabelText('Email');
-  await fireEvent.changeText(email(), 'user@example.com');
+it('the email way is gone while a Google sign-in is finishing', async () => {
+  await fireEvent.changeText(screen.getByLabelText('Email'), 'user@example.com');
   fake.slowStart(); // The consent cannot be sent yet.
   await act(() => fake.signIn('user-a'));
   await settle();
-  await fireEvent.changeText(email(), 'other@example.com');
-  expect(email().props.value).toBe('user@example.com');
-  // The keyboard stays where it is.
-  expect(email().props.editable).not.toBe(false);
-  await fireEvent(email(), 'submitEditing');
-  await settle();
-  expect(fake.signInWithOtp).not.toHaveBeenCalled();
+  expect(screen.queryByLabelText('Email')).toBeNull();
+  expect(screen.getByText('You’re in')).toBeTruthy();
 });
 
 describe('forgets the Google account whenever a user leaves', () => {

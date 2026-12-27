@@ -19,7 +19,8 @@ Offline tools behind the look approved on 2026-12-25 (spec 5.2). Not part of the
 - `icons.html`: the menu's 3D icons, all upright (the owner's rule: never turned to the side):
   `render({name:'home2',cutout:true,w:512,spp:2200,k:1})` with k 0 gear, 1 home, 2 receipt, 3 bars,
   4 plus. `orb.html` is the emerald ball (`#plain`: the one of the "+", without the white shine).
-  `icons.html#plates` renders the plates of the chart on Home. `pack_icons.py` puts them into the app.
+  `icons.html#plates` renders the plates of the chart on Home, `icons.html#mail` the envelope of the
+  sign-in code. `pack_icons.py` puts them into the app.
 - `sample2.src.html` + `parts.html`: the ten screens; `build3.py` and `pack2.py` pack them, the
   media and the photos into `all-screens-sample.html` (gitignored: 12 MB).
 

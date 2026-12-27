@@ -25,6 +25,7 @@ it('asks a new user for a name before the tabs, and keeps it on the phone', asyn
   expect(screen.getByRole('header', { name: QUESTION })).toBeOnTheScreen();
   expect(screen.queryByRole('tab', { name: 'Home' })).toBeNull();
   await fireEvent.changeText(screen.getByLabelText('Your name'), 'Ravi');
+  expect(screen.getByRole('header', { name: 'Nice to meet you, Ravi' })).toBeOnTheScreen();
   await press('Continue');
   await press('Account', 'tab');
   expect(screen.getByRole('header', { name: 'Ravi' })).toBeOnTheScreen();

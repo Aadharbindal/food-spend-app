@@ -5,7 +5,8 @@ plus-ball.png>
 The icons come out of icons.html (render at w 512, spp 1100, cutout), the balls out of orb.html
 (orb.png) and orb.html#plain (plus-ball.png), 400 px pictures with a transparent background. Each
 menu icon also gets a quiet copy, for a tab that is not open. icons.html#plates renders the plates of
-the chart on Home, plate.png and plate-picked.png; they are packed when the folder has them.
+the chart on Home, plate.png and plate-picked.png, and icons.html#mail the envelope of the code step,
+mail.png; logo-cutout.png is the S of logo.html. Each is packed when the folder has it.
 """
 
 import sys
@@ -18,6 +19,8 @@ TAB_PX = 144
 SETTINGS_PX = 256
 PLATE_PX = 192
 PLATE_LIGHT = 0.68
+LETTER_PX = 48  # the logo as the S of the name: small, as a phone shrinks a large one badly
+SIGN_IN_PX = {"envelope": 690, "logo": 450}  # their size on a phone with 3 pixels a dp
 MARGIN = 8
 SOLID = 20
 
@@ -35,21 +38,21 @@ def cropped(path: Path, size: int) -> Image.Image:
     return square.resize((size, size), Image.Resampling.LANCZOS)
 
 
-def plate(path: Path) -> Image.Image:
-    """A plate cut out to its edges: the app stacks it by its own size."""
+def cut_out(path: Path, width: int) -> Image.Image:
+    """The picture cut out to its edges, for what the app places by its own size."""
     picture = Image.open(path).convert("RGBA")
     cut = picture.crop(picture.getchannel("A").point(lambda alpha: 255 * (alpha > SOLID)).getbbox())
-    height = round(PLATE_PX * cut.height / cut.width)
-    return cut.resize((PLATE_PX, height), Image.Resampling.LANCZOS)
+    height = round(width * cut.height / cut.width)
+    return cut.resize((width, height), Image.Resampling.LANCZOS)
 
 
 def pack_plates(folder: Path) -> None:
     """The plates of a month that is not picked are darker, not see-through: they lie on each other."""
-    resting = plate(folder / "plate.png")
+    resting = cut_out(folder / "plate.png", PLATE_PX)
     dark = ImageEnhance.Brightness(resting.convert("RGB")).enhance(PLATE_LIGHT).convert("RGBA")
     dark.putalpha(resting.getchannel("A"))
     save(dark, "plate")
-    save(plate(folder / "plate-picked.png"), "plate-picked")
+    save(cut_out(folder / "plate-picked.png", PLATE_PX), "plate-picked")
 
 
 def quiet(icon: Image.Image) -> Image.Image:
@@ -67,6 +70,11 @@ def save(icon: Image.Image, name: str) -> None:
 def main(folder: Path) -> None:
     if (folder / "plate.png").exists():
         pack_plates(folder)
+    for source, name in (("mail", "envelope"), ("logo-cutout", "logo")):
+        if (folder / f"{source}.png").exists():
+            save(cropped(folder / f"{source}.png", SIGN_IN_PX[name]), name)
+    if (folder / "logo-cutout.png").exists():
+        save(cut_out(folder / "logo-cutout.png", LETTER_PX), "logo-letter")
     if not (folder / "home2.png").exists():
         return
     for source, name in (("home2", "tab-home"), ("receipt2", "tab-orders"), ("bars2", "tab-insights")):

@@ -3,7 +3,7 @@ import { Skia, type SkCanvas, type SkTypeface } from '@shopify/react-native-skia
 
 import { drawSheets, recordPaper } from './drawSheets';
 import { CUSTOMER, drawPaperAtlas, PAGE } from './paperAtlas';
-import { dropScene, guideScene, REDACTIONS, redactScene, stackScene } from './paperScenes';
+import { dropScene, guideScene, REDACTIONS, redactScene } from './paperScenes';
 
 jest.mock('@shopify/react-native-skia', () =>
   jest.requireActual<{ skiaMock: () => unknown }>('../testing/skiaMock').skiaMock(),
@@ -21,7 +21,6 @@ const FONTS = { medium: font('Geist-Medium'), bold: font('Geist-Bold') };
 describe('the paper pictures', () => {
   it.each([
     ['redact', redactScene(1, 1)],
-    ['stack', stackScene(1)],
     ['guide', guideScene(4.5, 1)],
     ['drop', dropScene(0.4, 1, 5)],
   ] as const)('the %s scene has a page for every sheet, inside the picture', (scene, sheets) => {
@@ -59,7 +58,7 @@ describe('the paper pictures', () => {
   });
 
   it('draws the sheets of a scene onto a canvas, and nothing for none', () => {
-    const picture = drawPaperAtlas('stack', FONTS, []);
+    const picture = drawPaperAtlas('drop', FONTS, []);
     const surface = Skia.Surface.Make(36, 30);
     if (!picture || !surface) throw new Error('nothing drawn');
     const canvas = surface.getCanvas();
@@ -67,7 +66,7 @@ describe('the paper pictures', () => {
     const view = { width: 36, height: 30, zoom: 1.5 };
     drawSheets(canvas, [], view, picture);
     expect(draw).not.toHaveBeenCalled();
-    drawSheets(canvas, stackScene(1), view, picture);
+    drawSheets(canvas, dropScene(0.4, 1, 5), view, picture);
     expect(draw).toHaveBeenCalledTimes(1);
   });
 

@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { fake } from '@/features/auth/testing/fakeSupabase';
 import {
   agree,
+  passGreeting,
   press,
   renderApp,
   settle,
@@ -86,7 +87,9 @@ describe('what comes before what', () => {
     expect(
       inOrder(
         'Your data, your call',
-        'We take dishes and prices from your invoices, not your name, address or phone.',
+        'We take',
+        'We leave out',
+        'The PDF itself is deleted after 30 days. Export or delete everything any time.',
         'Read the full privacy notice',
         'I am 18 or older',
         'I have read the notice and I agree',
@@ -98,7 +101,7 @@ describe('what comes before what', () => {
   it('labels the sample numbers of the welcome where they are', async () => {
     await renderApp();
     expect(inOrder('Sample numbers', 'in 6 months', 'orders', 'in fees')).toBe(true);
-    expect(screen.getByText('Your numbers stay private.')).toBeTruthy();
+    expect(screen.getByLabelText('Spendish')).toBeTruthy();
   });
 });
 
@@ -114,6 +117,7 @@ describe('sending the consent after sign-in', () => {
 
     await act(() => fake.signIn('user-a'));
     await settle();
+    await passGreeting();
 
     expect(posts()).toEqual([
       {
@@ -268,8 +272,7 @@ describe('the consent on file', () => {
     await act(() => fake.signIn('user-a'));
     await settle();
     expect(screen).toHavePathname('/welcome');
-    await act(() => jest.advanceTimersByTimeAsync(1_500));
-    await settle();
+    await passGreeting();
     expect(screen).toHavePathname('/');
     finish();
     await settle();
@@ -298,7 +301,7 @@ it('checks the consent afresh when the same user signs in again', async () => {
   // Not the old failure: the new check is still running.
   expect(screen.queryByText('Couldn’t save your consent')).toBeNull();
   finish();
-  await settle();
+  await passGreeting();
   expect(screen).toHavePathname('/');
 });
 
@@ -414,7 +417,7 @@ describe('consent asked for by the API', () => {
     expect(screen).toHavePathname('/welcome');
 
     await act(() => fake.signIn('user-b'));
-    await settle();
+    await passGreeting();
     expect(outcome.error).toBeInstanceOf(ApiError);
     expect(requests.filter(({ path }) => path === '/v1/orders/1')).toHaveLength(1);
     expect(screen).toHavePathname('/');

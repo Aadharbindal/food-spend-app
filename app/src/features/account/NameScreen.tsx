@@ -10,6 +10,7 @@ import { Text } from '@/ui/primitives/Text';
 import { TextField } from '@/ui/primitives/TextField';
 import { TextLink } from '@/ui/primitives/TextLink';
 import { ScreenFooter } from '@/ui/ScreenFooter';
+import { StepHeader } from '@/ui/StepHeader';
 import { tokens } from '@/ui/tokens';
 
 import { useProfile } from './useProfile';
@@ -26,20 +27,34 @@ export function NameScreen() {
   return (
     <KeyboardAvoidingView behavior="padding" style={styles.screen}>
       <Glow />
+      <View style={{ paddingTop: insets.top }}>
+        {/* No way back: the user is signed in. */}
+        <StepHeader step={3} />
+      </View>
       <ScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + tokens.space.xxxl }]}
+        contentContainerStyle={styles.content}
       >
         <Avatar size="large" initial={name === null ? initial : name.charAt(0).toUpperCase()} />
         <View style={styles.words}>
-          <Text variant="h1" weight="bold" accessibilityRole="header">
-            What should we call you?
+          {/* One line for the greeting, however long the name: the field below must stay in view. */}
+          <Text
+            variant="h1"
+            weight="bold"
+            accessibilityRole="header"
+            numberOfLines={name === null ? undefined : 1}
+            style={styles.centred}
+          >
+            {name === null ? 'What should we call you?' : `Nice to meet you, ${name}`}
           </Text>
-          <Text tone="muted">It stays on this phone. You can change it any time.</Text>
+          <Text tone="muted" style={styles.centred}>
+            Your name stays on this phone.
+          </Text>
         </View>
         <TextField
           label="Your name"
+          titled
           value={typed}
           onChangeText={setTyped}
           maxLength={NAME_MAX}
@@ -59,6 +74,11 @@ export function NameScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: tokens.color.ink },
-  content: { gap: tokens.space.xl, paddingHorizontal: tokens.space.screen },
+  content: {
+    gap: tokens.space.lg,
+    paddingTop: tokens.space.md,
+    paddingHorizontal: tokens.space.screen,
+  },
+  centred: { textAlign: 'center' },
   words: { gap: tokens.space.xs },
 });

@@ -13,15 +13,13 @@ export function useCodeStep(options: {
   sent: SentCode | null;
   onCodeSent: (email: string) => void;
   onOffline: (offline: boolean) => void;
-  /** Signed in already; the app is about to open. */
-  finishing: boolean;
   /**
    * For a user who has to sign in again; `onSignedIn` runs when the code was right, `onGone` when
    * their account no longer exists.
    */
   again?: { onSignedIn: () => void; onGone: () => void };
 }) {
-  const { sent, onCodeSent, onOffline, finishing, again } = options;
+  const { sent, onCodeSent, onOffline, again } = options;
   const [code, setCode] = useState('');
   const [rejected, setRejected] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -68,7 +66,7 @@ export function useCodeStep(options: {
     /** The code is checked as soon as it is complete. */
     change: (entered: string) => {
       // Not `editable={false}`: that closes the keyboard, which a wrong code needs again at once.
-      if (busy !== null || finishing) return;
+      if (busy !== null) return;
       setCode(entered);
       // An emptied field reports a change too: only a new digit takes the refused code away.
       if (entered !== '') {

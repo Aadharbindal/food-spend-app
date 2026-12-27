@@ -32,7 +32,6 @@ import { usePaperPlayer } from './usePaperPlayer';
 export type InvoicePaperProps = {
   /**
    * - `redact` (consent): an invoice whose personal lines get blacked out.
-   * - `stack` (sign in): three invoices floating.
    * - `guide` (how to get invoices): the invoice comes out of a plain phone.
    * - `drop` (upload): a pile that drops one sheet per file.
    */
@@ -50,7 +49,6 @@ export type InvoicePaperProps = {
 
 const LABEL: Record<PaperScene, string> = {
   redact: 'A sample invoice. Its name, address and phone number are blacked out.',
-  stack: 'Three sample invoices.',
   guide: 'A phone with a list of orders. The invoice of one order comes out of it.',
   drop: 'A pile of sample invoices, going in one at a time.',
 };

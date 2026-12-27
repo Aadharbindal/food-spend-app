@@ -39,6 +39,21 @@ vec2 mapCut(vec3 p){
   if(uK==3){ // three bars, the last one emerald
     float a=slab(bx(q-vec2(-.42,-.30),vec2(.155,.28),.07),p.z,.15,.06),b=slab(bx(q-vec2(0,-.12),vec2(.155,.46),.07),p.z,.15,.06),c=slab(bx(q-vec2(.42,.04),vec2(.155,.62),.07),p.z,.15,.06);
     return un(vec2(min(a,b)*.9,4.),vec2(c*.9,1.));}
+  if(uK==7){ // an open envelope, emerald, with the letter coming out of it: six beads for the six digits
+    vec2 h=vec2(abs(q.x),q.y);
+    float pocket=bx(q-vec2(0,-.30),vec2(.80,.50),.09);
+    vec2 n=normalize(vec2(-.60,.80));float vee=dot(h-vec2(0,-.30),n);
+    float front=max(pocket,vee-.02);
+    float hh=.050+.075*(1.-min(1.,dot((q-vec2(0,-.42))/vec2(.95,.62),(q-vec2(0,-.42))/vec2(.95,.62))));
+    float seam=abs(dot(h-vec2(0,-.36),normalize(vec2(.52,.80))));hh-=.016*exp(-pow(seam/.016,2.))*step(-.80,q.y)*smoothstep(.0,.05,-(vee));
+    float f=slab(front,p.z-.13,hh,.035);
+    float back=slab(pocket,p.z+.13,.045,.03);
+    float fl=max(dot(h-vec2(0,.76),normalize(vec2(.60,.80))),-(q.y-.10))-.03;fl=max(fl,h.x-.735);float flap=slab(fl,p.z+.15+.10*max(q.y-.2,0.),.035,.03);
+    vec2 lq=q-vec2(0,.16);float z=p.z-.02*sin(q.x*2.6);
+    float let=slab(bx(lq,vec2(.62,.56),.06),z,.030,.02);
+    float bead=1e3;for(int i=0;i<6;i++){bead=min(bead,length(vec3(q-vec2(-.40+.16*float(i),.30),z-.035))-.058);}
+    float ln=slab(bx(q-vec2(-.17,.53),vec2(.27,.038),.035),z-.03,.02,.012);
+    return un(un(vec2(min(min(f,back),flap)*.8,1.),vec2(let*.8,4.)),un(vec2(bead*.9,1.),vec2(ln*.8,3.)));}
   if(uK>4){ // a dinner plate for the chart on Home: porcelain, then emerald
     p.yz=rot(.46)*p.yz;float l=length(p.xz),y=p.y-.15*smoothstep(.42,.98,l)-.014*smoothstep(.54,.68,l);
     float d=slab(l-.90,y,.062,.062)*.7;return vec2(d,uK==5?4.:1.);}
@@ -58,14 +73,14 @@ void main(){seed=uint(gl_FragCoord.x)*1973u+uint(gl_FragCoord.y)*9277u+uint(uFra
   vec2 uv=(gl_FragCoord.xy+vec2(rnd(),rnd())-.5*uRes)/uRes.y*2.;
   vec3 ro=vec3(0,0,7.2),rd=normalize(vec3(uv*.172,-1.)),T=vec3(1),L=vec3(0);
   for(int b=0;b<6;b++){vec2 h=march(ro,rd);if(b==0&&uCutout==1&&(h.x<0.||h.y<.5)){o=texelFetch(uPrev,ivec2(gl_FragCoord.xy),0);return;}if(h.x<0.){L+=T*env(rd);break;}
-    vec3 p=ro+rd*h.x,n=nor(p);float c=max(dot(n,-rd),0.);float F=(h.y>3.5?.075:.05)+.93*pow(1.-c,5.);
+    vec3 p=ro+rd*h.x,n=nor(p);float c=max(dot(n,-rd),0.);float F=(h.y>3.5?.075:uK==7?.085:.05)+.93*pow(1.-c,5.);
     if(h.y<.5){ // the dark ground of the icon
       float g=exp(-dot(p.xy,p.xy)*.55);vec3 a=mix(vec3(.0025,.0027,.003),vec3(.0065,.0075,.0072),g);
       if(b==0)L+=T*vec3(.0002,.0012,.0008)*g; T*=a*1.1; rd=cosDir(n);}
     else{vec3 a=h.y<1.5?vec3(.010,.66,.30):h.y<3.5?vec3(.10,.105,.11):vec3(.66,.655,.635);
-      if(uK==5)a=vec3(.40,.39,.365);if(uK==6)a=vec3(.018,.50,.20);
+      if(uK==7&&h.y<1.5)a=vec3(.012,.62,.27);if(uK==5)a=vec3(.40,.39,.365);if(uK==6)a=vec3(.018,.50,.20);
       if(rnd()<F){rd=normalize(reflect(rd,n)+.012*cosDir(n));}
-      else if(rnd()<(h.y>2.5?.0:.30)){T*=a*1.45;rd=normalize(reflect(rd,n)+.12*cosDir(n));if(dot(rd,n)<0.)rd=reflect(rd,n);}
+      else if(rnd()<(h.y>2.5||uK==7?.0:.30)){T*=a*1.45;rd=normalize(reflect(rd,n)+.12*cosDir(n));if(dot(rd,n)<0.)rd=reflect(rd,n);}
       else{T*=a;rd=cosDir(n);}}
     ro=p+n*.003;if(b>2){float q=min(max(T.x,max(T.y,T.z)),.95);if(rnd()>q)break;T/=q;}}
   o=texelFetch(uPrev,ivec2(gl_FragCoord.xy),0)+vec4(min(L,vec3(9.)),1.);}</script>
@@ -88,4 +103,4 @@ window.pose=t=>{t*=1.14;const sp=.5-.5*Math.cos(Math.PI*cl(t/.62)),cut=cl((t-.60
  return{A:[2*Math.PI*sp-.35*Math.sin(Math.PI*cl((t-.62)/.7)),.045*open,s,.36*s],B:[.30*io(cl((t-.60)/.34)),sp>.25?1:0,t<.60?1:0,0]}};
 window.icons=async()=>{const n=['gear','home','receipt','bars','plus'];for(let k=0;k<5;k++){document.title=await render({name:n[k],cutout:true,w:400,spp:260,k});}document.title='done'};window.plates=async()=>{for(const [k,name] of [[5,'plate'],[6,'plate-picked']])await render({name,cutout:true,w:512,spp:1400,k});document.title='done'};window.film=async(from=0,n=71,fps=60,w=720,spp=200)=>{for(let i=from;i<n;i++)await render({name:'open_'+String(i).padStart(3,'0'),cutout:true,w,spp,time:i/fps});document.title='done'};
 </script>
-<script>addEventListener('load',()=>(location.hash=='#plates'?plates():icons()).catch(e=>document.title='ERR '+e))</script>
+<script>addEventListener('load',()=>(location.hash=='#mail'?render({name:'mail',cutout:true,w:1280,spp:1300,k:7}).then(()=>document.title='done'):icons()).catch(e=>document.title='ERR '+e))</script>

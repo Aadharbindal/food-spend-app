@@ -160,7 +160,7 @@ describe('the other primitives', () => {
     const onPress = jest.fn();
     await render(<Banner message="Adding 3 invoices." action={{ label: 'See', onPress }} />);
     const button = screen.getByRole('button', { name: 'Adding 3 invoices. See' });
-    expect(screen.getByText('See')).toHaveStyle({ textDecorationLine: 'underline' });
+    expect(screen.getByText('See')).toHaveStyle({ color: tokens.color.emerald });
     await fireEvent.press(button);
     expect(onPress).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('alert')).toBeNull();
