@@ -24,6 +24,8 @@ env:
   # The phone's own ports, which `adb reverse` leads to the laptop.
   EXPO_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
   EXPO_PUBLIC_API_URL: http://127.0.0.1:8000
+  # A release build otherwise refuses http addresses (app/src/lib/config.ts).
+  EXPO_PUBLIC_ALLOW_HTTP: "1"
   # Not a secret: the fixed key every local Supabase stack has, built into the CLI. A db test
   # compares it with the running stack.
   EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH # gitleaks:allow

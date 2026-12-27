@@ -6,9 +6,15 @@ const VALID_ENV = {
   EXPO_PUBLIC_API_URL: 'http://10.0.2.2:8000/',
 };
 
+const HTTPS_ENV = {
+  ...VALID_ENV,
+  EXPO_PUBLIC_SUPABASE_URL: 'https://example.supabase.co',
+  EXPO_PUBLIC_API_URL: 'https://api.example.com',
+};
+
 describe('parseConfig', () => {
   it('reads the public settings and the app version', () => {
-    expect(parseConfig(VALID_ENV, '0.1.0')).toEqual({
+    expect(parseConfig(VALID_ENV, '0.1.0', true)).toEqual({
       supabaseUrl: 'http://10.0.2.2:54321',
       supabaseAnonKey: 'sb_publishable_test',
       apiUrl: 'http://10.0.2.2:8000',
@@ -18,8 +24,9 @@ describe('parseConfig', () => {
 
   it('drops trailing slashes from the URLs so paths join cleanly', () => {
     const config = parseConfig(
-      { ...VALID_ENV, EXPO_PUBLIC_SUPABASE_URL: 'https://example.supabase.co//' },
+      { ...HTTPS_ENV, EXPO_PUBLIC_SUPABASE_URL: 'https://example.supabase.co//' },
       '1.2.3',
+      false,
     );
     expect(config.supabaseUrl).toBe('https://example.supabase.co');
   });
@@ -27,7 +34,7 @@ describe('parseConfig', () => {
   it('takes a Google web client id, and treats an empty one as not set', () => {
     const id = '123-abc.apps.googleusercontent.com';
     const parse = (value: string) =>
-      parseConfig({ ...VALID_ENV, EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: value }, '0.1.0');
+      parseConfig({ ...VALID_ENV, EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: value }, '0.1.0', true);
     expect(parse(id).googleWebClientId).toBe(id);
     expect(parse('')).not.toHaveProperty('googleWebClientId');
     expect(() => parse('my-client')).toThrow(/EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID/);
@@ -39,13 +46,33 @@ describe('parseConfig', () => {
     ['an empty anon key', { ...VALID_ENV, EXPO_PUBLIC_SUPABASE_ANON_KEY: '' }],
     ['a malformed API URL', { ...VALID_ENV, EXPO_PUBLIC_API_URL: 'not a url' }],
   ])('refuses %s, naming only the setting', (_label, env) => {
-    expect(() => parseConfig(env, '0.1.0')).toThrow(/^Invalid app configuration: EXPO_PUBLIC_/);
+    expect(() => parseConfig(env, '0.1.0', true)).toThrow(
+      /^Invalid app configuration: EXPO_PUBLIC_/,
+    );
+  });
+
+  it.each(['EXPO_PUBLIC_SUPABASE_URL', 'EXPO_PUBLIC_API_URL'])(
+    'refuses http for %s in a release build',
+    (name) => {
+      expect(() =>
+        parseConfig({ ...HTTPS_ENV, [name]: 'http://10.0.2.2:1' }, '0.1.0', false),
+      ).toThrow(`Invalid app configuration: ${name}`);
+    },
+  );
+
+  it('takes http in development and in a release build that asks for it', () => {
+    expect(parseConfig(VALID_ENV, '0.1.0', true).apiUrl).toBe('http://10.0.2.2:8000');
+    const asking = { ...VALID_ENV, EXPO_PUBLIC_ALLOW_HTTP: '1' };
+    expect(parseConfig(asking, '0.1.0', false).apiUrl).toBe('http://10.0.2.2:8000');
+    expect(() =>
+      parseConfig({ ...asking, EXPO_PUBLIC_ALLOW_HTTP: 'false' }, '0.1.0', false),
+    ).toThrow(/EXPO_PUBLIC_/);
   });
 
   it.each([undefined, '', '1.2', 'v1.2.3', '1.2.3-beta'])(
     'refuses the app version %p, which the API cannot compare',
     (version) => {
-      expect(() => parseConfig(VALID_ENV, version)).toThrow(
+      expect(() => parseConfig(VALID_ENV, version, true)).toThrow(
         /^Invalid app configuration: appVersion/,
       );
     },
@@ -53,7 +80,7 @@ describe('parseConfig', () => {
 
   it('never echoes a setting value in its error', () => {
     const env = { ...VALID_ENV, EXPO_PUBLIC_API_URL: 'secret-looking-value' };
-    expect(() => parseConfig(env, '0.1.0')).toThrow(
+    expect(() => parseConfig(env, '0.1.0', true)).toThrow(
       expect.not.objectContaining({ message: expect.stringContaining('secret-looking-value') }),
     );
   });

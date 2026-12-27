@@ -11,6 +11,8 @@ from tests.db_harness import Stack
 WORKFLOWS = Path(__file__).resolve().parents[3] / ".github" / "workflows"
 MEASURE = WORKFLOWS / "android-measure-apk.yml"
 FLAG = "SPENDISH_MEASURE_BUILD"
+# Lets a release build talk plain http (app/src/lib/config.ts).
+ALLOW_HTTP = "EXPO_PUBLIC_ALLOW_HTTP"
 
 
 def _text() -> str:
@@ -29,11 +31,12 @@ def test_only_a_push_to_a_measure_branch_starts_it() -> None:
     assert match.group(1) == '  push:\n    branches: ["measure/**"]\n'
 
 
-def test_no_other_workflow_sets_the_flag() -> None:
-    assert _setting(FLAG) == "1"
+@pytest.mark.parametrize("flag", [FLAG, ALLOW_HTTP])
+def test_no_other_workflow_sets_the_flag(flag: str) -> None:
+    assert _setting(flag) == "1"
     others = [path for path in WORKFLOWS.iterdir() if path != MEASURE]
     assert others
-    assert [path.name for path in others if FLAG in path.read_text(encoding="utf-8")] == []
+    assert [path.name for path in others if flag in path.read_text(encoding="utf-8")] == []
 
 
 def test_a_measure_branch_builds_no_debug_apk() -> None:
