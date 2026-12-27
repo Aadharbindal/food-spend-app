@@ -13,8 +13,10 @@ import re
 from collections.abc import Mapping
 from functools import cache
 from pathlib import Path
-from typing import Any, Self
+from typing import Any, Literal, Self
 
+from psycopg import ProgrammingError
+from psycopg.conninfo import conninfo_to_dict
 from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -66,6 +68,14 @@ def _check_key_map(
             ) from None
 
 
+def _verifies_the_server(database_url: SecretStr) -> bool:
+    """Whether the connection checks the database server's certificate and name."""
+    try:
+        return conninfo_to_dict(database_url.get_secret_value()).get("sslmode") == "verify-full"
+    except ProgrammingError:  # malformed; its message could quote the password
+        return False
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=ENV_FILE,
@@ -75,6 +85,9 @@ class Settings(BaseSettings):
         hide_input_in_errors=True,
     )
 
+    # Where this runs. The container image sets "hosted", which turns unsafe settings into
+    # start-up errors (`_check_hosted`); "local" is a developer's machine or CI.
+    deployment: Literal["local", "hosted"] = "local"
     database_url: SecretStr
     supabase_url: AnyHttpUrl
     supabase_service_role_key: SecretStr
@@ -94,6 +107,9 @@ class Settings(BaseSettings):
     # is documented at M4). Deletion-ledger entries are kept this many days plus 30, so every
     # account a restore could bring back is deleted again (`fsa-jobs replay-deletions`).
     backup_window_days: int = Field(default=7, ge=0)
+    # The Google Cloud Storage bucket of the deletion ledger, outside the Supabase project so a
+    # database restore cannot rewind it. None: the local stack's `deletion-ledger` bucket.
+    deletion_ledger_gcs_bucket: str | None = None
     # Serve /docs, /redoc and /openapi.json. Local development only: anywhere else they would
     # map the whole API for anyone. `fsa-api-openapi` renders the schema either way.
     expose_api_docs: bool = False
@@ -119,7 +135,21 @@ class Settings(BaseSettings):
                 "(max_waiting_parses / max_concurrent_parses + 1) x the parse timeout: a "
                 "queued upload's row must not look abandoned while it waits"
             )
+        if self.deployment == "hosted":
+            self._check_hosted()
         return self
+
+    def _check_hosted(self) -> None:
+        """Refuses what is only acceptable on a developer's machine. Messages name the setting,
+        never its value."""
+        if self.supabase_url.scheme != "https":
+            raise ValueError("supabase_url must be https on a hosted deployment")
+        if not _verifies_the_server(self.database_url):
+            raise ValueError("database_url must set sslmode=verify-full on a hosted deployment")
+        if not self.deletion_ledger_gcs_bucket:
+            raise ValueError("deletion_ledger_gcs_bucket is required on a hosted deployment")
+        if self.expose_api_docs:
+            raise ValueError("expose_api_docs must be off on a hosted deployment")
 
     def longest_parse_wait_seconds(self) -> float:
         """How long the last queued upload can take to finish parsing: the queue ahead of it
