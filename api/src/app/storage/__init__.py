@@ -6,8 +6,9 @@
   ``storage_path`` and its inverse ``attempt_time``, ``is_storage_path``, the whole-bucket
   listing (``list_all``), ``delete_blobs_best_effort`` (cleanup after a commit) and the bucket's
   size limits.
-- ``ledger``: ``DeletionLedger``, one entry per deleted account, kept in Google Cloud Storage when
-  hosted and in the local stack's ``deletion-ledger`` bucket otherwise.
+- ``ledger``: ``DeletionLedger``, one entry per deleted account, kept in the vault when hosted
+  and in the local stack's ``deletion-ledger`` bucket otherwise.
+- ``vault``: ``VaultSession``, the sign-in to the vault, a second Supabase project.
 - ``google``: ``GoogleBucket`` and ``MetadataToken``, the Google Cloud Storage client.
 """
 

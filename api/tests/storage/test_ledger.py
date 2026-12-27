@@ -1,5 +1,5 @@
 """`DeletionLedger` against the real local Storage API (no mocks), plus its no-network parts.
-The rules every backend must keep also run on `GoogleBucket` over `FakeGoogle` (`backend`).
+The rules every backend must keep also run as the vault's user over `FakeVault` (`backend`).
 
 Entries are named for random user ids that belong to no account; every test removes what it
 recorded. Other tests' entries may be in the bucket meanwhile, so each test looks only at its
@@ -14,15 +14,17 @@ import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta, timezone
+from functools import partial
 
 import httpx
 import pytest
 from pydantic import SecretStr
 from tests.db_harness import Stack, admin_rows
-from tests.google_fake import BUCKET, TOKEN, FakeGoogle
+from tests.fake_clock import FakeClock
 from tests.upload_support import put_blob
+from tests.vault_fake import VAULT_URL, FakeVault, vault_settings
 
-from app.config import Settings
+from app.config import Settings, secret_key_headers
 from app.storage import (
     LEDGER_BUCKET,
     DeletionLedger,
@@ -32,7 +34,8 @@ from app.storage import (
     entry_user_id,
     open_deletion_ledger,
 )
-from app.storage.google import GoogleBucket
+from app.storage.bucket import Credential
+from app.storage.vault import VaultSession
 
 FAKE_KEY = f"sb_secret_{secrets.token_urlsafe(24)}"
 UNREACHABLE_URL = "http://127.0.0.1:1"  # nothing listens on port 1
@@ -51,8 +54,12 @@ def user_ids(ledger: DeletionLedger) -> Iterator[list[uuid.UUID]]:
             ledger.remove(ids)
 
 
+def _with(key: str) -> Credential:
+    return partial(secret_key_headers, SecretStr(key))
+
+
 def unreachable_ledger(http: httpx.Client) -> DeletionLedger:
-    return DeletionLedger(SupabaseLedgerObjects(UNREACHABLE_URL, SecretStr(FAKE_KEY), http))
+    return DeletionLedger(SupabaseLedgerObjects(UNREACHABLE_URL, _with(FAKE_KEY), http))
 
 
 @dataclass
@@ -69,12 +76,17 @@ class Backend:
         return self.ids[-1]
 
 
-@pytest.fixture(params=[pytest.param("supabase", marks=pytest.mark.db), "google"])
+@pytest.fixture(params=[pytest.param("supabase", marks=pytest.mark.db), "vault"])
 def backend(request: pytest.FixtureRequest) -> Iterator[Backend]:
-    if request.param == "google":
-        google = FakeGoogle()
-        objects = GoogleBucket(BUCKET, google.client(), lambda: TOKEN)
-        yield Backend(DeletionLedger(objects), google.objects.__setitem__)
+    if request.param == "vault":
+        vault, clock = FakeVault(), FakeClock()
+        http = vault.client()
+        session = VaultSession(vault_settings(), http, clock)
+        objects = SupabaseLedgerObjects(VAULT_URL, session.headers, http)
+        yield Backend(
+            DeletionLedger(objects),
+            lambda name, body: vault.objects.update({f"{LEDGER_BUCKET}/{name}": body}),
+        )
         return
     stack: Stack = request.getfixturevalue("stack")
 
@@ -158,9 +170,7 @@ def test_ledger_lists_every_page(stack: Stack, user_ids: list[uuid.UUID]) -> Non
     user_ids.extend(ids)
     with httpx.Client(timeout=30) as http:
         small_pages = DeletionLedger(
-            SupabaseLedgerObjects(
-                stack.api_url, SecretStr(stack.service_role_key), http, page_size=2
-            )
+            SupabaseLedgerObjects(stack.api_url, _with(stack.service_role_key), http, page_size=2)
         )
         for offset, user_id in enumerate(ids):
             small_pages.record(user_id, DELETED_AT + timedelta(seconds=offset))
@@ -254,7 +264,7 @@ def test_entry_user_id_reads_a_user_id_name() -> None:
 def test_a_refused_record_raises_naming_nothing_secret(stack: Stack) -> None:
     user_id = uuid.uuid4()
     with httpx.Client(timeout=30) as http:
-        wrong_key = DeletionLedger(SupabaseLedgerObjects(stack.api_url, SecretStr(FAKE_KEY), http))
+        wrong_key = DeletionLedger(SupabaseLedgerObjects(stack.api_url, _with(FAKE_KEY), http))
         with pytest.raises(StorageError) as caught:
             wrong_key.record(user_id, DELETED_AT)
     assert str(caught.value).startswith("storage put failed with HTTP")
@@ -291,8 +301,13 @@ def test_ledger_entry_is_a_user_id_and_a_time() -> None:
 
 @pytest.mark.db
 def test_the_ledger_lives_where_the_settings_say(stack_settings: Settings) -> None:
-    hosted = stack_settings.model_copy(update={"deletion_ledger_gcs_bucket": "elsewhere"})
-    with open_deletion_ledger(hosted) as ledger:
-        assert repr(ledger) == "DeletionLedger(GoogleBucket(bucket='elsewhere'))"
+    """With a vault, an entry goes there; the local stack keeps its own."""
+    elsewhere = vault_settings().model_copy(update={"url": UNREACHABLE_URL})
+    hosted = stack_settings.model_copy(update={"vault": elsewhere})
+    with (
+        open_deletion_ledger(hosted) as ledger,
+        pytest.raises(StorageError, match="sign-in failed: no response"),
+    ):
+        ledger.names()
     with open_deletion_ledger(stack_settings) as ledger:
-        assert "SupabaseLedgerObjects" in repr(ledger)
+        assert ledger.entry(str(uuid.uuid4())) is None

@@ -17,11 +17,12 @@ import uuid
 from collections.abc import Generator, Iterable, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from functools import partial
 
 import httpx
 from pydantic import SecretStr
 
-from app.config import SERVICE_HTTP_TIMEOUT, Settings
+from app.config import SERVICE_HTTP_TIMEOUT, Settings, secret_key_headers
 from app.crypto.envelope import SEAL_OVERHEAD_BYTES
 from app.parsers.limits import MAX_PDF_BYTES
 from app.storage.bucket import (
@@ -116,7 +117,7 @@ class InvoiceStore(BucketClient):
     ) -> None:
         super().__init__(
             base_url,
-            service_role_key,
+            partial(secret_key_headers, service_role_key),
             http,
             bucket=BUCKET,
             name_pattern=_STORAGE_PATH,

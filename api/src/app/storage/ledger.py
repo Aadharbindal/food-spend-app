@@ -1,15 +1,15 @@
 """The deletion ledger: which accounts were deleted, kept where a database restore cannot rewind
 it (M2c-2 spec 6.13).
 
-``DeletionLedger`` holds the rules and ``LedgerObjects`` is where the entries are stored. A hosted
-deployment keeps them in Google Cloud Storage (``google.GoogleBucket``), outside the Supabase
-project. The local stack keeps them in its own ``deletion-ledger`` bucket
-(``SupabaseLedgerObjects``), whose metadata a restore of the same database would rewind.
+``DeletionLedger`` holds the rules and ``SupabaseLedgerObjects`` stores the entries. A hosted
+deployment keeps them in the vault, a second Supabase project, signed in as a user that project's
+rules limit (``app.storage.vault``). The local stack keeps them in its own ``deletion-ledger``
+bucket, whose metadata a restore of the same database would rewind.
 
 One object per deleted account, named ``{user_id}``, whose JSON body holds the deletion time
 only, ``{"deleted_at": "<ISO 8601 with offset>"}``. A user id is a random UUID and the body holds
-no email or hash. The local bucket (migration ``*_deletion_ledger_bucket.sql``) is private, takes
-JSON only, at most 256 bytes an object, and gives clients no access at all.
+no email or hash. Either bucket is private and takes JSON only, at most 256 bytes an object; the
+local one (migration ``*_deletion_ledger_bucket.sql``) gives clients no access at all.
 
 ``DELETE /v1/me`` and ``fsa-jobs finish-deletions`` write an entry once the account's tombstone
 has committed (``app.db.deletion``); ``replay-deletions`` reads the ledger after a restore and
@@ -33,29 +33,30 @@ from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 from http import HTTPStatus
-from typing import Final, Protocol
+from typing import Final
 
 import httpx
-from pydantic import AwareDatetime, BaseModel, ConfigDict, SecretStr, TypeAdapter
+from pydantic import AwareDatetime, BaseModel, ConfigDict, TypeAdapter
 
-from app.config import SERVICE_HTTP_TIMEOUT, Settings
+from app.config import SERVICE_HTTP_TIMEOUT, Settings, secret_key_headers
 from app.config.clock import utc_now
 from app.storage.bucket import (
     KEY_ALREADY_EXISTS,
     PREFIX_PAGE_SIZE,
     UUID_NAME,
     BucketClient,
+    Credential,
     StorageError,
     parsed_json,
 )
-from app.storage.google import GoogleBucket, MetadataToken
+from app.storage.vault import VaultSession
 
 __all__ = [
     "LEDGER_BUCKET",
     "DeletionLedger",
     "LedgerEntry",
-    "LedgerObjects",
     "SupabaseLedgerObjects",
     "entry_user_id",
     "open_deletion_ledger",
@@ -93,39 +94,21 @@ class _EntryBody(BaseModel):
 _ENTRY_BODY = TypeAdapter(_EntryBody)
 
 
-class LedgerObjects(Protocol):
-    """Where the entries are stored: the objects of one private bucket."""
-
-    def put_new(self, name: str, body: bytes, content_type: str) -> bool:
-        """Stores ``body`` unless ``name`` exists: False then, and the object stays as it is."""
-        ...
-
-    def names(self) -> list[str]: ...
-
-    def read(self, name: str) -> bytes | None:
-        """The object's bytes; None when there is no such object."""
-        ...
-
-    def remove(self, names: Sequence[str]) -> int:
-        """Deletes these objects; answers how many were there."""
-        ...
-
-
 class SupabaseLedgerObjects(BucketClient):
-    """The entries in the Supabase project's own ``deletion-ledger`` bucket. ``page_size`` is the
-    list page and the remove batch (tests pass a small one)."""
+    """The entries as objects of a Supabase project's ``deletion-ledger`` bucket.
+    ``page_size`` is the list page and the remove batch (tests pass a small one)."""
 
     def __init__(
         self,
         base_url: str,
-        service_role_key: SecretStr,
+        credential: Credential,
         http: httpx.Client,
         *,
         page_size: int = PREFIX_PAGE_SIZE,
     ) -> None:
         super().__init__(
             base_url,
-            service_role_key,
+            credential,
             http,
             bucket=LEDGER_BUCKET,
             name_pattern=_ENTRY_NAME,
@@ -156,7 +139,7 @@ class SupabaseLedgerObjects(BucketClient):
 class DeletionLedger:
     """Records, lists and removes deletion-ledger entries."""
 
-    def __init__(self, objects: LedgerObjects) -> None:
+    def __init__(self, objects: SupabaseLedgerObjects) -> None:
         self._objects = objects
 
     def __repr__(self) -> str:
@@ -204,11 +187,10 @@ def open_deletion_ledger(settings: Settings) -> Generator[DeletionLedger]:
         yield DeletionLedger(_ledger_objects(settings, http))
 
 
-def _ledger_objects(settings: Settings, http: httpx.Client) -> LedgerObjects:
-    if settings.deletion_ledger_gcs_bucket:
-        # Token lifetimes follow real time, whatever clock the app's rules run on.
-        token = MetadataToken(http, utc_now)
-        return GoogleBucket(settings.deletion_ledger_gcs_bucket, http, token)
-    return SupabaseLedgerObjects(
-        str(settings.supabase_url), settings.supabase_service_role_key, http
-    )
+def _ledger_objects(settings: Settings, http: httpx.Client) -> SupabaseLedgerObjects:
+    if settings.vault is not None:
+        # A token's lifetime follows real time, whatever clock the app's rules run on.
+        session = VaultSession(settings.vault, http, utc_now)
+        return SupabaseLedgerObjects(str(settings.vault.url), session.headers, http)
+    credential = partial(secret_key_headers, settings.supabase_service_role_key)
+    return SupabaseLedgerObjects(str(settings.supabase_url), credential, http)

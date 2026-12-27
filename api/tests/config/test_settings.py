@@ -27,12 +27,19 @@ VALID_ENV = {
     "MIN_APP_VERSION": "1.2.3",
 }
 
+VAULT = {
+    "url": "https://vault.example.test",
+    "publishable_key": "sb_publishable_x",
+    "email": "writer@example.com",
+    "password": "vault-secret",
+}
+
 # What a hosted deployment changes: every one of these is checked at start-up.
 HOSTED_ENV = {
     "DEPLOYMENT": "hosted",
     "DATABASE_URL": "postgresql://user:pw-secret@db.example.test/postgres?sslmode=verify-full",
     "SUPABASE_URL": "https://project.example.test",
-    "DELETION_LEDGER_GCS_BUCKET": "ledger",
+    "VAULT": json.dumps(VAULT),
     "MAX_CONCURRENT_PARSES": "1",
     "MAX_WAITING_PARSES": "1",
     "PARSE_TIMEOUT_SECONDS": "45",
@@ -179,7 +186,7 @@ def hosted_env(env: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
 def test_a_local_deployment_is_the_default(env: dict[str, str]) -> None:
     loaded = load()
     assert loaded.deployment == "local"
-    assert loaded.deletion_ledger_gcs_bucket is None
+    assert loaded.vault is None
 
 
 def test_hosted_settings_load(hosted_env: None) -> None:
@@ -188,7 +195,8 @@ def test_hosted_settings_load(hosted_env: None) -> None:
     # A slow server gets longer for a parse, and still answers before a row looks abandoned.
     assert loaded.parse_timeout_seconds == 45
     assert loaded.longest_parse_wait_seconds() == 90
-    assert loaded.deletion_ledger_gcs_bucket == "ledger"
+    assert loaded.vault is not None
+    assert loaded.vault.password.get_secret_value() == "vault-secret"
 
 
 @pytest.mark.parametrize(
@@ -198,7 +206,10 @@ def test_hosted_settings_load(hosted_env: None) -> None:
         ("DATABASE_URL", "postgresql://user:pw-secret@db.example.test/postgres"),
         ("DATABASE_URL", "postgresql://user:pw-secret@db.example.test/postgres?sslmode=require"),
         ("DATABASE_URL", "postgresql://user:pw-secret@db.example.test:port/postgres?x=1"),
-        ("DELETION_LEDGER_GCS_BUCKET", ""),
+        ("VAULT", "null"),
+        ("VAULT", json.dumps(VAULT | {"url": "http://vault.example.test"})),
+        # The same project: a restore would rewind the ledger with the rest.
+        ("VAULT", json.dumps(VAULT | {"url": "https://project.example.test"})),
         ("EXPOSE_API_DOCS", "true"),
         ("MAX_CONCURRENT_PARSES", "2"),
     ],

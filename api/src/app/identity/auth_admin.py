@@ -20,7 +20,7 @@ from http import HTTPStatus
 import httpx
 from pydantic import SecretStr
 
-from app.config import SERVICE_HTTP_TIMEOUT, Settings, body_string, service_role_headers
+from app.config import SERVICE_HTTP_TIMEOUT, Settings, body_string, secret_key_headers
 
 __all__ = ["AuthAdminClient", "AuthAdminError", "AuthUser", "open_auth_admin"]
 
@@ -92,7 +92,7 @@ class AuthAdminClient:
         status."""
         try:
             response = self._http.request(
-                method, f"{self._users_url}/{user_id}", headers=service_role_headers(self._key)
+                method, f"{self._users_url}/{user_id}", headers=secret_key_headers(self._key)
             )
         except httpx.HTTPError:
             # The transport error's text may name the URL; it is dropped, not chained.
