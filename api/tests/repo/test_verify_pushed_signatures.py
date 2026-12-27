@@ -84,9 +84,10 @@ def repo(tmp_path: Path) -> Repo:
 
     work = tmp_path / "work"
     work.mkdir()
-    # An empty global config keeps the developer's own git settings out of the throwaway repo.
+    # Without the variables a git hook sets: they name the developer's repository. An empty global
+    # config keeps the developer's own git settings out of the throwaway repo.
     env = {
-        **os.environ,
+        **{name: value for name, value in os.environ.items() if not name.startswith("GIT_")},
         "GIT_CONFIG_GLOBAL": str(empty_global_config),
         "GIT_CONFIG_SYSTEM": os.devnull,
     }
@@ -98,6 +99,23 @@ def repo(tmp_path: Path) -> Repo:
     repo.git("config", "user.signingkey", key.as_posix())
     repo.git("config", "gpg.ssh.allowedSignersFile", signers.as_posix())
     return repo
+
+
+def test_the_throwaway_repo_is_used_even_inside_a_git_hook(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    """Git tells a hook where its repository is (GIT_DIR and others), and `git init` or `git commit`
+    in another folder then still works on that one. The pre-push hook runs these tests."""
+    outer = tmp_path / "outer.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(outer)], check=True)  # noqa: S603, S607
+    before = (outer / "config").read_text(encoding="utf-8")
+    monkeypatch.setenv("GIT_DIR", str(outer))
+
+    repo: Repo = request.getfixturevalue("repo")
+    repo.commit("a", signed=False)
+
+    assert (outer / "config").read_text(encoding="utf-8") == before
+    assert list((outer / "refs" / "heads").iterdir()) == []
 
 
 def test_signed_new_branch_passes(repo: Repo) -> None:
