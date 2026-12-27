@@ -1,6 +1,13 @@
 import { act, renderHook } from '@testing-library/react-native';
 
-import { AWAKE_FOR_MS, SLOW_AFTER_MS, useServerStarting, wakeServer } from './serverWake';
+import {
+  ASK_AGAIN_MS,
+  AWAKE_FOR_MS,
+  GIVE_UP_AFTER_MS,
+  SLOW_AFTER_MS,
+  useServerStarting,
+  wakeServer,
+} from './serverWake';
 
 const fetchMock = jest.fn<Promise<Response>, [string, RequestInit]>();
 globalThis.fetch = fetchMock as unknown as typeof fetch;
@@ -50,14 +57,38 @@ it('does not ask again within ten minutes of an answer', async () => {
   expect(fetchMock).toHaveBeenCalledTimes(2);
 });
 
-it.each([
-  ['cannot be reached', () => fail()],
-  ['is not up yet', () => answer(502)],
-])('asks again after a server that %s', async (_, end) => {
+it('asks again after a server that cannot be reached', async () => {
   wakeServer();
-  await end();
+  await fail();
   wakeServer();
   expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it('goes on asking while the host says that the server is not up, and says it is starting', async () => {
+  const { result } = await renderHook(() => useServerStarting());
+  wakeServer();
+  await answer(502);
+  wakeServer(); // it is already being woken
+  await pass(ASK_AGAIN_MS - 1);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(result.current).toBe(true);
+  await pass(1);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  await answer(200);
+  expect(result.current).toBe(false);
+  wakeServer();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it('gives up on a server that does not come up', async () => {
+  const { result } = await renderHook(() => useServerStarting());
+  fetchMock.mockResolvedValue({ status: 502 } as Response);
+  wakeServer();
+  await pass(GIVE_UP_AFTER_MS);
+  expect(result.current).toBe(false);
+  const asked = fetchMock.mock.calls.length;
+  await pass(GIVE_UP_AFTER_MS);
+  expect(fetchMock).toHaveBeenCalledTimes(asked);
 });
 
 it('says the server is starting only while it takes long', async () => {
