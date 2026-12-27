@@ -71,7 +71,15 @@ from typing import Final
 
 from app.config import Settings
 from app.db.deletion import DeletionServices, delete_account, unfinished_deletions
-from app.jobs.runner import ALREADY_GONE, Job, JobContext, for_each_item, keyset_pages
+from app.jobs.runner import (
+    ALREADY_GONE,
+    REMOVED,
+    WOULD_REMOVE,
+    Job,
+    JobContext,
+    for_each_item,
+    keyset_pages,
+)
 from app.storage import DeletionLedger, entry_user_id
 
 __all__ = [
@@ -97,9 +105,7 @@ FINISHED: Final = "finished"
 WOULD_FINISH: Final = "would_finish"
 REPLAYED: Final = "replayed"
 WOULD_REPLAY: Final = "would_replay"
-REMOVED: Final = "removed"
 KEPT: Final = "kept"
-WOULD_REMOVE: Final = "would_remove"
 # How long past the backup window a ledger entry is kept (spec 6.13).
 LEDGER_GRACE: Final = timedelta(days=30)
 

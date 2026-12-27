@@ -4,14 +4,15 @@
     uv run fsa-backup open <sealed file> --out <file>     # opens a downloaded backup
 
 ``run`` streams ``pg_dump`` (the ``fsa_backup`` role, every row of ``public``, ``auth`` and the
-migration history) into memory, seals it with AES-256-GCM and stores it in a Google Cloud Storage
-bucket whose own rule deletes objects after the backup window. The plain dump is never written to
-disk. The object is named ``<UTC time>-<key id>.dump.sealed`` and the seal is bound to that name,
-so an older backup cannot be passed off as a newer one.
+migration history) into memory, seals it with AES-256-GCM and stores it in the vault, a second
+Supabase project, where this program's user can add a backup and nothing else. The plain dump is
+never written to disk. ``fsa-jobs purge-backups`` removes a backup after the backup window. The
+object is named ``<UTC time>-<key id>.dump.sealed`` and the seal is bound to that name, so an older
+backup cannot be passed off as a newer one.
 
 It is a program of its own, not an ``fsa-jobs`` command: its settings (``.env.backup``) hold a
-database login, the backup keys and a bucket, and no key of the app. Like a job it prints one JSON
-summary line, logs errors by class only and exits 0, 1 or 2. How to restore: section 5 of
+database login, the backup keys and a vault user, and no key of the app. Like a job it prints one
+JSON summary line, logs errors by class only and exits 0, 1 or 2. How to restore: section 5 of
 ``docs/security/breach-runbook.md``.
 """
 
@@ -21,22 +22,19 @@ import os
 import re
 import subprocess
 import time
-from collections.abc import Generator
-from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Final, Literal, NoReturn, Self
 
-import httpx
 import typer
 from psycopg import ProgrammingError
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
-from pydantic import Field, SecretStr, model_validator
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.config import (
-    SERVICE_HTTP_TIMEOUT,
     SETTINGS_ERRORS,
+    VaultSettings,
     check_key_map,
     key_bytes,
     verifies_the_server,
@@ -53,7 +51,7 @@ from app.jobs.runner import (
     report_run_error,
     seconds_since,
 )
-from app.storage.google import GoogleBucket, MetadataToken
+from app.storage import BACKUP_KEY_ID, BACKUP_NAME, BackupBucket, open_backups
 
 __all__ = [
     "BackupKeys",
@@ -67,8 +65,9 @@ __all__ = [
 ]
 
 COMMAND: Final = "backup"
-# While a dump is sealed, memory holds it and two sealed copies: three times this must fit the job.
-MAX_DUMP_BYTES = 256 * 1024 * 1024
+# The vault's free plan takes files up to 50 MB. While a dump is sealed, memory holds it and two
+# sealed copies: three times this must fit the job.
+MAX_DUMP_BYTES = 45 * 1024 * 1024
 _CHUNK_BYTES: Final = 1024 * 1024
 # A constant tests replace: its version must be at least the server's (17).
 PG_DUMP: tuple[str, ...] = ("pg_dump",)
@@ -80,8 +79,6 @@ _DUMP_OPTIONS: Final = (
     "--schema=auth",
     "--schema=supabase_migrations",
 )
-_KEY_ID: Final = r"[A-Za-z0-9_-]{1,32}"  # it becomes part of an object name
-_NAME: Final = re.compile(rf"\d{{8}}T\d{{6}}Z-({_KEY_ID})\.dump\.sealed")
 
 
 class DumpError(Exception):
@@ -102,7 +99,7 @@ class BackupKeys(BaseSettings):
 
     @model_validator(mode="after")
     def _check_key_ids(self) -> Self:
-        if not all(re.fullmatch(_KEY_ID, kid) for kid in self.backup_keys):
+        if not all(re.fullmatch(BACKUP_KEY_ID, kid) for kid in self.backup_keys):
             raise ValueError("a key id in backup_keys must be 1-32 letters, digits, - or _")
         return self
 
@@ -113,13 +110,16 @@ class BackupSettings(BackupKeys):
     deployment: Literal["local", "hosted"] = "local"
     database_url: SecretStr
     active_backup_kid: str
-    backup_bucket: str = Field(min_length=1)
+    vault: VaultSettings
 
     @model_validator(mode="after")
     def _check(self) -> Self:
         check_key_map("backup_keys", self.backup_keys, "active_backup_kid", self.active_backup_kid)
-        if self.deployment == "hosted" and not verifies_the_server(self.database_url):
-            raise ValueError("database_url must set sslmode=verify-full on a hosted deployment")
+        if self.deployment == "hosted":
+            if not verifies_the_server(self.database_url):
+                raise ValueError("database_url must set sslmode=verify-full on a hosted deployment")
+            if self.vault.url.scheme != "https":
+                raise ValueError("vault must be reached over https on a hosted deployment")
         return self
 
 
@@ -174,21 +174,21 @@ def _aad(name: str) -> bytes:
     return f"backup|{name}".encode()
 
 
-def take_backup(settings: BackupSettings, bucket: GoogleBucket, now: datetime) -> int:
+def take_backup(settings: BackupSettings, bucket: BackupBucket, now: datetime) -> int:
     """Dumps the database, seals the dump and uploads it; answers the dump's size in bytes.
     Nothing is uploaded unless the dump is whole."""
     kid = settings.active_backup_kid
     name = f"{now.astimezone(UTC):%Y%m%dT%H%M%SZ}-{kid}.dump.sealed"
     dump = dump_database(settings.database_url)
     sealed = seal(key_bytes(settings.backup_keys, kid), dump, _aad(name))
-    if not bucket.put_new(name, sealed, "application/octet-stream"):
+    if not bucket.put_new(name, sealed):
         raise DumpError("a backup of this name exists already")
     return len(dump)
 
 
 def open_backup(sealed: Path, keys: BackupKeys) -> bytes:
     """The dump inside a downloaded backup, whose file keeps the object's name."""
-    match = _NAME.fullmatch(sealed.name)
+    match = BACKUP_NAME.fullmatch(sealed.name)
     if match is None:
         raise DumpError("the file must keep the backup's own name")
     kid = match.group(1)
@@ -198,12 +198,6 @@ def open_backup(sealed: Path, keys: BackupKeys) -> bytes:
         return open_sealed(key_bytes(keys.backup_keys, kid), sealed.read_bytes(), _aad(sealed.name))
     except DecryptError:
         raise DumpError("wrong key, a renamed file or a damaged one") from None
-
-
-@contextmanager
-def open_backup_bucket(settings: BackupSettings) -> Generator[GoogleBucket]:
-    with httpx.Client(timeout=SERVICE_HTTP_TIMEOUT) as http:
-        yield GoogleBucket(settings.backup_bucket, http, MetadataToken(http, utc_now))
 
 
 # pretty_exceptions_enable=False: typer's rich traceback can print local variables.
@@ -226,7 +220,7 @@ def _run(env_file: Path) -> JobSummary:
     except SETTINGS_ERRORS as error:
         return report_config_error(COMMAND, error)
     try:
-        with open_backup_bucket(settings) as bucket:
+        with open_backups(settings.vault) as bucket:
             size = take_backup(settings, bucket, utc_now())
     except Exception as error:  # reported by class only
         return report_run_error(COMMAND, error)

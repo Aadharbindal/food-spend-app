@@ -41,6 +41,7 @@ from app.jobs.owner import (
     inactivity_report_job,
     resolve_feedback_job,
 )
+from app.jobs.purge_backups import PURGE_BACKUPS
 from app.jobs.purge_pdfs import PURGE_PDFS
 from app.jobs.purges import PURGE_CONSENT_AUDIT, PURGE_FAILED, PURGE_SECURITY_EVENTS
 from app.jobs.reparse import reparse_job
@@ -214,6 +215,11 @@ _COMMANDS: Final[tuple[tuple[Job, str], ...]] = (
         "\n\nOne ledger listing, so --batch-size does not apply.",
     ),
     (
+        PURGE_BACKUPS,
+        "Remove the database backups that the vault shows as past the backup window (7 days)."
+        "\n\nOne listing, so --batch-size does not apply.",
+    ),
+    (
         REWRAP_KEYS,
         "Re-wrap every DEK under ACTIVE_MASTER_KID after a master-key rotation, in batches. Run "
         "with the old key still in INVOICE_MASTER_KEYS. Remove it only once every API instance "
@@ -234,7 +240,13 @@ class _Cadence(StrEnum):
 # What each schedule runs, in this order. The runbook's table says the same (a test compares them).
 SCHEDULES: Final[Mapping[str, tuple[Job, ...]]] = {
     _Cadence.HOURLY: (RESET_STUCK, SWEEP_ORPHANS),
-    _Cadence.DAILY: (FINISH_DELETIONS, PURGE_PDFS, PURGE_FAILED, PURGE_DELETION_LEDGER),
+    _Cadence.DAILY: (
+        FINISH_DELETIONS,
+        PURGE_PDFS,
+        PURGE_FAILED,
+        PURGE_DELETION_LEDGER,
+        PURGE_BACKUPS,
+    ),
     _Cadence.WEEKLY: (PURGE_SECURITY_EVENTS, PURGE_CONSENT_AUDIT),
 }
 

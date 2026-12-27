@@ -27,7 +27,7 @@ uv run fsa-jobs <command> [--env-file PATH] [--dry-run] [--batch-size N] [comman
   `purge-failed`, `purge-pdfs`, `sweep-orphans`, `finish-deletions`, `rewrap-keys` and
   `reparse`. It is ignored by `reset-stuck` (one `UPDATE`), `purge-security-events` and
   `purge-consent-audit` (one function call each), `replay-deletions` and
-  `purge-deletion-ledger` (each lists the ledger once), and the owner tools
+  `purge-deletion-ledger` (each lists the ledger once), `purge-backups` (one listing), and the owner tools
   (`resolve-feedback`, `clear-merchant-name`, `inactivity-report`).
 - **One run at a time.** Each command takes a session advisory lock,
   `pg_try_advisory_lock(hashtext('fsa-jobs:<command>'))`. A second run of the same command while
@@ -45,9 +45,10 @@ uv run fsa-backup run                              # dump, seal, upload
 uv run fsa-backup open <sealed file> --out <file>  # breach runbook, section 5
 ```
 
-`run` needs `pg_dump` 17 on the PATH (the image has it) and a Google service account, so it runs
-only on the hosted setup. It prints the same kind of summary line, with the same exit codes as in
-section 2. Exit 1 means **there is no new backup**: `pg_dump` failed, the dump is over 256 MiB, or
+`run` needs `pg_dump` 17 on the PATH (the image has it) and a user in the vault, so it runs only on
+the hosted setup. It prints the same kind of summary line, with the same exit codes as in
+section 2. Exit 1 means **there is no new backup**: `pg_dump` failed, the dump is over 45 MiB (the free
+plan takes files up to 50 MB), or
 the upload was refused. Its error output is not logged, as it may quote data; run `pg_dump` by hand
 to see the cause.
 
@@ -110,6 +111,7 @@ stuck deletion, run `finish-deletions`.
 | `purge-pdfs` | Daily | Deletes each PDF once `public.pdf_held_until` says it is no longer held (30 days after upload, or longer while an open feedback pin holds it, at most 60 days from the pin). Marks the row, commits, then deletes the blob. Skips tombstoned accounts. The snapshot stays | `purged`, `purged_blob_left`, `held_again`, `already_gone`, `skipped_tombstoned`, `would_purge`, `failed` | `purged_blob_left`: the row is purged but the Storage delete failed; the next `sweep-orphans` takes the blob, nothing else to do unless it repeats. `failed`: nothing changed for that invoice; the next run retries |
 | `purge-failed` | Daily | Deletes failed upload rows uploaded more than 90 days ago (their `parse_feedback` goes with them) | `purged`, `would_purge` | Database error only |
 | `finish-deletions` | Daily | Finishes account deletions tombstoned more than 1 hour ago: runs the deletion steps again with the email Auth holds now, and writes the ledger entry. An Auth user already gone counts as done | `finished`, `would_finish`, `failed` | `failed`: a step raised (Storage, Auth or the ledger put); the earlier steps stay done, and the next run finishes the rest. If it repeats, check Storage and the Auth admin API |
+| `purge-backups` | Daily | Removes the database backups the vault shows as older than 7 days; the vault's rules decide the age | `removed`, `would_remove`, `failed` | `failed`: a backup was shown and not removed. Run it again; if it stays, check `supabase/hosted/vault.sql` |
 | `purge-deletion-ledger` | Daily | Removes ledger entries whose deletion time is older than `BACKUP_WINDOW_DAYS` + 30 days | `removed`, `kept`, `already_gone`, `would_remove`, `failed` | `failed`: an entry that is not a user id or whose body is not a deletion time; it is kept. Something other than this app wrote to the bucket: investigate |
 | `purge-security-events` | Weekly | Deletes `security_events` older than 1 year, through a function only `fsa_jobs` may execute (the age is fixed inside it) | `purged`, `would_purge` | Exit 2: the env file uses the API's login |
 | `purge-consent-audit` | Weekly | Deletes `consent_audit` rows 3 years after `greatest(granted_at, withdrawn_at, account_deleted_at)`, through a function only `fsa_jobs` may execute | `purged`, `would_purge` | Exit 2: as above |
