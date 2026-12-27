@@ -250,13 +250,13 @@ describe('apiFetch', () => {
     expect(fetchMock.mock.calls[0]?.[1].signal).toBe(controller.signal);
   });
 
-  it('applies a 30 s timeout when the caller passes no signal', async () => {
+  it('applies a 90 s timeout when the caller passes no signal', async () => {
     const timeout = jest.spyOn(AbortSignal, 'timeout');
     fetchMock.mockResolvedValue(json(200, { ok: true }));
 
     await apiFetch('/v1/health', { schema: ok });
 
-    expect(DEFAULT_TIMEOUT_MS).toBe(30_000);
+    expect(DEFAULT_TIMEOUT_MS).toBe(90_000);
     expect(timeout).toHaveBeenCalledWith(DEFAULT_TIMEOUT_MS);
     expect(fetchMock.mock.calls[0]?.[1].signal).toBe(timeout.mock.results[0]?.value);
     timeout.mockRestore();

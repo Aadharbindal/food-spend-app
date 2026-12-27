@@ -34,7 +34,7 @@ if ! docker info >/dev/null 2>&1; then
   exit 1
 fi
 bash scripts/start-supabase
-npm run db:reset
+bash scripts/reset-db
 npm run db:test
 # The live database (migrations + seed) must match a shadow built from the migrations alone.
 # Scoped to the schemas our migrations own objects in (public; storage and auth for policies and

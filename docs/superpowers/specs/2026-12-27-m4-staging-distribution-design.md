@@ -1,6 +1,8 @@
 # M4: Staging and Distribution — Design
 
 Status: approved by the owner (27 Dec 2026).
+Its hosting, email and distribution parts are being replaced by
+`2026-12-27-m4-zero-cost-hosting-design.md`: the owner decided the same day to spend nothing.
 
 Sources this design argues from:
 - `docs/superpowers/specs/2026-12-06-foundation-zomato-parser-design.md` §7.2 (milestones), §7.6,

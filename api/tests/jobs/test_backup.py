@@ -20,19 +20,23 @@ from pathlib import Path
 import pytest
 from pydantic import SecretStr, ValidationError
 from tests.db_harness import MakeUser, Stack, connect_as_api, give_consent
-from tests.google_fake import BUCKET, TOKEN, FakeGoogle
 from tests.order_support import COMBINED, ingested_order, new_order_id, outcome_of
+from tests.vault_fake import EMAIL, VAULT_URL, FakeVault, vault_settings
+from tests.vault_fake import PASSWORD as VAULT_PASSWORD
 from typer.testing import CliRunner, Result
 
-from app.config import Settings, key_bytes
+from app.config import Settings, VaultSettings, key_bytes
+from app.config.clock import utc_now
 from app.crypto import envelope
 from app.jobs import backup
 from app.jobs.backup import BackupSettings, DumpError, dump_database, take_backup
-from app.storage.google import GoogleBucket
+from app.storage import BackupBucket
+from app.storage.vault import VaultSession
 
 API_DIR = Path(__file__).resolve().parents[2]
 NOW = datetime(2026, 12, 27, 21, 30, tzinfo=UTC)
 NAME = "20261227T213000Z-b1.dump.sealed"
+OBJECT = f"backups/{NAME}"
 PASSWORD = "Secret-Password"  # noqa: S105 - made up
 KEY = base64.b64encode(os.urandom(32)).decode()
 
@@ -46,18 +50,19 @@ def settings() -> BackupSettings:
         database_url=SecretStr(f"postgresql://backup:{PASSWORD}@db.example.test:5432/postgres"),
         backup_keys={"b1": SecretStr(KEY)},
         active_backup_kid="b1",
-        backup_bucket=BUCKET,
+        vault=vault_settings(),
     )
 
 
 @pytest.fixture
-def google() -> FakeGoogle:
-    return FakeGoogle()
+def vault() -> FakeVault:
+    return FakeVault()
 
 
 @pytest.fixture
-def bucket(google: FakeGoogle) -> GoogleBucket:
-    return GoogleBucket(BUCKET, google.client(), lambda: TOKEN)
+def bucket(vault: FakeVault) -> BackupBucket:
+    http = vault.client()
+    return BackupBucket(VAULT_URL, VaultSession(vault_settings(), http, utc_now).headers, http)
 
 
 @pytest.fixture
@@ -108,21 +113,21 @@ def test_the_dump_program_is_given_no_backup_key(
 def test_a_failed_dump_uploads_nothing(
     settings: BackupSettings,
     fake_dump: FakeDump,
-    bucket: GoogleBucket,
-    google: FakeGoogle,
+    bucket: BackupBucket,
+    vault: FakeVault,
     code: str,
 ) -> None:
     fake_dump(code)
     with pytest.raises(DumpError):
         take_backup(settings, bucket, NOW)
-    assert google.requests == []
+    assert vault.requests == []
 
 
 def test_a_dump_over_the_size_cap_fails(
     settings: BackupSettings, fake_dump: FakeDump, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """It fails while the dump still comes: this one never ends by itself."""
-    assert backup.MAX_DUMP_BYTES == 256 * 1024 * 1024
+    assert backup.MAX_DUMP_BYTES == 45 * 1024 * 1024  # sealed, under the free plan's 50 MB a file
     monkeypatch.setattr(backup, "MAX_DUMP_BYTES", 100_000)
     fake_dump("import sys\nwhile True: sys.stdout.buffer.write(b'x' * 65536)")
     with pytest.raises(DumpError):
@@ -141,22 +146,22 @@ def test_a_missing_pg_dump_is_a_dump_error(
 
 
 def test_a_backup_is_sealed_and_named_for_its_time_and_key(
-    settings: BackupSettings, fake_dump: FakeDump, bucket: GoogleBucket, google: FakeGoogle
+    settings: BackupSettings, fake_dump: FakeDump, bucket: BackupBucket, vault: FakeVault
 ) -> None:
     fake_dump(PRINT_DUMP)
     take_backup(settings, bucket, NOW)
-    assert list(google.objects) == [NAME]
-    assert b"private rows" not in google.objects[NAME]
+    assert list(vault.objects) == [OBJECT]
+    assert b"private rows" not in vault.objects[OBJECT]
 
 
 def test_a_name_already_taken_is_a_failure(
-    settings: BackupSettings, fake_dump: FakeDump, bucket: GoogleBucket, google: FakeGoogle
+    settings: BackupSettings, fake_dump: FakeDump, bucket: BackupBucket, vault: FakeVault
 ) -> None:
     fake_dump(PRINT_DUMP)
-    google.objects[NAME] = b"older"
+    vault.objects[OBJECT] = b"older"
     with pytest.raises(DumpError):
         take_backup(settings, bucket, NOW)
-    assert google.objects[NAME] == b"older"
+    assert vault.objects[OBJECT] == b"older"
 
 
 def _sealed_file(folder: Path, name: str = NAME) -> Path:
@@ -207,13 +212,13 @@ def test_open_never_overwrites_a_file(tmp_path: Path) -> None:
 
 @pytest.fixture
 def run_backup(
-    monkeypatch: pytest.MonkeyPatch, settings: BackupSettings, bucket: GoogleBucket
+    monkeypatch: pytest.MonkeyPatch, settings: BackupSettings, bucket: BackupBucket
 ) -> Callable[[], Result]:
-    def open_bucket(_settings: BackupSettings) -> AbstractContextManager[GoogleBucket]:
+    def open_bucket(_vault: VaultSettings) -> AbstractContextManager[BackupBucket]:
         return nullcontext(bucket)
 
     monkeypatch.setattr(backup, "load_settings", lambda _env_file: settings)
-    monkeypatch.setattr(backup, "open_backup_bucket", open_bucket)
+    monkeypatch.setattr(backup, "open_backups", open_bucket)
     return lambda: CliRunner().invoke(backup.app, ["run"])
 
 
@@ -231,13 +236,13 @@ def test_a_run_prints_one_summary_line(
 def test_nothing_secret_is_printed(
     run_backup: Callable[[], Result],
     fake_dump: FakeDump,
-    google: FakeGoogle,
+    vault: FakeVault,
     log_output: io.StringIO,
 ) -> None:
     fake_dump("import os, sys; print(os.environ['PGPASSWORD'], file=sys.stderr); sys.exit(1)")
     failed_dump = run_backup()
     fake_dump(PRINT_DUMP)
-    google.fail_with = 503
+    vault.fail_with = 503
     failed_upload = run_backup()
     assert (failed_dump.exit_code, failed_upload.exit_code) == (1, 1)
     assert [json.loads(run.stdout)["outcome"] for run in (failed_dump, failed_upload)] == [
@@ -245,7 +250,7 @@ def test_nothing_secret_is_printed(
         "error",
     ]
     output = failed_dump.output + failed_upload.output + log_output.getvalue()
-    for secret in (PASSWORD, KEY, TOKEN, "private rows", "secret-name"):
+    for secret in (PASSWORD, KEY, EMAIL, VAULT_PASSWORD, "private rows", "secret-name"):
         assert secret not in output
 
 
@@ -277,7 +282,7 @@ def test_refused_settings_exit_2(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         ({"active_backup_kid": "b2"}, "active_backup_kid"),
         ({"backup_keys": {"b1": "short"}}, "backup_keys"),
         ({"backup_keys": {"b/1": KEY}, "active_backup_kid": "b/1"}, "backup_keys"),
-        ({"backup_bucket": ""}, "backup_bucket"),
+        ({"vault": None}, "vault"),
         ({"deployment": "hosted"}, "database_url"),
     ],
 )
@@ -308,8 +313,8 @@ def test_a_backup_holds_every_users_orders_and_sign_ins(
     stack_settings: Settings,
     make_user: MakeUser,
     settings: BackupSettings,
-    bucket: GoogleBucket,
-    google: FakeGoogle,
+    bucket: BackupBucket,
+    vault: FakeVault,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -329,7 +334,8 @@ def test_a_backup_holds_every_users_orders_and_sign_ins(
             orders.append(str(ingested_order(stack, conn, user, outcome)[0]))
 
     take_backup(local, bucket, NOW)
-    [(name, sealed)] = google.objects.items()
+    [(path, sealed)] = vault.objects.items()
+    name = path.removeprefix("backups/")
     (tmp_path / name).write_bytes(sealed)
     out = tmp_path / "opened.dump"
     assert _open(tmp_path / name, out, tmp_path).exit_code == 0

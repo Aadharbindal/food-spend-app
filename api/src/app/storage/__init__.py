@@ -6,11 +6,13 @@
   ``storage_path`` and its inverse ``attempt_time``, ``is_storage_path``, the whole-bucket
   listing (``list_all``), ``delete_blobs_best_effort`` (cleanup after a commit) and the bucket's
   size limits.
-- ``ledger``: ``DeletionLedger``, one entry per deleted account, kept in Google Cloud Storage when
-  hosted and in the local stack's ``deletion-ledger`` bucket otherwise.
-- ``google``: ``GoogleBucket`` and ``MetadataToken``, the Google Cloud Storage client.
+- ``ledger``: ``DeletionLedger``, one entry per deleted account, kept in the vault when hosted
+  and in the local stack's ``deletion-ledger`` bucket otherwise.
+- ``vault``: ``VaultSession``, the sign-in to the vault, a second Supabase project.
+- ``backups``: ``BackupBucket``, the sealed database backups, in the vault.
 """
 
+from app.storage.backups import BACKUP_KEY_ID, BACKUP_NAME, BackupBucket, open_backups
 from app.storage.bucket import NO_SUCH_KEY, ListedObject, StorageError
 from app.storage.ledger import (
     LEDGER_BUCKET,
@@ -33,11 +35,14 @@ from app.storage.store import (
 )
 
 __all__ = [
+    "BACKUP_KEY_ID",
+    "BACKUP_NAME",
     "BUCKET",
     "LEDGER_BUCKET",
     "MAX_OBJECT_BYTES",
     "MAX_PDF_BYTES",
     "NO_SUCH_KEY",
+    "BackupBucket",
     "DeletionLedger",
     "InvoiceStore",
     "LedgerEntry",
@@ -48,6 +53,7 @@ __all__ = [
     "delete_blobs_best_effort",
     "entry_user_id",
     "is_storage_path",
+    "open_backups",
     "open_deletion_ledger",
     "open_invoice_store",
     "storage_path",

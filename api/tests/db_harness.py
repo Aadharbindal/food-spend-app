@@ -23,7 +23,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -36,7 +36,7 @@ from psycopg_pool import ConnectionPool
 from pydantic import SecretStr
 
 from app.api.auth import caller_from_claims
-from app.config import KEY_BYTES, Settings
+from app.config import KEY_BYTES, Settings, secret_key_headers
 from app.db.pool import Conn
 from app.db.subject_hashes import record_subject_hash
 from app.identity import AuthAdminClient, Caller, subject_hash
@@ -129,7 +129,9 @@ def auth_headers(user: TestUser, request_id: str | None = None) -> dict[str, str
 def supabase_ledger(stack: Stack, http: httpx.Client) -> DeletionLedger:
     """The deletion ledger in the local stack's own bucket, as the app opens it there."""
     key = SecretStr(stack.service_role_key)
-    return DeletionLedger(SupabaseLedgerObjects(stack.api_url, key, http))
+    return DeletionLedger(
+        SupabaseLedgerObjects(stack.api_url, partial(secret_key_headers, key), http)
+    )
 
 
 @contextmanager

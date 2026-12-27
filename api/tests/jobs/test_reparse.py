@@ -46,6 +46,7 @@ from app.db.rebuild import replay_snapshot
 from app.jobs import reparse as reparse_module
 from app.parsers.pipeline import ErrorCode, ParseOutcome
 from app.parsers.registry import current_parser_versions
+from app.parsers.sandbox import SandboxLimits
 from app.storage import InvoiceStore
 
 pytestmark = pytest.mark.db
@@ -350,6 +351,7 @@ def test_reparse_of_a_pdf_that_does_not_parse_is_failed(
     clock: FakeClock,
     run_cli: RunCli,
     seeded: Seeded,
+    jobs_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     frozen_now(clock)
@@ -358,17 +360,21 @@ def test_reparse_of_a_pdf_that_does_not_parse_is_failed(
     [invoice_id] = order.invoice_ids
     drop_snapshot(stack, invoice_id)
     make_old(stack, invoice_id)
-    monkeypatch.setattr(
-        reparse_module,
-        "parse_pdf_sandboxed",
-        lambda _pdf: ParseOutcome.failed(ErrorCode.PDF_UNPROCESSABLE),
-    )
+    given: list[SandboxLimits] = []
+
+    def fails(_pdf: bytes, limits: SandboxLimits) -> ParseOutcome:
+        given.append(limits)
+        return ParseOutcome.failed(ErrorCode.PDF_UNPROCESSABLE)
+
+    monkeypatch.setattr(reparse_module, "parse_pdf_sandboxed", fails)
+    monkeypatch.setattr(jobs_settings, "parse_timeout_seconds", 45)
     before = order_snapshot(stack, order)
 
     result = run_for(run_cli, order)
 
     assert (result.exit_code, result.summary["counts"]) == (1, {"failed": 1})
     assert order_snapshot(stack, order) == before
+    assert given == [SandboxLimits(timeout_s=45)]
 
 
 @pytest.mark.parametrize(

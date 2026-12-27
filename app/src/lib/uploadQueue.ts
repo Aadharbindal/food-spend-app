@@ -13,7 +13,7 @@ import { onlineManager } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { useMemo, useSyncExternalStore } from 'react';
 
-import { ApiError, toApiError, type ErrorCode } from './errors';
+import { ApiError, isServerDown, toApiError, type ErrorCode } from './errors';
 import { uploadInvoice, type Uploaded } from './invoiceUpload';
 import { dropCopy, keepCopy, keptCopy, loadItems, saveItems, sweepCopies } from './queueFiles';
 import {
@@ -58,6 +58,8 @@ const UNNAMED = 'Invoice.pdf';
 const DEFAULT_PAUSE_MS = 60_000;
 /** How often a file is sent while the server fails (5xx) before it is `failed`. */
 const SERVER_TRIES = 3;
+/** The same while the host says that the server is not up: about four minutes, enough to wake it. */
+const WAKING_TRIES = 8;
 /** After so many files in a row that failed that way, it is not the files. */
 const FAILURES_TO_STOP = 2;
 /** Without an answer: the first wait before the next try. It doubles up to the longest. */
@@ -357,7 +359,7 @@ function tryAgainLater(id: string, error: ApiError): void {
  */
 function failedByServer(id: string, error: ApiError): void {
   const tries = (serverTries.get(id) ?? 0) + 1;
-  if (tries < SERVER_TRIES) {
+  if (tries < (isServerDown(error.status) ? WAKING_TRIES : SERVER_TRIES)) {
     serverTries.set(id, tries);
     tryAgainLater(id, error);
     return;

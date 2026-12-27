@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Resets the local database for the gate (migrations + seed) and waits until the stack is ready.
+#
+# After the migrations and the seed the CLI restarts the other services, and fails when one of them
+# is not healthy within a short time. On a laptop with little free memory storage-api needs more
+# than a minute. The database is complete by then, so scripts/start-supabase, which gives the
+# services longer, decides. The gate's pgTAP and drift checks look at the database itself.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+if output=$(npx --no-install supabase db reset --agent no 2>&1); then
+  printf '%s\n' "$output"
+else
+  printf '%s\n' "$output" >&2
+  # Only after the restart began, and only for another service than the database.
+  slow='Restarting containers.*supabase_(auth|storage|rest|kong)_[a-z-]+ container is not ready'
+  if ! [[ "$output" =~ $slow ]]; then exit 1; fi
+  echo "The database is reset; a service needs longer to come back"
+fi
+bash scripts/start-supabase

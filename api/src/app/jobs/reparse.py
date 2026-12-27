@@ -71,7 +71,7 @@ from app.db.reparse import (
 )
 from app.jobs.runner import SKIPPED_TOMBSTONED, Job, JobContext, for_each_item, keyset_pages
 from app.parsers.registry import current_parser_versions
-from app.parsers.sandbox import parse_pdf_sandboxed
+from app.parsers.sandbox import SandboxLimits, parse_pdf_sandboxed
 from app.storage import InvoiceStore
 from app.storage.held import read_held_pdf
 
@@ -239,7 +239,8 @@ def _parse(
     pdf = read_held_pdf(store, key, user_id, candidate.invoice_id, candidate.pdf_path)
     if pdf is None:
         return None
-    outcome = parse_pdf_sandboxed(pdf)
+    limits = SandboxLimits(timeout_s=context.settings.parse_timeout_seconds)
+    outcome = parse_pdf_sandboxed(pdf, limits)
     if outcome.invoice is None:
         raise PdfParseFailed
     return Reparsed(candidate.invoice_id, outcome.invoice, outcome)

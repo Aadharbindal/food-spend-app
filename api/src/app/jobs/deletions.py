@@ -30,9 +30,8 @@ Counts, one per candidate:
 
 ``fsa-jobs replay-deletions`` runs after a database restore (the breach runbook makes it a
 mandatory step): a restore rewinds every table, so an account deleted after the backup was taken
-is back. The deletion ledger (``app.storage.ledger``) is meant to still name every such
-account; until M4 moves it out of the Supabase project a hosted restore most likely rewinds it
-too (its docstring says why), so this job is only as good as the ledger's store. The job lists
+is back. The deletion ledger (``app.storage.ledger``) still names every such account: hosted,
+it is in another Supabase project, which the restore does not rewind. The job lists
 the ledger's names and, for each one whose Auth user exists (``profiles.id`` cascades from
 ``auth.users``, so a restored profile always comes with its Auth user), runs ``delete_account``
 with the email Auth holds now, ``request_id`` the run's ``run_id``: its tombstone step
@@ -71,7 +70,15 @@ from typing import Final
 
 from app.config import Settings
 from app.db.deletion import DeletionServices, delete_account, unfinished_deletions
-from app.jobs.runner import ALREADY_GONE, Job, JobContext, for_each_item, keyset_pages
+from app.jobs.runner import (
+    ALREADY_GONE,
+    REMOVED,
+    WOULD_REMOVE,
+    Job,
+    JobContext,
+    for_each_item,
+    keyset_pages,
+)
 from app.storage import DeletionLedger, entry_user_id
 
 __all__ = [
@@ -97,9 +104,7 @@ FINISHED: Final = "finished"
 WOULD_FINISH: Final = "would_finish"
 REPLAYED: Final = "replayed"
 WOULD_REPLAY: Final = "would_replay"
-REMOVED: Final = "removed"
 KEPT: Final = "kept"
-WOULD_REMOVE: Final = "would_remove"
 # How long past the backup window a ledger entry is kept (spec 6.13).
 LEDGER_GRACE: Final = timedelta(days=30)
 

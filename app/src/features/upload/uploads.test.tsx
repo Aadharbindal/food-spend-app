@@ -25,6 +25,8 @@ jest.mock('expo-router', () => ({
 const mockGate = { phase: 'ready' };
 jest.mock('@/features/auth/AuthGate', () => ({ useAuthGate: () => mockGate }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
+const mockWake = jest.fn();
+jest.mock('@/lib/serverWake', () => ({ wakeServer: () => mockWake() as unknown }));
 
 const mockStore = {
   state: {} as QueueState,
@@ -147,6 +149,18 @@ describe('useUploads', () => {
       mockStore.state = state;
       mockStore.listeners.forEach((listener) => listener());
     });
+
+  it('wakes the server when the app opens and on every return, once the user is in', async () => {
+    const app = mockAppState();
+    mockGate.phase = 'signedOut';
+    const { rerender } = await renderHook(() => useUploads(), { wrapper });
+    expect(mockWake).not.toHaveBeenCalled();
+    mockGate.phase = 'ready';
+    await rerender(undefined);
+    expect(mockWake).toHaveBeenCalledTimes(1);
+    await act(() => app.change('active'));
+    expect(mockWake).toHaveBeenCalledTimes(2);
+  });
 
   it('starts once the app is open, and again on every return', async () => {
     const app = mockAppState();

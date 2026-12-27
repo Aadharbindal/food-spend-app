@@ -13,7 +13,7 @@ PLACEHOLDER items before staging.
 
 - Owner and on-call: [PLACEHOLDER: name and phone, kept outside the repository].
 - Grievance contact shown to users: the notice's grievance address (`docs/legal/privacy-notice-v1.md`, section 7).
-- Supabase support and Google Cloud support: [PLACEHOLDER: links and account ids, set up in M4b].
+- Supabase, Render and Google (Gmail) support: [PLACEHOLDER: links and account ids, set up in M4b].
 - Keep an **incident log** from the first minute: time (IST and UTC), what was seen, who did
   what. The DPDP report to the Board (section 6) is built from it. Keep it outside the
   repository; it may hold personal data.
@@ -60,7 +60,8 @@ Do the first three at once when a breach is likely; then rotate what may be expo
    - a compromised API host: take it offline (stop the service), keep a disk snapshot for the
      investigation;
    - a compromised jobs host or login: disable the jobs' login role
-     (`alter role <login> nologin`) and stop the scheduler;
+     (`alter role <login> nologin`) and stop
+     the timers (section 5, step 1);
    - a leaked backup login or backup key: disable the login (`alter role <login> nologin`), stop
      the backup schedule, and follow section 3.5;
    - a leaked key: rotate it now (section 3); do not wait for the investigation;
@@ -160,13 +161,28 @@ sealed with it.
 1. **Login:** give it a new password (or create a new login in `fsa_backup` and drop the old one)
    and update the backup job's `DATABASE_URL`.
 2. **Key:** generate a new one (`api/.env.backup.example` shows how), add it to `BACKUP_KEYS` under
-   a new kid and set `ACTIVE_BACKUP_KID`. Store the owner's copy outside the cloud account.
+   a new kid and set `ACTIVE_BACKUP_KID`. Store the owner's copy outside the cloud accounts.
 3. Run the backup job once and check that it exits 0. Only then, **if the key leaked, delete the
-   backups sealed with it** (the kid is in their names), with the owner's account.
+   backups sealed with it** (the kid is in their names), in the vault project's dashboard.
 4. Remove the old kid once no backup of that name is left (7 days at most).
-5. Check Google Cloud's data access log of the bucket for downloads (M4b turns it on; it is off by
-   default). A leaked key together with a downloaded backup, or
-   a leaked login that was used, is a breach of all orders, emails and sign-in records (section 6).
+5. Look in the vault project's logs for downloads from the `backups` bucket (the free plan keeps
+   them for a short time only, so look at once). The backup's and the jobs' users cannot download a
+   backup less than 7 days old; whoever has the dashboard or the project's secret key can. A leaked
+   key together with a downloaded backup, or a leaked login that was used, is a breach of all orders, emails and sign-in records (section 6).
+
+### 3.6 The vault's users, the jobs' signing key and Gmail
+
+- **A vault user** (`VAULT` in the API's, the jobs' and the backup's settings): set a new password
+  for that user in the vault project (Authentication), sign the user out, and change the setting.
+  In the vault's files the API's user can only add ledger entries. Like any signed-in user it could
+  also change its own password, which locks the API out: account deletions then fail part-way until
+  the daily `finish-deletions` finishes them. The jobs' user can read and remove them: compare the
+  ledger with the `account_deleted` events. A false entry matters after a restore, when
+  `replay-deletions` deletes the account it names.
+- **`JOBS_SIGNING_KEY`**: set a new one in the job server's settings and in the main project's Vault
+  (`jobs_signing_key`). With the old one, someone could only start jobs that are safe to repeat.
+- **The Gmail account**: change its password and make a new app password in the main project's SMTP
+  settings. Changing the password alone stops the sign-in emails.
 
 ## 4. After containment
 
@@ -179,18 +195,19 @@ sealed with it.
 
 A database restore rewinds every table, `consent_audit` and `profiles` included, so accounts
 deleted after the backup come back. The deletion ledger (one object per deleted account: the
-user id and the deletion time) survives it: on the hosted project it is a Google Cloud Storage
-bucket of its own (`DELETION_LEDGER_GCS_BUCKET`), not part of the database.
+user id and the deletion time) survives it: hosted, it is in the vault, a second
+Supabase project, not part of the database.
 
 The backups are ours (`fsa-backup`, nightly, kept 7 days): the schemas `public`, `auth` and
 `supabase_migrations`, sealed with a key from `BACKUP_KEYS`. The invoice PDFs are not in them.
 **The steps are to be rehearsed in M4b**, with test accounts and an empty local stack; until then
 they are a plan, not a proven procedure.
 
-1. Stop the API (or put it in maintenance) and the job scheduler.
+1. Stop the API: suspend its service in Render. Stop the timers, in the main project's SQL editor:
+   `select cron.unschedule(jobname) from cron.job where jobname like 'jobs %';`
 2. Download the newest backup from before the damage, keeping its name
-   (`<UTC time>-<key id>.dump.sealed`): the name is part of the seal. The backup job's own account
-   cannot read the bucket; use the owner's.
+   (`<UTC time>-<key id>.dump.sealed`): the name is part of the seal. The programs' own users
+   cannot download it; use the vault project's dashboard.
 3. Open it on a computer with an encrypted disk, with an env file that holds only `BACKUP_KEYS`
    (the owner's copy of the key):
    `fsa-backup open <file> --out restore.dump --env-file <env file>`. A changed name, a wrong key
@@ -200,12 +217,15 @@ they are a plan, not a proven procedure.
    clear.
 5. Make sure `INVOICE_MASTER_KEYS` holds every kid the restored `user_keys` rows use (section
    3.3, step 5) and `CONSENT_HMAC_KEYS` every kid the restored rows use.
-6. **Mandatory:** `fsa-jobs replay-deletions --dry-run`, then `fsa-jobs replay-deletions`. It
+6. Compare the ledger's entries with the `account_deleted` events and with what is known since the
+   backup: an entry without a deletion behind it is false, and step 7 would delete that account.
+7. **Mandatory:** `fsa-jobs replay-deletions --dry-run`, then `fsa-jobs replay-deletions`. It
    deletes again every account the ledger names whose Auth user is back. Exit 1: run it again;
    if a `failed` count stays, investigate before reopening.
-7. Run `fsa-jobs finish-deletions`, `reset-stuck`, `purge-pdfs` and `sweep-orphans`, then start
-   the API and the scheduler again.
-8. Record in the incident log what the restore rewound (the backup point), and how many
+8. Run `fsa-jobs finish-deletions`, `reset-stuck`, `purge-pdfs` and `sweep-orphans`, then start
+   the API and the timers again (run `supabase/hosted/schedules.sql`). A new project also needs its
+   two Vault secrets (`jobs_url`, `jobs_signing_key`), its logins and its Auth settings.
+9. Record in the incident log what the restore rewound (the backup point), and how many
    accounts `replay-deletions` deleted again.
 
 ## 6. The DPDP clock and notifications

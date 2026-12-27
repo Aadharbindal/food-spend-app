@@ -438,6 +438,8 @@ CLI_COMMANDS: list[CommandCase] = [
     CommandCase(
         "purge-deletion-ledger", recorded_deletion(timedelta(days=365)), account_and_ledger_rows
     ),
+    # The local stack has no vault, so nothing to seed; tests/jobs/test_purge_backups.py runs it.
+    CommandCase("purge-backups", lambda *_: [], lambda *_: None),
     CommandCase("reparse", seed_old_order, order_parse_rows),
     CommandCase("resolve-feedback", seed_open_feedback, feedback_rows),
     CommandCase("clear-merchant-name", seed_published_merchant, merchant_rows),

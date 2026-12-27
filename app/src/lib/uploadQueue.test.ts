@@ -408,12 +408,32 @@ describe('a server that fails', () => {
     expect(mockFetch).toHaveBeenCalledTimes(3);
   });
 
+  it('gives a sleeping server the minutes it needs to wake up', async () => {
+    await open();
+    always(badGateway);
+    await queue.enqueue([file('a')]);
+    await pass(3 * MINUTE);
+    expect(states()).toEqual(['queued']);
+    always(() => added(1));
+    await pass(MINUTE);
+    expect(states()).toEqual(['done']);
+  });
+
+  it('fails a file that our own server fails on three times', async () => {
+    await open();
+    always(() => refused(500, 'internal_error'));
+    await queue.enqueue([file('a')]);
+    await pass(MINUTE);
+    expect(states()).toEqual(['failed']);
+    expect(mockFetch).toHaveBeenCalledTimes(3);
+  });
+
   it('an outage stops the queue after two files, and one press resumes everything', async () => {
     await open();
     always(badGateway);
     await queue.enqueue(five());
     await pass(HOUR);
-    expect(mockFetch).toHaveBeenCalledTimes(6); // Three tries for each of two files.
+    expect(mockFetch).toHaveBeenCalledTimes(16); // Eight tries for each of two files.
     expect(states()).toEqual(['failed', 'failed', 'queued', 'queued', 'queued']);
     expect(queue.readQueue().stoppedBy).toMatchObject({ status: 502 });
     expect(pdfs()).toHaveLength(5);

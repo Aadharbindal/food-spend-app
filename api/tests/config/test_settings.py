@@ -27,14 +27,22 @@ VALID_ENV = {
     "MIN_APP_VERSION": "1.2.3",
 }
 
+VAULT = {
+    "url": "https://vault.example.test",
+    "publishable_key": "sb_publishable_x",
+    "email": "writer@example.com",
+    "password": "vault-secret",
+}
+
 # What a hosted deployment changes: every one of these is checked at start-up.
 HOSTED_ENV = {
     "DEPLOYMENT": "hosted",
     "DATABASE_URL": "postgresql://user:pw-secret@db.example.test/postgres?sslmode=verify-full",
     "SUPABASE_URL": "https://project.example.test",
-    "DELETION_LEDGER_GCS_BUCKET": "ledger",
+    "VAULT": json.dumps(VAULT),
     "MAX_CONCURRENT_PARSES": "1",
-    "MAX_WAITING_PARSES": "3",
+    "MAX_WAITING_PARSES": "1",
+    "PARSE_TIMEOUT_SECONDS": "45",
 }
 
 
@@ -70,6 +78,7 @@ def test_loads_every_field_from_the_environment(env: dict[str, str]) -> None:
     assert loaded.max_concurrent_parses == 2
     assert loaded.max_waiting_parses == 6
     assert loaded.stale_processing_seconds == 120
+    assert loaded.parse_timeout_seconds == 15
 
 
 def test_jwt_issuer_defaults_to_the_supabase_auth_url(env: dict[str, str]) -> None:
@@ -101,6 +110,8 @@ def test_missing_secret_fails_startup(env: dict[str, str], monkeypatch: pytest.M
         ("STALE_PROCESSING_SECONDS", "60", "stale_processing_seconds"),
         ("MAX_WAITING_PARSES", "14", "stale_processing_seconds"),
         ("MAX_WAITING_PARSES", "-1", "max_waiting_parses"),
+        ("PARSE_TIMEOUT_SECONDS", "30", "stale_processing_seconds"),
+        ("PARSE_TIMEOUT_SECONDS", "0", "parse_timeout_seconds"),
     ],
 )
 def test_malformed_setting_fails_startup(
@@ -175,13 +186,30 @@ def hosted_env(env: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
 def test_a_local_deployment_is_the_default(env: dict[str, str]) -> None:
     loaded = load()
     assert loaded.deployment == "local"
-    assert loaded.deletion_ledger_gcs_bucket is None
+    assert loaded.vault is None
 
 
 def test_hosted_settings_load(hosted_env: None) -> None:
     loaded = load()
     assert loaded.deployment == "hosted"
-    assert loaded.deletion_ledger_gcs_bucket == "ledger"
+    # A slow server gets longer for a parse, and still answers before a row looks abandoned.
+    assert loaded.parse_timeout_seconds == 45
+    assert loaded.longest_parse_wait_seconds() == 90
+    assert loaded.vault is not None
+    assert loaded.vault.password.get_secret_value() == "vault-secret"
+
+
+def test_the_jobs_start_with_the_hosted_values_the_deploy_runbook_gives(
+    hosted_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The jobs read the API's settings, so `jobs.env` needs its hosted values too."""
+    runbook = Path(__file__).resolve().parents[3] / "docs" / "ops" / "deploy-runbook.md"
+    text = runbook.read_text(encoding="utf-8").partition("In both env files set")[2]
+    given = dict(re.findall(r"`([A-Z_]+)=(\d+)`", text.partition("\n\n")[0]))
+    assert set(given) == {"MAX_CONCURRENT_PARSES", "MAX_WAITING_PARSES", "PARSE_TIMEOUT_SECONDS"}
+    for name, value in given.items():
+        monkeypatch.setenv(name, value)
+    assert load().longest_parse_wait_seconds() == 90
 
 
 @pytest.mark.parametrize(
@@ -191,7 +219,10 @@ def test_hosted_settings_load(hosted_env: None) -> None:
         ("DATABASE_URL", "postgresql://user:pw-secret@db.example.test/postgres"),
         ("DATABASE_URL", "postgresql://user:pw-secret@db.example.test/postgres?sslmode=require"),
         ("DATABASE_URL", "postgresql://user:pw-secret@db.example.test:port/postgres?x=1"),
-        ("DELETION_LEDGER_GCS_BUCKET", ""),
+        ("VAULT", "null"),
+        ("VAULT", json.dumps(VAULT | {"url": "http://vault.example.test"})),
+        # The same project: a restore would rewind the ledger with the rest.
+        ("VAULT", json.dumps(VAULT | {"url": "https://project.example.test"})),
         ("EXPOSE_API_DOCS", "true"),
         ("MAX_CONCURRENT_PARSES", "2"),
     ],

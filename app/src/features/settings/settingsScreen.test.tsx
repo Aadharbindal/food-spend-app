@@ -62,6 +62,8 @@ globalThis.fetch = jest.fn((url: string, init: RequestInit) => {
       init.signal?.addEventListener('abort', () => reject(new Error('stopped'))),
     );
   }
+  // The app wakes the server as it opens.
+  if (url.endsWith('/v1/health')) return Promise.resolve(new Response('{}', { status: 200 }));
   deletes(`${init.method ?? 'GET'} ${new URL(url).pathname}`);
   const answer = answers.shift();
   if (answer === undefined || answer === 'lost') {

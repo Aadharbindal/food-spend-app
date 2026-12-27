@@ -17,7 +17,8 @@ import uuid
 from collections.abc import AsyncIterator, Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import anyio
 import httpx
@@ -64,9 +65,8 @@ from app.crypto.envelope import InvoiceBlob, invoice_aad, open_sealed
 from app.crypto.keys import get_or_create_user_key
 from app.db.ingest import FAULT_POINTS, PDF_RETENTION
 from app.identity import Caller
-from app.parsers.limits import PARSE_TIMEOUT_SECONDS
 from app.parsers.pipeline import ErrorCode, ParseOutcome
-from app.parsers.sandbox import PDF_MAGIC, parse_pdf_sandboxed
+from app.parsers.sandbox import PDF_MAGIC, SandboxLimits, parse_pdf_sandboxed
 from app.storage import (
     MAX_PDF_BYTES,
     StorageError,
@@ -1041,6 +1041,24 @@ def held_parse(release: threading.Event) -> Callable[[bytes], ParseOutcome]:
     return parse
 
 
+def test_a_parse_gets_the_time_the_settings_give(monkeypatch: pytest.MonkeyPatch) -> None:
+    given: list[SandboxLimits] = []
+
+    def parse(_pdf: bytes, limits: SandboxLimits) -> ParseOutcome:
+        given.append(limits)
+        return ParseOutcome.failed(ErrorCode.PDF_UNPROCESSABLE)
+
+    monkeypatch.setattr(flow, "parse_pdf_sandboxed", parse)
+    settings = Settings.placeholder().model_copy(update={"parse_timeout_seconds": 45})
+
+    async def run() -> None:
+        context = SimpleNamespace(settings=settings, parse_limiter=anyio.CapacityLimiter(1))
+        await flow.parse_in_a_slot(cast(RequestContext, context), b"%PDF-")
+
+    anyio.run(run)
+    assert given == [SandboxLimits(timeout_s=45)]
+
+
 @pytest.mark.db
 def test_waiting_uploads_hold_no_worker_thread_and_a_full_queue_is_refused(
     stack: Stack,
@@ -1053,7 +1071,8 @@ def test_waiting_uploads_hold_no_worker_thread_and_a_full_queue_is_refused(
     """One parse slot, two waiting places. While the first parse is held, two more uploads
     wait without holding any worker thread (the API keeps answering), and a fourth is refused
     before it claims a row."""
-    limit_parses(api_app, stack_settings, slots=1, waiting=2)
+    slow = stack_settings.model_copy(update={"parse_timeout_seconds": 20})
+    limit_parses(api_app, slow, slots=1, waiting=2)
     limiter = api_app.state.parse_limiter
     release = threading.Event()
     parse_stub(held_parse(release))
@@ -1077,7 +1096,7 @@ def test_waiting_uploads_hold_no_worker_thread_and_a_full_queue_is_refused(
 
     assert statuses == [201, 201, 201]
     assert_error(refused, 429, "rate_limited")
-    assert refused.headers["Retry-After"] == str(PARSE_TIMEOUT_SECONDS)
+    assert refused.headers["Retry-After"] == "20"
     assert invoices_of(stack, users[3]) == []
 
 
@@ -1226,7 +1245,7 @@ def test_a_user_with_two_uploads_in_flight_is_refused(
     duplicate = upload(api_client, user)
 
     assert_error(refused, 429, "rate_limited")
-    assert refused.headers["Retry-After"] == str(PARSE_TIMEOUT_SECONDS)
+    assert refused.headers["Retry-After"] == str(stack_settings.parse_timeout_seconds)
     assert len(invoices_of(stack, user)) == 3
     assert duplicate.status_code == 200
     assert duplicate.json() == finished | {"duplicate": True}

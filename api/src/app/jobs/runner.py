@@ -68,7 +68,9 @@ __all__ = [
     "DEFAULT_BATCH_SIZE",
     "PURGED",
     "SKIPPED_TOMBSTONED",
+    "REMOVED",
     "WOULD_PURGE",
+    "WOULD_REMOVE",
     "DatabaseClock",
     "FAILED",
     "JOB_RUN_EVENT",
@@ -100,6 +102,8 @@ ALREADY_GONE: Final = "already_gone"
 # The item's account is being deleted: ``finish-deletions`` owns it.
 SKIPPED_TOMBSTONED: Final = "skipped_tombstoned"
 PURGED: Final = "purged"
+REMOVED: Final = "removed"
+WOULD_REMOVE: Final = "would_remove"
 WOULD_PURGE: Final = "would_purge"
 # Candidates a job selects per batch (``--batch-size``, at least 1).
 DEFAULT_BATCH_SIZE: Final = 500

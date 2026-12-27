@@ -45,6 +45,11 @@ jest.mock('@/ui/visuals/SuccessTile', () => ({
   SuccessTile: (props: { height: number }) => mockTile(props),
 }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
+const mockServer = { starting: false, wake: jest.fn() };
+jest.mock('@/lib/serverWake', () => ({
+  wakeServer: () => mockServer.wake() as unknown,
+  useServerStarting: () => mockServer.starting,
+}));
 jest.mock('@/features/orders/queries', () =>
   jest
     .requireActual<typeof import('@/features/orders/testing/renderScreen')>(
@@ -137,10 +142,22 @@ beforeEach(() => {
   navigation.router.canGoBack.mockReturnValue(true);
   reads.orders.mockResolvedValue([listRow({ id: 'order-1' })]);
   Object.assign(mockStore, { state: queue(), news: null });
+  mockServer.starting = false;
 });
 afterEach(leaveScreen);
 
 describe('UploadScreen', () => {
+  it('wakes the server when it opens, and says so while that takes long', async () => {
+    mockServer.starting = true;
+    await show({});
+    expect(mockServer.wake).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Starting our server. This can take a minute.')).toBeTruthy();
+    await leaveScreen();
+    mockServer.starting = false;
+    await show({});
+    expect(screen.queryByText(/Starting our server/)).toBeNull();
+  });
+
   it('asks for PDFs when there are none, and adds what is chosen', async () => {
     picker.mockResolvedValue({
       canceled: false,

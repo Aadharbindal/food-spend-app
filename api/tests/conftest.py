@@ -233,7 +233,7 @@ def parse_stub(monkeypatch: pytest.MonkeyPatch) -> ParseStub:
     """`parse_stub(fn)`: the upload parses with `fn` instead of the sandbox (fault injection)."""
 
     def install(fn: Callable[[bytes], ParseOutcome]) -> None:
-        monkeypatch.setattr(flow, "parse_pdf_sandboxed", fn)
+        monkeypatch.setattr(flow, "parse_pdf_sandboxed", lambda pdf, _limits: fn(pdf))
 
     return install
 

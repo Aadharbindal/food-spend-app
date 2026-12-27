@@ -88,10 +88,9 @@ from app.db.pool import Conn, as_user, read_committed_transaction
 from app.db.profiles import Tombstoned, lock_live_profile
 from app.db.security_events import record_security_event
 from app.identity import Caller, subject_hash
-from app.parsers.limits import PARSE_TIMEOUT_SECONDS
 from app.parsers.models import ReviewReason
 from app.parsers.pipeline import ErrorCode, ParseOutcome
-from app.parsers.sandbox import PDF_MAGIC, parse_pdf_sandboxed
+from app.parsers.sandbox import PDF_MAGIC, SandboxLimits, parse_pdf_sandboxed
 from app.storage import MAX_PDF_BYTES, delete_blobs_best_effort, storage_path
 
 if TYPE_CHECKING:
@@ -105,6 +104,7 @@ __all__ = [
     "inject_fault",
     "mark_failed",
     "new_upload_gate",
+    "parse_in_a_slot",
     "read_pdf_upload",
     "upload_pdf",
 ]
@@ -344,7 +344,7 @@ async def upload_pdf(context: RequestContext, caller: Caller, pdf: bytes) -> Inv
         await run_in_threadpool(_reject_not_a_pdf, context, caller)
     # No await between the check and the take: on the event loop that makes them one step.
     if not context.admission.try_enter():
-        raise busy()
+        raise busy(context.settings)
     try:
         return await _claim_and_process(context, caller, pdf)
     finally:
@@ -361,9 +361,7 @@ async def _claim_and_process(context: RequestContext, caller: Caller, pdf: bytes
     if isinstance(claim, InvoiceOut):
         return claim
     try:
-        outcome = await anyio.to_thread.run_sync(
-            parse_pdf_sandboxed, pdf, limiter=context.parse_limiter
-        )
+        outcome = await parse_in_a_slot(context, pdf)
         return await run_in_threadpool(_record_outcome, context, claim, pdf, outcome)
     except BaseException as error:  # cancellation too: the client went away mid-upload
         failure = error
@@ -381,10 +379,18 @@ def new_upload_gate(settings: Settings) -> AdmissionGate:
     return AdmissionGate(settings.max_concurrent_parses + settings.max_waiting_parses)
 
 
-def busy() -> ApiError:
+async def parse_in_a_slot(context: RequestContext, pdf: bytes) -> ParseOutcome:
+    """The PDF parsed in the sandbox, once one of the parse slots is free."""
+    limits = SandboxLimits(timeout_s=context.settings.parse_timeout_seconds)
+    return await anyio.to_thread.run_sync(
+        parse_pdf_sandboxed, pdf, limits, limiter=context.parse_limiter
+    )
+
+
+def busy(settings: Settings) -> ApiError:
     """Too many parses queued, or too many of the user's uploads in flight: try again after
     about one parse."""
-    return rate_limited(PARSE_TIMEOUT_SECONDS)
+    return rate_limited(settings.parse_timeout_seconds)
 
 
 def _reject_not_a_pdf(context: RequestContext, caller: Caller) -> NoReturn:
@@ -411,7 +417,7 @@ def _claim_or_stored(context: RequestContext, caller: Caller, pdf: bytes) -> _Cl
         stored = _stored_result(conn, caller, sha256)
     retryable = stored is None or stored.error_code is ErrorCode.PDF_UNPROCESSABLE
     if at_cap and retryable:
-        raise busy()  # parsing it (again) would be one more upload in flight
+        raise busy(context.settings)  # parsing it (again) would be one more upload in flight
     if stored is None:  # another attempt holds the row (or it was deleted meanwhile)
         raise error_for(ApiErrorCode.UPLOAD_IN_PROGRESS)
     return stored

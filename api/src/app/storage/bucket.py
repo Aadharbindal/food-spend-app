@@ -1,6 +1,6 @@
-"""One private Supabase Storage bucket, through the Storage HTTP API with the service-role key:
-the request, put, list and batch-delete plumbing that ``InvoiceStore`` (``invoices``) and
-``SupabaseLedgerObjects`` (``deletion-ledger``) share.
+"""One private Supabase Storage bucket, through the Storage HTTP API: the request, put, list and
+batch-delete plumbing that ``InvoiceStore`` (``invoices``) and ``SupabaseLedgerObjects``
+(``deletion-ledger``) share.
 
 Behaviour of the Storage API this module relies on, checked against the local stack (CLI 3.5.0):
 - Errors come back as HTTP 400 (sometimes the real status) with a JSON body
@@ -28,16 +28,16 @@ line or a repr: ``StorageError`` carries only the operation, the HTTP status and
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from itertools import batched
 from typing import Final
 
 import httpx
-from pydantic import AwareDatetime, BaseModel, SecretStr, TypeAdapter, ValidationError
+from pydantic import AwareDatetime, BaseModel, TypeAdapter, ValidationError
 
-from app.config import body_string, service_role_headers
+from app.config import body_string
 
 __all__ = [
     "BAD_BODY",
@@ -45,12 +45,16 @@ __all__ = [
     "NO_SUCH_KEY",
     "PREFIX_PAGE_SIZE",
     "BucketClient",
+    "Credential",
     "ListedObject",
     "UUID_NAME",
     "StorageError",
     "parsed_body",
     "parsed_json",
 ]
+
+# Answers the headers that authenticate one request.
+type Credential = Callable[[], dict[str, str]]
 
 # Storage's "no object at this path" error code (GET and DELETE).
 NO_SUCH_KEY: Final = "NoSuchKey"
@@ -134,14 +138,14 @@ class BucketClient:
     refused with ``ValueError(name_error)`` before any request), and its public operations.
 
     ``http`` is shared and owned by the caller (the app lifespan, a job context, or a test);
-    each request carries the service-role key in its own headers, so the client holds no
-    secret. ``page_size`` is the list page and the bulk-delete batch (tests pass a small one to
-    cross page boundaries with a few objects)."""
+    ``credential`` gives each request its own headers, so the client holds no secret.
+    ``page_size`` is the list page and the bulk-delete batch (tests pass a small one to cross
+    page boundaries with a few objects)."""
 
     def __init__(
         self,
         base_url: str,
-        service_role_key: SecretStr,
+        credential: Credential,
         http: httpx.Client,
         *,
         bucket: str,
@@ -155,7 +159,7 @@ class BucketClient:
         self._bucket = bucket
         self._objects_url = f"{object_api}/{bucket}"
         self._list_url = f"{object_api}/list-v2/{bucket}"
-        self._key = service_role_key
+        self._credential = credential
         self._http = http
         self._name_pattern = name_pattern
         self._name_error = name_error
@@ -242,13 +246,14 @@ class BucketClient:
         """The successful response, or (with ``missing_ok``) Storage's ``NoSuchKey`` answer.
         Any other failure raises ``StorageError`` naming only ``operation``, the status and
         Storage's code."""
+        authentication = self._credential()
         try:
             response = self._http.request(
                 method,
                 url,
                 content=content,
                 json=json,
-                headers={**service_role_headers(self._key), **(headers or {})},
+                headers={**authentication, **(headers or {})},
             )
         except httpx.HTTPError:
             # The transport error's text may name the URL; it is dropped, not chained.

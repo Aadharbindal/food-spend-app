@@ -17,7 +17,15 @@ from typing import Any, Literal, Self
 
 from psycopg import ProgrammingError
 from psycopg.conninfo import conninfo_to_dict
-from pydantic import AnyHttpUrl, Field, SecretStr, ValidationError, model_validator
+from pydantic import (
+    AnyHttpUrl,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    ValidationError,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict, SettingsError
 
 from app.config.version import parse_version
@@ -29,6 +37,7 @@ __all__ = [
     "SETTINGS_ERRORS",
     "SHA256_HEX",
     "Settings",
+    "VaultSettings",
     "check_key_map",
     "get_settings",
     "key_bytes",
@@ -86,6 +95,17 @@ def verifies_the_server(database_url: SecretStr) -> bool:
         return False
 
 
+class VaultSettings(BaseModel):
+    """One program's user in the vault, the second Supabase project (``app.storage.vault``)."""
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    url: AnyHttpUrl
+    publishable_key: SecretStr
+    email: str = Field(min_length=3, repr=False)
+    password: SecretStr
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=ENV_FILE,
@@ -113,13 +133,17 @@ class Settings(BaseSettings):
     # Uploads that may wait for a parse slot; one more is refused (429) before it claims a row.
     max_waiting_parses: int = Field(default=6, ge=0)
     stale_processing_seconds: int = Field(default=120, ge=1)
+    # The sandbox stops a parse that takes longer. A slow hosted CPU needs more than the default.
+    parse_timeout_seconds: int = Field(default=PARSE_TIMEOUT_SECONDS, ge=1)
     # How far back a database backup or point-in-time restore can rewind (the provider's value
     # is documented at M4). Deletion-ledger entries are kept this many days plus 30, so every
     # account a restore could bring back is deleted again (`fsa-jobs replay-deletions`).
     backup_window_days: int = Field(default=7, ge=0)
-    # The Google Cloud Storage bucket of the deletion ledger, outside the Supabase project so a
-    # database restore cannot rewind it. None: the local stack's `deletion-ledger` bucket.
-    deletion_ledger_gcs_bucket: str | None = None
+    # Where the deletion ledger is kept: another Supabase project, so that a restore of this one
+    # cannot rewind it. None: the local stack's own `deletion-ledger` bucket.
+    vault: VaultSettings | None = None
+    # The commit the image was built from, which the image sets. Empty: not a deployed build.
+    release: str = ""
     # Serve /docs, /redoc and /openapi.json. Local development only: anywhere else they would
     # map the whole API for anyone. `fsa-api-openapi` renders the schema either way.
     expose_api_docs: bool = False
@@ -156,8 +180,12 @@ class Settings(BaseSettings):
             raise ValueError("supabase_url must be https on a hosted deployment")
         if not verifies_the_server(self.database_url):
             raise ValueError("database_url must set sslmode=verify-full on a hosted deployment")
-        if not self.deletion_ledger_gcs_bucket:
-            raise ValueError("deletion_ledger_gcs_bucket is required on a hosted deployment")
+        if self.vault is None:
+            raise ValueError("vault is required on a hosted deployment")
+        if self.vault.url.scheme != "https":
+            raise ValueError("vault must be reached over https on a hosted deployment")
+        if self.vault.url.host == self.supabase_url.host:
+            raise ValueError("vault must be another project than supabase_url")
         if self.expose_api_docs:
             raise ValueError("expose_api_docs must be off on a hosted deployment")
         # A worker needs a moment to protect itself (`app.parsers.isolation`). With no second
@@ -167,9 +195,9 @@ class Settings(BaseSettings):
 
     def longest_parse_wait_seconds(self) -> float:
         """How long the last queued upload can take to finish parsing: the queue ahead of it
-        drains ``max_concurrent_parses`` at a time, each parse at most the sandbox timeout."""
+        drains ``max_concurrent_parses`` at a time, each parse at most ``parse_timeout_seconds``."""
         rounds = self.max_waiting_parses / self.max_concurrent_parses + 1
-        return rounds * PARSE_TIMEOUT_SECONDS
+        return rounds * self.parse_timeout_seconds
 
     @classmethod
     def placeholder(cls) -> Settings:

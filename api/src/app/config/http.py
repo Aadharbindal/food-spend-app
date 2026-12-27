@@ -8,7 +8,10 @@ from typing import cast
 import httpx
 from pydantic import SecretStr
 
-__all__ = ["SERVICE_HTTP_TIMEOUT", "body_string", "service_role_headers"]
+__all__ = ["RELEASE_HEADER", "SERVICE_HTTP_TIMEOUT", "body_string", "secret_key_headers"]
+
+# What the API's and the job server's health checks name the running release in.
+RELEASE_HEADER = "X-Release"
 
 # A 5 MiB upload to a local or same-region Storage takes well under a second; these bound a hung
 # connection, not a slow one. The read/write timeout applies to each socket read or write (and
@@ -17,10 +20,17 @@ __all__ = ["SERVICE_HTTP_TIMEOUT", "body_string", "service_role_headers"]
 SERVICE_HTTP_TIMEOUT = httpx.Timeout(30.0, connect=5.0)
 
 
-def service_role_headers(service_role_key: SecretStr) -> dict[str, str]:
+# How Supabase's secret keys start. They replace the ``service_role`` key, which is a JWT.
+_SECRET_KEY_PREFIX = "sb_secret_"  # noqa: S105 - not a secret
+
+
+def secret_key_headers(secret_key: SecretStr) -> dict[str, str]:
     """The headers that authenticate a call as the service role. They are built per request,
-    so no shared client (or its repr) ever holds the key."""
-    key = service_role_key.get_secret_value()
+    so no shared client (or its repr) ever holds the key. A secret key is no JWT, so it is not
+    sent as a bearer token; the older ``service_role`` key must be."""
+    key = secret_key.get_secret_value()
+    if key.startswith(_SECRET_KEY_PREFIX):
+        return {"apikey": key}
     return {"apikey": key, "Authorization": f"Bearer {key}"}
 
 

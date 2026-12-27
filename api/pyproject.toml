@@ -28,6 +28,8 @@ fsa-api-openapi = "app.api.openapi_dump:main"
 fsa-jobs = "app.jobs.cli:main"
 # The nightly encrypted backup, with its own login and settings (app/jobs/backup.py).
 fsa-backup = "app.jobs.backup:main"
+# Starts the jobs and the backup when the timer calls (app/jobs/server.py).
+fsa-jobs-server = "app.jobs.server:main"
 
 [build-system]
 requires = ["hatchling"]
