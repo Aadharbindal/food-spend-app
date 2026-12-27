@@ -24,8 +24,6 @@ export type HomeSummaryProps = {
   orders: OrderListRow[];
   dishItems: ReturnType<typeof useDishItems>;
   now: Date;
-  /** Every month since the first order, the newest first (`allMonths`). */
-  months: Summary['months'];
   /** What the page is about. */
   period: Period;
   /** The month under the finger on the chart: only the total and the change follow it. */
@@ -39,7 +37,6 @@ export function HomeSummary({
   orders,
   dishItems,
   now,
-  months,
   period,
   scrubbed,
   onScrub,
@@ -52,7 +49,7 @@ export function HomeSummary({
   );
   return (
     <>
-      <Spending {...{ summary, months, period, scrubbed, onScrub, onPick }} />
+      <Spending {...{ orders, now, summary, period, scrubbed, onScrub, onPick }} />
       <TopDishes
         dishes={summary.topDishes}
         state={items ? 'ready' : dishItems.isError ? 'failed' : 'loading'}
@@ -66,15 +63,18 @@ export function HomeSummary({
 
 type SpendingProps = Pick<
   HomeSummaryProps,
-  'months' | 'period' | 'scrubbed' | 'onScrub' | 'onPick'
+  'orders' | 'now' | 'period' | 'scrubbed' | 'onScrub' | 'onPick'
 > & {
   summary: Summary;
 };
 
-function Spending({ summary, months, period, scrubbed, onScrub, onPick }: SpendingProps) {
+function Spending({ orders, now, summary, period, scrubbed, onScrub, onPick }: SpendingProps) {
   const { months: shown, average } = summary;
   const under = shown.find(({ month }) => month === scrubbed);
-  const change = monthChange(months, scrubbed ?? period);
+  const change = useMemo(
+    () => monthChange(orders, now, scrubbed ?? period),
+    [orders, now, scrubbed, period],
+  );
   const picked = shown.findIndex(({ month }) => month === period);
   const scrub = useCallback(
     (index: number | null) => onScrub(index === null ? null : (shown[index]?.month ?? null)),

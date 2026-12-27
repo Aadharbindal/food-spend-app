@@ -76,7 +76,6 @@ function HomePage({ orders, query }: { orders: OrderListRow[]; query: OrdersQuer
               orders={orders}
               dishItems={dishItems}
               now={now}
-              months={months}
               period={period}
               scrubbed={scrubbed}
               onScrub={setScrubbed}

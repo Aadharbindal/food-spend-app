@@ -14,7 +14,7 @@ of every month in one long list. The user should choose what to see.
 | Screen | What it does |
 |---|---|
 | Menu | Home, Orders, "+" (adds invoices), Insights, Account; 3D icons, on every tab |
-| Home | Greeting and avatar (opens Account); a month button that everything on the page follows; total, change, chart; orders, fees and cost of an order; top dishes; order days; the 5 newest orders and "See all" |
+| Home | Greeting and avatar (opens Account); a month button that everything on the page follows; total, change (the running month against the same days of the month before), chart; orders, fees and cost of an order; top dishes; order days; the 5 newest orders and "See all" |
 | Month picker | Every month since the first order with its total, and "All months together" |
 | Orders | Search by dish or restaurant, one month or all, newest / oldest / most expensive first, only over ₹500 |
 | Dish | Total, how often, what one time less a month saves, the price of a plate, where from |
