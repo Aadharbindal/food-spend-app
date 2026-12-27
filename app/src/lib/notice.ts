@@ -4,7 +4,7 @@
 export const NOTICE = {
   version: 'v1-draft',
   /** SHA-256 of the notice's exact text. */
-  sha256: '62eb83f2396e6680b516f3c382f2def48799cc21c1c5546b45833f4729e4ca39',
+  sha256: '3bacb1146c3a3e2e3eb09d47ae9cee5f3306da45c620ee845e66f03c47126fd7',
   text: `# Privacy notice (draft)
 
 Version: v1-draft
@@ -31,12 +31,13 @@ English now; a Hindi version will be offered before the public launch.
    log), and for how long it keeps them.
 5. Whether revoking the Supabase JWT signing key forces users to sign in again, given refresh
    tokens (\`docs/security/breach-runbook.md\`, section 3.2).
-6. Every PLACEHOLDER below, and the backup window of the chosen plan.
-7. The deletion record (section 9). Today it is a Storage bucket of the same Supabase project,
-   which a database restore most likely rewinds; M4 moves it to a separate store
-   (\`docs/security/breach-runbook.md\`, section 5). If that move has not happened before
-   publishing, rewrite section 9 to say what the record does then; never publish the
-   "outside the database" promise before it is true.
+6. Every PLACEHOLDER below.
+7. The deletion record and the backups (section 9): both are in a second Supabase project. Check
+   on the hosted projects that it is so before publishing.
+8. How long Render keeps the API access logs on the free plan. Section 3 says 1 year, which the
+   free plan most likely does not do: write what it does.
+9. Which terms cover a free Gmail account that sends sign-in codes, and Render's data processing
+   terms (\`docs/legal/processors.md\`).
 
 ## 1. Who we are and what this notice covers
 
@@ -118,10 +119,10 @@ with neither cannot be re-read and stays as it is.
 
 | Processor | What it handles | Where |
 |---|---|---|
-| Supabase (database, file storage, sign-in) | All app data, your email, the encrypted PDFs and snapshots, the deletion record | Mumbai, India (ap-south-1), planned |
+| Supabase (database, file storage, sign-in; the deletion record and the backups are in a second project) | All app data, your email, the encrypted PDFs and snapshots, the deletion record, the encrypted backups | Mumbai, India (ap-south-1), planned |
 | Google (Sign in with Google, if you use it) | The identity token at sign-in | Global |
-| Email provider for sign-in codes (chosen before launch) | Your email address and the one-time code | Per vendor |
-| API host (chosen before launch) | Request data while it is handled (request bodies and uploaded PDFs are not kept), and the redacted API access log described in section 3, kept 1 year | The region nearest to India |
+| Google (Gmail, which sends the sign-in codes) | Your email address and the one-time code | Global |
+| Render (runs our server) | Your requests while they are handled, your invoice PDFs while they are read and encrypted (they are not kept there), your IP address, and the redacted API access log described in section 3 | Singapore, **outside India**, planned |
 
 \`docs/legal/processors.md\` lists each processor's data processing terms.
 
@@ -170,14 +171,11 @@ the notice again.
 
 ## 9. Deleted accounts and backups
 
-**Backups.** Our database provider keeps backups for a limited window
-([PLACEHOLDER: the provider's backup window for the chosen plan, documented before launch]).
-After you delete your account, your data can remain in the provider's database and file
-storage backups until the window ends: this includes your encrypted PDFs and snapshots
-together with your encrypted key, so during the window they could still be opened by someone
-who also holds our master key. Backups are not used for anything but recovery. When the window
-ends, those copies expire with the backups. If we ever restore from a backup, we delete your
-account again (next paragraph).
+**Backups.** Every night we make a copy of the database: your orders, your email and your sign-in
+records. It is encrypted with a key of its own before it leaves our server, and is deleted after
+7 days. Your invoice PDFs are not in it. After you delete your account, your data can remain in
+these backups until they are deleted. Backups are not used for anything but recovery. If we ever
+restore from a backup, we delete your account again (next paragraph).
 
 **The deletion record.** When you delete your account we write a deletion record outside the
 database: your account's random user id and the time of deletion, nothing else (no email, no

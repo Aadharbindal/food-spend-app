@@ -277,3 +277,12 @@ Spec: `docs/superpowers/specs/2026-12-27-m4-staging-distribution-design.md`. Pla
 - `fsa-jobs scheduled hourly|daily|weekly` runs a whole cadence. `fsa-backup` makes and opens sealed backups, with a login and a key of its own.
 - A container image, checked in CI. The app takes only `https` in a release build and lists its open-source licences in Settings.
 - **Not done, needs accounts (M4b):** nothing is deployed. Google Cloud Storage was only a fake in the tests, no real backup was made or restored, and the limit's client address was not seen behind Cloud Run. The licences screen was not looked at on a phone.
+
+## 2026-12-27 - M4b: free hosting (code)
+Spec: `docs/superpowers/specs/2026-12-27-m4-zero-cost-hosting-design.md` (the owner spends nothing and puts no card anywhere). Plan: `docs/superpowers/plans/2026-12-27-m4b-free-hosting.md`. Branch `feat/m4b-free-hosting`.
+- The parse timeout is a setting: 15 s, and 45 s on the free host with a tenth of a CPU.
+- The deletion ledger and the backups go to the vault, a second Supabase project, where the API, the jobs and the backup each sign in as a user who may do only its part. The Google Cloud code of M4a is gone.
+- `fsa-jobs-server` starts the jobs and the backup when Supabase's timer calls, with a signed call, and reports to Healthchecks.io. `purge-backups` removes backups after 7 days.
+- The app wakes the sleeping server when it opens and says so when that takes long. An address that was not invited is told that the app is invite only.
+- `deploy-staging.yml` deploys one image by digest and goes back to the one before when the new one does not come up.
+- **Not done:** nothing is deployed, and the deploy has never run for real.

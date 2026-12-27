@@ -28,7 +28,7 @@ _IPV6_PREFIX = 64
 
 
 def client_address(request: Request, deployment: str) -> str:
-    """Who is calling. A hosted service sits behind Google's front end, which appends the address
+    """Who is calling. A hosted service sits behind the host's front end, which appends the address
     it saw to ``X-Forwarded-For``; anything before that was sent by the client, who may also send
     the header on several lines. Elsewhere it proves nothing and the connection's own address
     counts."""

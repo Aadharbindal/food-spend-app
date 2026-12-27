@@ -2,8 +2,9 @@
 
 How to run, schedule and troubleshoot the maintenance jobs (M2c-2 spec sections 5 and 6). The
 code is `api/src/app/jobs/`; `uv run fsa-jobs --help` and `uv run fsa-jobs <command> --help`
-are the reference for flags. The hosted scheduler calls `fsa-jobs scheduled hourly|daily|weekly`,
-which runs every job of that cadence (section 4, "Scheduled") one after the other.
+are the reference for flags. `fsa-jobs scheduled hourly|daily|weekly` runs every job of
+that cadence (section 4, "Scheduled") one after the other; hosted, the job server starts it
+(section 6).
 
 ## 1. How to run a job
 
@@ -91,8 +92,8 @@ A run that changed data (and was not a dry run) writes one `job_run` security ev
   its value) or the role grants. Check `DATABASE_URL` uses a login in `fsa_jobs`.
 - **Exit 2 with no summary line.** Fix the command line (see `--help`).
 - **`already_running` on every run.** A previous run is still going or hung. Find it through
-  `pg_locks` (`locktype = 'advisory'`) joined to `pg_stat_activity`, and the scheduler's
-  process list; stop only that run.
+  `pg_locks` (`locktype = 'advisory'`) joined to `pg_stat_activity`, and restart
+  the job server if it is a hosted one; stop only that run.
 
 **Never delete an Auth user, a profile or a Storage prefix by hand.** An account is deleted only
 through `DELETE /v1/me` or `finish-deletions`. Both write the deletion-ledger entry and run
@@ -139,5 +140,37 @@ rolls back.
 ## 5. Verifying a schedule
 
 After setting up the schedule, check once that each job ran: its summary line in the
-scheduler's log, and for a run that changed data, a `job_run` row in `security_events` with
+job server's log on Render, a ping in Healthchecks.io, and for a run that changed data, a `job_run` row in `security_events` with
 `details->>'command'` equal to the command.
+
+## 6. The hosted schedule
+
+The free host has no scheduler. `pg_cron` in the main Supabase project calls the job server
+(`fsa-jobs-server`, a Render service of its own), which runs one group at a time and sends its exit
+code to Healthchecks.io. `supabase/hosted/schedules.sql` holds the times, in UTC:
+
+| Group | Runs | When (UTC) | Healthchecks.io check |
+|---|---|---|---|
+| `hourly` | `fsa-jobs scheduled hourly` | Every 3 hours, at minute 7 | `spendish-hourly` |
+| `daily` | `fsa-jobs scheduled daily` | 20:37 | `spendish-daily` |
+| `backup` | `fsa-backup run` | 21:12 | `spendish-backup` |
+| `weekly` | `fsa-jobs scheduled weekly` | Sunday 21:37 | `spendish-weekly` |
+
+- The "hourly" group runs every 3 hours, so that both services stay within the free 750 hours.
+- Each group is called again 5 minutes later, as the first call may only wake the server. A group
+  that was asked for in the last 30 minutes is not started again.
+- Each call is signed for its own group and is good for 5 minutes. The key is `JOBS_SIGNING_KEY` in
+  the job server's settings and `jobs_signing_key` in the main project's Vault.
+- The settings of the jobs and of the backup are two secret files of the service, `jobs.env` and
+  `backup.env`. The server itself holds no database login.
+
+**An email from Healthchecks.io** means a group failed or did not run:
+
+1. Failed: read the job server's log on Render, then section 3.
+2. Did not run: in the main project's SQL editor, look at the timers' last runs and at the answers
+   (kept for about 6 hours):
+   `select status, return_message, start_time from cron.job_run_details order by start_time desc limit 10;`
+   `select status_code, timed_out, error_msg, created from net._http_response order by created desc limit 10;`
+   401 means the two keys differ, or a clock is wrong. No rows means that the timers are not set:
+   run `schedules.sql` again.
+3. To run a group by hand: `select private.call_jobs('daily');` in the SQL editor.

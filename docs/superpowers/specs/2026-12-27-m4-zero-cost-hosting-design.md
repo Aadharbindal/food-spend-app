@@ -87,13 +87,13 @@ Render has no free cron jobs, and GitHub's terms allow Actions only to "develop 
 neither can run them. A second Render service, `jobs`, does. It is separate from the API so that a
 break-in there does not reach the jobs' and the backup's logins.
 
-- It has one route that starts work: `POST /run/{hourly|daily|weekly|backup}` with a secret token.
+- It has one route that starts work: `POST /run/{hourly|daily|weekly|backup}` with a signed header.
   It answers at once, then runs the existing command as its own process, one at a time.
 - `pg_cron` in the main project calls it. A sleeping service can miss the first call, so each run is
   called again a few minutes later; a run that has started or finished in its window is not repeated.
 - The "hourly" group runs every 3 hours, so that the jobs service uses about 80 of the 750 hours.
-- The token waits for a moment in a table that every database login can read (a Supabase limit). It
-  can only start jobs that are safe to repeat, so this is accepted and goes in the threat model.
+- The call waits for a moment in a table that every database login can read (a Supabase limit). So it
+  holds no secret: only a signature for one group that is good for five minutes.
 - Each run pings Healthchecks.io with its exit code and nothing else. A failed or missing run emails
   the owner.
 
