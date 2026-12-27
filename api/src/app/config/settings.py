@@ -113,6 +113,8 @@ class Settings(BaseSettings):
     # Uploads that may wait for a parse slot; one more is refused (429) before it claims a row.
     max_waiting_parses: int = Field(default=6, ge=0)
     stale_processing_seconds: int = Field(default=120, ge=1)
+    # The sandbox stops a parse that takes longer. A slow hosted CPU needs more than the default.
+    parse_timeout_seconds: int = Field(default=PARSE_TIMEOUT_SECONDS, ge=1)
     # How far back a database backup or point-in-time restore can rewind (the provider's value
     # is documented at M4). Deletion-ledger entries are kept this many days plus 30, so every
     # account a restore could bring back is deleted again (`fsa-jobs replay-deletions`).
@@ -167,9 +169,9 @@ class Settings(BaseSettings):
 
     def longest_parse_wait_seconds(self) -> float:
         """How long the last queued upload can take to finish parsing: the queue ahead of it
-        drains ``max_concurrent_parses`` at a time, each parse at most the sandbox timeout."""
+        drains ``max_concurrent_parses`` at a time, each parse at most ``parse_timeout_seconds``."""
         rounds = self.max_waiting_parses / self.max_concurrent_parses + 1
-        return rounds * PARSE_TIMEOUT_SECONDS
+        return rounds * self.parse_timeout_seconds
 
     @classmethod
     def placeholder(cls) -> Settings:

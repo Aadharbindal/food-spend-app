@@ -31,14 +31,12 @@ import logging
 import uuid
 from typing import Final
 
-import anyio
-import anyio.to_thread
 from fastapi.concurrency import run_in_threadpool
 
 from app.api.errors import ApiErrorCode, error_for
 from app.api.held_pdf import open_held_pdf, sealed_data_must_open
 from app.api.state import RequestContext
-from app.api.upload import busy
+from app.api.upload import busy, parse_in_a_slot
 from app.crypto.keys import UserKey, UserKeyMissing, get_user_key
 from app.db.errors import InvoiceProcessing, NotFound
 from app.db.item_deletion import (
@@ -61,7 +59,6 @@ from app.identity import Caller, subject_hash
 from app.parsers.document import SnapshotFormatError
 from app.parsers.models import ParsedInvoice
 from app.parsers.pipeline import ErrorCode
-from app.parsers.sandbox import parse_pdf_sandboxed
 from app.storage import delete_blobs_best_effort
 
 __all__ = ["DELETION_FAULT_POINTS", "MAX_ATTEMPTS", "delete_invoice_flow", "inject_fault"]
@@ -227,11 +224,9 @@ async def _parse_pdf(context: RequestContext, pdf: bytes) -> ParsedInvoice | Non
     timed out or crashed may pass: it is a 500, never a reason to delete the order."""
     # No await between the check and the take: on the event loop that makes them one step.
     if not context.admission.try_enter():
-        raise busy()
+        raise busy(context.settings)
     try:
-        outcome = await anyio.to_thread.run_sync(
-            parse_pdf_sandboxed, pdf, limiter=context.parse_limiter
-        )
+        outcome = await parse_in_a_slot(context, pdf)
     finally:
         context.admission.leave()
     if outcome.error_code is ErrorCode.PDF_UNPROCESSABLE:

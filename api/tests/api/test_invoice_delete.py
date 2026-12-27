@@ -43,6 +43,7 @@ from app.api import upload as upload_flow
 from app.config import Settings
 from app.db.order_children import source_rank
 from app.parsers.pipeline import ErrorCode, ParseOutcome
+from app.parsers.sandbox import SandboxLimits
 from app.storage import storage_path
 
 pytestmark = pytest.mark.db
@@ -291,10 +292,10 @@ def test_a_parse_that_may_pass_is_500_and_never_deletes_the_order(
     combined, merchant_only = order.invoice_ids
     drop_snapshot(stack, merchant_only)
 
-    def timed_out(_pdf: bytes) -> ParseOutcome:
+    def timed_out(_pdf: bytes, _limits: SandboxLimits) -> ParseOutcome:
         return ParseOutcome.failed(ErrorCode.PDF_UNPROCESSABLE)
 
-    monkeypatch.setattr(invoice_deletion, "parse_pdf_sandboxed", timed_out)
+    monkeypatch.setattr(upload_flow, "parse_pdf_sandboxed", timed_out)
 
     assert_error(delete_invoice(api_client, user, combined), 500, "internal_error")
     assert invoice_ids_of(stack, user) == set(order.invoice_ids)

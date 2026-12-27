@@ -34,7 +34,8 @@ HOSTED_ENV = {
     "SUPABASE_URL": "https://project.example.test",
     "DELETION_LEDGER_GCS_BUCKET": "ledger",
     "MAX_CONCURRENT_PARSES": "1",
-    "MAX_WAITING_PARSES": "3",
+    "MAX_WAITING_PARSES": "1",
+    "PARSE_TIMEOUT_SECONDS": "45",
 }
 
 
@@ -70,6 +71,7 @@ def test_loads_every_field_from_the_environment(env: dict[str, str]) -> None:
     assert loaded.max_concurrent_parses == 2
     assert loaded.max_waiting_parses == 6
     assert loaded.stale_processing_seconds == 120
+    assert loaded.parse_timeout_seconds == 15
 
 
 def test_jwt_issuer_defaults_to_the_supabase_auth_url(env: dict[str, str]) -> None:
@@ -101,6 +103,8 @@ def test_missing_secret_fails_startup(env: dict[str, str], monkeypatch: pytest.M
         ("STALE_PROCESSING_SECONDS", "60", "stale_processing_seconds"),
         ("MAX_WAITING_PARSES", "14", "stale_processing_seconds"),
         ("MAX_WAITING_PARSES", "-1", "max_waiting_parses"),
+        ("PARSE_TIMEOUT_SECONDS", "30", "stale_processing_seconds"),
+        ("PARSE_TIMEOUT_SECONDS", "0", "parse_timeout_seconds"),
     ],
 )
 def test_malformed_setting_fails_startup(
@@ -181,6 +185,9 @@ def test_a_local_deployment_is_the_default(env: dict[str, str]) -> None:
 def test_hosted_settings_load(hosted_env: None) -> None:
     loaded = load()
     assert loaded.deployment == "hosted"
+    # A slow server gets longer for a parse, and still answers before a row looks abandoned.
+    assert loaded.parse_timeout_seconds == 45
+    assert loaded.longest_parse_wait_seconds() == 90
     assert loaded.deletion_ledger_gcs_bucket == "ledger"
 
 
