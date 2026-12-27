@@ -11,8 +11,9 @@ Security intent:
   starts the worker in its own session and kills the whole process group instead.
 - Decompression bombs hit that memory cap; the parent's wall-clock timeout bounds CPU.
   ``MAX_EXTRACTED_CHARS`` additionally bounds how much text can come back.
-- No networking module is imported here or by the parsing code; the parent also gives
-  this process an allow-listed environment without secrets (see ``sandbox``).
+- On Linux a system-call filter, also applied before the PDF is read, refuses sockets and new
+  programs (``isolation``). The parent gives this process an allow-listed environment without
+  secrets (see ``sandbox``).
 - stdout carries only the JSON outcome. Expected rejections become error codes; anything
   unexpected is an uncaught exception, i.e. a non-zero exit the parent maps to
   ``pdf_unprocessable``. PDF text is never printed on any error path.
@@ -30,6 +31,7 @@ from pdfminer.pdfdocument import PDFPasswordIncorrect
 from pdfplumber.utils.exceptions import PdfminerException
 
 from app.parsers.document import load_document
+from app.parsers.isolation import block_network_and_programs
 from app.parsers.pipeline import ErrorCode, ParseOutcome, parse_document
 from app.parsers.registry import default_registry
 
@@ -46,6 +48,7 @@ _BYTES_PER_MB = 1024 * 1024
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parse_args(argv)
     limit_memory(args.max_memory_mb * _BYTES_PER_MB)
+    block_network_and_programs()
     outcome = outcome_for_pdf(sys.stdin.buffer.read(), args.max_pages)
     # Bytes, not text: the output must not depend on the child's console encoding.
     sys.stdout.buffer.write(outcome.model_dump_json().encode("utf-8"))

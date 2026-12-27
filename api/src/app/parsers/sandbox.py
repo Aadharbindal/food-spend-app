@@ -9,11 +9,11 @@ Any timeout, crash, non-zero exit, oversized or invalid output becomes
 ``pdf_unprocessable``. The worker's stderr is discarded, never logged, so PDF content
 cannot leak through it.
 
-Residual risks (accepted for M1):
-- "No network" is enforced by code only: the worker imports no networking module. There
-  is no OS-level network isolation, so code execution inside the worker (e.g. through a
-  pdfminer bug) could still open sockets, though with no credentials to use.
-- The child runs with the parent's user rights and file-system access.
+On Linux the worker can open no socket and start no program, and it cannot read this process's
+memory or environment (``app.parsers.isolation``).
+
+Residual risk: the child runs with the parent's user rights and file-system access. On Windows
+(development only) nothing but the code itself keeps it off the network.
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ from dataclasses import dataclass
 
 from pydantic import ValidationError
 
+from app.parsers.isolation import hide_process_memory
 from app.parsers.limits import MAX_PDF_BYTES, PARSE_TIMEOUT_SECONDS
 from app.parsers.pipeline import ErrorCode, ParseOutcome
 
@@ -142,6 +143,7 @@ def _run_worker(pdf_bytes: bytes, limits: SandboxLimits) -> bytes | None:
 def _run_worker_in(cwd: str, pdf_bytes: bytes, limits: SandboxLimits) -> bytes | None:
     timed_out = threading.Event()
     try:
+        hide_process_memory()
         process = subprocess.Popen(  # noqa: S603 - fixed argv, no shell, PDF goes via stdin
             _worker_command(limits),
             stdin=subprocess.PIPE,
@@ -153,7 +155,7 @@ def _run_worker_in(cwd: str, pdf_bytes: bytes, limits: SandboxLimits) -> bytes |
             # grandchildren. Ignored on Windows, where the worker's Job Object does that job.
             start_new_session=True,
         )
-    except OSError:  # the worker could not start (e.g. out of processes or memory)
+    except OSError:  # not hidden, or the worker could not start (e.g. out of memory)
         return None
     with process:
 
