@@ -148,7 +148,9 @@ with `supabase/tests/` (pgTAP); in section 2.14 they are under `app/`. Residual 
 - **Residual**
   - **The worker's isolation is Linux only.** There it marks itself unreadable and installs a
     seccomp filter before it reads the PDF: no new socket, program or process, no reading of
-    another process. Without the filter the parse fails (`app.parsers.isolation`,
+    another process, no signalling it. The filter lists what is refused, and the worker runs as
+    the API's user, so a call nobody listed could still disturb the API (not read its secrets); a
+    user of its own for the worker would close that. Without the filter the parse fails (`app.parsers.isolation`,
     `parsers/test_isolation.py`). On Windows, used for development only, none of this applies. The
     worker can still read the files of the API's user, which hold no secret in the image.
   - The POSIX worker deadline if the caller itself is killed (backlog "P1 leftovers").

@@ -16,7 +16,7 @@ from app.parsers import isolation
 linux_only = pytest.mark.skipif(sys.platform != "linux", reason="seccomp exists only on Linux")
 
 FILTERED = """
-import os, signal, socket, subprocess, threading
+import fcntl, os, resource, signal, socket, subprocess, threading
 from app.parsers.isolation import block_network_and_programs
 block_network_and_programs()
 try:
@@ -66,6 +66,10 @@ def _printed_by(script: str) -> str:
         # The API runs as the same user, so a signal could stop it.
         "os.kill(os.getppid(), 0)",
         "signal.pthread_kill(threading.get_ident(), 0)",
+        # Nor may it have the kernel send one, or change the limits the API runs under.
+        "fcntl.fcntl(open('/etc/passwd'), fcntl.F_SETOWN, os.getppid())",
+        "fcntl.fcntl(open('/etc/passwd'), 15, bytes(8))",  # F_SETOWN_EX
+        "resource.prlimit(os.getppid(), resource.RLIMIT_NOFILE)",
     ],
 )
 def test_the_filter_refuses(attempt: str) -> None:
@@ -79,6 +83,8 @@ def test_the_filter_leaves_files_and_threads_alone() -> None:
         " t.start(); t.join(); open('/etc/passwd').close()"
     )
     assert _printed_by(FILTERED.format(attempt=attempt)) == "allowed"
+    other = "fcntl.fcntl(open('/etc/passwd'), fcntl.F_GETFL)"
+    assert _printed_by(FILTERED.format(attempt=other)) == "allowed"
 
 
 @linux_only

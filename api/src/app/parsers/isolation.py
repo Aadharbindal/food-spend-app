@@ -6,7 +6,8 @@ worker gets no secret (``sandbox``), so what is left to protect is what it could
 - ``block_network_and_programs`` (the worker, before it reads the PDF) installs a seccomp filter
   that answers EPERM to opening a socket, starting a program or a child process, leaving the
   process group the parent kills at the timeout, sending a signal, and looking into another
-  process. A filter can be neither removed nor loosened, and threads and files keep working.
+  process or changing its limits. A filter can be neither removed nor loosened, and threads and
+  files keep working.
 - ``hide_process_memory`` makes a process "non-dumpable", so another process of the same user
   cannot read its environment, memory or open files through ``/proc``. The parent calls it
   before it starts a worker, because it holds the keys; each worker calls it before it reads its
@@ -53,6 +54,7 @@ else:  # pragma: skip-on-Windows_NT
     _CALL_NUMBER: Final = 0
     _ARCHITECTURE: Final = 4
     _FIRST_ARGUMENT: Final = 16  # its low 32 bits
+    _SECOND_ARGUMENT: Final = 24  # its low 32 bits
 
     _KILL_PROCESS: Final = 0x8000_0000
     _ALLOW: Final = 0x7FFF_0000
@@ -82,6 +84,7 @@ else:  # pragma: skip-on-Windows_NT
         "tgkill": 234,
         "unshare": 272,
         "rt_tgsigqueueinfo": 297,
+        "prlimit64": 302,
         "setns": 308,
         "process_vm_readv": 310,
         "process_vm_writev": 311,
@@ -95,6 +98,10 @@ else:  # pragma: skip-on-Windows_NT
     _CLONE: Final = 56
     _CLONE3: Final = 435
     _CLONE_THREAD: Final = 0x0001_0000  # linux/sched.h
+    # Files need it, but these two name a process the kernel then signals (linux/fcntl.h).
+    _FCNTL: Final = 72
+    _F_SETOWN: Final = 8
+    _F_SETOWN_EX: Final = 15
 
     class _Instruction(ctypes.Structure):
         """struct sock_filter"""
@@ -129,10 +136,10 @@ else:  # pragma: skip-on-Windows_NT
             raise OSError(code, os.strerror(code))
 
     def _filter() -> list[_Instruction]:
-        """Another architecture kills the process. A refused or x32 call answers EPERM, and so
-        does ``clone`` for anything but a thread. ``clone3`` answers ENOSYS, because its flags
-        are behind a pointer no filter can read; libc then uses ``clone``. Any other call is
-        allowed. A jump counts the instructions it skips."""
+        """Another architecture kills the process. A refused or x32 call answers EPERM, and so do
+        ``clone`` for anything but a thread and ``fcntl`` when it names a process to signal.
+        ``clone3`` answers ENOSYS, because its flags are behind a pointer no filter can read; libc
+        then uses ``clone``. Any other call is allowed. A jump counts the instructions it skips."""
         refused = list(_REFUSED_CALLS.values())
         count = len(refused)
         return [
@@ -140,15 +147,19 @@ else:  # pragma: skip-on-Windows_NT
             _Instruction(_JUMP_EQUAL, 1, 0, _AUDIT_ARCH_X86_64),
             _Instruction(_RETURN, 0, 0, _KILL_PROCESS),
             _Instruction(_LOAD, 0, 0, _CALL_NUMBER),
-            _Instruction(_JUMP_GREATER_OR_EQUAL, count + 5, 0, _X32_CALL_BIT),  # to EPERM
-            _Instruction(_JUMP_EQUAL, count + 5, 0, _CLONE3),  # to ENOSYS
+            _Instruction(_JUMP_GREATER_OR_EQUAL, count + 9, 0, _X32_CALL_BIT),  # to EPERM
+            _Instruction(_JUMP_EQUAL, count + 9, 0, _CLONE3),  # to ENOSYS
             *(
-                _Instruction(_JUMP_EQUAL, count - i + 3, 0, number)  # to EPERM
+                _Instruction(_JUMP_EQUAL, count - i + 7, 0, number)  # to EPERM
                 for i, number in enumerate(refused)
             ),
-            _Instruction(_JUMP_EQUAL, 0, 2, _CLONE),  # any other call: to ALLOW
+            _Instruction(_JUMP_EQUAL, 0, 2, _CLONE),  # any other call: to the fcntl check
             _Instruction(_LOAD, 0, 0, _FIRST_ARGUMENT),
-            _Instruction(_JUMP_IF_SET, 0, 1, _CLONE_THREAD),  # not a thread: to EPERM
+            _Instruction(_JUMP_IF_SET, 4, 5, _CLONE_THREAD),  # to ALLOW, not a thread: to EPERM
+            _Instruction(_JUMP_EQUAL, 0, 3, _FCNTL),  # any other call: to ALLOW
+            _Instruction(_LOAD, 0, 0, _SECOND_ARGUMENT),
+            _Instruction(_JUMP_EQUAL, 2, 0, _F_SETOWN),  # to EPERM
+            _Instruction(_JUMP_EQUAL, 1, 0, _F_SETOWN_EX),  # to EPERM, else to ALLOW
             _Instruction(_RETURN, 0, 0, _ALLOW),
             _Instruction(_RETURN, 0, 0, _REFUSE | errno.EPERM),
             _Instruction(_RETURN, 0, 0, _REFUSE | errno.ENOSYS),
