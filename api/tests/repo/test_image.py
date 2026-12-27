@@ -23,6 +23,12 @@ def test_it_runs_as_a_plain_user_with_a_fixed_id() -> None:
     assert user == "10001"
 
 
+def test_its_user_may_read_the_hosts_secret_files() -> None:
+    """Render gives `/etc/secrets` to group 1000."""
+    assert "groupadd --gid 1000 secrets" in FINAL_STAGE
+    assert re.search(r"useradd [^\n]*--groups secrets [^\n]*\bapp\b", FINAL_STAGE)
+
+
 def test_it_is_a_hosted_deployment() -> None:
     assert re.search(r"^ENV .*\bDEPLOYMENT=hosted\b", FINAL_STAGE, re.MULTILINE)
 

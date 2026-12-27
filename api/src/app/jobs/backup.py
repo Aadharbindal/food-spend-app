@@ -44,6 +44,7 @@ from app.config import (
 from app.config.clock import utc_now
 from app.config.logging import configure_logging
 from app.crypto.envelope import DecryptError, open_sealed, seal
+from app.jobs.child_environment import environment_without
 from app.jobs.runner import (
     JobSummary,
     Outcome,
@@ -139,9 +140,7 @@ def _connection(database_url: SecretStr) -> tuple[str, str]:
 
 def _dump_environment(password: str) -> dict[str, str]:
     """This process's environment without the settings, plus the password for ``pg_dump``."""
-    settings = {name.upper() for name in BackupSettings.model_fields}
-    kept = {name: value for name, value in os.environ.items() if name.upper() not in settings}
-    return {**kept, "PGPASSWORD": password}
+    return {**environment_without(BackupSettings), "PGPASSWORD": password}
 
 
 def dump_database(database_url: SecretStr) -> bytes:
