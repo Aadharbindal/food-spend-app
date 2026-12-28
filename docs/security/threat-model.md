@@ -677,8 +677,9 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
   `test_a_run_that_changed_data_writes_one_job_run_event`, `test_a_dry_run_writes_no_job_run_event`,
   `test_a_failing_audit_write_never_replaces_the_works_error`).
 - **Residual**
-  - **Not rehearsed yet.** The vault's rules are tested in a local database and the sign-in against
-    a fake. M4b checks both on the real vault and rehearses a restore (breach runbook, section 5).
+  - **Rehearsed on a local stack only.** The vault's rules and the sign-in were checked on the real
+    vault on 2026-12-28, and a real backup was restored and its deletions replayed (breach runbook,
+    section 5). A restore into a new hosted project has not been tried.
   - **A false ledger entry.** Whoever has the API's vault user can add an entry for an account that
     was not deleted. After a restore, `replay-deletions` would delete that account: the runbook has
     the ledger compared with the `account_deleted` events first. It can also change that user's own
@@ -868,7 +869,7 @@ containers; "M4b" marks what is checked once the real project exists.
 | No app lock: an unlocked phone shows the user's orders | Accepted for M3 (section 2.14); an optional lock is a product decision |
 | Queued PDFs, an opened PDF and a fresh export are plain files in the app's storage | Accepted: short lives, Android's sandbox, no backup or transfer (section 2.14) |
 | A stolen access token works until it expires (and can delete the account within 5 minutes of its sign-in) | Supabase token lifetime; `DELETE /v1/me` needs a recent `amr` sign-in |
-| Order history in database backups: sealed since M4a (section 2.15). The backup key opens all of it | Kept apart from the app's keys; first real backup and restore in M4b |
+| Order history in database backups: sealed since M4a (section 2.15). The backup key opens all of it | Kept apart from the app's keys; a real backup was restored on 2026-12-28 |
 | No per-IP or per-network upload limit | SP7: edge rate limiting (needs a paid load balancer) |
 | Blobs no row names (failed cleanups, earlier attempts, best-effort deletes after `DELETE /v1/orders` and `DELETE /v1/invoices`, `purge-pdfs` Storage failures) stay until swept | Hourly `sweep-orphans` (M2c-2), sparing in-flight uploads |
 | Blob put after an account's prefix delete (unreadable; DEK shredded) | Hourly `sweep-orphans` (M2c-2) |
@@ -876,7 +877,6 @@ containers; "M4b" marks what is checked once the real project exists.
 | An interrupted account deletion waits up to a day | The daily `finish-deletions` (M2c-2; tombstoned more than 1 hour ago) |
 | Email change: time-of-check gap between the Auth read and the consent transaction; an HMAC rotation closes another account's window only for the same key's hash | Accepted (M2c-2, section 2.12) |
 | Retiring an HMAC key forces re-consent for accounts not consented since the rotation | Keep old kids (breach runbook 3.4) |
-| The deletion ledger: in a second Supabase project, its sign-in tested against a fake only | M4b: the real vault and a rehearsed restore (breach runbook 5) |
 | A compromised jobs host can purge audit rows past their retention age | A service of its own, reachable only by signed calls (section 2.15) |
 | Inactivity deletion (3 years, 48-hour warning) is reported, not enforced | SP7 |
 | Hosted Storage must support list-v2 (with `created_at`) for the prefix delete and the sweep | Deploy-time check (M4) |

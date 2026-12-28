@@ -109,7 +109,8 @@ user", "Create new user", with **auto-confirm** on and a long random password th
 - [ ] Deleting an account adds a ledger entry in the vault.
 - [ ] `select private.call_jobs('daily');` and `'backup'` each send a ping; a backup is in the vault.
 - [ ] A check that is made to fail, and one that is made to be missed, each send an email.
-- [ ] The restore has been rehearsed (`docs/security/breach-runbook.md`, section 5).
+- [ ] The restore has been rehearsed (`docs/security/breach-runbook.md`, section 5). To look into the
+      database with the backup's login, `set role fsa_backup` first: without it every table looks empty.
 - [ ] Render's page of usage and Supabase's show the free plan and no payment method.
 
 ## 2. A release
