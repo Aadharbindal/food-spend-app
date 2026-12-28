@@ -21,23 +21,23 @@ copy, no emojis; tests first; Conventional Commits, signed, no AI attribution; n
 
 ## Tasks
 
-- [ ] **1. Limit** `supabase/migrations/20261228120000_account_limit.sql`, `supabase/tests/
+- [x] **1. Limit** `supabase/migrations/20261228120000_account_limit.sql`, `supabase/tests/
       016_account_limit_test.sql`, `supabase/config.jsonc`, `api/tests/api/test_accounts.py`.
-- [ ] **2. Small things** `ui/BackHeader.tsx` (was `StepHeader`); the Home icon; `preloadFrames`,
+- [x] **2. Small things** `ui/BackHeader.tsx` (was `StepHeader`); the Home icon; `preloadFrames`,
       eased sheen, `SuccessTile.onShone`, `SignedIn.onSeen`, gate `greeted`.
-- [ ] **3. Sign-in functions** `signIn.ts`: `signUpWithCode(email)`, `sendCodeToAccount(email)`,
+- [x] **3. Sign-in functions** `signIn.ts`: `signUpWithCode(email)`, `sendCodeToAccount(email)`,
       `logInWithPassword(email, password)`, `choosePassword(password)`; problems `no_account`,
       `full`, `wrong_password`, `weak_password`, `same_password`. `password.ts`: `passwordRules(
       password, email): { long: boolean; hardToGuess: boolean }`.
-- [ ] **4. Gate** `SentCode.for`, phase `finishing`, `finish()`, routes `sign-up`, `log-in`,
+- [x] **4. Gate** `SentCode.for`, phase `finishing`, `finish()`, routes `sign-up`, `log-in`,
       `forgot-password`.
-- [ ] **5. Screens** `SignUpScreen`, `LogInScreen`, `ForgotPasswordScreen`, `FinishStep`,
+- [x] **5. Screens** `SignUpScreen`, `LogInScreen`, `ForgotPasswordScreen`, `FinishStep`,
       `PasswordField`, `PasswordRules`; Welcome; `ConfirmItsYou`; `/password` in Settings.
-- [ ] **6. On the phone** `lib/phoneStore.ts` (one encrypted value per kind, of one user), used by
+- [x] **6. On the phone** `lib/phoneStore.ts` (one encrypted value per kind, of one user), used by
       `profileName` and `budget`; the name step only for new accounts.
-- [ ] **7. Empty plate and samples** `lib/sampleOrders.ts`, `lib/sampleMode.ts`, `ui/visuals/
+- [x] **7. Empty plate and samples** `lib/sampleOrders.ts`, `lib/sampleMode.ts`, `ui/visuals/
       LaidTable.tsx`, `NoOrders`, `SampleBanner`, the queries, the Order screen without actions.
-- [ ] **8. Home** `lib/budget.ts` (`budgetState`), `ui/visuals/BudgetPlate.tsx`, `BudgetCard`,
+- [x] **8. Home** `lib/budget.ts` (`budgetState`), `ui/visuals/BudgetPlate.tsx`, `BudgetCard`,
       `BudgetForm`, `TipCard`, the new order of sections.
-- [ ] **9. Finish** docs, notice draft, e2e flows, `/security-review`, all checks, the owner's word
+- [x] **9. Finish** docs, notice draft, e2e flows, `/security-review`, all checks, the owner's word
       to push.

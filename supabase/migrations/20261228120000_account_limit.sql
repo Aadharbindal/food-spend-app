@@ -12,7 +12,9 @@ as $$ select 100 $$;
 
 -- Supabase Auth's "before user created" hook: refuses a new account once there are enough. Only
 -- accounts whose email is proven count, so nobody can fill the places with addresses that are not
--- theirs. Two sign-ups at the same moment may both pass at the limit; one more account does no harm.
+-- theirs. The count is taken when an account is made, not when its email is proven: accounts made
+-- before the limit was reached may still be proven after it, so it can be overshot. Accepted: the
+-- limit protects free plans, not data (docs/security/threat-model.md).
 -- The app knows the refusal by its message (app/src/features/auth/signIn.ts).
 create function public.limit_new_accounts(event jsonb)
 returns jsonb

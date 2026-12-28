@@ -1,7 +1,7 @@
 """Pins the privacy notice to the settings the API accepts and to the retention schedule.
 
 `POST /v1/consent` accepts only the configured notice version and the SHA-256 of the notice's
-text, so an edit to `docs/legal/privacy-notice-v1.md` must bump the hash in the env templates in
+text, so an edit to `docs/legal/privacy-notice.md` must bump the hash in the env templates in
 the same change. `.gitattributes` checks every text file out with LF endings, so the bytes on
 disk, and with them the hash, are the same on Windows and on Linux CI; a test below pins that.
 """
@@ -13,8 +13,8 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-NOTICE = REPO_ROOT / "docs" / "legal" / "privacy-notice-v1.md"
-NOTICE_VERSION = "v1"
+NOTICE = REPO_ROOT / "docs" / "legal" / "privacy-notice.md"
+NOTICE_VERSION = "v2"
 GRIEVANCE_EMAIL = "spendish.app01@gmail.com"
 ENV_TEMPLATES = [".env.example", ".env.jobs.example"]
 # Every retention threshold of the global constraints (spec 6 and foundation 7.7).

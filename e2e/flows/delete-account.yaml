@@ -22,4 +22,4 @@ name: delete-account
 - extendedWaitUntil:
     visible: Your account is deleted\.
     timeout: 60000
-- assertVisible: Get started
+- assertVisible: Create account

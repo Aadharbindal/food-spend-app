@@ -169,7 +169,7 @@ Branch `feat/m2c2-jobs`. Quality gate (`bash scripts/check`) passes: format, lin
 - Database: the `fsa_jobs` role (member of `fsa_api`; the only role that may run the audit purges), `security_events` append-only for the API with a `details` column (a JSON object of at most 2 KB), the `consent_audit` purge trigger, the private `deletion-ledger` bucket, `account_subject_hashes`, `parse_feedback.resolved_at`; six forward migrations with pgTAP `009`-`014`.
 - Email change (threat model 2.11 residual) closed: re-consent on a new address, per-hash windows, consent recorded only under the email Auth holds now (a stale token gets 401).
 - The deletion ledger: `DELETE /v1/me` and `finish-deletions` record each deletion in the private `deletion-ledger` Storage bucket; `replay-deletions` deletes again what a restore brings back. Storage keeps its metadata in the project's database, so a restore most likely rewinds the ledger too; M4 moves it out of the Supabase project.
-- Documents: the draft privacy notice `docs/legal/privacy-notice-v1.md` (`v1-draft`, its SHA-256 in `api/.env.example`, pinned by `api/tests/repo/test_privacy_notice.py`), `docs/legal/processors.md`, `docs/security/breach-runbook.md`, `docs/ops/jobs-runbook.md`; threat model sections 2.12 and 2.13; backlog closed out for M2.
+- Documents: the draft privacy notice `docs/legal/privacy-notice.md` (`v1-draft`, its SHA-256 in `api/.env.example`, pinned by `api/tests/repo/test_privacy_notice.py`), `docs/legal/processors.md`, `docs/security/breach-runbook.md`, `docs/ops/jobs-runbook.md`; threat model sections 2.12 and 2.13; backlog closed out for M2.
 
 **Known limitations** (details and owners in the threat model and `docs/M2-backlog.md`)
 - The notice is a draft with placeholders (grievance address, legal name, backup window); it needs the owner's details and a review before staging.
@@ -310,3 +310,13 @@ Spec: `docs/superpowers/specs/2026-12-27-m4-zero-cost-hosting-design.md`, sectio
 - Still open: a backup started by its own timer (02:42), a phone on another network while one network is refused, an update installed over 0.1.0, and a restore into a new hosted project.
 - Found while doing it: the deploy pushed the migrations to a local database (`--remote` was missing).
 - The privacy notice is final as `v1`, approved by the owner; no lawyer has reviewed it. Render's free plan keeps the access logs for 7 days, not the year the draft said, and Supabase its log of sign-in events for 1 day.
+
+## 2026-12-28 - Version 0.2: accounts and Home (code)
+
+Spec: `docs/superpowers/specs/2026-12-28-accounts-and-home-design.md`. Plan: `docs/superpowers/plans/2026-12-28-accounts-and-home.md`. Branch `feat/accounts-and-home`.
+- Signing up and logging in are apart. A password comes on top of the email code, with a reset and a change in Settings. Signing out keeps the name; the steps of a new account are not shown again.
+- Anybody may sign up, up to 100 accounts (a hook in the database).
+- Home begins with the month on a plate whose rim fills up to a monthly budget, kept on the phone. Then a tip, the dishes, six months, the orders and their days.
+- An empty Home has a laid table and sample orders to look around in. They are invented, never written or sent, and marked on every screen.
+- The privacy notice is `v2`: the password's hash, and the budget on the phone. Everybody is asked to accept it.
+- **Not done:** not looked at on a phone. On the hosted project: the hook, the password settings and open sign-ups (`docs/ops/deploy-runbook.md`, 1.5), and Google sign-in.

@@ -818,7 +818,13 @@ containers; "M4b" marks what is checked once the real project exists.
     server holds no login and no key of the app, logs nothing of a call, and reports an exit code
     only: `jobs/test_server.py`. The call waits for a moment in a table that every database login
     can read, so it holds a signature and never the key: `db/test_schedules.py`.
-  - **Invite only.** New sign-ups are off in the hosted Auth settings; the owner adds testers.
+  - **Open sign-up, 100 accounts.** Auth asks `limit_new_accounts` before it makes an account; only
+    accounts with a proven email count, so nobody fills the places with addresses that are not
+    theirs. No role of the API or of the app may call it: `016_account_limit_test.sql`.
+  - **Passwords** come on top of the email code, which always works too. Supabase Auth keeps only a
+    hash. A new one ends every other session, a session opened by a password cannot change it
+    without it, and one set before the address was proven is dropped: `api/test_accounts.py`. The
+    app sets one only in a session just opened by a code, and never keeps it.
   - **Backups.** `fsa-backup` dumps `public`, `auth` and the migration history as `fsa_backup`, a
     role that reads everything and changes nothing (`015_backup_role_test.sql`). The dump is
     sealed (AES-256-GCM, a key of its own, bound to the object's name) before it leaves the
@@ -840,8 +846,17 @@ containers; "M4b" marks what is checked once the real project exists.
     most); the orders are in the database.
   - **An opened backup is plain data** on the computer that restores it: delete it afterwards
     (breach runbook, section 5).
-  - **The invite-only answer** tells whoever asks whether an address was invited. Accepted for a
-    small test; the sign-in service limits how often one can ask.
+  - **"No account uses this email"** at logging in tells whoever asks whether an address has an
+    account. Accepted: without it somebody with a typing mistake waits for a code that never comes.
+    The sign-in service limits how often one can ask.
+  - **The limit can be overshot.** It is checked when an account is made, not when its email is
+    proven, so accounts made before it was reached may be proven after. It protects the free plans,
+    not data; the owner can turn sign-ups off at any time.
+  - **A stolen session opened by a code** can set a new password within 24 hours of that sign-in
+    (Supabase's idea of a recent one). The owner of the address gets the account back with a code,
+    and a new password then ends the thief's session.
+  - **Accounts whose email was never proven** stay in Auth until they are removed by hand
+    (`docs/M2-backlog.md`). They hold an address and nothing else.
   - **Free hosting.** Render handles invoices in Singapore and holds the keys in its settings. Its
     free services sleep, share 750 hours a month and may stop until the next month.
   - **The signing key.** Whoever has it and its password can sign an update that replaces the app on a
