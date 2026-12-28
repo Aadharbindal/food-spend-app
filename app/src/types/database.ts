@@ -321,11 +321,17 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "active_pin_started_at":
+            "account_limit":
+{ Args: Record<PropertyKey, never>; Returns: number
+                           },
+"active_pin_started_at":
 { Args: { "p_invoice_id": string,"p_now": string,"p_user_id": string }; Returns: string
                            },
 "feedback_pin_cap":
 { Args: Record<PropertyKey, never>; Returns: string
+                           },
+"limit_new_accounts":
+{ Args: { "event": Json }; Returns: Json
                            },
 "pdf_held_until":
 { Args: { "p_invoice_id": string,"p_now": string,"p_user_id": string }; Returns: string

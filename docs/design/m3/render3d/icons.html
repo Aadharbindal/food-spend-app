@@ -54,6 +54,28 @@ vec2 mapCut(vec3 p){
     float bead=1e3;for(int i=0;i<6;i++){bead=min(bead,length(vec3(q-vec2(-.40+.16*float(i),.30),z-.035))-.058);}
     float ln=slab(bx(q-vec2(-.17,.53),vec2(.27,.038),.035),z-.03,.02,.012);
     return un(un(vec2(min(min(f,back),flap)*.8,1.),vec2(let*.8,4.)),un(vec2(bead*.9,1.),vec2(ln*.8,3.)));}
+  if(uK==9||uK==10){ // the budget plate, seen from the front: dark glaze; its rim band is grey or emerald
+    float l=length(q);float z=p.z-.16*smoothstep(.60,.93,l)-.02*smoothstep(.64,.70,l);
+    float d=slab(l-.93,z,.055,.052)*.7;
+    return vec2(d,abs(l-.825)<.050&&z>0.?(uK==10?1.:5.):3.);}
+  if(uK==8){ // a laid table: an empty plate with an emerald line, a fork and a knife
+    p.yz=rot(.86)*p.yz;float l=length(p.xz);
+    float y=p.y-.13*smoothstep(.40,.76,l)-.012*smoothstep(.44,.52,l);
+    float d=slab(l-.76,y,.040,.040)*.7;
+    float line=abs(l-.665)-.011;
+    vec2 plate=vec2(d,line<0.&&y>0.?1.:4.);
+    vec2 f=vec2(p.x+1.0,p.z);
+    float hf=bx(f-vec2(0,.24),vec2(.032+.026*smoothstep(-.1,.7,f.y),.48),.031);
+    float head=bx(f-vec2(0,-.31),vec2(.100,.11),.08);
+    float ti=1e3;for(int i=0;i<4;i++)ti=min(ti,bx(f-vec2(-.081+.054*float(i),-.50),vec2(.0165,.20),.016));
+    float fk=sm(sm(hf,head,.10),ti,.03);
+    float fy=p.y-.02-.10*smoothstep(-.05,-.70,f.y)*smoothstep(-.95,-.30,f.y)-.02*cos(f.y*3.);
+    vec2 k=vec2(p.x-1.0,p.z);
+    float bl=max(bx(k-vec2(0,-.34),vec2(.075,.40),.06),dot(k-vec2(.062,-.60),normalize(vec2(1.,-.42))));
+    float kh=bx(k-vec2(0,.36),vec2(.036+.018*smoothstep(0.,.7,k.y),.36),.034);
+    float kn=sm(bl,kh,.05);
+    float st=min(slab(fk+.012,fy,.026,.025),slab(kn,p.y-.02,mix(.013,.030,smoothstep(-.1,.1,k.y)),.012))*.6;
+    return un(plate,vec2(st,6.));}
   if(uK>4){ // a dinner plate for the chart on Home: porcelain, then emerald
     p.yz=rot(.46)*p.yz;float l=length(p.xz),y=p.y-.15*smoothstep(.42,.98,l)-.014*smoothstep(.54,.68,l);
     float d=slab(l-.90,y,.062,.062)*.7;return vec2(d,uK==5?4.:1.);}
@@ -78,8 +100,10 @@ void main(){seed=uint(gl_FragCoord.x)*1973u+uint(gl_FragCoord.y)*9277u+uint(uFra
       float g=exp(-dot(p.xy,p.xy)*.55);vec3 a=mix(vec3(.0025,.0027,.003),vec3(.0065,.0075,.0072),g);
       if(b==0)L+=T*vec3(.0002,.0012,.0008)*g; T*=a*1.1; rd=cosDir(n);}
     else{vec3 a=h.y<1.5?vec3(.010,.66,.30):h.y<3.5?vec3(.10,.105,.11):vec3(.66,.655,.635);
-      if(uK==7&&h.y<1.5)a=vec3(.012,.62,.27);if(uK==5)a=vec3(.40,.39,.365);if(uK==6)a=vec3(.018,.50,.20);
-      if(rnd()<F){rd=normalize(reflect(rd,n)+.012*cosDir(n));}
+      if(uK>8&&h.y>2.5)a=h.y>4.?vec3(.055,.058,.063):vec3(.013,.014,.0155);
+      if(uK==7&&h.y<1.5)a=vec3(.012,.62,.27);if(uK==5||uK==8&&h.y>3.5)a=vec3(.43,.42,.40);if(uK==6)a=vec3(.018,.50,.20);
+      if(h.y>5.5&&uK==8){T*=vec3(.90,.91,.92);rd=normalize(reflect(rd,n)+(rnd()<.45?.9:.10)*cosDir(n));if(dot(rd,n)<0.)rd=reflect(rd,n);}
+      else if(rnd()<F){rd=normalize(reflect(rd,n)+.012*cosDir(n));}
       else if(rnd()<(h.y>2.5||uK==7?.0:.30)){T*=a*1.45;rd=normalize(reflect(rd,n)+.12*cosDir(n));if(dot(rd,n)<0.)rd=reflect(rd,n);}
       else{T*=a;rd=cosDir(n);}}
     ro=p+n*.003;if(b>2){float q=min(max(T.x,max(T.y,T.z)),.95);if(rnd()>q)break;T/=q;}}
@@ -103,4 +127,4 @@ window.pose=t=>{t*=1.14;const sp=.5-.5*Math.cos(Math.PI*cl(t/.62)),cut=cl((t-.60
  return{A:[2*Math.PI*sp-.35*Math.sin(Math.PI*cl((t-.62)/.7)),.045*open,s,.36*s],B:[.30*io(cl((t-.60)/.34)),sp>.25?1:0,t<.60?1:0,0]}};
 window.icons=async()=>{const n=['gear','home','receipt','bars','plus'];for(let k=0;k<5;k++){document.title=await render({name:n[k],cutout:true,w:400,spp:260,k});}document.title='done'};window.plates=async()=>{for(const [k,name] of [[5,'plate'],[6,'plate-picked']])await render({name,cutout:true,w:512,spp:1400,k});document.title='done'};window.film=async(from=0,n=71,fps=60,w=720,spp=200)=>{for(let i=from;i<n;i++)await render({name:'open_'+String(i).padStart(3,'0'),cutout:true,w,spp,time:i/fps});document.title='done'};
 </script>
-<script>addEventListener('load',()=>(location.hash=='#mail'?render({name:'mail',cutout:true,w:1280,spp:1300,k:7}).then(()=>document.title='done'):icons()).catch(e=>document.title='ERR '+e))</script>
+<script>addEventListener('load',()=>(location.hash.startsWith('#v2')?(async()=>{const n=+location.hash.split(',')[1];for(const [name,k,w,s] of [['budget',9,640,300],['budget-on',10,640,300],['table',8,800,420]])await render({name,cutout:true,w,spp:Math.ceil(s*n),k});document.title='done'})():location.hash.startsWith('#table')?render({name:'table',cutout:true,w:+location.hash.split(',')[1],spp:+location.hash.split(',')[2],k:8}).then(m=>document.title='done '+m):location.hash=='#mail'?render({name:'mail',cutout:true,w:1280,spp:1300,k:7}).then(()=>document.title='done'):icons()).catch(e=>document.title='ERR '+e))</script>
