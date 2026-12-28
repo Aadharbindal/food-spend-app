@@ -1,17 +1,31 @@
 import type { UseQueryResult } from '@tanstack/react-query';
+import { router } from 'expo-router';
 import { CloudOff } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 
 import { useOnline } from '@/lib/connection';
 import { toApiError } from '@/lib/errors';
 import { formatDate } from '@/lib/format';
+import { useSampleMode } from '@/lib/sampleMode';
 import { Banner } from '@/ui/primitives/Banner';
 
 /** A read this long is worth a word; most are over before, also on every return to the app. */
 const SLOW_READ_MS = 2_000;
 
-/** Over saved data that cannot be read again now, could not be, or not yet: why, and its date. */
+/** What there is to say about the orders shown: that they are samples, or how old they are. */
 export function StaleBanner({ query }: { query: UseQueryResult }) {
+  return useSampleMode() ? (
+    <Banner
+      message="Sample orders, not yours."
+      action={{ label: 'Add mine', onPress: () => router.navigate('/upload') }}
+    />
+  ) : (
+    <Stale query={query} />
+  );
+}
+
+/** Over saved data that cannot be read again now, could not be, or not yet: why, and its date. */
+function Stale({ query }: { query: UseQueryResult }) {
   const online = useOnline();
   const slow = useSlow(query.isFetching);
   // `error` is there only after the last try, `failureReason` from the first failed one.

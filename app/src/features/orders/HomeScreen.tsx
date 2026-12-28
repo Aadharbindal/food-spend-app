@@ -3,17 +3,20 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TabScreen, useTabRoom } from '@/features/tabs/TabScreen';
+import { usualMonth } from '@/lib/budget';
 import { useNow } from '@/lib/foreground';
 import { allMonths, monthOf, type Period } from '@/lib/summary';
 import { Glow } from '@/ui/primitives/Glow';
 import { tokens } from '@/ui/tokens';
 import { useLayoutSize } from '@/ui/useLayoutSize';
 
+import { BudgetForm } from './BudgetForm';
 import { HomeSummary } from './HomeSummary';
 import { HomeTop } from './HomeTop';
 import { LatestOrders } from './LatestOrders';
 import { MonthPicker } from './MonthPicker';
 import { useDishItems, type OrderListRow } from './queries';
+import { useBudget } from './useBudget';
 import { usePullToRefresh } from './usePullToRefresh';
 import { OrdersNotices, WithOrders, type OrdersQuery } from './WithOrders';
 
@@ -38,7 +41,10 @@ function HomePage({ orders, query }: { orders: OrderListRow[]; query: OrdersQuer
   /** Null follows the running month, also into the next one. */
   const [picked, setPicked] = useState<Period | null>(null);
   const [scrubbed, setScrubbed] = useState<string | null>(null);
-  const [picking, setPicking] = useState(false);
+  const [sheet, setSheet] = useState<'months' | 'budget' | null>(null);
+  const closeSheet = useCallback(() => setSheet(null), []);
+  const { budget, change: changeBudget } = useBudget();
+  const usual = useMemo(() => usualMonth(orders, now), [orders, now]);
   const running = monthOf(asOf);
   const period = picked ?? running;
   const [notices, onNoticesLayout] = useLayoutSize();
@@ -46,15 +52,26 @@ function HomePage({ orders, query }: { orders: OrderListRow[]; query: OrdersQuer
   const pick = useCallback(
     (next: Period) => {
       setPicked(next === running ? null : next);
-      setPicking(false);
+      closeSheet();
     },
-    [running],
+    [running, closeSheet],
   );
   return (
     <TabScreen
       tab="home"
-      sheet={picking ? <MonthPicker all months={months} selected={period} onPick={pick} /> : null}
-      onCloseSheet={() => setPicking(false)}
+      sheet={
+        sheet === 'months' ? (
+          <MonthPicker all months={months} selected={period} onPick={pick} />
+        ) : sheet === 'budget' && changeBudget ? (
+          <BudgetForm
+            budget={budget ?? null}
+            usual={usual}
+            onSave={changeBudget}
+            onClose={closeSheet}
+          />
+        ) : null
+      }
+      onCloseSheet={closeSheet}
     >
       {/* The page starts below the status bar, and so does the spinner of a pull. */}
       <View style={[styles.screen, { paddingTop: insets.top }]}>
@@ -70,7 +87,7 @@ function HomePage({ orders, query }: { orders: OrderListRow[]; query: OrdersQuer
               <OrdersNotices query={query} />
             </View>
           </View>
-          <HomeTop now={asOf} period={scrubbed ?? period} onPickMonth={() => setPicking(true)} />
+          <HomeTop now={asOf} period={scrubbed ?? period} onPickMonth={() => setSheet('months')} />
           <View style={styles.sections}>
             <HomeSummary
               orders={orders}
@@ -80,8 +97,12 @@ function HomePage({ orders, query }: { orders: OrderListRow[]; query: OrdersQuer
               scrubbed={scrubbed}
               onScrub={setScrubbed}
               onPick={pick}
-            />
-            <LatestOrders orders={orders} month={picked} />
+              budget={budget}
+              usual={usual}
+              onBudget={changeBudget && (() => setSheet('budget'))}
+            >
+              <LatestOrders orders={orders} month={picked} />
+            </HomeSummary>
           </View>
         </ScrollView>
       </View>

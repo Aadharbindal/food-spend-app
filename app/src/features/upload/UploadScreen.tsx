@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useOrders } from '@/features/orders/queries';
 import { GuideLink } from '@/features/settings/GuideLink';
 import { leave } from '@/lib/leave';
+import { sampleMode } from '@/lib/sampleMode';
 import { useServerStarting, wakeServer } from '@/lib/serverWake';
 import {
   finishBatch,
@@ -45,6 +46,8 @@ export function UploadScreen() {
   const serverDown = busy && isServerDown(queue);
   const serverStarting = useServerStarting();
   useEffect(wakeServer, []);
+  // Whoever adds their own orders is done looking around.
+  useEffect(() => sampleMode.end(), []);
   const summedUp = useSumUpWhen(!busy && items.some(({ state }) => state === 'done'));
   const news = useShareNews(summedUp);
   // With files on the list the title is about them, and a notice tells of the share.

@@ -43,6 +43,10 @@ jest.mock('@/ui/visuals/Heatmap', () => ({ Heatmap: () => null }));
 jest.mock('@/ui/visuals/DishRail', () => ({ DishRail: () => null }));
 jest.mock('@/ui/visuals/MoneyBar', () => ({ MoneyBar: () => null }));
 jest.mock('@/ui/visuals/PlainPlate', () => ({ PlainPlate: () => null }));
+jest.mock('@/ui/visuals/LaidTable', () => ({ LaidTable: () => null }));
+jest.mock('@/ui/visuals/BudgetPlate', () => ({
+  BudgetPlate: ({ children }: { children: unknown }) => children,
+}));
 jest.mock('@/ui/primitives/GradientFill', () => ({ GradientFill: () => null }));
 
 // The first test of a file loads every route.

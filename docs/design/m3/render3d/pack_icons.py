@@ -6,7 +6,8 @@ The icons come out of icons.html (render at w 512, spp 1100, cutout), the balls 
 (orb.png) and orb.html#plain (plus-ball.png), 400 px pictures with a transparent background. Each
 menu icon also gets a quiet copy, for a tab that is not open. icons.html#plates renders the plates of
 the chart on Home, plate.png and plate-picked.png, and icons.html#mail the envelope of the code step,
-mail.png; logo-cutout.png is the S of logo.html. Each is packed when the folder has it.
+mail.png; icons.html#v2,5,2 the pictures of Home, budget.png, budget-on.png and table.png;
+logo-cutout.png is the S of logo.html. Each is packed when the folder has it.
 """
 
 import sys
@@ -21,6 +22,8 @@ PLATE_PX = 192
 PLATE_LIGHT = 0.68
 LETTER_PX = 48  # the logo as the S of the name: small, as a phone shrinks a large one badly
 SIGN_IN_PX = {"envelope": 690, "logo": 450}  # their size on a phone with 3 pixels a dp
+BUDGET_PX = 948
+TABLE_PX = 1008
 MARGIN = 8
 SOLID = 20
 
@@ -67,7 +70,16 @@ def save(icon: Image.Image, name: str) -> None:
     icon.save(TARGET / f"{name}.webp", quality=92, method=6)
 
 
+def pack_home(folder: Path) -> None:
+    """The plate of the month, at rest and lit, and the laid table (icons.html#v2,5,2)."""
+    for name in ("budget", "budget-on"):
+        save(cropped(folder / f"{name}.png", BUDGET_PX), name)
+    save(cut_out(folder / "table.png", TABLE_PX), "table")
+
+
 def main(folder: Path) -> None:
+    if (folder / "budget.png").exists():
+        pack_home(folder)
     if (folder / "plate.png").exists():
         pack_plates(folder)
     for source, name in (("mail", "envelope"), ("logo-cutout", "logo")):

@@ -9,7 +9,9 @@ import { BackHandler } from 'react-native';
 
 import { PENDING_CONSENT_KEY } from '@/features/consent/pendingConsent';
 import { appGate } from '@/lib/appGate';
+import { readBudget, saveBudget } from '@/lib/budget';
 import { NOTICE } from '@/lib/notice';
+import { sampleMode } from '@/lib/sampleMode';
 
 import { AuthGateProvider, useAuthGate, type AuthGate } from './AuthGate';
 import { secureItems } from './testing/fakeSecureStore';
@@ -31,6 +33,7 @@ beforeEach(async () => {
   fake.reset();
   appGate.reset();
   typedEmail.forget();
+  sampleMode.end();
   await AsyncStorage.clear();
   fake.acceptedVersion(NOTICE.version);
 });
@@ -341,8 +344,50 @@ describe('a password in Settings', () => {
   });
 });
 
+describe('looking around with sample orders', () => {
+  async function openSample(): Promise<void> {
+    fake.restoreSession('user-a');
+    await renderApp();
+    expect(screen.getByRole('header', { name: 'Your plate is empty' })).toBeTruthy();
+    await press('Look around with sample orders');
+  }
+
+  it('shows them as samples on every tab, and nothing can be done to one', async () => {
+    await openSample();
+    const banner = { name: 'Sample orders, not yours. Add mine' };
+    expect(screen.getByRole('button', banner)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /your monthly budget/ })).toBeNull();
+    const [order] = screen.getAllByRole('button', { name: /^Lucknow Handi, / });
+    if (order) await fireEvent.press(order);
+    await settle();
+    expect(screen).toHavePathname(expect.stringMatching(/^\/order\//));
+    expect(screen.getByRole('button', banner)).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'The bill' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Delete this order' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Correct a value' })).toBeNull();
+  });
+
+  it('ends once the user adds their own', async () => {
+    await openSample();
+    await press('Sample orders, not yours. Add mine');
+    expect(screen).toHavePathname('/upload');
+    await press('Close');
+    expect(screen.getByRole('header', { name: 'Your plate is empty' })).toBeTruthy();
+  });
+
+  it('ends with the sign-out', async () => {
+    await openSample();
+    await signOutFromHome();
+    await screen.unmount();
+    fake.restoreSession('user-b');
+    await renderApp();
+    expect(screen.getByRole('header', { name: 'Your plate is empty' })).toBeTruthy();
+  });
+});
+
 it('nothing of a deleted account stays on the phone', async () => {
   let gate: AuthGate | null = null;
+  await saveBudget('user-a', 900000);
   const Probe = () => ((gate = useAuthGate()), null);
   fake.restoreSession('user-a');
   await render(
@@ -355,4 +400,5 @@ it('nothing of a deleted account stays on the phone', async () => {
   await settle();
   await act(async () => void (await gate?.signOut({ deleted: true })));
   expect(secureItems.has(NAME_KEY)).toBe(false);
+  await expect(readBudget('user-a')).resolves.toBeUndefined();
 });

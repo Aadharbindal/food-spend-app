@@ -2,7 +2,7 @@
 
     python build.py renders
 
-The three pictures come out of ../m3/render3d/icons.html#v2,1 (served by serve.py). The frames of the "You're in" tile are
+The three pictures come out of ../m3/render3d/icons.html#v2,5,2 (the app needs them twice as large; served by serve.py). The frames of the "You're in" tile are
 those of the approved sample, ../m3/all-screens-sample.html (gitignored too; its path may be a second argument).
 """
 

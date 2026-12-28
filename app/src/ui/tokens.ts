@@ -226,6 +226,10 @@ const size = {
    * wide a plate is, how far each lies over the one under it, and the most of them in a stack.
    */
   plates: { height: 208, padX: 12, bottom: 180, width: 46, step: 7.6, most: 14 },
+  /** The plate of the month on Home at its largest, and how wide its rim is (a share of its radius). */
+  budgetPlate: { most: 316, band: 0.21 },
+  /** The laid table of an empty Home: its width at most, its height as a share, the light on it. */
+  laidTable: { most: 336, shape: 0.486, shine: 80 },
   /** The amount bars on Insights: how thick, and the least of one. */
   shareBar: { thick: 6, least: 0.03 },
   /** An order's photo on Home and a dish's on its order, and the photo an order opens with. */
@@ -415,6 +419,11 @@ const motion = {
   orbit: { round: 48000, far: { size: 0.7, light: 0.55 } },
   /** The envelope floats: how far (dp), and how fast (radians a second). */
   envelope: { by: 4, pace: 1.6 },
+  /**
+   * The laid table floats: how far (dp) and how fast (radians a second). A light crosses it `every`
+   * so many seconds, and `takes` so many.
+   */
+  laidTable: { hover: 4, pace: 0.9, every: 5.5, takes: 2.4 },
   /** The bar where the next digit goes: how long it shows, and how long it does not (ms). */
   caret: 530,
   /**

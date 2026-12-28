@@ -33,6 +33,13 @@ export async function press(name: string, role: 'button' | 'checkbox' | 'link' |
   await settle();
 }
 
+/** Goes to the upload; an empty page offers it twice, on the page and as the menu's "+". */
+export async function openUpload(): Promise<void> {
+  const [add] = screen.getAllByRole('button', { name: 'Add invoices' });
+  if (add) await fireEvent.press(add);
+  await settle();
+}
+
 /** Signs out the way a user does it from Home. */
 export async function signOutFromHome(): Promise<void> {
   await press('Account', 'tab');

@@ -5,7 +5,13 @@ import { fireEvent, screen } from '@testing-library/react-native';
 
 import { secureItems } from '@/features/auth/testing/fakeSecureStore';
 import { fake, NAME_KEY } from '@/features/auth/testing/fakeSupabase';
-import { press, renderApp, settle, signOutFromHome } from '@/features/auth/testing/renderApp';
+import {
+  openUpload,
+  press,
+  renderApp,
+  settle,
+  signOutFromHome,
+} from '@/features/auth/testing/renderApp';
 import { appGate } from '@/lib/appGate';
 import { NOTICE } from '@/lib/notice';
 
@@ -74,7 +80,7 @@ it('goes from tab to tab', async () => {
   expect(screen.getByRole('tab', { name: 'Orders' })).toBeSelected();
   await press('Insights', 'tab');
   expect(screen).toHavePathname('/insights');
-  await press('Add invoices');
+  await openUpload();
   expect(screen).toHavePathname('/upload');
   await press('Close');
   await settle();

@@ -126,6 +126,37 @@ export function dishHabits(
     .slice(0, HABITS_SHOWN);
 }
 
+export type SavingTip = Pick<DishHabit, 'key' | 'name'> & {
+  /** Having it one time less in each of these... */
+  less: 'week' | 'month';
+  /** ...keeps this much in one of these. */
+  saves: number;
+  per: 'month' | 'year';
+};
+
+/** Of the last 90 days: as many times as there are weeks in them. */
+const WEEKLY_FROM = 12;
+
+/** One habit to have a little less of: the one most is spent on; null while there is none. */
+export function savingTip(
+  orders: readonly Pick<OrderRow, 'id' | 'ordered_at'>[],
+  items: readonly ItemRow[],
+  now: Date,
+): SavingTip | null {
+  const [habit] = dishHabits(orders, items, now);
+  if (habit === undefined) return null;
+  const { key, name, times, yearlySaving } = habit;
+  if (times < WEEKLY_FROM) return { key, name, less: 'month', saves: yearlySaving, per: 'year' };
+  // One less a month saves a twelfth of that each month, and a month has 52 / 12 weeks.
+  return {
+    key,
+    name,
+    less: 'week',
+    saves: Math.round((yearlySaving * 52) / (12 * 12)),
+    per: 'month',
+  };
+}
+
 /** The most days in a row without an order between two orders; 0 when there were none. */
 export function longestBreak(orders: readonly Pick<OrderRow, 'ordered_at'>[]): number {
   const days = orders

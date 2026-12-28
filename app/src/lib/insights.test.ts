@@ -1,4 +1,12 @@
-import { dearestOrder, dishHabits, feeBands, longestBreak, monthRun, spentBy } from './insights';
+import {
+  dearestOrder,
+  dishHabits,
+  feeBands,
+  longestBreak,
+  monthRun,
+  savingTip,
+  spentBy,
+} from './insights';
 
 const NOW = new Date('2026-12-10T06:30:00Z');
 const order = (id: string, day: string, grand_total: number, fee_total = 0) => ({
@@ -117,5 +125,37 @@ describe('the records', () => {
     ];
     expect(dearestOrder(orders)?.id).toBe('b');
     expect(dearestOrder([])).toBeNull();
+  });
+});
+
+describe('savingTip', () => {
+  /** A biryani for ₹313 on each of the last days, so many times. */
+  const biryanis = (times: number) => {
+    const orders = Array.from({ length: times }, (_, index) =>
+      order(`b${index}`, `2026-11-${String(index + 10)}`, 40000),
+    );
+    const items = orders.map(({ id }) => ({
+      order_id: id,
+      raw_name: 'Chicken Biryani',
+      variant_raw: null,
+      line_kind: 'item' as const,
+      line_total: 31300,
+      unit_price: 31300,
+    }));
+    return savingTip(orders, items, NOW);
+  };
+  const dish = { key: 'chicken biryani', name: 'Chicken Biryani' };
+
+  it('is about a week for a dish ordered nearly weekly', () => {
+    // ₹313 in each of 52 weeks, over twelve months.
+    expect(biryanis(12)).toEqual({ ...dish, less: 'week', saves: 135633, per: 'month' });
+  });
+
+  it('is about a month for a dish ordered less often', () => {
+    expect(biryanis(11)).toEqual({ ...dish, less: 'month', saves: 375600, per: 'year' });
+  });
+
+  it('is none without a habit', () => {
+    expect(biryanis(2)).toBeNull();
   });
 });

@@ -12,8 +12,11 @@ import { useQuery } from '@tanstack/react-query';
 import { ApiError } from '@/lib/errors';
 import { parseInstant } from '@/lib/format';
 import type { ItemRow } from '@/lib/summary';
+import { useSampleMode } from '@/lib/sampleMode';
 import { storedUserId, supabase } from '@/lib/supabase';
 import type { Tables } from '@/types/database';
+
+import { sampleReads } from './sampleOrders';
 
 /** The order list. Invalidating it also refreshes everything else keyed under `'orders'`. */
 export const ORDERS_QUERY_KEY = ['orders'] as const;
@@ -276,18 +279,40 @@ export function fetchFeeCharges(): Promise<FeeCharge[]> {
   );
 }
 
+/** The user's own rows, or while they look around the sample ones, which are never mixed in. */
+function useRead<Data>(
+  queryKey: readonly unknown[],
+  read: () => Promise<Data>,
+  sample: (now: Date) => Data,
+) {
+  const sampled = useSampleMode();
+  return useQuery<Data>(
+    sampled
+      ? {
+          queryKey: ['sample', ...queryKey],
+          queryFn: () => sample(new Date()),
+          networkMode: 'always',
+        }
+      : { queryKey, queryFn: read },
+  );
+}
+
 export function useOrders() {
-  return useQuery({ queryKey: ORDERS_QUERY_KEY, queryFn: () => fetchOrders(new Date()) });
+  return useRead(ORDERS_QUERY_KEY, () => fetchOrders(new Date()), sampleReads.orders);
 }
 
 export function useOrder(id: string) {
-  return useQuery({ queryKey: orderQueryKey(id), queryFn: () => fetchOrder(id, new Date()) });
+  return useRead(
+    orderQueryKey(id),
+    () => fetchOrder(id, new Date()),
+    (now) => sampleReads.order(id, now),
+  );
 }
 
 export function useDishItems() {
-  return useQuery({ queryKey: DISH_ITEMS_QUERY_KEY, queryFn: fetchDishItems });
+  return useRead(DISH_ITEMS_QUERY_KEY, fetchDishItems, sampleReads.dishItems);
 }
 
 export function useFeeCharges() {
-  return useQuery({ queryKey: FEE_CHARGES_QUERY_KEY, queryFn: fetchFeeCharges });
+  return useRead(FEE_CHARGES_QUERY_KEY, fetchFeeCharges, sampleReads.feeCharges);
 }

@@ -14,10 +14,12 @@ import { getAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import type { MotionPolicy } from '../motion/useMotionPolicy';
 import { GLASS, GradientFill } from '../primitives/GradientFill';
 import { alpha, tokens } from '../tokens';
+import { BudgetPlate } from './BudgetPlate';
 import { DishRail } from './DishRail';
 import { Heatmap } from './Heatmap';
 import { InvoicePaper } from './InvoicePaper';
 import { Kadhai3D } from './Kadhai3D';
+import { LaidTable } from './LaidTable';
 import { MoneyBar } from './MoneyBar';
 import { PlainPlate } from './PlainPlate';
 import { RunChart } from './RunChart';
@@ -523,4 +525,46 @@ describe('InvoicePaper', () => {
       });
     },
   );
+});
+
+describe('BudgetPlate', () => {
+  const SIZE = 316;
+  async function renderPlate(share: number, over = false) {
+    mockPolicy.reduced = true;
+    mockImage = { width: () => 948, height: () => 948 };
+    await render(
+      <BudgetPlate share={share} over={over}>
+        {null}
+      </BudgetPlate>,
+    );
+    await fireEvent(screen.getByTestId('budget-plate'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: SIZE, height: SIZE } },
+    });
+  }
+  /** The share of the rim that is lit. */
+  const lit = () => (nodes('skPath')[0]?.props.end as SharedValue<number>).value;
+
+  it('lights as much of its rim as was spent, and never more than all of it', async () => {
+    await renderPlate(0.8);
+    expect(lit()).toBe(0.8);
+    expect(nodes('skMatrixColorFilter')).toHaveLength(0);
+    await screen.unmount();
+    await renderPlate(1.4, true);
+    expect(lit()).toBe(1);
+    expect(nodes('skMatrixColorFilter')).toHaveLength(1);
+  });
+});
+
+describe('LaidTable', () => {
+  it('is drawn once it has a size and its picture, and is no more than decoration', async () => {
+    mockImage = { width: () => 1008, height: () => 490 };
+    await render(<LaidTable />);
+    const table = screen.getByTestId('laid-table', { includeHiddenElements: true });
+    expect(table.props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(nodes('skImage')).toHaveLength(0);
+    await fireEvent(table, 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 336, height: 224 } },
+    });
+    expect(nodes('skImage')).toHaveLength(1);
+  });
 });

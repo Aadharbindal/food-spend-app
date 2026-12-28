@@ -1,10 +1,12 @@
 /** @jest-environment ./jest.skia-env.js */
 import { onlineManager } from '@tanstack/react-query';
-import { act, screen } from '@testing-library/react-native';
+import { act, fireEvent, screen } from '@testing-library/react-native';
 import { Dimensions, StyleSheet } from 'react-native';
 
+import { secureItems } from '@/features/auth/testing/fakeSecureStore';
 import { doneItem, queueItem } from '@/features/upload/testing/queueItem';
 import { ApiError } from '@/lib/errors';
+import { saveBudget } from '@/lib/budget';
 import { refetchOnForeground } from '@/lib/foreground';
 import { mockAppState } from '@/lib/testing/appState';
 import type { ShareNews } from '@/lib/shareNews';
@@ -36,7 +38,17 @@ jest.mock('react-native-reanimated', () => ({
 jest.mock('@/ui/motion/useMotionPolicy', () => ({
   useMotionPolicy: () => ({ reduced: true, lowRam: true, gyro: false }),
 }));
-jest.mock('@/lib/supabase', () => ({ supabase: {} }));
+jest.mock('@/lib/supabase', () => ({
+  supabase: {},
+  storedAccount: () => Promise.resolve({ id: 'user-a', email: null }),
+}));
+jest.mock(
+  'expo-secure-store',
+  () =>
+    jest.requireActual<typeof import('@/features/auth/testing/fakeSecureStore')>(
+      '@/features/auth/testing/fakeSecureStore',
+    ).secureStoreModule,
+);
 const mockUploads = { state: {} as Partial<QueueState> };
 jest.mock('@/lib/uploadQueue', () => ({
   useUploadQueue: () => ({
@@ -96,6 +108,7 @@ const setFontScale = (fontScale: number) =>
 beforeEach(() => {
   mockUploads.state = {};
   mockShare.news = null;
+  secureItems.clear();
   setFontScale(1);
   jest.spyOn(Date, 'now').mockReturnValue(NOW.getTime());
   resetScreen();
@@ -137,7 +150,8 @@ describe('Home', () => {
     reads.orders.mockResolvedValue([]);
     await renderScreen(<HomeScreen />);
     expect(header('Your plate is empty')).toBeOnTheScreen();
-    await press('Upload invoices');
+    const [add] = screen.getAllByRole('button', { name: 'Add invoices' });
+    if (add) await fireEvent.press(add);
     expect(navigation.router.navigate).toHaveBeenCalledWith('/upload');
     // The user the guide is for: no invoice yet.
     await press('How to get your invoices', 'link');
@@ -158,6 +172,77 @@ describe('Home', () => {
     });
     expect(screen.getByTestId('heatmap')).toBeOnTheScreen();
     expect(screen.getByTestId('spend-plates')).toBeOnTheScreen();
+  });
+
+  describe('the month’s plate', () => {
+    const plate = () => screen.getByLabelText(/^Spent /).props.accessibilityLabel;
+
+    it('without a budget stands against the usual month, and offers to set one', async () => {
+      await renderScreen(<HomeScreen />);
+      expect(plate()).toBe('Spent ₹972 usually ₹200');
+      expect(screen.getByText('Set a monthly budget')).toBeOnTheScreen();
+      await press('Set, your monthly budget');
+      expect(screen.getByText('You usually spend ₹200 a month.')).toBeOnTheScreen();
+      // The slider begins where the budgets of most people do.
+      expect(screen.getByLabelText('Amount in rupees').props.value).toBe('2000');
+      await fireEvent.changeText(screen.getByLabelText('Amount in rupees'), '499');
+      expect(screen.getByText('From ₹500 to ₹1,00,000 a month.')).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: 'Save budget' })).toBeDisabled();
+      const { onAccessibilityAction } = screen.getByTestId('step-slider').props;
+      await act(async () => onAccessibilityAction({ nativeEvent: { actionName: 'increment' } }));
+      expect(screen.getByLabelText('Amount in rupees').props.value).toBe('2250');
+      await press('Save budget');
+      expect(plate()).toBe('Spent ₹972 of ₹2,250');
+      // The 23rd to the 31st: nine days.
+      expect(screen.getByText('₹1,278 left')).toBeOnTheScreen();
+      expect(screen.getByText('₹142 a day until 31 December')).toBeOnTheScreen();
+    });
+
+    it.each([
+      [110000, '₹128 left', '88% used · ₹14 a day until 31 December'],
+      [97200, '₹0 left', 'Used up on 22 December'],
+      [60000, '₹372 over', 'Used up on 22 December'],
+    ])('with a budget of %i paise says “%s”', async (budget, left, standing) => {
+      await saveBudget('user-a', budget);
+      await renderScreen(<HomeScreen />);
+      expect(screen.getByText(left)).toBeOnTheScreen();
+      expect(screen.getByText(standing)).toBeOnTheScreen();
+    });
+
+    it('says how a month that is over went, and nothing for all months', async () => {
+      await saveBudget('user-a', 50000);
+      await renderScreen(<HomeScreen />);
+      await press('December, pick a month');
+      await press('November 2026, ₹200', 'radio');
+      expect(screen.getByText('₹300 under')).toBeOnTheScreen();
+      expect(screen.getByText('40% of the budget used in November')).toBeOnTheScreen();
+      await press('November, pick a month');
+      await press('All months together');
+      expect(plate()).toBe('Spent ₹1,172');
+      expect(screen.queryByText(/budget/)).toBeNull();
+    });
+
+    it('can lose its budget again', async () => {
+      await saveBudget('user-a', 500000);
+      await renderScreen(<HomeScreen />);
+      await press('Change, your monthly budget');
+      await press('Remove the budget');
+      expect(screen.getByText('Set a monthly budget')).toBeOnTheScreen();
+    });
+  });
+
+  it('gives a tip about the dish that costs most lately', async () => {
+    const often = Array.from({ length: 3 }, (_, index) => listRow({ id: `often-${index}` }));
+    reads.orders.mockResolvedValue(often);
+    reads.dishItems.mockResolvedValue(
+      often.map(({ id }) => ({ ...LINE, order_id: id, line_total: 30000 })),
+    );
+    await renderScreen(<HomeScreen />);
+    await press('One Paneer Butter Masala less a month keeps about ₹3,600 a year');
+    expect(navigation.router.navigate).toHaveBeenCalledWith({
+      pathname: '/dish',
+      params: { dish: 'paneer butter masala' },
+    });
   });
 
   it('is about the month picked on the chart', async () => {

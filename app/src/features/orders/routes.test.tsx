@@ -4,7 +4,7 @@ import '@/features/auth/testing/appMocks';
 import { act, screen } from '@testing-library/react-native';
 
 import { fake } from '@/features/auth/testing/fakeSupabase';
-import { press, renderApp, settle } from '@/features/auth/testing/renderApp';
+import { openUpload, press, renderApp, settle } from '@/features/auth/testing/renderApp';
 import { appGate } from '@/lib/appGate';
 import { NOTICE } from '@/lib/notice';
 import { mockAppState } from '@/lib/testing/appState';
@@ -39,7 +39,7 @@ it('a token refresh reads again only what had failed', async () => {
 it('Home leads to the upload screen and back', async () => {
   await renderApp();
   expect(screen.getByRole('header', { name: 'Your plate is empty' })).toBeTruthy();
-  await press('Upload invoices');
+  await openUpload();
   expect(screen).toHavePathname('/upload');
   await press('Close');
   expect(screen).toHavePathname('/');
