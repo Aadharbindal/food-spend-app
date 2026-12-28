@@ -89,7 +89,7 @@ function BudgetCard({ orders, now, month, budget, usual, onBudget }: BudgetCardP
         >
           {state === null
             ? 'Set a monthly budget'
-            : `${formatMoney(Math.abs(state.left))} ${over ? 'over' : running ? 'left' : 'under'}`}
+            : `${formatRupees(Math.abs(state.left))} ${over ? 'over' : running ? 'left' : 'under'}`}
         </Text>
         <Text variant="small" tone="muted" tabular>
           {state !== null
@@ -115,8 +115,8 @@ function standing(state: BudgetState, month: string, days: number): string {
   const name = formatMonthLong(month);
   if (usedUpOn !== null) return `Used up on ${usedUpOn} ${name}`;
   if (perDay === null) return `${formatPercent(share)} of the budget used in ${name}`;
-  const each = `${formatRupees(perDay)} a day until ${days} ${name}`;
-  return nearly ? `${formatPercent(share)} used · ${each}` : each;
+  const daily = `${formatRupees(perDay)} a day`;
+  return nearly ? `${formatPercent(share)} used · ${daily}` : `${daily} until ${days} ${name}`;
 }
 
 const styles = StyleSheet.create({

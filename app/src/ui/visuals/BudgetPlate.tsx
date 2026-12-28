@@ -43,27 +43,29 @@ export function BudgetPlate({ share, over, children }: BudgetPlateProps) {
   const box = { x: 0, y: 0, width: size, height: size };
   const thick = (size / 2) * band;
   return (
-    <View testID="budget-plate" onLayout={onLayout} style={styles.plate}>
-      {size > 0 && resting && lit && (
-        <DensityCanvas style={StyleSheet.absoluteFill} pointerEvents="none">
-          <Image image={resting} {...box} />
-          <Mask
-            mask={
-              <Path
-                path={roundFromTop(size / 2, (size - thick) / 2)}
-                style="stroke"
-                strokeWidth={thick}
-                end={shown}
-              />
-            }
-          >
-            <Image image={lit} {...box}>
-              {over && <ColorMatrix matrix={RED} />}
-            </Image>
-          </Mask>
-        </DensityCanvas>
-      )}
-      {children}
+    <View style={styles.widest}>
+      <View testID="budget-plate" onLayout={onLayout} style={styles.plate}>
+        {size > 0 && resting && lit && (
+          <DensityCanvas style={StyleSheet.absoluteFill} pointerEvents="none">
+            <Image image={resting} {...box} />
+            <Mask
+              mask={
+                <Path
+                  path={roundFromTop(size / 2, (size - thick) / 2)}
+                  style="stroke"
+                  strokeWidth={thick}
+                  end={shown}
+                />
+              }
+            >
+              <Image image={lit} {...box}>
+                {over && <ColorMatrix matrix={RED} />}
+              </Image>
+            </Mask>
+          </DensityCanvas>
+        )}
+        {children}
+      </View>
     </View>
   );
 }
@@ -75,11 +77,10 @@ const roundFromTop = (centre: number, radius: number): string => {
 };
 
 const styles = StyleSheet.create({
+  // Apart from the plate: a square takes its height from its width before a limit cuts that.
+  widest: { width: '100%', maxWidth: most, alignSelf: 'center' },
   plate: {
-    width: '100%',
-    maxWidth: most,
     aspectRatio: 1,
-    alignSelf: 'center',
     alignItems: 'center',
     justifyContent: 'center',
   },

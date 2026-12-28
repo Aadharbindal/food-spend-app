@@ -5,7 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { BackHandler } from 'react-native';
+import { BackHandler, TextInput } from 'react-native';
 
 import { PENDING_CONSENT_KEY } from '@/features/consent/pendingConsent';
 import { appGate } from '@/lib/appGate';
@@ -401,4 +401,49 @@ it('nothing of a deleted account stays on the phone', async () => {
   await act(async () => void (await gate?.signOut({ deleted: true })));
   expect(secureItems.has(NAME_KEY)).toBe(false);
   await expect(readBudget('user-a')).resolves.toBeUndefined();
+});
+
+describe('the keyboard’s "next"', () => {
+  // Jest's fields share one focus, which only counts.
+  const { focus } = TextInput.prototype as unknown as { focus: jest.Mock };
+
+  it('leads from the email to the password when logging in', async () => {
+    await openLogIn();
+    focus.mockClear();
+    await fireEvent(screen.getByLabelText('Email'), 'submitEditing');
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+
+  it('leads from the name to the password when signing up', async () => {
+    await signUpToPassword();
+    focus.mockClear();
+    await fireEvent(screen.getByLabelText('First name'), 'submitEditing');
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('after a session that ended by itself', () => {
+  const ENDED = /You’ve been signed out/;
+
+  beforeEach(async () => {
+    fake.restoreSession('user-a');
+    await renderApp();
+    await act(() => fake.endSession());
+    await settle();
+    expect(screen.getByText(ENDED)).toBeTruthy();
+  });
+
+  it('the code step no longer says so', async () => {
+    await type('Email', EMAIL);
+    await press('Use a code instead');
+    expect(screen.getByLabelText('6-digit code')).toBeTruthy();
+    expect(screen.queryByText(ENDED)).toBeNull();
+  });
+
+  it('nor does signing up', async () => {
+    await press('New here? Create account', 'link');
+    await agree();
+    expect(screen).toHavePathname('/sign-up');
+    expect(screen.queryByText(ENDED)).toBeNull();
+  });
 });

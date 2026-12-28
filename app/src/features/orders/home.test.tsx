@@ -199,7 +199,7 @@ describe('Home', () => {
     });
 
     it.each([
-      [110000, '₹128 left', '88% used · ₹14 a day until 31 December'],
+      [110000, '₹128 left', '88% used · ₹14 a day'],
       [97200, '₹0 left', 'Used up on 22 December'],
       [60000, '₹372 over', 'Used up on 22 December'],
     ])('with a budget of %i paise says “%s”', async (budget, left, standing) => {

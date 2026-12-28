@@ -1,5 +1,5 @@
 import { Check } from 'lucide-react-native';
-import { useState } from 'react';
+import { useState, type ComponentRef, type Ref } from 'react';
 import { Pressable, StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 
 import { tokens } from '../tokens';
@@ -7,6 +7,8 @@ import { Icon } from './Icon';
 import { dimmed } from './pressed';
 import { ProblemText } from './ProblemText';
 import { Text } from './Text';
+
+export type TextFieldInput = ComponentRef<typeof TextInput>;
 
 export type TextFieldProps = Omit<TextInputProps, 'style'> & {
   label: string;
@@ -16,6 +18,8 @@ export type TextFieldProps = Omit<TextInputProps, 'style'> & {
   valid?: boolean;
   /** What is wrong with what was typed. */
   error?: string | undefined;
+  /** For the field before it, whose "next" key leads here. */
+  inputRef?: Ref<TextFieldInput> | undefined;
   /** A word at the end of the field that does something to it, e.g. "Show". */
   action?: { label: string; hint: string; onPress: () => void };
 };
@@ -27,6 +31,7 @@ export function TextField({
   valid = false,
   error,
   action,
+  inputRef,
   ...input
 }: TextFieldProps) {
   const [focused, setFocused] = useState(false);
@@ -40,6 +45,7 @@ export function TextField({
       )}
       <View>
         <TextInput
+          ref={inputRef}
           accessibilityLabel={label}
           accessibilityHint={error}
           placeholderTextColor={tokens.color.muted}

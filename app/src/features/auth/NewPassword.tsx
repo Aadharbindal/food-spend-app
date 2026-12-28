@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { Icon } from '@/ui/primitives/Icon';
 import { ProblemText } from '@/ui/primitives/ProblemText';
 import { Text } from '@/ui/primitives/Text';
+import type { TextFieldProps } from '@/ui/primitives/TextField';
 import { tokens } from '@/ui/tokens';
 
 import { PASSWORD_MIN } from './password';
@@ -11,11 +12,16 @@ import { PasswordField } from './PasswordField';
 import type { PasswordStepState } from './usePasswordStep';
 
 /** The field for a password to be chosen, and what it still has to be. */
-export function NewPassword({ label, step }: { label: string; step: PasswordStepState }) {
+export function NewPassword({
+  label,
+  step,
+  inputRef,
+}: { label: string; step: PasswordStepState } & Pick<TextFieldProps, 'inputRef'>) {
   return (
     <View style={styles.group}>
       <PasswordField
         isNew
+        inputRef={inputRef}
         label={label}
         value={step.password}
         onChangeText={step.change}

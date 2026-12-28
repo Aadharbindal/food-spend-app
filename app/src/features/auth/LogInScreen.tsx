@@ -1,9 +1,10 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Button } from '@/ui/primitives/Button';
 import { Text } from '@/ui/primitives/Text';
+import type { TextFieldInput } from '@/ui/primitives/TextField';
 import { TextLink } from '@/ui/primitives/TextLink';
 import { tokens } from '@/ui/tokens';
 
@@ -24,6 +25,7 @@ export function LogInScreen() {
   const { email } = flow;
   const { busy, failure } = email;
   const [password, setPassword] = useState('');
+  const passwordField = useRef<TextFieldInput>(null);
   const logIn = () => {
     if (password !== '') email.logIn(password);
   };
@@ -57,8 +59,13 @@ export function LogInScreen() {
         Log in to see your orders.
       </Text>
       <View style={styles.fields}>
-        <EmailField step={email} returnKeyType="next" />
+        <EmailField
+          step={email}
+          returnKeyType="next"
+          onSubmitEditing={() => passwordField.current?.focus()}
+        />
         <PasswordField
+          inputRef={passwordField}
           label="Password"
           value={password}
           onChangeText={(typed) => {

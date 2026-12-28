@@ -1,11 +1,11 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 
 import { useProfile } from '@/features/account/useProfile';
 import { cleanName, NAME_MAX } from '@/lib/profileName';
 import { Button } from '@/ui/primitives/Button';
 import { Text } from '@/ui/primitives/Text';
-import { TextField } from '@/ui/primitives/TextField';
+import { TextField, type TextFieldInput } from '@/ui/primitives/TextField';
 import { TextLink } from '@/ui/primitives/TextLink';
 import { StageScreen } from '@/ui/StageScreen';
 import { tokens } from '@/ui/tokens';
@@ -39,6 +39,7 @@ export function FinishScreen({ use, email }: FinishScreenProps) {
   const { finish } = useAuthGate();
   const { keepName } = useProfile();
   const [name, setName] = useState('');
+  const passwordField = useRef<TextFieldInput>(null);
   const words = WORDS[use];
   const done = () => {
     // Also when none was typed, so that nobody asks for it again.
@@ -86,9 +87,11 @@ export function FinishScreen({ use, email }: FinishScreenProps) {
             autoComplete="name-given"
             autoCapitalize="words"
             returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => passwordField.current?.focus()}
           />
         )}
-        <NewPassword label={words.password} step={step} />
+        <NewPassword label={words.password} step={step} inputRef={passwordField} />
       </View>
     </StageScreen>
   );

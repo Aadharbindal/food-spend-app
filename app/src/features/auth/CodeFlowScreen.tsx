@@ -58,7 +58,7 @@ export function CodeFlowScreen({ flow, onBack, action, as, children }: CodeFlowS
       banner={
         offline ? (
           <Banner message={EMAIL_PROBLEM.network} icon={WifiOff} />
-        ) : sessionEnded ? (
+        ) : sessionEnded && sent === null && flow.use !== 'signup' ? (
           <Banner message={`${ENDED.title}. ${ENDED.body}`} />
         ) : undefined
       }

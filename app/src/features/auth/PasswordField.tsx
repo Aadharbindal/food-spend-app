@@ -6,7 +6,7 @@ import { PASSWORD_MAX } from './password';
 
 export type PasswordFieldProps = Pick<
   TextFieldProps,
-  'label' | 'value' | 'onChangeText' | 'onSubmitEditing' | 'error' | 'returnKeyType'
+  'label' | 'value' | 'onChangeText' | 'onSubmitEditing' | 'error' | 'returnKeyType' | 'inputRef'
 > & {
   /** Tells the phone's password manager whether to fill one in or to offer a new one. */
   isNew?: boolean;
