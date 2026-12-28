@@ -14,10 +14,20 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 NOTICE = REPO_ROOT / "docs" / "legal" / "privacy-notice-v1.md"
-NOTICE_VERSION = "v1-draft"
+NOTICE_VERSION = "v1"
+GRIEVANCE_EMAIL = "spendish.app01@gmail.com"
 ENV_TEMPLATES = [".env.example", ".env.jobs.example"]
 # Every retention threshold of the global constraints (spec 6 and foundation 7.7).
-RETENTION_THRESHOLDS = ["30 days", "60 days", "90 days", "1 year", "3 years"]
+RETENTION_THRESHOLDS = [
+    "1 day",
+    "7 days",
+    "30 days",
+    "37 days",
+    "60 days",
+    "90 days",
+    "1 year",
+    "3 years",
+]
 # The foundation 7.7 retention rows that are easy to forget: data kept on the phone, the API's
 # access logs, and the sign-in records the Auth provider keeps.
 RETENTION_ITEMS = ["On your phone", "API access logs", "Sign-in records"]
@@ -82,11 +92,11 @@ def test_notice_says_which_files_stay_on_the_phone(words: str) -> None:
     assert words in row
 
 
-def test_notice_grievance_email_is_a_marked_placeholder() -> None:
-    """Every address in the notice is on the reserved `.invalid` domain and marked as a
-    placeholder, so no real address ships before the owner provides one."""
-    lines_with_email = [line for line in _notice_text().splitlines() if EMAIL.search(line)]
-    assert lines_with_email, "the notice names no grievance email"
-    for line in lines_with_email:
-        assert all(address.endswith(".invalid") for address in EMAIL.findall(line)), line
-        assert "PLACEHOLDER" in line, line
+def test_the_notice_names_the_spendish_address_and_no_other() -> None:
+    """No personal address of the owner belongs in a public text."""
+    assert EMAIL.findall(_notice_text()) == [GRIEVANCE_EMAIL]
+
+
+def test_the_notice_is_final() -> None:
+    text = _notice_text()
+    assert [left for left in ("PLACEHOLDER", "draft", ".invalid", "planned") if left in text] == []

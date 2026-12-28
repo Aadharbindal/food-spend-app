@@ -295,3 +295,9 @@ Spec: `docs/superpowers/specs/2026-12-27-m4-zero-cost-hosting-design.md`, sectio
 - The public page (the notice, how to delete an account) is ready; `scripts/build-site` refuses it while the notice is a draft.
 - Four flows in Maestro go through the app on an emulator in CI: sign in, upload, correct, delete the account.
 - **Not done, needs the owner:** the signing key, the first release, publishing the page. `docs/ops/release-runbook.md` has the steps.
+
+## 2026-12-28 - M4: setting up the hosted projects (in progress)
+
+- The two Supabase projects, the sign-in emails, GitHub's `staging` environment and the four Healthchecks.io checks are made. The first deploy, Render and the timers come next.
+- Found while doing it: the deploy pushed the migrations to a local database (`--remote` was missing).
+- The privacy notice is final as `v1`, approved by the owner; no lawyer has reviewed it. Render's free plan keeps the access logs for 7 days, not the year the draft said, and Supabase its log of sign-in events for 1 day.

@@ -24,7 +24,7 @@ closed and removed: "Re-parse and snapshots" (`reparse` deletes the old snapshot
 stores a new one from a held PDF, `test_reparse_from_a_held_pdf_stores_a_new_snapshot`; the
 notice tells the user that re-parsing needs the PDF or a snapshot), T9R audit purge
 (`purge-consent-audit`, pgTAP `011`), "R21 name clear" (`clear-merchant-name`), "Consent notice
-hash" (`docs/legal/privacy-notice-v1.md`, `v1-draft`, pinned by
+hash" (`docs/legal/privacy-notice-v1.md`, pinned by
 `api/tests/repo/test_privacy_notice.py`), the upload protocol hand-offs "sweep-orphans vs
 in-flight uploads" and "reset-stuck uses the claim token", and every M2c-2 hand-off from M2c-1
 (`finish-deletions`, `purge-pdfs`, `reparse`, "sweep-orphans covers best-effort deletes", and
@@ -95,7 +95,7 @@ first hosted deploy (M4).
 | Jobs scheduling (M4b) | `supabase/hosted/schedules.sql`, `fsa-jobs-server`, Healthchecks.io | Built and tested locally. On the hosted projects: put `jobs_url` and `jobs_signing_key` in Vault, run the file, make four checks (`spendish-hourly`, `-daily`, `-weekly`, `-backup`), and see one failed and one missing run send an email. |
 | Inactivity deletion (SP7) | `fsa-jobs inactivity-report`, SMTP | The report counts accounts idle for 3 years; the 48-hour warning email and the deletion are not built. Moved from M4: the first account can reach 3 years only long after the launch. |
 | Re-parse limits shown in the app | The app (not built in M3) | An invoice with neither a held PDF nor a snapshot cannot be re-parsed (`reparse` counts it `no_source`). The notice says so; the app should show which invoices are affected. |
-| Notice placeholders (before staging) | `docs/legal/privacy-notice-v1.md`, `docs/legal/processors.md`, `docs/security/breach-runbook.md` | The owner fills every PLACEHOLDER (grievance address, legal name, backup window, contacts), accepts each processor's terms, has the notice reviewed, gives it a final version label, adds the Hindi version before launch, and bumps `CONSENT_NOTICE_VERSION` and `CONSENT_NOTICE_SHA256`. |
+| Checks left from the notice's draft | `docs/legal/processors.md`, `docs/security/breach-runbook.md` | Which terms cover a free Gmail account and Sign in with Google; Rule 7 of the DPDP Rules 2025 against the gazetted text; whether revoking the JWT signing key signs users out; the Board's reporting channel; the Google profile fields hosted Auth keeps; the Hindi version before the public launch. |
 
 ## M3 hand-offs (the Android app)
 
@@ -106,7 +106,7 @@ Before testers get a build, or with the first hosted deploy (M4):
 | API before app (deploy order) | Hosted API, Play Store release | Deploy the API first, then the app that needs it, for every release. The notice row above is one case of it. |
 | Google sign-in | `app/src/features/auth/google.ts`, `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`, hosted Supabase Auth | The owner creates the OAuth client in their Google Cloud project (web client, plus an Android client for the package and each signing key) and enables the provider. Without a client id the app shows no Google button. Never tried with a real account. |
 | Hosted `max_rows` | Hosted PostgREST settings, `PAGE_SIZE` in `app/src/features/orders/queries.ts` | The app reads orders in pages of 1000 and takes a shorter page for the last one. A hosted `max_rows` under 1000 would silently cut the list: keep it at 1000 or more. |
-| Privacy notice | `docs/legal/privacy-notice-v1.md`, `cd app && bash scripts/sync-notice.sh` | Still `v1-draft`. The owner finalises it; then the version, both hashes and the app's copy change together. |
+| Privacy notice | `docs/legal/privacy-notice-v1.md`, `cd app && bash scripts/sync-notice.sh` | Final as `v1`, not reviewed by a lawyer. A change moves the version, both hashes and the app's copy together. |
 | App name | `app/app.config.ts` (`name`, `slug`, `scheme`, `package`), copy in the app | Decided on 2026-12-26: Spendish. The released app is `app.spendish` (M4c), development builds `app.spendish.dev`. Open before the first Play Store release: a trademark check; the package id cannot change after it. |
 | First release (M4c) | `docs/ops/release-runbook.md` | The workflow and `scripts/sign-apk` are built. Open, with the owner: the signing key, the environment `release`, the first APK, an update installed over it on the phone. |
 | Open-source notices: Android libraries (before the Play Store) | `app/scripts/gen-licences.mjs`, `app/src/lib/licences.json` | Settings lists the npm packages from the lockfile, the font, and a list of Android libraries made by hand (AndroidX, Folly, Fresco, Hermes, Kotlin, OkHttp, Skia). Compare that list with Gradle's dependency report before the first Play release. |
