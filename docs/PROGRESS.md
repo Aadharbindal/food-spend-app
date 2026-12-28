@@ -298,6 +298,15 @@ Spec: `docs/superpowers/specs/2026-12-27-m4-zero-cost-hosting-design.md`, sectio
 
 ## 2026-12-28 - M4: setting up the hosted projects (in progress)
 
-- The two Supabase projects, the sign-in emails, GitHub's `staging` environment and the four Healthchecks.io checks are made. The first deploy, Render and the timers come next.
+- The two Supabase projects, the sign-in emails, GitHub's `staging` environment and the four Healthchecks.io checks are made.
+- The deploy is green: 19 migrations, the image, and both services on Render's free plan (`spendish-api`, `spendish-jobs`). The nine timers are set.
+- Seen on the hosted projects: a timer's signed call starts the jobs and an unsigned one gets 401; the daily jobs and the first backup report success to Healthchecks.io, and the sealed backup is in the vault; 20 made-up tokens get 401 and the next 429; each vault user signs in and is refused what is not its part; every public table has row security, `anon` has nothing and `authenticated` only reads.
+- A sleeping API answered the first two requests with 502, as the app expects (`serverWake`).
+- The first release, Spendish 0.1.0, is signed with the owner's key and on their phone. On the live service it signed in, took consent, read four made-up bills, corrected a value, fetched the original PDF and deleted an order with its PDF.
+- A made-up second account saw nothing of the first one's, was refused its order, invoice and PDF (404), and its deletion left nothing but the entry in the vault (4.3 s). An address that was not invited gets 422.
+- The restore is rehearsed: a real backup went into an empty local stack; the account deleted after it came back and `replay-deletions` deleted it again; all ten tables compared were the same as on the live database, row by row. The runbook's `pg_restore` step was too short to follow and is now exact.
+- A failed job sends an email. So does a missed one, tried with a check of one minute.
+- The public page is online: https://aadharbindal.github.io/food-spend-app/
+- Still open: a backup started by its own timer (02:42), a phone on another network while one network is refused, an update installed over 0.1.0, and a restore into a new hosted project.
 - Found while doing it: the deploy pushed the migrations to a local database (`--remote` was missing).
 - The privacy notice is final as `v1`, approved by the owner; no lawyer has reviewed it. Render's free plan keeps the access logs for 7 days, not the year the draft said, and Supabase its log of sign-in events for 1 day.

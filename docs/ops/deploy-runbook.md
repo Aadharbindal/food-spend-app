@@ -48,7 +48,7 @@ Settings, Environments, new environment `staging`: the owner as required reviewe
 
 | Secret | From |
 |---|---|
-| `SUPABASE_ACCESS_TOKEN` | Supabase account, access tokens: only the main project, read only on "Project settings", "API keys" and "API key secrets". It expires after 90 days |
+| `SUPABASE_ACCESS_TOKEN` | Supabase account, access tokens: only the main project, read only on "Project settings", "API keys", "API key secrets" and "Connection pooling" (without the last one the migrations fail with "IPv6 is not supported"). Its access cannot be changed later. It expires after 90 days |
 | `SUPABASE_DB_PASSWORD`, `SUPABASE_PROJECT_REF` | The main project |
 | `API_DEPLOY_HOOK`, `JOBS_DEPLOY_HOOK` | Each Render service's settings (section 1.4) |
 | `API_URL`, `JOBS_URL` | Each Render service's address, with no slash at the end |
@@ -61,7 +61,9 @@ schedule in UTC and one hour of grace. The project's ping key goes to the job se
 ### 1.4 The first deploy, and Render
 
 1. Actions, `deploy-staging`, "Run workflow" on `main`, and approve it. It publishes the image and
-   applies the migrations, and then **fails at "Deploy"**: there is no service yet.
+   applies the migrations, and then **fails at "Deploy"**: there is no service yet. If it stops at
+   "Publish the image" with `denied`, run it again: GitHub refused the very first push of the package
+   once.
 2. In GitHub's packages, make `spendish-api` public. It holds the public code and no secret.
 3. Make the logins (section 1.1, main project, step 2).
 4. In Render, make two web services from the existing image
@@ -96,6 +98,9 @@ user", "Create new user", with **auto-confirm** on and a long random password th
 
 ### 1.6 Checks after the first deploy
 
+This list is for any new set-up, so it stays unticked here. What the deploy of 2026-12-28 showed, and
+what is still open, is in `docs/PROGRESS.md`.
+
 - [ ] A phone signs in, consents, adds a made-up invoice and sees the order (this parses in the
       sandbox and writes to the database).
 - [ ] An address that was not invited is told that the app is invite only.
@@ -107,7 +112,8 @@ user", "Create new user", with **auto-confirm** on and a long random password th
 - [ ] Deleting an account adds a ledger entry in the vault.
 - [ ] `select private.call_jobs('daily');` and `'backup'` each send a ping; a backup is in the vault.
 - [ ] A check that is made to fail, and one that is made to be missed, each send an email.
-- [ ] The restore has been rehearsed (`docs/security/breach-runbook.md`, section 5).
+- [ ] The restore has been rehearsed (`docs/security/breach-runbook.md`, section 5). To look into the
+      database with the backup's login, `set role fsa_backup` first: without it every table looks empty.
 - [ ] Render's page of usage and Supabase's show the free plan and no payment method.
 
 ## 2. A release

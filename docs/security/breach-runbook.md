@@ -200,8 +200,11 @@ Supabase project, not part of the database.
 
 The backups are ours (`fsa-backup`, nightly, kept 7 days): the schemas `public`, `auth` and
 `supabase_migrations`, sealed with a key from `BACKUP_KEYS`. The invoice PDFs are not in them.
-**The steps are to be rehearsed in M4b**, with test accounts and an empty local stack; until then
-they are a plan, not a proven procedure.
+Steps 2 to 4, step 7 and the four jobs of step 8 were rehearsed on 2026-12-28 with a real backup,
+the real vault and an empty local stack: an account deleted after the backup came back with the
+restore, `replay-deletions` deleted it again, and every row of the other account was the same as on
+the live database. Not rehearsed: a new hosted project as the target, stopping the live services (step 1) and starting
+them again (the rest of step 8), and steps 5, 6 and 9.
 
 1. Stop the API: suspend its service in Render. Stop the timers, in the main project's SQL editor:
    `select cron.unschedule(jobname) from cron.job where jobname like 'jobs %';`
@@ -213,8 +216,20 @@ they are a plan, not a proven procedure.
    `fsa-backup open <file> --out restore.dump --env-file <env file>`. A changed name, a wrong key
    or a damaged file is refused.
 4. Restore it with `pg_restore` (version 17) into the target database: a new project, or an empty
-   local stack for a rehearsal. Then **delete `restore.dump`**: it holds everyone's data in the
-   clear.
+   local stack for a rehearsal (its `postgres` user has no more rights than the hosted one).
+   - Put the schema there first, with the migrations of the commit that was live. Its Auth must be
+     as new as the backup's: compare `select max(version) from auth.schema_migrations;`.
+   - Then restore the data alone. The triggers must be off, and `postgres` may turn them off only
+     inside the session: as a connection option it is refused.
+
+     ```bash
+     pg_restore -l restore.dump | grep -v schema_migrations > list.txt
+     (echo "set session_replication_role = replica;"
+      pg_restore --data-only --no-owner -L list.txt -f - restore.dump) |
+       psql "$TARGET_URL" -v ON_ERROR_STOP=1 --single-transaction -q -o /dev/null
+     ```
+   - Then **delete `restore.dump`** and the downloaded file: the first holds everyone's data in the
+     clear.
 5. Make sure `INVOICE_MASTER_KEYS` holds every kid the restored `user_keys` rows use (section
    3.3, step 5) and `CONSENT_HMAC_KEYS` every kid the restored rows use.
 6. Compare the ledger's entries with the `account_deleted` events and with what is known since the
