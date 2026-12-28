@@ -65,7 +65,7 @@ jobs:
           PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
         run: |
           npx supabase link --project-ref "$PROJECT_REF"
-          npx supabase db push --yes
+          npx supabase db push --remote --yes
       - name: Deploy
         env:
           DIGEST: ${{ steps.image.outputs.digest }}

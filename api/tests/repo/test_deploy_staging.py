@@ -153,6 +153,12 @@ def test_the_local_seed_never_reaches_the_hosted_database() -> None:
     assert "seed" not in _text()
 
 
+def test_the_migrations_go_to_the_hosted_database() -> None:
+    """Without --remote the CLI pushes to a local database, and the runner has none."""
+    pushes = [line.strip() for line in _text().splitlines() if "supabase db push" in line]
+    assert pushes == ["npx supabase db push --remote --yes"]
+
+
 def test_secrets_are_given_as_environment_variables_only() -> None:
     lines = [line.strip() for line in _text().splitlines() if "secrets." in line]
     assert lines
