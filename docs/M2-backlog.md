@@ -59,7 +59,7 @@ No **BLOCKING** item is left: snapshots are persisted since M2b.
 | ID | Where | Recommendation |
 |---|---|---|
 | R21 Indic joiners | `api/src/app/db/merchants.py` (`_UNSAFE_CATEGORIES`), `public.merchant_name` domain | The merchant-name rule refuses every Cf character, including ZWJ (U+200D) and ZWNJ (U+200C), which some legitimate Indic names need. Such a name is never reported or published (fail closed); the user's own order still keeps the printed name in `orders.merchant_name_raw`. Revisit with a script-aware rule (joiners allowed only between letters of one Indic script) if real invoices show such names. |
-| m9 | `samples/invoices/` (gitignored) | Grow the real sample set beyond 5 invoices from one city and one month: other cities, an unregistered restaurant, discounts, packaging, pay-on-delivery, multi-page tables, and Swiggy for SP2. Every new layout gets a hand-written golden and is added to `KNOWN_FINGERPRINTS` deliberately. |
+| m9 | `samples/invoices/` (gitignored) | Partly done 2026-12-29: 73 more Zomato invoices of a second user (`docs/parsers/zomato-layout.md`). Still wanted: delivery fees and tips, multi-page tables, and Swiggy for SP2. Every new layout gets a hand-written golden and is added to `KNOWN_FINGERPRINTS` deliberately. |
 
 ## Upload protocol (from the M2b final review)
 

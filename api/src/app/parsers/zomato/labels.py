@@ -1,6 +1,6 @@
 """Printed labels of Zomato invoices, in one place so a layout change touches one file.
 
-Derived from 5 real invoices (one city, two months: Oct-Nov 2026); see
+Derived from two batches of real invoices (5, then 73 of another user); see
 ``docs/parsers/zomato-layout.md``. One PDF holds two tax invoices for one order: the merchant
 invoice Eternal issues "on behalf of" the restaurant, then Eternal's own platform-fee invoice.
 """
@@ -12,7 +12,7 @@ from collections.abc import Mapping
 
 from app.parsers.gst import GSTIN_PATTERN
 from app.parsers.models import ChargeKind
-from app.parsers.money import PRINTED_AMOUNT
+from app.parsers.money import PRINTED_AMOUNT, PRINTED_UNROUNDED_AMOUNT
 from app.parsers.redaction import AllowList, HeaderField, RedactionLabels, TableEnd
 from app.parsers.timeutil import DatetimeFormat, Precision
 
@@ -24,6 +24,7 @@ __all__ = [
     "CUSTOMER_NAME_LABELS",
     "DATETIME_FORMATS",
     "DISCOUNT_LABEL",
+    "FINGERPRINT_ANCHORS",
     "FIXED_FOOTER_LINE_PATTERNS",
     "FOOTER_LINE_PATTERNS",
     "HEADER_FIELDS",
@@ -38,6 +39,7 @@ __all__ = [
     "LAYOUT_ANCHORS",
     "MERCHANT_ANCHORS",
     "MERCHANT_TABLE_HEADER",
+    "MERCHANT_TABLE_HEADERS",
     "MERCHANT_TAX_LABELS",
     "MERCHANT_TOTAL_LABEL",
     "PARSER_FIELD_LABELS",
@@ -50,6 +52,8 @@ __all__ = [
     "RESTAURANT_GSTIN_LABEL",
     "RESTAURANT_NAME_LABEL",
     "SETTLED_PATTERN",
+    "WRAPPED_MERCHANT_TABLE_HEADER",
+    "WRAPPED_MERCHANT_TABLE_HEADER_BELOW",
     "TOTALS_ROW_AMOUNTS",
     "UNREGISTERED_GSTIN",
     "ZOMATO_MARKERS",
@@ -60,13 +64,20 @@ __all__ = [
 MERCHANT_TABLE_HEADER = (
     "Particulars Gross value Discount Net value CGST (Rate) CGST (INR) SGST (Rate) SGST (INR) Total"
 )
+# The same header with its four tax titles wrapped (4 of 73 invoices): "CGST CGST SGST SGST" is a
+# line above it (dropped as an unknown header line) and "(Rate) (INR) (Rate) (INR)" the line
+# below it, which must be there. The columns, and so the numbers of every row, are the same.
+WRAPPED_MERCHANT_TABLE_HEADER = "Particulars Gross value Discount Net value Total"
+WRAPPED_MERCHANT_TABLE_HEADER_BELOW = "(Rate) (INR) (Rate) (INR)"
+MERCHANT_TABLE_HEADERS = (MERCHANT_TABLE_HEADER, WRAPPED_MERCHANT_TABLE_HEADER)
 PLATFORM_TABLE_HEADER = "Sr.No Particulars Taxable Amount CGST SGST Total"
 # Labels of the merchant table's summary rows: items subtotal, then the whole merchant invoice.
 ITEMS_TOTAL_LABEL = "Item(s) Total"
 MERCHANT_TOTAL_LABEL = "Total Value"
 PLATFORM_TOTAL_LABEL = "Total"
 # Both totals rows ("Total Value", "Total") print 4 amounts, each with paise: net (or taxable)
-# amount, CGST, SGST, total. So do all 10 real totals rows; only that shape ends a table.
+# amount, CGST, SGST, total. So does every real totals row; only that shape ends a table. The
+# platform Total alone may be printed unrounded, with a third decimal (63 of 73: "17.582").
 TOTALS_ROW_AMOUNTS = 4
 # Tax columns in printed order, as the label kept on each tax charge (the printed header).
 MERCHANT_TAX_LABELS = ("CGST (INR)", "SGST (INR)")
@@ -93,9 +104,10 @@ UNREGISTERED_GSTIN = "UNREGISTERED"
 # The two printed wordings exactly (any case), with an amount-shaped amount, so no free text can
 # ride along in the footer.
 SETTLED_PATTERN = re.compile(
-    rf"Amount of (?:INR )?(?P<amount>₹?{PRINTED_AMOUNT}) settled "
+    rf"Amount of (?:INR )?(?P<amount>₹?(?:{PRINTED_UNROUNDED_AMOUNT}|{PRINTED_AMOUNT})) settled "
     r"(?:digitally|through digital mode/payment received) against Order ID "
-    r"(?P<order_id>\d+) dated (?P<date>\d{4}-\d{2}-\d{2})\.",
+    r"(?:(?P<order_id>\d+) dated (?P<date>\d{4}-\d{2}-\d{2})\."
+    r"|\((?P<bracketed_order_id>\d+)\) dated \((?P<bracketed_date>\d{4}-\d{2}-\d{2})\))",
     re.IGNORECASE,
 )
 
@@ -128,6 +140,8 @@ MERCHANT_ANCHORS: tuple[str, ...] = (
 )
 PLATFORM_ANCHORS: tuple[str, ...] = (PLATFORM_TABLE_HEADER, "Service Details")
 LAYOUT_ANCHORS: tuple[str, ...] = (*MERCHANT_ANCHORS, *PLATFORM_ANCHORS)
+# What the layout fingerprint is taken over: a wrapped table header is a layout of its own.
+FINGERPRINT_ANCHORS: tuple[str, ...] = (*LAYOUT_ANCHORS, WRAPPED_MERCHANT_TABLE_HEADER)
 
 # --- Redaction -----------------------------------------------------------------------------
 # A customer block runs from a line starting with a start label up to the first line starting
@@ -192,7 +206,9 @@ HEADER_FIELDS: tuple[HeaderField, ...] = (
         free_text=True,
     ),
     HeaderField(
-        RESTAURANT_GSTIN_LABEL, re.compile(rf"{GSTIN_PATTERN.pattern}|{UNREGISTERED_GSTIN}")
+        # Blank on 9 of 73 invoices: the restaurant gave no GSTIN.
+        RESTAURANT_GSTIN_LABEL,
+        re.compile(rf"(?:{GSTIN_PATTERN.pattern}|{UNREGISTERED_GSTIN})?"),
     ),
     HeaderField(RESTAURANT_FSSAI_LABEL, re.compile(r"\d{14}")),
     HeaderField(INVOICE_DATE_LABEL, re.compile(r"\d{2}/\d{2}/\d{4}|\d{4}-\d{2}-\d{2}")),
@@ -249,10 +265,10 @@ KNOWN_HEADER_LABELS: tuple[str, ...] = (
     "Service Description",
 )
 ALLOW_LIST = AllowList(
-    table_headers=(MERCHANT_TABLE_HEADER, PLATFORM_TABLE_HEADER),
+    table_headers=(*MERCHANT_TABLE_HEADERS, PLATFORM_TABLE_HEADER),
     table_ends=(
         TableEnd(MERCHANT_TOTAL_LABEL, TOTALS_ROW_AMOUNTS),
-        TableEnd(PLATFORM_TOTAL_LABEL, TOTALS_ROW_AMOUNTS),
+        TableEnd(PLATFORM_TOTAL_LABEL, TOTALS_ROW_AMOUNTS, unrounded_total=True),
     ),
     header_lines=HEADER_LINE_PATTERNS,
     header_fields=HEADER_FIELDS,
@@ -271,11 +287,12 @@ _EMAIL = r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"
 # prefixed "+91", "91" or "0" (with a space or hyphen). Not part of a longer number or amount.
 _INDIAN_MOBILE = r"(?<![\d.])(?:(?:\+?91|0)[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d|\.\d)"
 # A Zomato order ID is 10 digits starting with 8, exactly like a mobile number. Only the exact
-# printed form is exempt: "against Order ID 8000000001" in the settled sentence (any case), and
+# printed form is exempt: "against Order ID 8000000001" or "against Order id (8000000001)" in
+# the settled sentence (any case), and
 # an invoice number that contains a letter ("Invoice No.: 26ABCD0001"). "Order No 98765...",
 # "Order #...", "Order ID 98765 43210" and the like are not the printed form and are dropped.
 _ID_LABEL = (
-    r"\bagainst\s+order\s+id\s+\d{10}(?!\d)"
+    r"\bagainst\s+order\s+id\s+(?:\d{10}(?!\d)|\(\d{10}\))"
     r"|\binvoice\s+no\.?\s*:?\s*(?=[\w/-]*[a-z])[\w/-]++"
 )
 _MOBILE_OUTSIDE_ID_LABELS = rf"^(?:{_ID_LABEL}|(?!{_ID_LABEL}).)*?{_INDIAN_MOBILE}"
@@ -353,6 +370,7 @@ REDACTION_LABELS = RedactionLabels(
 _PACKAGING_NOTE = "(this is decided & charged by the restaurant)"
 CHARGE_LABELS: Mapping[str, ChargeKind] = {
     f"restaurant packaging charge {_PACKAGING_NOTE}": ChargeKind.PACKAGING,  # merchant table
+    "restaurant packaging charge": ChargeKind.PACKAGING,  # the same without its note
     "platform fee": ChargeKind.PLATFORM,  # platform table
     "pay on delivery fee": ChargeKind.PAYMENT_FEE,  # platform table
 }

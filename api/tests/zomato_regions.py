@@ -10,10 +10,11 @@ from enum import Enum
 from app.parsers.document import Page
 from app.parsers.zomato import labels
 
-_TABLE_HEADERS = (labels.MERCHANT_TABLE_HEADER, labels.PLATFORM_TABLE_HEADER)
+_TABLE_HEADERS = (*labels.MERCHANT_TABLE_HEADERS, labels.PLATFORM_TABLE_HEADER)
 # A totals row: "Total Value" or "Total", then exactly 4 amounts with paise, as on all 10 real
-# totals rows ("Total 12.00 1.08 1.08 14.16").
-_TOTALS_ROW = re.compile(r"Total(?: Value)?(?: \d[\d,]*\.\d\d){4}")
+# totals rows ("Total 12.00 1.08 1.08 14.16"). Only the platform Total may be unrounded (17.582).
+_AMOUNT = r" \d[\d,]*\.\d\d"
+_TOTALS_ROW = re.compile(rf"Total Value(?:{_AMOUNT}){{4}}|Total(?:{_AMOUNT}){{4}}\d?")
 _STUBS = (*labels.CUSTOMER_BLOCK_START, *labels.CUSTOMER_BLOCK_END)
 
 

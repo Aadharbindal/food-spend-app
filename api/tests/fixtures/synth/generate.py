@@ -146,6 +146,8 @@ PACKAGING = SynthCharge(
     3000,
     ChargeKind.PACKAGING,
 )
+# The same charge without its note (1 of 73 invoices in the second real batch).
+PLAIN_PACKAGING = SynthCharge(("Restaurant Packaging Charge",), 3000, ChargeKind.PACKAGING)
 PLATFORM_FEE = SynthFee("Platform fee", 1200, ChargeKind.PLATFORM)
 
 
@@ -179,6 +181,12 @@ class SynthInvoice:
     # Real platform pages print "Amount of 14.16 settled ..." with the ₹ glyph extracted as a
     # line of its own just below (4/5 samples, the default); True prints "₹14.16" inline (1/5).
     rupee_inline: bool = False
+    # The newer platform page (63 of 73 invoices in the second real batch): the settled sentence
+    # brackets the order ID and date and has no full stop, and the fee's Total is printed
+    # unrounded, with three decimals ("17.582").
+    bracketed_platform_ref: bool = False
+    # The merchant table header with its tax columns wrapped over three lines (4 of 73).
+    wrapped_merchant_header: bool = False
     review_reasons: tuple[ReviewReason, ...] = ()  # intrinsic to the document, see expected
 
 
@@ -400,6 +408,7 @@ _M_FIELD_X = 43
 _M_FIELD_TOPS = (105, 121.5, 129.8, 138, 146.3, 154.5, 162.8, 171)
 _M_ROW_PITCH = 10.5
 _M_WRAP_PITCH = 8.3
+_M_HEADER_WRAP = 4.2  # keeps the wrapped header clear of the rows 10.5 pt below it
 # Column title -> x0 (each title is drawn as one string, so its space splits the words);
 # numbers are right-aligned to the right edge of their column title.
 _M_HEADER = (
@@ -500,6 +509,12 @@ def _order_ref(spec: SynthInvoice, label: str) -> str:
     return f"against {order} dated {_ymd(spec)}."
 
 
+def _platform_order_ref(spec: SynthInvoice) -> str:
+    if spec.bracketed_platform_ref:
+        return f"against Order id ({spec.order_id}) dated ({_ymd(spec)})"
+    return _order_ref(spec, "Order id")
+
+
 def _draw_merchant_page(page: _Page, spec: SynthInvoice) -> None:
     merchant = spec.merchant
     page.text(282, 56, "Tax Invoice")
@@ -523,7 +538,7 @@ def _draw_merchant_page(page: _Page, spec: SynthInvoice) -> None:
     page.text(_M_FIELD_X, 212.4, "State name and Place of Supply: Rajasthan (8)")
     page.text(_M_FIELD_X, 228.9, "HSN Code: 996331")
     page.text(_M_FIELD_X, 237.2, "Service Description: Restaurant Service")
-    page.words(258.9, _M_HEADER)
+    _draw_merchant_header(page, 258.9, wrapped=spec.wrapped_merchant_header)
     top = _draw_merchant_rows(page, spec, 269.4)
     paid = format_amount(merchant_total(spec))
     sentences = [
@@ -608,6 +623,21 @@ def amount_in_words(paise: int) -> str:
     rupees, fraction = divmod(paise, _PAISE_PER_RUPEE)
     paisa = f" And {_number_in_words(fraction)} Paisa" if fraction else ""
     return f"{_number_in_words(rupees)} Rupees{paisa} Only"
+
+
+def _draw_merchant_header(page: _Page, top: float, *, wrapped: bool) -> None:
+    """The column titles, on one line or with "CGST (Rate)" and the like split over the lines
+    above ("CGST") and below ("(Rate)") the others, as real: 5.25 pt apart."""
+    if not wrapped:
+        page.words(top, _M_HEADER)
+        return
+    for title, x in _M_HEADER:
+        tax, _, unit = title.partition(" (")
+        if unit:
+            page.text(x, top - _M_HEADER_WRAP, tax)
+            page.text(x, top + _M_HEADER_WRAP, f"({unit}")
+        else:
+            page.text(x, top, title)
 
 
 def _draw_merchant_rows(page: _Page, spec: SynthInvoice, top: float) -> float:
@@ -707,11 +737,11 @@ def _draw_platform_page(page: _Page, spec: SynthInvoice) -> None:
     for serial, (fee, row) in enumerate(zip(spec.fees, _fee_rows(spec), strict=True), start=1):
         page.text(_P_SERIAL_X, top, str(serial))
         page.text(_P_LABEL_X, top, fee.label)
-        _draw_platform_numbers(page, top, row.net, row.tax, row.tax, row.total)
+        _draw_platform_numbers(page, top, spec, row)
         top += _P_ROW_PITCH
     totals = _totals(_fee_rows(spec))
     page.text(53, top, labels.PLATFORM_TOTAL_LABEL)
-    _draw_platform_numbers(page, top, totals.net, totals.tax, totals.tax, totals.total)
+    _draw_platform_numbers(page, top, spec, totals)
     _draw_platform_settled(page, top + 36.7, spec)
     page.text(_P_X, top + 47.2, "Tax is not payable on reverse charge basis")
     page.text(254, 611, f"For {_OPERATOR}")
@@ -722,8 +752,8 @@ def _draw_platform_settled(page: _Page, top: float, spec: SynthInvoice) -> None:
     """ "Amount of [₹]14.16 settled ... against Order id ... dated ...". By default the ₹ is
     drawn 3.5 pt lower in the gap before the amount, so it is extracted as its own line, as in
     most real samples, leaving the real 7 pt gap between "of" and the amount."""
-    paid = format_amount(platform_total(spec))
-    tail = f"settled through digital mode/payment received {_order_ref(spec, 'Order id')}"
+    paid = _platform_amount(spec, _totals(_fee_rows(spec)))
+    tail = f"settled through digital mode/payment received {_platform_order_ref(spec)}"
     if spec.rupee_inline:
         page.text(_P_X, top, f"Amount of ₹{paid} {tail}")
         return
@@ -737,9 +767,20 @@ def _draw_platform_settled(page: _Page, top: float, spec: SynthInvoice) -> None:
 _SETTLED_RUPEE_GAP = 7.0  # pt, as measured on the real platform pages
 
 
-def _draw_platform_numbers(page: _Page, top: float, *amounts: int) -> None:
+def _draw_platform_numbers(
+    page: _Page, top: float, spec: SynthInvoice, row: _PrintedRow | _PrintedTotals
+) -> None:
+    amounts = (*map(format_amount, (row.net, row.tax, row.tax)), _platform_amount(spec, row))
     for x_right, amount in zip((_P_TAXABLE, _P_CGST, _P_SGST, _P_TOTAL), amounts, strict=True):
-        page.right(x_right, top, format_amount(amount))
+        page.right(x_right, top, amount)
+
+
+def _platform_amount(spec: SynthInvoice, row: _PrintedRow | _PrintedTotals) -> str:
+    """The Total cell: rounded to the paisa, or (newer page) unrounded with three decimals."""
+    if not spec.bracketed_platform_ref:
+        return format_amount(row.total)
+    exact = Decimal(row.net * (_BASIS_POINTS + spec.fee_rate_bp * len(_TAX_COMPONENTS)))
+    return f"{exact / _BASIS_POINTS / _PAISE_PER_RUPEE:.3f}"
 
 
 def build_zomato_invoice(spec: SynthInvoice) -> bytes:

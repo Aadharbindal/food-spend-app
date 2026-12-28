@@ -40,6 +40,7 @@ from app.parsers.registry import default_registry
 from app.parsers.sandbox import parse_pdf_sandboxed
 from app.parsers.validation import compute_confidence
 from app.parsers.zomato import labels
+from app.parsers.zomato.checks import round_off_limit
 from app.parsers.zomato.invoice import PARSER_VERSION, ZomatoInvoiceParser
 
 FIXTURES = sorted(SPECS)
@@ -230,6 +231,29 @@ def test_one_paisa_rounding_is_accepted_and_two_paisa_is_not() -> None:
     assert invoice_of("zomato_rounding_two_paisa").review_reasons == MISMATCH
 
 
+def test_unrounded_platform_total_is_what_was_paid_to_the_paisa() -> None:
+    """The newer platform page prints 14.90 + 18% as 17.582; the user paid 17.58."""
+    invoice = invoice_of(UNROUNDED)
+    assert invoice.review_reasons == []
+    assert invoice.grand_total == 15120 + 1758
+
+
+def test_wrapped_table_header_needs_its_lower_line() -> None:
+    """Without "(Rate) (INR) ..." under it, the short header is some other table's."""
+    assert invoice_of(WRAPPED_HEADER).review_reasons == []
+    outcome = outcome_after(WRAPPED_HEADER, drop("(Rate)", page=1))
+    assert outcome.invoice is not None
+    assert ReviewReason.MISSING_FIELD in outcome.invoice.review_reasons
+    assert outcome.snapshot is None
+
+
+def test_merchant_total_with_three_decimals_is_not_read() -> None:
+    """Only the platform Total was ever printed unrounded."""
+    invoice = invoice_after(SINGLE, retext("Total Value", "151.20", "151.201"))
+    assert invoice.grand_total is None
+    assert invoice.review_reasons == MISSING
+
+
 def test_missing_order_id_needs_review_and_date_falls_back_to_invoice_date() -> None:
     invoice = invoice_of("zomato_missing_order_id")
     assert invoice.external_order_id == ""
@@ -303,7 +327,7 @@ def test_default_registry_selects_the_zomato_parser() -> None:
 def test_fingerprint_is_the_layout_fingerprint() -> None:
     doc = extracted("zomato_single_item")
     assert invoice_of("zomato_single_item").layout_fingerprint == layout_fingerprint(
-        doc, labels.LAYOUT_ANCHORS
+        doc, labels.FINGERPRINT_ANCHORS
     )
 
 
@@ -421,6 +445,8 @@ def invoice_after(name: str, edit: LineEdit) -> ParsedInvoice:
 
 
 SINGLE = "zomato_single_item"
+UNROUNDED = "zomato_unrounded_platform_total"
+WRAPPED_HEADER = "zomato_wrapped_table_header"
 PACKAGING = "zomato_packaging_charge"
 SETTLED = "Amount of"
 
@@ -770,6 +796,9 @@ def relabel(prefix: str, new_prefix: str, page: int) -> LineEdit:
     return edit
 
 
+BLANK_GSTIN = drop_word("Restaurant GSTIN", "08ABCDE1234F1Z5")
+
+
 def assert_no_fake_pii(outcome: ParseOutcome) -> None:
     dumped = outcome.model_dump_json()
     for marker in FAKE_PII_MARKERS:
@@ -946,7 +975,7 @@ def test_rounding_residual_becomes_one_derived_round_off_row() -> None:
     round_off = [c for c in invoice.charges if c.kind is ChargeKind.ROUND_OFF]
     assert [c.label_raw for c in round_off] == ["rounding (derived)"]
     taxed_rows = len(invoice.items) + len(SPECS["zomato_rounding_one_paisa"].fees)
-    assert 0 < abs(round_off[0].amount) <= taxed_rows
+    assert 0 < abs(round_off[0].amount) <= round_off_limit(taxed_rows)
     total = sum(i.line_total for i in invoice.items) + sum(c.amount for c in invoice.charges)
     assert total == invoice.grand_total
 
@@ -1062,6 +1091,27 @@ def test_printed_but_unreadable_gstin_or_fssai_is_flagged(edit: LineEdit, field:
     assert invoice.merchant is not None
     assert getattr(invoice.merchant, field) is None
     assert ReviewReason.MISSING_FIELD in invoice.review_reasons
+
+
+def test_blank_gstin_line_means_the_restaurant_has_none() -> None:
+    """9 of 73 real invoices print "Restaurant GSTIN:" with nothing after it."""
+    outcome = outcome_after(PACKAGING, BLANK_GSTIN)
+    assert outcome.invoice is not None
+    assert outcome.invoice.merchant is not None
+    assert outcome.invoice.merchant.gstin is None
+    assert outcome.invoice.review_reasons == []
+    assert outcome.snapshot is not None
+    assert PARSER.parse(outcome.snapshot).invoice == outcome.invoice
+
+
+def test_blank_gstin_with_its_value_on_the_next_line_is_flagged() -> None:
+    edit = chain(BLANK_GSTIN, insert_after("Restaurant GSTIN", "08ABCDE1234F1Z5", dy=4))
+    assert invoice_after(PACKAGING, edit).review_reasons == MISSING
+
+
+def test_blank_fssai_line_is_flagged() -> None:
+    edit = drop_word("Restaurant FSSAI", "12345678901234")
+    assert invoice_after(PACKAGING, edit).review_reasons == MISSING
 
 
 def test_lower_case_gstin_is_handled_alike_by_redaction_and_state_lookup() -> None:

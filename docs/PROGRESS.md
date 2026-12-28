@@ -320,3 +320,10 @@ Spec: `docs/superpowers/specs/2026-12-28-accounts-and-home-design.md`. Plan: `do
 - An empty Home has a laid table and sample orders to look around in. They are invented, never written or sent, and marked on every screen.
 - The privacy notice is `v2`, approved by the owner on 2026-12-28 (no lawyer has reviewed it): the password's hash, and the budget on the phone. Everybody is asked to accept it.
 - **Not done:** not looked at on a phone. On the hosted project: the hook, the password settings and open sign-ups (`docs/ops/deploy-runbook.md`, 1.5), and Google sign-in.
+
+## 2026-12-29 - The parser reads the newer Zomato invoices (`zomato-invoice-2.5.0`)
+- A tester said the numbers of their invoices were not read right. Their 73 real PDFs (kept outside git) showed why: `2.4.0` read 10 in full and sent 60 to review, most of them without a total, because page 2 now prints its total with three decimals and its order ID in brackets.
+- `2.5.0` reads all 70 that hold a food order. Checked without the parser's code: paid total, items, quantities, discounts, taxes, fees, dates and order IDs equal the printed ones on 70 of 70; all 70 were uploaded through the local service and read back the same; the app's month, dish and overall sums equal the printed ones to the paisa.
+- The other 3 PDFs hold only the platform-fee page. They are refused as before, and the app now says so in plain words.
+- What was new on the invoices is in `docs/parsers/zomato-layout.md`.
+- Still to do after the deploy: `fsa-jobs reparse`, so that invoices already uploaded are read again (only those whose PDF or snapshot is still held).

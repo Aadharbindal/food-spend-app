@@ -10,7 +10,7 @@ from functools import cache
 
 from app.parsers.document import ExtractedDocument, Line, Page, Word
 from app.parsers.labelled import labelled_value
-from app.parsers.money import PRINTED_AMOUNT_WITH_PAISE
+from app.parsers.money import PRINTED_AMOUNT_WITH_PAISE, PRINTED_UNROUNDED_AMOUNT
 from app.parsers.words import significant_words
 
 __all__ = [
@@ -26,7 +26,9 @@ __all__ = [
 @dataclass(frozen=True)
 class HeaderField:
     """A labelled header field, ``<label>: <value>`` (an optional ``.`` after the label, as in
-    ``Invoice No.:``). The label matches in any case; ``value`` must match the whole value.
+    ``Invoice No.:``). The label matches in any case; ``value`` must match the whole value. A
+    pattern that also matches nothing allows a blank field ("Restaurant GSTIN:"), which is kept
+    only when the next header line does not look like its value.
 
     ``free_text`` marks a value no format can pin down (a restaurant name). Such a field is
     also reduced to a stub when its value shares a word of 3+ characters with a customer name
@@ -49,10 +51,13 @@ class TableEnd:
     printed with paise ("Total 12.00 1.08 1.08 14.16"). Only that exact shape ends the table: a
     wrapped item name starting with "Total" does not, and neither does a row with any other
     number on it (a customer's PIN code beside the row), which leaves the page without a
-    totals row so it fails closed instead of the number being kept with the row."""
+    totals row so it fails closed instead of the number being kept with the row.
+
+    ``unrounded_total``: the last amount may carry a third decimal ("... 17.582")."""
 
     label: str
     amounts: int
+    unrounded_total: bool = False
 
 
 @dataclass(frozen=True)
@@ -248,7 +253,8 @@ def _is_table_end(line: Line, allow: AllowList) -> bool:
 
 @cache
 def _totals_row(end: TableEnd) -> re.Pattern[str]:
-    amounts = rf"(?:\s+{PRINTED_AMOUNT_WITH_PAISE}){{{end.amounts}}}"
+    last = PRINTED_UNROUNDED_AMOUNT if end.unrounded_total else PRINTED_AMOUNT_WITH_PAISE
+    amounts = rf"(?:\s+{PRINTED_AMOUNT_WITH_PAISE}){{{end.amounts - 1}}}\s+{last}"
     return re.compile(re.escape(end.label) + amounts, re.IGNORECASE)
 
 
@@ -264,7 +270,7 @@ def _allowed_header_line(
         value = labelled_value(text, field.label)
         if value is not None:
             fits = field.value.fullmatch(value) and not _two_columns(line, allow)
-            if fits and field.free_text:
+            if fits and (field.free_text or not value):
                 fits = not significant_words(value) & context.customer_words and not (
                     _continues(context.next_line, allow, labels)
                 )

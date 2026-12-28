@@ -44,6 +44,10 @@ PLATFORM_LINES = [
     "Amount of 14.16 settled through digital mode/payment received against Order id 8123456789 "
     "dated 2026-12-05.",
 ]
+BRACKETED_SETTLED = (
+    "Amount of 17.582 settled through digital mode/payment received against Order id "
+    "(8123456789) dated (2026-12-05)"
+)
 # A minimal valid header (block start and end) and the merchant table header: lines placed
 # after it are below the table, where only the drop patterns apply.
 BELOW_TABLE = [
@@ -130,6 +134,36 @@ def test_settled_pattern(line: str, amount: str, order_id: str) -> None:
     assert (match["amount"], match["order_id"], match["date"]) == (amount, order_id, "2026-12-05")
 
 
+def test_settled_pattern_reads_the_bracketed_wording() -> None:
+    match = labels.SETTLED_PATTERN.fullmatch(BRACKETED_SETTLED)
+    assert match is not None
+    assert match["amount"] == "17.582"
+    assert (match["bracketed_order_id"], match["bracketed_date"]) == ("8123456789", "2026-12-05")
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "8123456789 dated 2026-12-05",
+        "(8123456789) dated 2026-12-05.",
+        "8123456789 dated (2026-12-05)",
+        "(8123456789) dated (2026-12-05) Demo",
+    ],
+)
+def test_settled_pattern_never_mixes_its_two_wordings(tail: str) -> None:
+    line = f"Amount of 14.16 settled through digital mode/payment received against Order id {tail}"
+    assert labels.SETTLED_PATTERN.fullmatch(line) is None
+
+
+def test_a_bracketed_order_id_is_not_taken_for_a_mobile_number() -> None:
+    def dropped(line: str) -> bool:
+        return any(pattern.search(line) for pattern in labels.INSTRUCTION_PATTERNS)
+
+    assert not dropped(BRACKETED_SETTLED)
+    assert dropped("Order (8123456789)")
+    assert dropped(f"{BRACKETED_SETTLED} 9000000000")
+
+
 @pytest.mark.parametrize("amount", ["1,234.50", "₹14.16", "189"])
 def test_settled_pattern_accepts_printed_amounts(amount: str) -> None:
     line = f"Amount of INR {amount} settled digitally against Order ID 8123456789 dated 2026-12-05."
@@ -183,7 +217,7 @@ def test_fingerprint_survives_redaction(lines: list[str]) -> None:
     """One part per page, as printed (a second table below a totals row would be footer)."""
     doc = load_document(build_simple_pdf(lines))
     redacted = redact_document(doc, labels.REDACTION_LABELS)
-    anchors = labels.LAYOUT_ANCHORS
+    anchors = labels.FINGERPRINT_ANCHORS
     assert layout_fingerprint(doc, anchors) == layout_fingerprint(redacted, anchors)
 
 

@@ -13,7 +13,7 @@ from app.parsers.money import parse_money
 from app.parsers.redaction import redact_document
 from app.parsers.validation import validate_arithmetic
 from app.parsers.zomato import labels
-from app.parsers.zomato.checks import ROW_TOTAL_SLACK
+from app.parsers.zomato.checks import round_off_limit
 from app.tools.expected import ExpectedInvoice
 
 # Uncompressed, with embedded font subsets; the realistic footer text (round 3) adds glyphs.
@@ -59,7 +59,8 @@ def test_extracted_text_carries_every_fake_pii_marker(name: str) -> None:
 def test_extracted_text_contains_the_template_anchors(name: str) -> None:
     text = _extract(name).text
     anchors = labels.LAYOUT_ANCHORS if SPECS[name].with_platform_page else labels.MERCHANT_ANCHORS
-    for anchor in anchors:
+    header = labels.MERCHANT_TABLE_HEADERS[SPECS[name].wrapped_merchant_header]
+    for anchor in {*anchors, header} - {labels.MERCHANT_TABLE_HEADER}:
         assert anchor in text
 
 
@@ -79,7 +80,7 @@ def test_expected_json_is_valid_and_adds_up(name: str) -> None:
     )
     round_off = [c for c in expected.charges if c.kind is ChargeKind.ROUND_OFF]
     assert len(round_off) <= 1
-    assert all(abs(c.amount) <= taxed_rows * ROW_TOTAL_SLACK for c in round_off)
+    assert all(abs(c.amount) <= round_off_limit(taxed_rows) for c in round_off)
 
 
 def test_every_planned_fixture_exists() -> None:
@@ -95,6 +96,8 @@ def test_every_planned_fixture_exists() -> None:
             "zomato_unknown_charge_label",
             "zomato_unicode_names",
             "zomato_merchant_only",
+            "zomato_unrounded_platform_total",
+            "zomato_wrapped_table_header",
         ]
     )
 
@@ -182,3 +185,19 @@ def test_platform_settled_line_uses_the_dominant_real_form() -> None:
 def test_one_fixture_keeps_the_inline_rupee_form() -> None:
     page = _extract("zomato_pay_on_delivery").pages[1]
     assert any(line.text.startswith("Amount of ₹") for line in page.lines)
+
+
+def test_new_platform_page_prints_its_total_unrounded_and_its_ids_in_brackets() -> None:
+    texts = _page_texts("zomato_unrounded_platform_total", page=1)
+    assert "Total 14.90 1.34 1.34 17.582" in texts
+    assert (
+        "Amount of 17.582 settled through digital mode/payment received against Order id "
+        "(8000000011) dated (2026-10-01)" in texts
+    )
+
+
+def test_wrapped_table_header_is_three_lines() -> None:
+    texts = _page_texts("zomato_wrapped_table_header")
+    at = texts.index("Particulars Gross value Discount Net value Total")
+    assert texts[at - 1] == "CGST CGST SGST SGST"
+    assert texts[at + 1] == "(Rate) (INR) (Rate) (INR)"

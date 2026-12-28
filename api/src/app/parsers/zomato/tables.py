@@ -23,13 +23,13 @@ the table is marked unreadable, which the parser flags as ``missing_field``.
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, fields
 from decimal import Decimal
 
 from app.parsers.document import Line
 from app.parsers.models import TaxComponent
-from app.parsers.money import parse_money_or_none
+from app.parsers.money import parse_money_or_none, parse_unrounded_money_or_none
 from app.parsers.zomato import labels
 from app.parsers.zomato.dish_name import looks_like_dish_name
 
@@ -53,11 +53,12 @@ _RATE = re.compile(r"(?P<percent>\d+(?:\.\d+)?)%")
 _SERIAL = re.compile(r"(?P<serial>\d+)\s+(?P<label>\S.*)")
 _BASIS_POINTS_PER_PERCENT = 100
 
-# The shapes of the number part of each kind of line: M = money, R = tax rate ("2.50%").
+# The shapes of the number part of each kind of line: M = money, R = tax rate ("2.50%"),
+# U = money that may be unrounded ("17.582"), read to the paisa.
 _MERCHANT_ROW = "MMMRMRMM"  # gross, discount, net, CGST rate, CGST, SGST rate, SGST, total
 _ITEMS_TOTAL = "MMMMMM"  # gross, discount, net, CGST, SGST, total
 _MERCHANT_TOTAL = "MMMM"  # net, CGST, SGST, total
-_PLATFORM_ROW = "MMMM"  # taxable amount, CGST, SGST, total (no rate is printed)
+_PLATFORM_ROW = "MMMU"  # taxable amount, CGST, SGST, total (no rate is printed)
 _TAX_COMPONENTS = (TaxComponent.CGST, TaxComponent.SGST)
 
 
@@ -157,7 +158,7 @@ def _values(numbers: Sequence[str], shape: str) -> list[int] | None:
         return None
     values: list[int] = []
     for text, kind in zip(numbers, shape, strict=True):
-        value = _rate_bp(text) if kind == "R" else parse_money_or_none(text)
+        value = _READERS[kind](text)
         if value is None:
             return None
         values.append(value)
@@ -175,6 +176,13 @@ def _rate_bp(text: str) -> int | None:
     return int(basis_points)
 
 
+_READERS: Mapping[str, Callable[[str], int | None]] = {
+    "M": parse_money_or_none,
+    "R": _rate_bp,
+    "U": parse_unrounded_money_or_none,
+}
+
+
 def _index_of(splits: Sequence[_Split], text: str, start: int = 0) -> int | None:
     return next((i for i in range(start, len(splits)) if splits[i].text == text), None)
 
@@ -188,6 +196,10 @@ def read_merchant_table(header: Line, lines: Sequence[Line]) -> MerchantTable:
     A table without both summary rows (e.g. one that continues on the next page, which no
     sample does) is unreadable rather than guessed at.
     """
+    if header.text == labels.WRAPPED_MERCHANT_TABLE_HEADER:
+        if not lines or lines[0].text != labels.WRAPPED_MERCHANT_TABLE_HEADER_BELOW:
+            return MerchantTable((), (), None, None, readable=False)
+        lines = lines[1:]
     splits = _split_lines(header, "Gross", lines)
     items_at = _index_of(splits, labels.ITEMS_TOTAL_LABEL)
     total_at = (

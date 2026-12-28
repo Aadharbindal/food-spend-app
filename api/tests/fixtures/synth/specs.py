@@ -8,6 +8,7 @@ from dataclasses import replace
 
 from tests.fixtures.synth.generate import (
     PACKAGING,
+    PLAIN_PACKAGING,
     PLATFORM_FEE,
     SynthCharge,
     SynthFee,
@@ -135,5 +136,22 @@ SPECS: dict[str, SynthInvoice] = {
         merchant=SynthMerchant(),
         charges=(PACKAGING,),
         with_platform_page=False,
+    ),
+    # The newer platform page: bracketed order ID and date, and a Total with three decimals
+    # (14.90 + 18% = 17.582), of which the user paid 17.58.
+    "zomato_unrounded_platform_total": replace(
+        _SINGLE,
+        order_id="8000000011",
+        fees=(SynthFee("Platform fee", 1490, ChargeKind.PLATFORM),),
+        bracketed_platform_ref=True,
+    ),
+    # The merchant table header wrapped over three lines, and packaging without its note.
+    "zomato_wrapped_table_header": replace(
+        _SINGLE,
+        order_id="8000000012",
+        merchant=SynthMerchant(),
+        charges=(PLAIN_PACKAGING,),
+        bracketed_platform_ref=True,
+        wrapped_merchant_header=True,
     ),
 }
