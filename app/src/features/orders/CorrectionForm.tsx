@@ -132,6 +132,7 @@ function Stepper({ quantity, disabled, onChange }: StepperProps) {
     <View style={styles.stepper}>
       <Text style={styles.fill}>Quantity</Text>
       <IconButton
+        on="sheet"
         icon={Minus}
         label="One less"
         disabled={disabled || quantity <= 1}
@@ -141,6 +142,7 @@ function Stepper({ quantity, disabled, onChange }: StepperProps) {
         {quantity}
       </Text>
       <IconButton
+        on="sheet"
         icon={Plus}
         label="One more"
         disabled={disabled}

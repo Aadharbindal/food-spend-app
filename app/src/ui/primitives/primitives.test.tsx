@@ -205,7 +205,8 @@ describe('the other primitives', () => {
         48,
       ),
     );
-    expect(styleOf('sheet-panel').paddingBottom).toBe(48 + tokens.space.xxl);
+    const { contentContainerStyle } = screen.getByTestId('sheet-content').props;
+    expect(StyleSheet.flatten(contentContainerStyle).paddingBottom).toBe(48 + tokens.space.xxl);
   });
 
   it('starts the sheet below the screen and slides it up from its own height', async () => {

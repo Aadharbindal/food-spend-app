@@ -44,5 +44,5 @@ const styles = StyleSheet.create({
     gap: tokens.space.xxs,
   },
   /** Its dark circle shows on the photo, so it keeps clear of the screen's edge. */
-  back: { position: 'absolute', left: tokens.space.xxs },
+  back: { position: 'absolute', left: tokens.space.screen },
 });

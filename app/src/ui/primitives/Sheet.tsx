@@ -153,23 +153,23 @@ export function Sheet({ open, onClose, children }: SheetProps) {
         testID="sheet-panel"
         onLayout={onSheetLayout}
         {...handlers}
-        // Above the navigation bar, which the keyboard covers.
-        style={[
-          styles.sheet,
-          { paddingBottom: typing ? tokens.space.md : insets.bottom + tokens.space.xxl },
-          panel,
-        ]}
+        style={[styles.sheet, panel]}
       >
         <GradientFill colors={[tokens.color.sheetFrom, tokens.color.sheetTo]} />
         <View style={styles.grabber} />
         <ScrollView
+          testID="sheet-content"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           overScrollMode="never"
           onScroll={onScroll}
           scrollEventThrottle={16}
           style={styles.scroll}
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[
+            styles.content,
+            // Above the navigation bar, which the keyboard covers.
+            { paddingBottom: typing ? tokens.space.md : insets.bottom + tokens.space.xxl },
+          ]}
         >
           {children}
         </ScrollView>
@@ -183,7 +183,7 @@ const styles = StyleSheet.create({
   window: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end' },
   /** As tall as its content, up to the room there is. */
   scroll: { flexGrow: 0, flexShrink: 1 },
-  /** The margin is in here, so that scrolling does not cut a button's glow off at the sides. */
+  /** The margins are in here, so that scrolling does not cut a button's glow off. */
   content: { paddingHorizontal: tokens.space.screen },
   sheet: {
     flexShrink: 1,

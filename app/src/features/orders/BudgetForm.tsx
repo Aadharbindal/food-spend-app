@@ -56,6 +56,7 @@ export function BudgetForm({ budget, usual, onSave, onClose }: BudgetFormProps) 
       <View>
         <View style={styles.amount}>
           <IconButton
+            on="sheet"
             icon={Minus}
             label="Less"
             disabled={place === 0}
@@ -63,6 +64,7 @@ export function BudgetForm({ budget, usual, onSave, onClose }: BudgetFormProps) 
           />
           <AmountInput value={text} onChangeText={setText} />
           <IconButton
+            on="sheet"
             icon={Plus}
             label="More"
             disabled={place === STEPS}
