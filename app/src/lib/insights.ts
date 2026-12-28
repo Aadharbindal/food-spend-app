@@ -157,12 +157,39 @@ export function savingTip(
   };
 }
 
-/** The most days in a row without an order between two orders; 0 when there were none. */
-export function longestBreak(orders: readonly Pick<OrderRow, 'ordered_at'>[]): number {
-  const days = orders
-    .map(({ ordered_at }) => Math.floor(toIndiaClock(parseInstant(ordered_at)).getTime() / DAY_MS))
-    .sort((a, b) => a - b);
-  return days.reduce((most, day, index) => Math.max(most, day - (days[index - 1] ?? day) - 1), 0);
+export type Break = {
+  /** The days in a row without an order. */
+  days: number;
+  /** When the orders before and after it were made. */
+  after: string;
+  until: string;
+};
+
+/** The longest time without an order between two orders, the latest of equals; null without one. */
+export function longestBreak(orders: readonly Pick<OrderRow, 'ordered_at'>[]): Break | null {
+  const made = orders
+    .map(({ ordered_at }) => ({
+      ordered_at,
+      day: Math.floor(toIndiaClock(parseInstant(ordered_at)).getTime() / DAY_MS),
+    }))
+    .sort((a, b) => a.day - b.day);
+  return made.reduce<Break | null>((longest, { ordered_at, day }, index) => {
+    const before = made[index - 1];
+    const days = before === undefined ? 0 : day - before.day - 1;
+    return before === undefined || days < Math.max(1, longest?.days ?? 0)
+      ? longest
+      : { days, after: before.ordered_at, until: ordered_at };
+  }, null);
+}
+
+/** The month that cost most, the latest of equals; null while there is only one to go by. */
+export function dearestMonth(
+  orders: readonly OrderRow[],
+  now: Date,
+): { month: string; total: number } | null {
+  const months = allMonths(orders, now).filter(({ total }) => total > 0);
+  if (months.length < 2) return null;
+  return months.reduce((most, month) => (month.total > most.total ? month : most));
 }
 
 /** The order that cost most; the newest of equals, as they come newest first. */

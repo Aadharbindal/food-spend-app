@@ -182,16 +182,20 @@ describe('Home', () => {
       expect(plate()).toBe('Spent ₹972 usually ₹200');
       expect(screen.getByText('Set a monthly budget')).toBeOnTheScreen();
       await press('Set, your monthly budget');
-      expect(screen.getByText('You usually spend ₹200 a month.')).toBeOnTheScreen();
+      expect(screen.getByText('Usually ₹200')).toBeOnTheScreen();
       // The slider begins where the budgets of most people do.
       expect(screen.getByLabelText('Amount in rupees').props.value).toBe('2000');
       await fireEvent.changeText(screen.getByLabelText('Amount in rupees'), '499');
       expect(screen.getByText('From ₹500 to ₹1,00,000 a month.')).toBeOnTheScreen();
-      expect(screen.getByRole('button', { name: 'Save budget' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
       const { onAccessibilityAction } = screen.getByTestId('step-slider').props;
       await act(async () => onAccessibilityAction({ nativeEvent: { actionName: 'increment' } }));
       expect(screen.getByLabelText('Amount in rupees').props.value).toBe('2250');
-      await press('Save budget');
+      expect(screen.getByText('About ₹75 a day')).toBeOnTheScreen();
+      await press('More');
+      expect(screen.getByLabelText('Amount in rupees').props.value).toBe('2500');
+      await press('Less');
+      await press('Save');
       expect(plate()).toBe('Spent ₹972 of ₹2,250');
       // The 23rd to the 31st: nine days.
       expect(screen.getByText('₹1,278 left')).toBeOnTheScreen();
@@ -226,7 +230,7 @@ describe('Home', () => {
       await saveBudget('user-a', 500000);
       await renderScreen(<HomeScreen />);
       await press('Change, your monthly budget');
-      await press('Remove the budget');
+      await press('Remove');
       expect(screen.getByText('Set a monthly budget')).toBeOnTheScreen();
     });
   });

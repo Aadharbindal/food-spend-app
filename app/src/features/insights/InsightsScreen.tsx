@@ -108,7 +108,7 @@ function InsightsPage({ orders, query }: { orders: OrderListRow[]; query: Orders
           <DishHabits orders={orders} items={dishItems.data} now={now} />
           <FeeBands orders={orders} />
           <Weekdays orders={orders} />
-          <Records orders={orders} />
+          <Records orders={orders} now={now} />
         </ScrollView>
       </View>
     </TabScreen>

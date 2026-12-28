@@ -1,7 +1,7 @@
 /** @jest-environment ./jest.skia-env.js */
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { WifiOff } from 'lucide-react-native';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Dimensions,
   PanResponder,
@@ -310,5 +310,52 @@ describe('pulling a sheet down', () => {
     expect(onClose).not.toHaveBeenCalled();
     await act(async () => finger.onPanResponderRelease?.(...at(2000)));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  describe('with motion', () => {
+    const slideOf = () => {
+      const [slide] = (StyleSheet.flatten(animatedStyleOf(byTestId('sheet-panel')))?.transform ??
+        []) as { translateY: number }[];
+      return slide?.translateY ?? 0;
+    };
+    function Opened({ keeps }: { keeps: boolean }) {
+      const [open, setOpen] = useState(true);
+      return (
+        <Sheet open={open} onClose={() => setOpen(keeps)}>
+          <NativeText>Months</NativeText>
+        </Sheet>
+      );
+    }
+    const PULL = 500;
+    /** Pulls it far down and lets go; where it is in the moments after. */
+    async function letGo(keeps: boolean): Promise<number[]> {
+      mockPolicy.reduced = false;
+      jest.useFakeTimers();
+      await render(inSafeArea(<Opened keeps={keeps} />));
+      await act(async () => jest.advanceTimersByTime(2000));
+      await act(async () => finger.onPanResponderMove?.(...at(PULL)));
+      await act(async () => {
+        finger.onPanResponderRelease?.(...at(PULL));
+        // The app is busy: these frames pass before it renders again.
+        jest.advanceTimersByTime(64);
+      });
+      const places = [slideOf()];
+      for (let frame = 0; frame < 10; frame += 1) {
+        await act(async () => jest.advanceTimersByTime(16));
+        places.push(slideOf());
+      }
+      return places;
+    }
+
+    it('goes on down from the finger, never back up first', async () => {
+      const places = await letGo(false);
+      expect(Math.min(...places)).toBeGreaterThanOrEqual(PULL);
+      expect(places).toEqual([...places].sort((a, b) => a - b));
+    });
+
+    it('comes back up when what is in it has to stay', async () => {
+      const places = await letGo(true);
+      expect(places.at(-1)).toBeLessThan(PULL);
+    });
   });
 });

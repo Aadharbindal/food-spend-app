@@ -56,6 +56,17 @@ export function Sheet({ open, onClose, children }: SheetProps) {
   const slideFrom = sheetHeight > 0 ? sheetHeight : windowHeight;
   const [mounted, setMounted] = useState(open);
   const shown = useSharedValue(open && reduced ? 1 : 0);
+  // Counts the pulls that asked to close: one that is refused brings the sheet back up.
+  const [asked, setAsked] = useState(0);
+  // A pull that closes sends it down at once: the render that closes it can be a moment late.
+  const leaving = useRef(false);
+  const slideOut = useCallback(() => {
+    shown.set(
+      withTiming(0, timing('base'), (finished) => {
+        if (finished) scheduleOnRN(setMounted, false);
+      }),
+    );
+  }, [shown]);
 
   // Mount as soon as it opens; unmount at once under Reduce motion, otherwise after sliding out.
   if (open && !mounted) setMounted(true);
@@ -63,19 +74,20 @@ export function Sheet({ open, onClose, children }: SheetProps) {
 
   useEffect(() => {
     if (!mounted) return;
+    const alreadyLeaving = leaving.current;
+    leaving.current = false;
+    if (!open && alreadyLeaving) return;
     cancelAnimation(shown);
     if (reduced) {
-      shown.value = open ? 1 : 0;
+      shown.set(open ? 1 : 0);
       return;
     }
     if (open) {
-      shown.value = withSpring(1, spring('gentle'));
+      shown.set(withSpring(1, spring('gentle')));
     } else {
-      shown.value = withTiming(0, timing('base'), (finished) => {
-        if (finished) scheduleOnRN(setMounted, false);
-      });
+      slideOut();
     }
-  }, [open, mounted, reduced, shown]);
+  }, [open, mounted, reduced, shown, asked, slideOut]);
 
   // Android's back button closes the sheet before it leaves the screen.
   useEffect(() => {
@@ -104,12 +116,16 @@ export function Sheet({ open, onClose, children }: SheetProps) {
           shown.set(1 - down / slideFrom);
         },
         onDrop: (closes: boolean) => {
-          // Back up first: whoever opened it may keep it open. Closing takes over from there.
-          settle();
-          if (closes) close.current();
+          if (!closes) return settle();
+          if (!reduced) {
+            leaving.current = true;
+            slideOut();
+          }
+          close.current();
+          setAsked((times) => times + 1);
         },
       }),
-      [shown, slideFrom, settle],
+      [shown, slideFrom, settle, reduced, slideOut],
     ),
   );
 

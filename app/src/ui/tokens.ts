@@ -226,8 +226,16 @@ const size = {
    * wide a plate is, how far each lies over the one under it, and the most of them in a stack.
    */
   plates: { height: 208, padX: 12, bottom: 180, width: 46, step: 7.6, most: 14 },
-  /** The plate of the month on Home at its largest, and how wide its rim is (a share of its radius). */
-  budgetPlate: { most: 316, band: 0.21 },
+  /**
+   * The plate of the month on Home at its largest, and how wide its rim is (a share of its radius).
+   * The spoon and the fork on it, as shares of its width: how long, how far from its middle, and how
+   * much further with text twice as large. Their shadow is in dp.
+   */
+  budgetPlate: {
+    most: 316,
+    band: 0.21,
+    cutlery: { long: 0.5, off: 0.208, further: 0.12, shadow: { y: 5, blur: 5 } },
+  },
   /** The laid table of an empty Home: its width at most, its height as a share, the light on it. */
   laidTable: { most: 336, shape: 0.486, shine: 80 },
   /** The amount bars on Insights: how thick, and the least of one. */
@@ -266,7 +274,9 @@ const size = {
   /** A month in the picker, and the share of it that the costliest month fills. */
   monthTile: { height: 92, fill: 0.44 },
   /** The slider on Insights: its track, its thumb. */
-  slider: { track: 10, thumb: 26 },
+  slider: { track: 8, thumb: 24, core: 8 },
+  /** The budget as it is set: its number is as wide as this at least, and grows. */
+  budgetAmount: { fontSize: 32, minWidth: 96 },
   /** The bars of the weekdays on Insights: the highest, and what a day without orders keeps. */
   weekdays: { height: 64, least: 6 },
   /** The emerald light from above on Home and Account. */
@@ -389,8 +399,8 @@ const motion = {
   /** A wrong code shakes its boxes once: how far (dp), and how long one beat takes (ms). */
   shake: { by: 8, beat: 60 },
   spring: {
-    /** Sheets and cards: settles quickly with a hint of bounce. */
-    gentle: { damping: 18, stiffness: 180, mass: 1 },
+    /** Sheets: quick, and never past its end, which would show a gap under them. */
+    gentle: { damping: 30, stiffness: 220, mass: 1 },
   },
   /**
    * Gyroscope parallax: the largest tilt (degrees) that is followed.

@@ -1,13 +1,14 @@
+import { Minus, Plus } from 'lucide-react-native';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 
 import { BUDGET } from '@/lib/budget';
 import { formatMoney, formatRupees, parseMoney } from '@/lib/format';
 import { Button } from '@/ui/primitives/Button';
+import { IconButton } from '@/ui/primitives/IconButton';
 import { ProblemText } from '@/ui/primitives/ProblemText';
 import { StepSlider } from '@/ui/primitives/StepSlider';
 import { Text } from '@/ui/primitives/Text';
-import { TextField } from '@/ui/primitives/TextField';
 import { SectionTitle } from '@/ui/SectionTitle';
 import { tokens } from '@/ui/tokens';
 
@@ -41,51 +42,121 @@ export function BudgetForm({ budget, usual, onSave, onClose }: BudgetFormProps) 
     setFailed(false);
     onSave(next).then(onClose, () => setFailed(true));
   };
+  const place = placeOf(amount ?? from);
   return (
     <View style={styles.form}>
-      <View>
-        <SectionTitle>Your monthly budget</SectionTitle>
+      <View style={styles.head}>
+        <SectionTitle>Monthly budget</SectionTitle>
         {usual !== null && (
-          <Text tone="muted" tabular>
-            You usually spend {formatRupees(usual)} a month.
+          <Text variant="small" tone="muted" tabular>
+            Usually {formatRupees(usual)}
           </Text>
         )}
       </View>
-      <TextField
-        label="Amount in rupees"
-        value={text}
-        onChangeText={setText}
-        keyboardType="number-pad"
-        error={
-          fits
-            ? undefined
-            : `From ${formatMoney(BUDGET.least)} to ${formatMoney(BUDGET.most)} a month.`
-        }
-      />
+      <View>
+        <View style={styles.amount}>
+          <IconButton
+            icon={Minus}
+            label="Less"
+            disabled={place === 0}
+            onPress={() => setText(amountText(amountAt(place - 1)))}
+          />
+          <AmountInput value={text} onChangeText={setText} />
+          <IconButton
+            icon={Plus}
+            label="More"
+            disabled={place === STEPS}
+            onPress={() => setText(amountText(amountAt(place + 1)))}
+          />
+        </View>
+        {fits ? (
+          <Text variant="small" tone="muted" tabular style={styles.under}>
+            About {formatRupees(amount / DAYS)} a day
+          </Text>
+        ) : (
+          <View style={styles.problem}>
+            <ProblemText>
+              {`From ${formatMoney(BUDGET.least)} to ${formatMoney(BUDGET.most)} a month.`}
+            </ProblemText>
+          </View>
+        )}
+      </View>
       <StepSlider
         label="Monthly budget"
-        value={placeOf(amount ?? from)}
+        value={place}
         max={STEPS}
         valueText={formatRupees(amount ?? from)}
-        onChange={(place) => setText(amountText(amountAt(place)))}
+        onChange={(next) => setText(amountText(amountAt(next)))}
       />
-      <Text variant="small" tone="muted">
-        Home tells you at 80% and when it is used up.
-      </Text>
       {failed && <ProblemText>It couldn’t be saved on this phone. Try again.</ProblemText>}
       <View style={styles.actions}>
-        <Button kind="primary" label="Save budget" disabled={!fits} onPress={() => save(amount)} />
-        {budget === null ? (
-          <Button kind="secondary" label="Not now" onPress={onClose} />
-        ) : (
-          <Button kind="secondary" label="Remove the budget" onPress={() => save(null)} />
-        )}
+        <View style={styles.action}>
+          {budget === null ? (
+            <Button kind="secondary" label="Not now" onPress={onClose} />
+          ) : (
+            <Button kind="secondary" label="Remove" onPress={() => save(null)} />
+          )}
+        </View>
+        <View style={styles.action}>
+          <Button kind="primary" label="Save" disabled={!fits} onPress={() => save(amount)} />
+        </View>
       </View>
     </View>
   );
 }
 
+/** The amount itself, large; a tap on it types another. */
+function AmountInput({ value, onChangeText }: Required<AmountInputProps>) {
+  return (
+    <View style={styles.typed}>
+      <Text weight="bold" tone="muted" style={styles.number} maxFontSizeMultiplier={LARGEST}>
+        ₹
+      </Text>
+      <TextInput
+        accessibilityLabel="Amount in rupees"
+        value={value}
+        onChangeText={onChangeText}
+        keyboardType="number-pad"
+        maxLength={AMOUNT_LENGTH}
+        maxFontSizeMultiplier={LARGEST}
+        selectionColor={tokens.color.emerald}
+        style={[styles.number, styles.input]}
+      />
+    </View>
+  );
+}
+
+type AmountInputProps = Pick<TextInputProps, 'value' | 'onChangeText'>;
+
+const LARGEST = tokens.font.maxScale.tile;
+/** `100000.00` */
+const AMOUNT_LENGTH = 9;
+/** What a day may cost is told for a usual month. */
+const DAYS = 30;
+
 const styles = StyleSheet.create({
-  form: { gap: tokens.space.md },
-  actions: { gap: tokens.space.xs },
+  form: { gap: tokens.space.xs },
+  head: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    columnGap: tokens.space.sm,
+  },
+  amount: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  typed: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.xxs },
+  number: { fontSize: tokens.size.budgetAmount.fontSize, lineHeight: undefined },
+  input: {
+    minWidth: tokens.size.budgetAmount.minWidth,
+    padding: 0,
+    color: tokens.color.bone,
+    fontFamily: tokens.font.family,
+    fontWeight: tokens.font.weight.extrabold,
+    fontVariant: [...tokens.font.tabularNums],
+  },
+  under: { textAlign: 'center' },
+  problem: { alignItems: 'center' },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space.xs },
+  /** Side by side; under each other with large text. */
+  action: { flexGrow: 1, flexBasis: tokens.size.dishCard.width },
 });

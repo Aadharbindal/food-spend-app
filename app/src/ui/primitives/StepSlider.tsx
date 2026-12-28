@@ -26,7 +26,7 @@ export type StepSliderProps = {
   valueText: string;
 };
 
-const { track, thumb } = tokens.size.slider;
+const { track, thumb, core } = tokens.size.slider;
 
 /** A slider with a few whole steps; it ticks at each, and scrolling past it changes nothing. */
 export function StepSlider({ value, max, onChange, label, valueText }: StepSliderProps) {
@@ -87,7 +87,9 @@ export function StepSlider({ value, max, onChange, label, valueText }: StepSlide
             />
           </Animated.View>
         </View>
-        <Animated.View style={[styles.thumb, moved]} pointerEvents="none" />
+        <Animated.View style={[styles.thumb, moved]} pointerEvents="none">
+          <View style={styles.core} />
+        </Animated.View>
       </View>
     </Pressable>
   );
@@ -106,10 +108,18 @@ const styles = StyleSheet.create({
   fill: { height: track },
   thumb: {
     position: 'absolute',
+    alignItems: 'center',
+    justifyContent: 'center',
     width: thumb,
     height: thumb,
     borderRadius: tokens.radius.pill,
     backgroundColor: tokens.color.porcelain,
     boxShadow: shadow('thumb', tokens.color.black),
+  },
+  core: {
+    width: core,
+    height: core,
+    borderRadius: tokens.radius.pill,
+    backgroundColor: tokens.color.emeraldDeep,
   },
 });

@@ -1,4 +1,5 @@
 import {
+  dearestMonth,
   dearestOrder,
   dishHabits,
   feeBands,
@@ -113,8 +114,27 @@ describe('the records', () => {
         order('b', '2026-12-01', 1),
         order('c', '2026-11-30', 1),
       ]),
-    ).toBe(7);
-    expect(longestBreak([order('a', '2026-12-09', 1)])).toBe(0);
+    ).toMatchObject({
+      days: 7,
+      after: order('b', '2026-12-01', 1).ordered_at,
+      until: order('a', '2026-12-09', 1).ordered_at,
+    });
+    expect(longestBreak([order('a', '2026-12-09', 1)])).toBeNull();
+    expect(longestBreak([order('a', '2026-12-09', 1), order('b', '2026-12-08', 1)])).toBeNull();
+  });
+
+  it('finds the month that cost most, once there are two to compare', () => {
+    const now = new Date('2026-12-20T00:00:00Z');
+    const december = [order('a', '2026-12-09', 5), order('b', '2026-12-08', 4)];
+    expect(dearestMonth(december, now)).toBeNull();
+    expect(dearestMonth([...december, order('c', '2026-10-07', 9)], now)).toEqual({
+      month: '2026-12',
+      total: 9,
+    });
+    expect(dearestMonth([...december, order('c', '2026-10-07', 10)], now)).toEqual({
+      month: '2026-10',
+      total: 10,
+    });
   });
 
   it('finds the order that cost most, the first of equals', () => {

@@ -209,7 +209,7 @@ describe('Insights', () => {
 
   it('opens the most expensive order, and knows the longest break', async () => {
     await renderScreen(<InsightsScreen />);
-    expect(screen.getByLabelText('Longest break, Without a single order, 1 day')).toBeOnTheScreen();
+    expect(screen.getByLabelText(/^Longest break: 1 day, /)).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: /^Most expensive order/ }));
     expect(navigation.router.navigate).toHaveBeenCalledWith({
       pathname: '/order/[id]',
