@@ -318,5 +318,5 @@ Spec: `docs/superpowers/specs/2026-12-28-accounts-and-home-design.md`. Plan: `do
 - Anybody may sign up, up to 100 accounts (a hook in the database).
 - Home begins with the month on a plate whose rim fills up to a monthly budget, kept on the phone. Then a tip, the dishes, six months, the orders and their days.
 - An empty Home has a laid table and sample orders to look around in. They are invented, never written or sent, and marked on every screen.
-- The privacy notice is `v2`: the password's hash, and the budget on the phone. Everybody is asked to accept it.
+- The privacy notice is `v2`, approved by the owner on 2026-12-28 (no lawyer has reviewed it): the password's hash, and the budget on the phone. Everybody is asked to accept it.
 - **Not done:** not looked at on a phone. On the hosted project: the hook, the password settings and open sign-ups (`docs/ops/deploy-runbook.md`, 1.5), and Google sign-in.
