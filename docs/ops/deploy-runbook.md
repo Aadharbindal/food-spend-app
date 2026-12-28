@@ -4,7 +4,8 @@ How the hosted projects are set up once, how a release goes out, and how to go b
 `docs/superpowers/specs/2026-12-27-m4-zero-cost-hosting-design.md`. Nothing here may cost money: if a
 page asks for a payment card, stop.
 
-**Not done yet.** Section 1 has not been followed for real; correct it while doing it.
+**Being done.** Sections 1.1 and 1.2 are being followed for real since 2026-12-28; correct the rest
+while doing it.
 
 Secrets are typed by the owner, straight into the page that needs them, and kept in a password
 manager. They never go into chat, the repository, a workflow file or a log.
@@ -17,9 +18,11 @@ The free plan allows two active projects. Region for both: Mumbai (`ap-south-1`)
 
 **Main project**
 
-1. Authentication: turn **off** new sign-ups; code length 6, life 1 hour; the templates "Magic Link"
-   and "Confirm signup" get `supabase/templates/sign-in-code.html`; SMTP is `smtp.gmail.com`, port 465,
-   with the Spendish Gmail address and its app password.
+1. When creating it: Data API on, "Grant API access to new tables automatically" **off**.
+   Authentication: turn **off** new sign-ups; code length 6 (it starts at 8), life 1 hour. SMTP is
+   `smtp.gmail.com`, port 465, with the Spendish Gmail address and its app password. Only then can the
+   templates be edited: "Magic link or OTP" and "Confirm sign up" get
+   `supabase/templates/sign-in-code.html` and the subject "Your Spendish sign-in code".
 2. Logins, in the SQL editor **after** the first deploy (section 1.4) has made the group roles. One
    each, with a long random password. Do not save the query:
    `create role spendish_api login password '...' in role fsa_api;`
@@ -32,7 +35,8 @@ The free plan allows two active projects. Region for both: Mumbai (`ap-south-1`)
 
 **Vault project**
 
-1. Authentication: turn off new sign-ups.
+1. When creating it: Data API **off** (only Auth and Storage are used). Authentication: turn off new
+   sign-ups.
 2. Run `supabase/hosted/vault.sql` in the SQL editor.
 3. Add three confirmed users (Authentication, "Add user"), one each for the API, the jobs and the
    backup. Give each its role as the head of `vault.sql` says.
@@ -44,7 +48,7 @@ Settings, Environments, new environment `staging`: the owner as required reviewe
 
 | Secret | From |
 |---|---|
-| `SUPABASE_ACCESS_TOKEN` | Supabase account, access tokens |
+| `SUPABASE_ACCESS_TOKEN` | Supabase account, access tokens: only the main project, read only on "Project settings", "API keys" and "API key secrets". It expires after 90 days |
 | `SUPABASE_DB_PASSWORD`, `SUPABASE_PROJECT_REF` | The main project |
 | `API_DEPLOY_HOOK`, `JOBS_DEPLOY_HOOK` | Each Render service's settings (section 1.4) |
 | `API_URL`, `JOBS_URL` | Each Render service's address, with no slash at the end |
