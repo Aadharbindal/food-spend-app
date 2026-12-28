@@ -48,7 +48,7 @@ Settings, Environments, new environment `staging`: the owner as required reviewe
 
 | Secret | From |
 |---|---|
-| `SUPABASE_ACCESS_TOKEN` | Supabase account, access tokens: only the main project, read only on "Project settings", "API keys" and "API key secrets". It expires after 90 days |
+| `SUPABASE_ACCESS_TOKEN` | Supabase account, access tokens: only the main project, read only on "Project settings", "API keys", "API key secrets" and "Connection pooling" (without the last one the migrations fail with "IPv6 is not supported"). Its access cannot be changed later. It expires after 90 days |
 | `SUPABASE_DB_PASSWORD`, `SUPABASE_PROJECT_REF` | The main project |
 | `API_DEPLOY_HOOK`, `JOBS_DEPLOY_HOOK` | Each Render service's settings (section 1.4) |
 | `API_URL`, `JOBS_URL` | Each Render service's address, with no slash at the end |
@@ -61,7 +61,9 @@ schedule in UTC and one hour of grace. The project's ping key goes to the job se
 ### 1.4 The first deploy, and Render
 
 1. Actions, `deploy-staging`, "Run workflow" on `main`, and approve it. It publishes the image and
-   applies the migrations, and then **fails at "Deploy"**: there is no service yet.
+   applies the migrations, and then **fails at "Deploy"**: there is no service yet. If it stops at
+   "Publish the image" with `denied`, run it again: GitHub refused the very first push of the package
+   once.
 2. In GitHub's packages, make `spendish-api` public. It holds the public code and no secret.
 3. Make the logins (section 1.1, main project, step 2).
 4. In Render, make two web services from the existing image

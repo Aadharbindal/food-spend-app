@@ -298,6 +298,10 @@ Spec: `docs/superpowers/specs/2026-12-27-m4-zero-cost-hosting-design.md`, sectio
 
 ## 2026-12-28 - M4: setting up the hosted projects (in progress)
 
-- The two Supabase projects, the sign-in emails, GitHub's `staging` environment and the four Healthchecks.io checks are made. The first deploy, Render and the timers come next.
+- The two Supabase projects, the sign-in emails, GitHub's `staging` environment and the four Healthchecks.io checks are made.
+- The deploy is green: 19 migrations, the image, and both services on Render's free plan (`spendish-api`, `spendish-jobs`). The nine timers are set.
+- Seen on the hosted projects: a timer's signed call starts the jobs and an unsigned one gets 401; the daily jobs and the first backup report success to Healthchecks.io, and the sealed backup is in the vault; 20 made-up tokens get 401 and the next 429; each vault user signs in and is refused what is not its part; every public table has row security, `anon` has nothing and `authenticated` only reads.
+- A sleeping API answered the first two requests with 502, as the app expects (`serverWake`).
+- Still open: the checks with a phone, the emails for a failed and a missed job, the restore rehearsal, a backup started by its own timer, and the release.
 - Found while doing it: the deploy pushed the migrations to a local database (`--remote` was missing).
 - The privacy notice is final as `v1`, approved by the owner; no lawyer has reviewed it. Render's free plan keeps the access logs for 7 days, not the year the draft said, and Supabase its log of sign-in events for 1 day.
