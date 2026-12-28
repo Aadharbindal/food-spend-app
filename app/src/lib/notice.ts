@@ -2,48 +2,24 @@
 
 /** The privacy notice this app shows, and what `POST /v1/consent` is told was accepted. */
 export const NOTICE = {
-  version: 'v1-draft',
+  version: 'v1',
   /** SHA-256 of the notice's exact text. */
-  sha256: '3bacb1146c3a3e2e3eb09d47ae9cee5f3306da45c620ee845e66f03c47126fd7',
-  text: `# Privacy notice (draft)
+  sha256: '0efcbed5f57536f6b48bfeed99b92a78ccee3eec6611e5b5ac8201e85c85c1ae',
+  text: `# Privacy notice
 
-Version: v1-draft
+Version: v1
 
-This is a **draft**. It describes how the app handles personal data as the software is built
-today. It has not been reviewed by a lawyer, and it is not yet in force: no hosted service runs
-and no user data is collected. The owner completes every item marked PLACEHOLDER, and has the
-text reviewed, before any real user sees it. The app shows this text, and records your consent
-against its version label and the SHA-256 of its exact text; any change to the text needs a new
-hash, and a material change asks you to consent again.
+This notice describes how the Spendish app handles personal data. The app shows this text, and
+records your consent against its version label and the SHA-256 of its exact text; any change to the
+text needs a new hash, and a material change asks you to consent again.
 
 English now; a Hindi version will be offered before the public launch.
 
-**Owner checks before publishing** (remove this list once each item is settled):
-
-1. Whether the data processing terms linked in \`docs/legal/processors.md\` are the terms that
-   cover Sign in with Google (the Google API Services User Data Policy and the OAuth client
-   terms may apply rather than the Google Cloud data processing addendum).
-2. The breach duties against the gazetted text of Rule 7 of the DPDP Rules 2025
-   (\`docs/security/breach-runbook.md\`, section 6, summarises it from memory).
-3. The exact Google profile fields the hosted Supabase Auth keeps from a Google sign-in
-   (section 3 lists them conservatively).
-4. Whether the hosted Supabase Auth logs IP addresses (in its sign-in sessions and its audit
-   log), and for how long it keeps them.
-5. Whether revoking the Supabase JWT signing key forces users to sign in again, given refresh
-   tokens (\`docs/security/breach-runbook.md\`, section 3.2).
-6. Every PLACEHOLDER below.
-7. The deletion record and the backups (section 9): both are in a second Supabase project. Check
-   on the hosted projects that it is so before publishing.
-8. How long Render keeps the API access logs on the free plan. Section 3 says 1 year, which the
-   free plan most likely does not do: write what it does.
-9. Which terms cover a free Gmail account that sends sign-in codes, and Render's data processing
-   terms (\`docs/legal/processors.md\`).
-
 ## 1. Who we are and what this notice covers
 
-The app ("we") helps you understand what you spend on food delivery and quick commerce by reading
-the invoices you upload. The data fiduciary is the app's owner:
-[PLACEHOLDER: the owner's legal name and postal address, provided before staging].
+Spendish ("we") helps you understand what you spend on food delivery and quick commerce by reading
+the invoices you upload. The data fiduciary is the app's owner: Aadhar Bindal, B-220 Residential
+Colony, Industrial Area, Sitapura, Jaipur 302022, India.
 
 This notice is written for the Digital Personal Data Protection Act, 2023 and the Digital
 Personal Data Protection Rules, 2025 of India. It explains what we collect, why, how long we keep
@@ -65,7 +41,7 @@ or phone number printed on an invoice in your order history (section 3).
 | Your email address (held by our sign-in provider) | To sign you in and to identify your account | Until you delete your account, or after 3 years with no activity (see "Inactive accounts") |
 | The original invoice PDF you upload, encrypted | To read your order, to let you view it, and to re-read it when the reader improves | 30 days after upload, then deleted. If you report a problem with an invoice and choose to keep its PDF for checking, it is kept until the report is resolved, and never more than 60 days after you made that choice |
 | A redacted copy of the invoice ("snapshot"), encrypted | To re-read the invoice with a better reader after the PDF is gone. The customer's name, address and phone are removed first; if that cannot be checked, no snapshot is stored | For the life of the order; deleted with the order, the invoice or your account |
-| Sign-in records kept by our sign-in provider (Supabase Auth): the IP address and the device or browser (user agent) of each sign-in session, the IP address in its sign-in audit log, and sign-in times. If you use Sign in with Google, also the profile details Google sends in its sign-in token (such as your name, email, profile picture link and Google account id); the app itself does not use them | To sign you in, keep you signed in, and protect your account | With your account; the provider's audit log for the provider's own period ([PLACEHOLDER: the hosted provider's period, checked before launch]) |
+| Sign-in records kept by our sign-in provider (Supabase Auth): the IP address and the device or browser (user agent) of each sign-in session, its log of sign-in events (which can hold an IP address), and sign-in times. If you use Sign in with Google, also the profile details Google sends in its sign-in token (such as your name, email, profile picture link and Google account id); the app itself does not use them | To sign you in, keep you signed in, and protect your account | With your account; the provider's log of sign-in events for 1 day |
 | Orders, items, prices, fees, discounts, taxes, restaurant or store name | To show your spending | Until you delete them or your account, or after 3 years with no activity |
 | Your corrections to an order | To keep your corrections, and an audit of what changed | As above |
 | Feedback you send about an invoice (the field and an optional note) | To fix reading errors | As above. Deleting the invoice deletes its feedback too, and so does the automatic removal of an invoice that could not be read (next row) |
@@ -76,10 +52,10 @@ or phone number printed on an invoice in your order history (section 3).
 | Usage limits (\`rate_limits\`: counters per action) | To protect the service from abuse | With your account; each counter resets with its time window |
 | Last-activity time | To find inactive accounts | With your account |
 | Security events (\`security_events\`, see below) | To detect and investigate misuse and breaches | 1 year, then deleted |
-| API access logs kept by our API host (one line per request: time, method, path (which can hold a record id), status, duration and a request id; no email, token, file name or invoice content) | To run the service and investigate errors and misuse | 1 year, then deleted |
+| API access logs kept by our API host (one line per request: time, method, path (which can hold a record id), status, duration and a request id; no email, token, file name or invoice content) | To run the service and investigate errors and misuse | 7 days, then deleted |
 | On your phone: the name you want to be called, if you give one (encrypted; it is never sent to us); your acceptance of this notice; while you sign in with an email code, your email address and the time the code was sent (encrypted); while you are signed in, your sign-in session (encrypted: your account id, your email address, sign-in details from Supabase and Google, and the tokens that keep you signed in); if you use Sign in with Google, which Google account you chose (kept by Google's own software on the phone); copies of invoice PDFs waiting to upload, with their file names; fingerprints of the last 500 files you shared to the app (codes computed from their content; no names and no content); a short list of the shared files that did not fit on the phone (fingerprint and your account id); a copy of an original PDF you opened; and the file made by "Export my data" | To greet you by name, to send your consent once you sign in, to let you leave the app to read the code, to keep you signed in, to upload your invoices one after another (also after the app was closed), to keep an old share from being added again or reaching another account, to let you share again a file that did not fit, to show you the original, and to hand your export to the app you choose | The name is cleared when you sign out. The acceptance is cleared once it is sent to us after sign-in, or when you sign out. The email address and time are cleared when you sign in or change the address, and otherwise an hour after the code was sent (if the app is closed then, when you next open it). The session and the Google choice are cleared when you sign out or your session ends. A PDF waiting to upload is deleted once it is uploaded, when you cancel it or when you sign out, and otherwise 24 hours after you added it. The fingerprints stay after you sign out, so that an old share never reaches another account; the oldest go when there are more than 500 (a larger single share is remembered whole), and all of them when you remove the app or clear its data. A file leaves the short list when you share it again, and the list is deleted when you sign out. A PDF you opened is deleted when you next come back to the app or start it, or sign out. The export file is deleted when you next start the app, when you come back to it 10 minutes or more after sharing the file, when you make a new export, or when you sign out. A file whose time runs out while the app is closed is deleted when you next open it. A copy you saved or sent to another app is no longer in our hands |
-| The deletion record (\`deletion-ledger\`, see below) | To make sure a deleted account stays deleted after a backup restore | The backup window plus 30 days after the deletion |
-| Backups made by our database provider | To recover from failures | The provider's backup window (see "Backups") |
+| The deletion record (\`deletion-ledger\`, see below) | To make sure a deleted account stays deleted after a backup restore | 37 days after the deletion |
+| Backups of the database that we make every night, encrypted | To recover from failures | 7 days (see "Backups") |
 
 We do **not** store your address, your phone number, or the customer name printed on an
 invoice in your order history.
@@ -119,10 +95,10 @@ with neither cannot be re-read and stays as it is.
 
 | Processor | What it handles | Where |
 |---|---|---|
-| Supabase (database, file storage, sign-in; the deletion record and the backups are in a second project) | All app data, your email, the encrypted PDFs and snapshots, the deletion record, the encrypted backups | Mumbai, India (ap-south-1), planned |
+| Supabase (database, file storage, sign-in; the deletion record and the backups are in a second project) | All app data, your email, the encrypted PDFs and snapshots, the deletion record, the encrypted backups | Mumbai, India (ap-south-1) |
 | Google (Sign in with Google, if you use it) | The identity token at sign-in | Global |
-| Google (Gmail, which sends the sign-in codes) | Your email address and the one-time code | Global |
-| Render (runs our server) | Your requests while they are handled, your invoice PDFs while they are read and encrypted (they are not kept there), your IP address, and the redacted API access log described in section 3 | Singapore, **outside India**, planned |
+| Google (Gmail, which sends the sign-in codes) | Your email address and the one-time code. The sent emails stay in our Gmail account until we delete them | Global |
+| Render (runs our server) | Your requests while they are handled, your invoice PDFs while they are read and encrypted (they are not kept there), your IP address, and the redacted API access log described in section 3 | Singapore, **outside India** |
 
 \`docs/legal/processors.md\` lists each processor's data processing terms.
 
@@ -144,8 +120,8 @@ with neither cannot be re-read and stays as it is.
   Deleting your account needs a recent sign-in. It removes your PDFs, snapshots, orders and
   every other record linked to your account, deletes your encryption key and your sign-in
   account, and marks your consent evidence as "account deleted". Only the pseudonymous consent
-  evidence (3 years), the security events (1 year), the API access logs (1 year), the sign-in
-  provider's audit log (its own period), the deletion record and backups (section 9) remain,
+  evidence (3 years), the security events (1 year), the API access logs (7 days), the sign-in
+  provider's log of sign-in events (1 day), the deletion record and backups (section 9) remain,
   for the periods stated.
 - **Withdrawing consent.** The app cannot work without reading your invoices, so withdrawing
   consent means deleting your account. The app offers "Export my data" first.
@@ -155,7 +131,7 @@ with neither cannot be re-read and stays as it is.
 - **Complaint to the Board.** If you are not satisfied with our answer to a grievance, you may
   complain to the Data Protection Board of India.
 
-Grievance contact: grievance@example.invalid [PLACEHOLDER: the owner provides the real address before staging]
+Grievance contact: Aadhar Bindal, spendish.app01@gmail.com
 
 ## 8. If your sign-in email changes
 
@@ -180,8 +156,8 @@ restore from a backup, we delete your account again (next paragraph).
 **The deletion record.** When you delete your account we write a deletion record outside the
 database: your account's random user id and the time of deletion, nothing else (no email, no
 hash). If we ever have to restore the database from a backup, we use these records to delete
-again every account the restore brought back. Each record is kept for the backup window plus
-30 days, after which no restore can bring your account back, and is then removed.
+again every account the restore brought back. Each record is kept for 37 days (the 7 days of a
+backup plus 30), after which no restore can bring your account back, and is then removed.
 
 ## 10. Breaches
 
