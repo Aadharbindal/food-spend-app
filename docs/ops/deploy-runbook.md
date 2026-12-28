@@ -98,6 +98,9 @@ user", "Create new user", with **auto-confirm** on and a long random password th
 
 ### 1.6 Checks after the first deploy
 
+This list is for any new set-up, so it stays unticked here. What the deploy of 2026-12-28 showed, and
+what is still open, is in `docs/PROGRESS.md`.
+
 - [ ] A phone signs in, consents, adds a made-up invoice and sees the order (this parses in the
       sandbox and writes to the database).
 - [ ] An address that was not invited is told that the app is invite only.

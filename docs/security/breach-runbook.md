@@ -200,11 +200,11 @@ Supabase project, not part of the database.
 
 The backups are ours (`fsa-backup`, nightly, kept 7 days): the schemas `public`, `auth` and
 `supabase_migrations`, sealed with a key from `BACKUP_KEYS`. The invoice PDFs are not in them.
-Steps 2 to 4, 7 and 8 were rehearsed on 2026-12-28 with a real backup, the real vault and an empty
-local stack: an account deleted after the backup came back with the restore, `replay-deletions`
-deleted it again, and every row of the other account was the same as on the live database. Not
-rehearsed: a new hosted project as the target, stopping and starting the live services (steps 1
-and 8), and steps 5, 6 and 9.
+Steps 2 to 4, step 7 and the four jobs of step 8 were rehearsed on 2026-12-28 with a real backup,
+the real vault and an empty local stack: an account deleted after the backup came back with the
+restore, `replay-deletions` deleted it again, and every row of the other account was the same as on
+the live database. Not rehearsed: a new hosted project as the target, stopping the live services (step 1) and starting
+them again (the rest of step 8), and steps 5, 6 and 9.
 
 1. Stop the API: suspend its service in Render. Stop the timers, in the main project's SQL editor:
    `select cron.unschedule(jobname) from cron.job where jobname like 'jobs %';`

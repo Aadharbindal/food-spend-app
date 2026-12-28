@@ -677,9 +677,9 @@ ID or a name. Cross-user access is in 2.1, log privacy in 2.7.
   `test_a_run_that_changed_data_writes_one_job_run_event`, `test_a_dry_run_writes_no_job_run_event`,
   `test_a_failing_audit_write_never_replaces_the_works_error`).
 - **Residual**
-  - **Rehearsed on a local stack only.** The vault's rules and the sign-in were checked on the real
-    vault on 2026-12-28, and a real backup was restored and its deletions replayed (breach runbook,
-    section 5). A restore into a new hosted project has not been tried.
+  - **The restore was rehearsed on a local stack only.** The vault's rules and the sign-in
+    were checked on the real vault on 2026-12-28, and a real backup was restored and its deletions
+    replayed (breach runbook, section 5). A restore into a new hosted project has not been tried.
   - **A false ledger entry.** Whoever has the API's vault user can add an entry for an account that
     was not deleted. After a restore, `replay-deletions` would delete that account: the runbook has
     the ledger compared with the `account_deleted` events first. It can also change that user's own
