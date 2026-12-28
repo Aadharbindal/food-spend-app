@@ -39,5 +39,5 @@ copy, no emojis; tests first; Conventional Commits, signed, no AI attribution; n
       LaidTable.tsx`, `NoOrders`, `SampleBanner`, the queries, the Order screen without actions.
 - [x] **8. Home** `lib/budget.ts` (`budgetState`), `ui/visuals/BudgetPlate.tsx`, `BudgetCard`,
       `BudgetForm`, `TipCard`, the new order of sections.
-- [x] **9. Finish** docs, notice draft, e2e flows, `/security-review`, all checks, the owner's word
+- [ ] **9. Finish** docs, notice draft, e2e flows, `/security-review`, all checks, the owner's word
       to push.
