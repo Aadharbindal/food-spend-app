@@ -23,5 +23,5 @@ it('is ready only once the app knows which screen to open, with that screen in p
   read.mockRestore();
   await settle();
   expect(ready()).toBe(true);
-  expect(screen.getByRole('button', { name: 'Get started' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Create account' })).toBeTruthy();
 });

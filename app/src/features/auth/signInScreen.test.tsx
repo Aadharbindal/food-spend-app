@@ -36,14 +36,14 @@ beforeEach(async () => {
   await AsyncStorage.clear();
 });
 
-async function openSignIn(): Promise<void> {
+async function openSignUp(): Promise<void> {
   await renderApp();
-  await press('Get started');
+  await press('Create account');
   await agree();
 }
 
 async function openCodeStep(): Promise<void> {
-  await openSignIn();
+  await openSignUp();
   await fireEvent.changeText(screen.getByLabelText('Email'), ' user@example.com ');
   await press('Email me a code');
 }
@@ -55,7 +55,7 @@ async function enterCode(code: string): Promise<void> {
 
 describe('the email step', () => {
   it('asks for a code only for a whole address, without the spaces around it', async () => {
-    await openSignIn();
+    await openSignUp();
     expect(isDisabled('Email me a code')).toBe(true);
     await fireEvent.changeText(screen.getByLabelText('Email'), 'user@');
     expect(isDisabled('Email me a code')).toBe(true);
@@ -75,14 +75,14 @@ describe('the email step', () => {
   });
 
   it('shows no Google button without a client id', async () => {
-    await openSignIn();
+    await openSignUp();
     expect(screen.queryByText('Continue with Google')).toBeNull();
   });
 
   it('says it cannot reach the service and keeps what was typed', async () => {
     fake.signInWithOtp.mockResolvedValue({ error: new AuthRetryableFetchError('failed', 0) });
     await openCodeStep();
-    expect(screen.getByText('Offline. Connect to sign in.')).toBeTruthy();
+    expect(screen.getByText('Offline. Connect to go on.')).toBeTruthy();
     expect(screen.getByLabelText('Email').props.value).toBe(' user@example.com ');
   });
 
@@ -103,7 +103,7 @@ describe('the email step', () => {
 
 it('a double tap opens the next screen once', async () => {
   await renderApp();
-  const button = screen.getByRole('button', { name: 'Get started' });
+  const button = screen.getByRole('button', { name: 'Create account' });
   await act(() => {
     button.props.onClick();
     button.props.onClick();
@@ -178,7 +178,7 @@ describe('the code step', () => {
     await renderApp();
     await signOutFromHome();
     await act(() => jest.advanceTimersByTimeAsync(2_000));
-    await press('Get started');
+    await press('Create account');
     await agree();
     await fireEvent.changeText(screen.getByLabelText('Email'), 'user@example.com');
     await press('Email me a code');
@@ -253,7 +253,7 @@ describe('the code step', () => {
     fake.verifyOtp.mockResolvedValueOnce({ error: new AuthRetryableFetchError('failed', 0) });
     await openCodeStep();
     await enterCode('123456');
-    expect(screen.getByText('Offline. Connect to sign in.')).toBeTruthy();
+    expect(screen.getByText('Offline. Connect to go on.')).toBeTruthy();
     await press('Verify');
     expect(fake.verifyOtp).toHaveBeenCalledTimes(2);
   });
@@ -269,14 +269,12 @@ describe('the code step', () => {
     expect(screen.getByRole('button', { name: 'Send a new code' })).toBeTruthy();
   });
 
-  it('says the app is invite only to an address that was not invited', async () => {
-    fake.signInWithOtp.mockResolvedValue({ error: new AuthApiError('no', 422, 'otp_disabled') });
+  it('says so when no more accounts are made', async () => {
+    fake.signInWithOtp.mockResolvedValue({
+      error: new AuthApiError('account_limit_reached', 403, 'unknown'),
+    });
     await openCodeStep();
-    expect(
-      screen.getByText(
-        'Spendish is invite only for now. Use the email address you were invited with.',
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText(/^Spendish is full for now/)).toBeTruthy();
     expect(screen.queryByText('Check your email')).toBeNull();
   });
 
@@ -315,8 +313,8 @@ describe('the code step', () => {
     await act(() => {
       expect((onBack as (() => boolean) | undefined)?.()).toBe(true);
     });
-    expect(screen.getByText('What’s your email?')).toBeTruthy();
-    expect(screen).toHavePathname('/sign-in');
+    expect(screen.getByText('Create your account')).toBeTruthy();
+    expect(screen).toHavePathname('/sign-up');
     listen.mockRestore();
   });
 });
@@ -324,9 +322,8 @@ describe('the code step', () => {
 describe('the pinned action', () => {
   const footer = () => within(screen.getByTestId('screen-footer'));
 
-  it('is the only thing in the footer on both steps, so it does not move between them', async () => {
-    await openSignIn();
-    expect(footer().getAllByRole('button')).toHaveLength(1);
+  it('stays in the footer on both steps', async () => {
+    await openSignUp();
     expect(footer().getByRole('button', { name: 'Email me a code' })).toBeTruthy();
     await fireEvent.changeText(screen.getByLabelText('Email'), 'user@example.com');
     await press('Email me a code');
@@ -337,19 +334,19 @@ describe('the pinned action', () => {
 
 describe('the email field', () => {
   it('ticks a whole address', async () => {
-    await openSignIn();
+    await openSignUp();
     await fireEvent.changeText(screen.getByLabelText('Email'), 'user@');
     expect(screen.queryByTestId('field-valid')).toBeNull();
     await fireEvent.changeText(screen.getByLabelText('Email'), 'user@example.com');
     expect(screen.getByTestId('field-valid')).toBeTruthy();
   });
 
-  it('is named by the title above it, and its error is read out with it', async () => {
+  it('has its error read out with it', async () => {
     fake.signInWithOtp.mockResolvedValue({
       error: new AuthApiError('no', 400, 'email_address_invalid'),
     });
-    await openSignIn();
-    expect(screen.getByRole('header', { name: 'What’s your email?' })).toBeTruthy();
+    await openSignUp();
+    expect(screen.getByRole('header', { name: 'Create your account' })).toBeTruthy();
     expect(screen.getByLabelText('Email').props.accessibilityHint).toBeUndefined();
     await fireEvent.changeText(screen.getByLabelText('Email'), 'user@example.com');
     await press('Email me a code');
@@ -374,7 +371,7 @@ describe('leaving the app at the code step', () => {
     await openCodeStep();
     await act(() => jest.advanceTimersByTimeAsync(20_000));
     await reopen();
-    expect(screen).toHavePathname('/sign-in');
+    expect(screen).toHavePathname('/sign-up');
     expect(screen.getByText('user@example.com')).toBeTruthy();
     expect(screen.getByText(/^New code in 0:(39|40)$/)).toBeTruthy();
     await enterCode('482916');
@@ -446,7 +443,7 @@ describe('leaving the app at the code step', () => {
     await openCodeStep();
     expect(screen.getByText('Check your email')).toBeTruthy();
     await press('Change email');
-    expect(screen.getByText('What’s your email?')).toBeTruthy();
+    expect(screen.getByText('Create your account')).toBeTruthy();
     mocks.forEach((mock) => mock.mockRestore());
   });
 
@@ -481,8 +478,8 @@ describe('an answer that comes after the user moved on', () => {
     await act(() => void (onBack as (() => boolean) | undefined)?.());
     answer({ error: new AuthRetryableFetchError('failed', 0) });
     await settle();
-    expect(screen.getByText('What’s your email?')).toBeTruthy();
-    expect(screen.queryByText('Offline. Connect to sign in.')).toBeNull();
+    expect(screen.getByText('Create your account')).toBeTruthy();
+    expect(screen.queryByText('Offline. Connect to go on.')).toBeNull();
     listen.mockRestore();
   });
 });
@@ -490,12 +487,10 @@ describe('an answer that comes after the user moved on', () => {
 describe('the way back at the top', () => {
   it('leads from the code to the address, and from there to the step before', async () => {
     await openCodeStep();
-    expect(screen.getByLabelText('Step 2 of 3')).toBeTruthy();
     await press('Back');
-    expect(screen.getByText('What’s your email?')).toBeTruthy();
+    expect(screen.getByText('Create your account')).toBeTruthy();
     await press('Back');
     expect(screen).toHavePathname('/consent');
-    expect(screen.getByLabelText('Step 1 of 3')).toBeTruthy();
     await press('Back');
     expect(screen).toHavePathname('/welcome');
   });
@@ -510,14 +505,14 @@ describe('a new sign-in', () => {
     await settle();
     expect(screen.getByRole('header', { name: 'You’re in' })).toBeTruthy();
     expect(screen.getByText('Signed in as user@example.com')).toBeTruthy();
-    expect(screen).toHavePathname('/sign-in');
+    expect(screen).toHavePathname('/sign-up');
     await passGreeting();
     expect(screen).toHavePathname('/');
   });
 
   it('is confirmed without an address after Google', async () => {
     fake.acceptedVersion(NOTICE.version);
-    await openSignIn();
+    await openSignUp();
     await AsyncStorage.removeItem(PENDING_CONSENT_KEY); // Nothing answers it here.
     await act(() => fake.signIn('user-a'));
     await settle();
@@ -549,7 +544,7 @@ describe('the session', () => {
     await renderApp();
     await act(() => fake.endSession());
     await settle();
-    expect(screen).toHavePathname('/sign-in');
+    expect(screen).toHavePathname('/log-in');
     expect(screen.getByText('You’ve been signed out. Sign in again to continue.')).toBeTruthy();
   });
 
@@ -578,7 +573,7 @@ describe('the session', () => {
     await act(() => fake.endSession());
     finish();
     await settle();
-    expect(screen).toHavePathname('/sign-in');
+    expect(screen).toHavePathname('/log-in');
     expect(screen.getByText('You’ve been signed out. Sign in again to continue.')).toBeTruthy();
   });
 

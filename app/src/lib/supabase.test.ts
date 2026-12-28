@@ -102,14 +102,28 @@ describe('supabase', () => {
   });
 
   it('reads the stored account: its address and how it was made', async () => {
-    const user = { id: 'user-a', email: 'a@example.com', app_metadata: { provider: 'google' } };
+    const user = {
+      id: 'user-a',
+      email: 'a@example.com',
+      created_at: '2026-12-28T10:00:00Z',
+      app_metadata: { provider: 'google' },
+      user_metadata: { password_set: true },
+    };
     mockGetItem.mockResolvedValue(JSON.stringify({ user }));
     await expect(storedAccount()).resolves.toEqual({
       id: 'user-a',
       email: 'a@example.com',
       provider: 'google',
+      createdAt: Date.UTC(2026, 11, 28, 10),
+      hasPassword: true,
     });
     mockGetItem.mockResolvedValue(JSON.stringify({ user: { id: 'user-a' } }));
-    await expect(storedAccount()).resolves.toEqual({ id: 'user-a', email: null, provider: null });
+    await expect(storedAccount()).resolves.toEqual({
+      id: 'user-a',
+      email: null,
+      provider: null,
+      createdAt: null,
+      hasPassword: false,
+    });
   });
 });

@@ -8,6 +8,7 @@ import Animated, {
   useSharedValue,
   type SharedValue,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { DensityCanvas } from '../DensityCanvas';
 import { useHorizontalDrag } from '../motion/useHorizontalPan';
@@ -16,9 +17,18 @@ import { useVisualClock } from '../motion/useVisualClock';
 import { Photo } from '../primitives/Photo';
 import { alpha, tokens } from '../tokens';
 import { useLayoutSize } from '../useLayoutSize';
+import { preloadFrames } from './framePreload';
 import { unitRgba, waterEffect } from './shaders';
 import { StageEnd } from './StageEnd';
-import { landing, moveTile, photoPop, TILE_REST, tileScene, type TileState } from './tileMotion';
+import {
+  landing,
+  moveTile,
+  photoPop,
+  SHONE,
+  TILE_REST,
+  tileScene,
+  type TileState,
+} from './tileMotion';
 import { useFramePlayer, type FrameSource } from './useFramePlayer';
 
 export type SuccessTileProps = {
@@ -31,6 +41,8 @@ export type SuccessTileProps = {
    * `successTile.least`, the tile and its water get smaller. The photos keep their size.
    */
   height?: number;
+  /** The landing's shine has crossed the tile. Never called under Reduce motion. */
+  onShone?: () => void;
 };
 
 const SOURCE: FrameSource = {
@@ -41,6 +53,9 @@ const SOURCE: FrameSource = {
   width: 560,
   height: 560,
 };
+/** Reads the tile's frames while the user is still on the step before it. */
+export const preloadSuccessTile = () => preloadFrames(SOURCE.pack);
+
 const size = tokens.size.successTile;
 const motion = tokens.motion.tile;
 const PHOTOS = 3;
@@ -76,7 +91,7 @@ function DishPhoto({
  * the added dishes pop in below. A drag spins the tile. Under 3 GiB of RAM the water has no
  * glints. The screen's own text says what was added.
  */
-export function SuccessTile({ images, playKey, height = size.height }: SuccessTileProps) {
+export function SuccessTile({ images, playKey, height = size.height, onShone }: SuccessTileProps) {
   const { reduced, lowRam } = useMotionPolicy();
   const [{ width }, onLayout] = useLayoutSize();
   const { ref, seconds, running } = useVisualClock(STILL.clock);
@@ -106,6 +121,13 @@ export function SuccessTile({ images, playKey, height = size.height }: SuccessTi
     }),
     (input) => {
       if (!reduced) state.value = moveTile(state.value, input);
+    },
+  );
+  // By the clock of the drawing: a timer would cut the shine short on a phone that is busy.
+  useAnimatedReaction(
+    () => !reduced && since.value >= SHONE,
+    (shone, before) => {
+      if (shone && before === false && onShone) scheduleOnRN(onShone);
     },
   );
   const position = useDerivedValue(() => state.value.turn);

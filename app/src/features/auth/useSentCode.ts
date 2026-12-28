@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { z } from 'zod';
 
 import { CODE_LIFETIME_MS } from './problemCopy';
+import { CODE_USES } from './signIn';
 
 const KEY = 'sent-code';
 
@@ -15,8 +16,8 @@ const schema = z.object({
   to: z.email(),
   /** Epoch ms. */
   at: z.number().int().positive(),
-  /** For a signed-in user who signs in again, to delete their account. */
-  again: z.boolean().optional(),
+  /** Decides which screen opens again. */
+  for: z.enum(CODE_USES),
 });
 export type SentCode = z.infer<typeof schema>;
 

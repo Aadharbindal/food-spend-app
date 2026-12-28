@@ -4,7 +4,7 @@ import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js';
 import { config } from '@/lib/config';
 
 import { signInWithGoogle, signOutOfGoogle } from './google';
-import { sendCodeToAccount, SignInError, signInWithEmailOtp, verifyOtp } from './signIn';
+import { choosePassword, logInWithPassword, sendCode, SignInError, verifyOtp } from './signIn';
 import { fake } from './testing/fakeSupabase';
 
 jest.mock(
@@ -136,7 +136,7 @@ describe('Google sign-in', () => {
 
 describe('the email code', () => {
   it('asks for a code and checks it as an email code', async () => {
-    await signInWithEmailOtp('user@example.com');
+    await sendCode('user@example.com', 'signup');
     expect(fake.signInWithOtp).toHaveBeenCalledWith({ email: 'user@example.com' });
     await verifyOtp('user@example.com', '123456');
     expect(fake.verifyOtp).toHaveBeenCalledWith({
@@ -148,16 +148,39 @@ describe('the email code', () => {
 
   it('never makes an account when a user only has to sign in again', async () => {
     fake.accountGone();
-    expect(await problemOf(sendCodeToAccount('user@example.com'))).toBe('account_gone');
+    expect(await problemOf(sendCode('user@example.com', 'confirm'))).toBe('account_gone');
     expect(fake.signInWithOtp).not.toHaveBeenCalled();
     fake.getUser.mockResolvedValue({ data: { user: { id: 'user-a' } }, error: null });
-    await sendCodeToAccount('user@example.com');
+    await sendCode('user@example.com', 'confirm');
     expect(fake.signInWithOtp).toHaveBeenCalledWith({
       email: 'user@example.com',
       options: { shouldCreateUser: false },
     });
     fake.signInWithOtp.mockResolvedValue({ error: new AuthRetryableFetchError('failed', 0) });
-    expect(await problemOf(sendCodeToAccount('user@example.com'))).toBe('network');
+    expect(await problemOf(sendCode('user@example.com', 'confirm'))).toBe('network');
+  });
+
+  it.each(['login', 'reset'] as const)('never makes an account to %s', async (use) => {
+    await sendCode('user@example.com', use);
+    expect(fake.signInWithOtp).toHaveBeenCalledWith({
+      email: 'user@example.com',
+      options: { shouldCreateUser: false },
+    });
+    // Nobody is signed in whose account could be asked for.
+    expect(fake.getUser).not.toHaveBeenCalled();
+    fake.signInWithOtp.mockResolvedValue({ error: new AuthApiError('no', 422, 'otp_disabled') });
+    expect(await problemOf(sendCode('user@example.com', use))).toBe('no_account');
+  });
+
+  it('says that no more accounts are made, whichever way the service puts it', async () => {
+    for (const error of [
+      new AuthApiError('account_limit_reached', 403, 'unknown'),
+      new AuthApiError('no', 422, 'signup_disabled'),
+      new AuthApiError('no', 422, 'otp_disabled'),
+    ]) {
+      fake.signInWithOtp.mockResolvedValue({ error });
+      expect(await problemOf(sendCode('user@example.com', 'signup'))).toBe('full');
+    }
   });
 
   it.each([
@@ -165,8 +188,8 @@ describe('the email code', () => {
     [new AuthApiError('expired or invalid', 403, 'otp_expired'), 'bad_code'],
     [new AuthApiError('slow down', 429, 'over_email_send_rate_limit'), 'rate_limited'],
     [new AuthApiError('slow down', 429, 'over_request_rate_limit'), 'rate_limited'],
-    [new AuthApiError('no sign-ups', 422, 'otp_disabled'), 'invite_only'],
-    [new AuthApiError('no sign-ups', 422, 'signup_disabled'), 'invite_only'],
+    [new AuthApiError('no sign-ups', 422, 'otp_disabled'), 'no_account'],
+    [new AuthApiError('no sign-ups', 422, 'signup_disabled'), 'full'],
     [new AuthApiError('bad address', 400, 'email_address_invalid'), 'bad_email'],
     [new AuthApiError('bad address', 400, 'validation_failed'), 'bad_email'],
     // What auth-js makes of a 5xx: the same class as a lost connection, told apart by the status.
@@ -175,5 +198,31 @@ describe('the email code', () => {
   ])('names the problem of %p as %s', async (error, problem) => {
     fake.verifyOtp.mockResolvedValue({ error });
     expect(await problemOf(verifyOtp('user@example.com', '123456'))).toBe(problem);
+  });
+});
+
+describe('the password', () => {
+  it('logs in with it, and does not say which of the two was wrong', async () => {
+    await logInWithPassword('user@example.com', 'plates-and-bowls');
+    expect(fake.signInWithPassword).toHaveBeenCalledWith({
+      email: 'user@example.com',
+      password: 'plates-and-bowls',
+    });
+    for (const code of ['invalid_credentials', 'email_not_confirmed']) {
+      fake.signInWithPassword.mockResolvedValue({ error: new AuthApiError('no', 400, code) });
+      expect(await problemOf(logInWithPassword('user@example.com', 'x'))).toBe('wrong_password');
+    }
+  });
+
+  it('is kept by the service, with a mark that there is one', async () => {
+    await choosePassword('plates-and-bowls');
+    expect(fake.updateUser).toHaveBeenCalledWith({
+      password: 'plates-and-bowls',
+      data: { password_set: true },
+    });
+    for (const code of ['weak_password', 'same_password'] as const) {
+      fake.updateUser.mockResolvedValue({ error: new AuthApiError('no', 422, code) });
+      expect(await problemOf(choosePassword('x'))).toBe(code);
+    }
   });
 });

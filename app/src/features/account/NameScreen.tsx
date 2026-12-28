@@ -10,12 +10,11 @@ import { Text } from '@/ui/primitives/Text';
 import { TextField } from '@/ui/primitives/TextField';
 import { TextLink } from '@/ui/primitives/TextLink';
 import { ScreenFooter } from '@/ui/ScreenFooter';
-import { StepHeader } from '@/ui/StepHeader';
 import { tokens } from '@/ui/tokens';
 
 import { useProfile } from './useProfile';
 
-/** Asked once, before the tabs open for the first time. */
+/** Asked once, before the tabs open for a new user whose sign-up did not ask: with Google, or left halfway. */
 export function NameScreen() {
   const insets = useSafeAreaInsets();
   const { initial, keepName } = useProfile();
@@ -27,10 +26,8 @@ export function NameScreen() {
   return (
     <KeyboardAvoidingView behavior="padding" style={styles.screen}>
       <Glow />
-      <View style={{ paddingTop: insets.top }}>
-        {/* No way back: the user is signed in. */}
-        <StepHeader step={3} />
-      </View>
+      {/* No way back: the user is signed in. */}
+      <View style={{ paddingTop: insets.top + tokens.size.touchTarget }} />
       <ScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"

@@ -6,7 +6,7 @@ import { makeMutable, type SharedValue } from 'react-native-reanimated';
 import type { MotionPolicy } from '../motion/useMotionPolicy';
 import { tokens } from '../tokens';
 import { SuccessTile } from './SuccessTile';
-import { landing, TILE_REST } from './tileMotion';
+import { landing, SHONE, TILE_REST } from './tileMotion';
 import type { PackState } from './useFramePlayer';
 
 const mockPolicy: MotionPolicy = { reduced: false, lowRam: false, gyro: false };
@@ -120,6 +120,21 @@ describe('the first landing', () => {
       expect(Math.abs(away - Math.round(away))).toBeLessThan(0.05);
     },
   );
+
+  it('says once when its shine has crossed the tile, counted from the landing', async () => {
+    const onShone = jest.fn();
+    const shining = () => <SuccessTile images={[]} playKey="once" onShone={onShone} />;
+    mockPhone.pack = 'loading';
+    const view = await render(shining());
+    await tick(1); // Waiting for the frames is not a part of it.
+    mockPhone.pack = 'ready';
+    await view.rerender(shining());
+    await tick(SHONE - 0.1);
+    expect(onShone).not.toHaveBeenCalled();
+    await tick(0.2);
+    await tick(3);
+    expect(onShone).toHaveBeenCalledTimes(1);
+  });
 
   it('plays again for a new key', async () => {
     const view = await render(tile(1));

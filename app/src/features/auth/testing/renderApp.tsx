@@ -24,7 +24,7 @@ export async function settle(): Promise<void> {
 
 /** Lets "You're in" go by, which a new sign-in shows before the app opens. */
 export async function passGreeting(): Promise<void> {
-  await act(() => jest.advanceTimersByTimeAsync(tokens.motion.signedIn));
+  await act(() => jest.advanceTimersByTimeAsync(tokens.motion.signedIn.longest));
   await settle();
 }
 

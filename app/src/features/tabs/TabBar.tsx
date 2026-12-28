@@ -102,7 +102,7 @@ export function TabBar({ tab, docked }: TabBarProps) {
   );
 }
 
-function TabButton({ label, href, icon, open }: Entry & { open: boolean }) {
+function TabButton({ tab, label, href, icon, open }: Entry & { open: boolean }) {
   const { initial } = useProfile();
   return (
     <Pressable
@@ -120,7 +120,11 @@ function TabButton({ label, href, icon, open }: Entry & { open: boolean }) {
         {icon === undefined ? (
           <Avatar size="tab" initial={initial} quiet={!open} />
         ) : (
-          <Image source={open ? icon.on : icon.off} style={styles.picture} fadeDuration={0} />
+          <Image
+            source={open ? icon.on : icon.off}
+            style={tab === 'home' ? styles.house : styles.picture}
+            fadeDuration={0}
+          />
         )}
       </View>
       <Text
@@ -170,6 +174,11 @@ const styles = StyleSheet.create({
   tab: { flex: 1, height: '100%', alignItems: 'center', justifyContent: 'center' },
   icon: { height: tabBar.icon + tokens.space.xxs, justifyContent: 'center' },
   picture: { width: tabBar.icon, height: tabBar.icon },
+  house: {
+    width: tabBar.house,
+    height: tabBar.house,
+    marginVertical: (tabBar.icon - tabBar.house) / 2,
+  },
   add: {
     width: tabBar.add,
     height: tabBar.add,

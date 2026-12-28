@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { endSession, signInCalledOff } from '@/lib/session';
-import { storedUserId, supabase } from '@/lib/supabase';
+import { hasPassword, storedUserId, supabase } from '@/lib/supabase';
 
 export type SessionState =
   | { status: 'loading' }
@@ -17,7 +17,12 @@ export type SessionState =
       userId: string;
       /** Signed in since before the app was opened, not on its sign-in screen. */
       restored: boolean;
+      /** The account has a password, as far as the sign-in said. */
+      hasPassword: boolean;
     };
+
+/** Why a user's things go: they left, their account is deleted, or another user took over. */
+export type UserGone = 'left' | 'deleted' | 'replaced';
 
 /** `deleted`: because the account was deleted, which the welcome then says. */
 export type SignOutOptions = { deleted?: boolean };
@@ -28,7 +33,7 @@ export type SignOutOptions = { deleted?: boolean };
  * token, which takes about half a minute without a connection. `onUserGone` runs when a user's
  * session ends or another user takes over, before anything renders for whoever comes next.
  */
-export function useSession(onUserGone: (next: 'nobody' | 'another user') => void): {
+export function useSession(onUserGone: (gone: UserGone) => void): {
   session: SessionState;
   signOut: (options?: SignOutOptions) => Promise<void>;
 } {
@@ -48,7 +53,7 @@ export function useSession(onUserGone: (next: 'nobody' | 'another user') => void
   const signedOut = useCallback(
     (why: { ended?: boolean; deleted?: boolean }) => {
       if (current.current.status === 'signedOut') return;
-      userGone.current('nobody');
+      userGone.current(why.deleted === true ? 'deleted' : 'left');
       change({ status: 'signedOut', ended: false, deleted: false, ...why });
     },
     [change],
@@ -56,11 +61,12 @@ export function useSession(onUserGone: (next: 'nobody' | 'another user') => void
 
   useEffect(() => {
     let live = true;
-    const signedIn = (userId: string) => {
+    const signedIn = (userId: string, metadata?: { password_set?: unknown }) => {
       const before = current.current;
       if (before.status === 'signedIn' && before.userId === userId) return;
-      if (before.status === 'signedIn') userGone.current('another user');
-      change({ status: 'signedIn', userId, restored: before.status === 'loading' });
+      if (before.status === 'signedIn') userGone.current('replaced');
+      const restored = before.status === 'loading';
+      change({ status: 'signedIn', userId, restored, hasPassword: hasPassword(metadata) });
     };
     const readStored = () =>
       void storedUserId().then(
@@ -93,7 +99,7 @@ export function useSession(onUserGone: (next: 'nobody' | 'another user') => void
         if (event === 'SIGNED_IN' && signInCalledOff()) return;
         if (event !== 'SIGNED_IN' && next.user.id === left.current) return;
         left.current = null;
-        signedIn(next.user.id);
+        signedIn(next.user.id, next.user.user_metadata);
       } else if (event === 'SIGNED_OUT') {
         // "Sign out" has changed the state already, so this session ended by itself.
         signedOut({ ended: true });

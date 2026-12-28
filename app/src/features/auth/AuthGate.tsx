@@ -17,6 +17,7 @@ import { tokens } from '@/ui/tokens';
 
 import { forgetUser } from './forgetUser';
 import { forgetStoredCode, useSentCode, type SentCode } from './useSentCode';
+import { typedEmail } from './typedEmail';
 import { useRereadOnRefresh } from './useRereadOnRefresh';
 import { useSession, type SessionState, type SignOutOptions } from './useSession';
 
@@ -27,6 +28,8 @@ import { useSession, type SessionState, type SignOutOptions } from './useSession
  * - `checking`: signed in; their consent is being sent or looked up. Whoever was signed in when the
  *   app was opened does not wait for the lookup: they are `ready`, and a late answer moves them on.
  *   A new sign-in stays here for a moment even when nothing is left to check: its screen says so.
+ * - `finishing`: signed in with a code, and a password is still to be chosen, for a new account or
+ *   instead of a forgotten one. Whoever closes the app here is signed in, and has Settings for it.
  * - `sending`: as `checking`, for a user the app was opened with whose consent is on its way.
  * - `consent`: they have to accept the notice before going on.
  * - `consentFailed`: they accepted it, but the API could not record it.
@@ -36,6 +39,7 @@ import { useSession, type SessionState, type SignOutOptions } from './useSession
 export type GatePhase =
   | 'starting'
   | 'signedOut'
+  | 'finishing'
   | 'checking'
   | 'sending'
   | 'consent'
@@ -73,6 +77,10 @@ export type AuthGate = {
   sentCode: SentCode | null;
   setSentCode: (code: SentCode | null) => void;
   consent: ConsentStatus;
+  /** The password is chosen, or put off. */
+  finish: () => void;
+  /** "You're in" has been seen. */
+  greeted: () => void;
   /** Records on the phone that the user accepts the notice and, once signed in, sends it. */
   agree: () => Promise<void>;
   /** Sends a consent that failed to go through once more. */
@@ -94,10 +102,13 @@ export function AuthGateProvider({ children }: { children: ReactNode }) {
   const blocks = useSyncExternalStore(appGate.subscribe, appGate.read);
 
   const { sentCode, setSentCode } = useSentCode();
-  const { session, signOut } = useSession((next) => {
+  /** Who has chosen their password. */
+  const [finishedFor, setFinishedFor] = useState<string | null>(null);
+  const { session, signOut } = useSession((gone) => {
     // Requests under way are answered below.
     setSentCode(null);
-    forgetUser(queryClient, next);
+    setFinishedFor(null);
+    forgetUser(queryClient, gone);
   });
   useRereadOnRefresh(queryClient);
   useQueueOwner(session);
@@ -109,28 +120,41 @@ export function AuthGateProvider({ children }: { children: ReactNode }) {
     appGate.dropConsent();
     // Not `setSentCode(null)`: the sign-in screen still shows the step it finished on. A code that
     // was there at the start is for signing in again, to delete the account.
-    if (newlySignedIn) forgetStoredCode();
+    if (!newlySignedIn) return;
+    forgetStoredCode();
+    typedEmail.forget();
   }, [userId, newlySignedIn]);
   const { status: consent, sync } = useConsentStatus(userId);
+  /** Whose app has been open: its screens then stay, under whatever else the user is asked. */
+  const [openFor, setOpenFor] = useState<string | null>(null);
+  // Not for whoever signs in again with the app open, to delete the account.
+  const enters = newlySignedIn && openFor !== userId;
+  const finishing =
+    enters &&
+    finishedFor !== userId &&
+    (sentCode?.for === 'reset' || (sentCode?.for === 'signup' && !session.hasPassword));
   const [greeted, setGreeted] = useState(false);
   useEffect(() => {
-    if (!newlySignedIn) return;
-    const timer = setTimeout(() => setGreeted(true), tokens.motion.signedIn);
+    if (!newlySignedIn || finishing) return;
+    // The screen says when it is done; this is for when it cannot.
+    const timer = setTimeout(() => setGreeted(true), tokens.motion.signedIn.longest);
     return () => {
       clearTimeout(timer);
       setGreeted(false);
     };
-  }, [userId, newlySignedIn]);
-  /** Whose app has been open: its screens then stay, under whatever else the user is asked. */
-  const [openFor, setOpenFor] = useState<string | null>(null);
+  }, [userId, newlySignedIn, finishing]);
   const found = gatePhase(
     sentCode === undefined ? { status: 'loading' } : session,
     blocks,
     consent.outcome,
   );
-  // Not for whoever signs in again with the app open, to delete the account.
-  const greeting = newlySignedIn && !greeted && openFor !== userId;
-  const phase = found === 'ready' && greeting ? 'checking' : found;
+  const greeting = enters && !greeted;
+  const phase =
+    finishing && found !== 'update'
+      ? 'finishing'
+      : found === 'ready' && greeting
+        ? 'checking'
+        : found;
   const openNow = phase === 'ready' ? userId : openFor === userId ? openFor : null;
   if (openNow !== openFor) setOpenFor(openNow);
 
@@ -144,6 +168,8 @@ export function AuthGateProvider({ children }: { children: ReactNode }) {
       sentCode: sentCode ?? null,
       setSentCode,
       consent,
+      finish: () => setFinishedFor(userId),
+      greeted: () => setGreeted(true),
       agree: async () => {
         await savePendingConsent();
         await sync();
@@ -151,7 +177,7 @@ export function AuthGateProvider({ children }: { children: ReactNode }) {
       retryConsent: sync,
       signOut,
     }),
-    [phase, openNow, session, sentCode, setSentCode, consent, sync, signOut],
+    [phase, openNow, userId, session, sentCode, setSentCode, consent, sync, signOut],
   );
   return <AuthGateContext value={gate}>{children}</AuthGateContext>;
 }

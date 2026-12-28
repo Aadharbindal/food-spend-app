@@ -27,10 +27,11 @@ export type ConfirmItsYouProps = {
 export function ConfirmItsYou({ email, onConfirmed, onGone }: ConfirmItsYouProps) {
   const { sentCode, setSentCode } = useAuthGate();
   // The code of the first sign-in is still there too, but used.
-  const sent = sentCode?.again === true && sentCode.to === email ? sentCode : null;
+  const sent = sentCode?.for === 'confirm' && sentCode.to === email ? sentCode : null;
   const [offline, setOffline] = useState(false);
   const steps = {
-    onCodeSent: (to: string) => setSentCode({ to, at: Date.now(), again: true }),
+    use: 'confirm' as const,
+    onCodeSent: (to: string) => setSentCode({ to, at: Date.now(), for: 'confirm' }),
     onOffline: setOffline,
     again: {
       as: email,

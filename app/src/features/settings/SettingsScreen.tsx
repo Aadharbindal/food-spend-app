@@ -19,6 +19,7 @@ import { tokens } from '@/ui/tokens';
 import { AccountNumbers } from './AccountNumbers';
 import { DeleteAccountSheet } from './DeleteAccountSheet';
 import { ExportSheet } from './ExportSheet';
+import { passwordTitle } from './PasswordScreen';
 import { useAccount, useAccountCounts } from './queries';
 import { signedInWith } from './settingsText';
 import { useDeleteAccount } from './useDeleteAccount';
@@ -87,6 +88,14 @@ export function SettingsScreen() {
             <ActionRow label="How to get invoices" onPress={() => router.navigate('/guide')} />
           </Group>
           <Group title="Account">
+            {account?.email != null && (
+              <ActionRow
+                label={passwordTitle(account.hasPassword)}
+                notes={needsInternet}
+                disabled={!online}
+                onPress={() => router.navigate('/password')}
+              />
+            )}
             <ActionRow label="Sign out" onPress={() => void signOut()} />
             <ActionRow
               danger

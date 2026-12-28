@@ -172,9 +172,8 @@ const size = {
   },
   /** The bar that stands where the next digit goes. */
   caret: { width: 2, height: 24 },
-  /** The logo as the S of the app's name on Welcome (its height), and the steps of the sign-up above a screen. */
+  /** The logo as the S of the app's name on Welcome (its height). */
   brand: 28,
-  stepBar: 4,
   /**
    * When the visual of a sign-in step has room to stay while the keyboard is up: the least height of
    * the window, and the largest text size.
@@ -185,6 +184,8 @@ const size = {
    * the height everything is at full size from, the logo, a dish near the eye, and how far the dishes go out to the side.
    */
   orbit: { least: 150, typing: 124, full: 300, logo: 150, dish: 76, reach: 142 },
+  /** The least height the logo gets over the password step. */
+  finishLogo: 72,
   /**
    * The envelope of the code step at its largest, and the stage's least height; while typing it
    * leaves room for a problem and the links under the code.
@@ -240,10 +241,11 @@ const size = {
   /** The money bar: how thick it is, and the height it can be tapped on. */
   moneyBar: { thick: 16, height: 48 },
   /**
-   * The menu at the bottom of every tab: its bar, the 3D icons in it, the round "+" and how far that
+   * The menu at the bottom of every tab: its bar, the 3D icons in it (the house is wide, so at
+   * the others' height it needs more room), the round "+" and how far that
    * stands out of the bar, and the distance to the navigation bar.
    */
-  tabBar: { height: 62, icon: 30, add: 54, plus: 29, lift: 22, gap: 8 },
+  tabBar: { height: 62, icon: 30, house: 36, add: 54, plus: 29, lift: 22, gap: 8 },
   /** The user's initial on the emerald ball: in the menu, on Home, on Account. */
   avatar: {
     tab: { ball: 24, text: { fontSize: 12, lineHeight: 16, letterSpacing: 0 } },
@@ -415,8 +417,11 @@ const motion = {
   envelope: { by: 4, pace: 1.6 },
   /** The bar where the next digit goes: how long it shows, and how long it does not (ms). */
   caret: 530,
-  /** How long "You're in" stays before the app opens (ms): the tile has landed by then. */
-  signedIn: 2200,
+  /**
+   * "You're in" stays until the tile's shine has crossed it. The rest is in ms: how long it stays
+   * without motion, and the longest the app waits for it.
+   */
+  signedIn: { still: 1600, longest: 6000 },
   /** The kadhai: one turn by itself (ms), and by a drag (dp). */
   kadhai: { turn: 16000, turnDrag: 620 },
   /**
@@ -475,7 +480,7 @@ const motion = {
     sway: { by: 2.4 / 72, pace: 1700 },
     bob: { by: 0.008, pace: 900 },
     /** A sheen crosses the tile: the first one, the time between them and how long one takes. */
-    sheen: { first: 1100, every: 5500, takes: 1300 },
+    sheen: { first: 900, every: 5500, takes: 1700 },
     /**
      * The dish photos: when the first pops in and each one after it, how far (dp) and how small
      * they start, and how far (degrees) the outer ones lean.

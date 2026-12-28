@@ -1,7 +1,9 @@
+import { tokens } from '../tokens';
 import {
   landing,
   moveTile,
   photoPop,
+  SHONE,
   TILE_REST,
   tileScene,
   type TileInput,
@@ -27,6 +29,20 @@ describe('the landing', () => {
     // Before the touch the ring's clock is far past its end, so no ring shows.
     expect(tileScene(0.1, 0.1, W, true).land).toBeGreaterThan(5);
     expect(tileScene(0.35, 0.35, W, true).land).toBeCloseTo(0.05);
+  });
+
+  it('lets the first shine cross the whole tile, gliding in and out', () => {
+    const { first, takes } = tokens.motion.tile.sheen;
+    const at = (share: number) => {
+      const seconds = (first + takes * share) / 1000;
+      return tileScene(seconds, seconds, W, true).sheen;
+    };
+    expect(at(-0.1)).toBeLessThan(0);
+    expect(at(0.5)).toBeCloseTo(0.5);
+    expect(at(0.05)).toBeLessThan(0.02);
+    expect(at(0.95)).toBeGreaterThan(0.98);
+    expect(at(1)).toBeCloseTo(1);
+    expect(SHONE * 1000).toBeGreaterThanOrEqual(first + takes);
   });
 
   it('is still, level and without a passing sheen when nothing may move', () => {

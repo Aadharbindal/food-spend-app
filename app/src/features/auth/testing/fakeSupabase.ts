@@ -8,7 +8,10 @@ import { AuthApiError } from '@supabase/supabase-js';
 
 import { secureItems } from './fakeSecureStore';
 
-type FakeSession = { access_token: string; user: { id: string } };
+type FakeSession = {
+  access_token: string;
+  user: { id: string; user_metadata: { password_set: boolean } };
+};
 type Listener = (event: string, session: FakeSession | null) => void;
 type ProfileResult = { data: unknown; error: unknown; status: number };
 
@@ -28,6 +31,9 @@ export const fake = {
   storedUserId: null as string | null,
   /** How the account was made. */
   provider: 'email',
+  /** Whether the account has a password, and how old it is (ms). */
+  hasPassword: true,
+  accountAge: 86_400_000,
   /** What Settings counts, or a failed read. */
   counts: { orders: 0, invoices: 0, pdfs: 0 } as Record<string, number> | 'offline',
   profile: { data: null, error: null, status: 200 } as ProfileResult,
@@ -40,6 +46,8 @@ export const fake = {
   signInWithOtp: jest.fn(),
   verifyOtp: jest.fn(),
   signInWithIdToken: jest.fn(),
+  signInWithPassword: jest.fn(),
+  updateUser: jest.fn(),
   signOut: jest.fn(),
   getUser: jest.fn(),
 
@@ -52,6 +60,8 @@ export const fake = {
     fake.storedUserId = null;
     fake.provider = 'email';
     fake.nameAsked = true;
+    fake.hasPassword = true;
+    fake.accountAge = 86_400_000;
     fake.counts = { orders: 0, invoices: 0, pdfs: 0 };
     fake.profile = { data: null, error: null, status: 200 };
     fake.profileFailures = 0;
@@ -60,6 +70,11 @@ export const fake = {
     fake.signInWithOtp.mockReset().mockResolvedValue({ data: {}, error: null });
     fake.verifyOtp.mockReset().mockResolvedValue({ data: {}, error: null });
     fake.signInWithIdToken.mockReset().mockResolvedValue({ data: {}, error: null });
+    fake.signInWithPassword.mockReset().mockResolvedValue({ data: {}, error: null });
+    fake.updateUser.mockReset().mockImplementation(() => {
+      fake.hasPassword = true;
+      return Promise.resolve({ data: {}, error: null });
+    });
     fake.getUser
       .mockReset()
       .mockImplementation(() =>
@@ -73,7 +88,10 @@ export const fake = {
   /** A session as the client holds it, without an event: the state before a cold start. */
   restoreSession(userId: string): void {
     keepName(userId);
-    fake.session = { access_token: `token-${userId}`, user: { id: userId } };
+    fake.session = {
+      access_token: `token-${userId}`,
+      user: { id: userId, user_metadata: { password_set: fake.hasPassword } },
+    };
   },
   /** The phone keeps a session that the client has not been able to refresh yet. */
   restoreOldSession(userId: string): void {
@@ -170,8 +188,12 @@ export const supabaseModule = {
   storedUserId,
   storedAccount: async () => {
     const id = await storedUserId();
-    return id === null ? null : { id, email: `${id}@example.com`, provider: fake.provider };
+    if (id === null) return null;
+    const { provider, hasPassword, accountAge } = fake;
+    const createdAt = Date.now() - accountAge;
+    return { id, email: `${id}@example.com`, provider, createdAt, hasPassword };
   },
+  hasPassword: (metadata?: { password_set?: unknown }) => metadata?.password_set === true,
   forgetStoredSession: () => {
     fake.session = null;
     fake.storedUserId = null;
@@ -184,6 +206,8 @@ export const supabaseModule = {
       signInWithOtp: (...args: unknown[]): unknown => fake.signInWithOtp(...args),
       verifyOtp: (...args: unknown[]): unknown => fake.verifyOtp(...args),
       signInWithIdToken: (...args: unknown[]): unknown => fake.signInWithIdToken(...args),
+      signInWithPassword: (...args: unknown[]): unknown => fake.signInWithPassword(...args),
+      updateUser: (...args: unknown[]): unknown => fake.updateUser(...args),
       signOut: (...args: unknown[]): unknown => fake.signOut(...args),
       getUser: (): unknown => fake.getUser(),
       onAuthStateChange: (listener: Listener) => {

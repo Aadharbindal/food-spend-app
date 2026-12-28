@@ -15,6 +15,7 @@ beforeEach(() => {
   fake.reset();
   appGate.reset();
   fake.nameAsked = false;
+  fake.accountAge = 0;
   fake.restoreSession('user-a');
   fake.acceptedVersion(NOTICE.version);
 });
@@ -46,12 +47,12 @@ it('does not ask again once skipped, and uses the email', async () => {
   expect(screen.queryByText(QUESTION)).toBeNull();
 });
 
-it('forgets the name on sign-out', async () => {
+it('keeps the name on the phone for when they come back', async () => {
   await renderApp();
   await fireEvent.changeText(screen.getByLabelText('Your name'), 'Ravi');
   await press('Continue');
   await signOutFromHome();
-  expect(secureItems.has(NAME_KEY)).toBe(false);
+  expect(JSON.parse(secureItems.get(NAME_KEY) ?? '')).toEqual({ userId: 'user-a', name: 'Ravi' });
 });
 
 it('opens the app when the phone cannot read the name', async () => {
