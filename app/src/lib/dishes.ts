@@ -607,7 +607,7 @@ const DISH_IMAGES: Record<DishCategory, ImageSourcePropType> = {
   veg_curry: require('../../assets/dishes/veg_curry.webp'),
 };
 
-/** The bundled photo for a dish category. */
-export function dishImage(category: DishCategory): ImageSourcePropType {
-  return DISH_IMAGES[category];
+/** The bundled photo for a dish category, for an `Image` as for Skia: Metro makes each a number. */
+export function dishImage(category: DishCategory): number {
+  return DISH_IMAGES[category] as number;
 }

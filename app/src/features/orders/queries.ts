@@ -283,6 +283,32 @@ export function fetchFeeCharges(): Promise<FeeCharge[]> {
   );
 }
 
+/** Every line of every order, for the spreadsheet: the orders one after the other, line by line. */
+export function fetchSheetItems() {
+  return readAllPages((from, to) =>
+    supabase
+      .from('order_items')
+      .select('order_id, raw_name, variant_raw, line_kind, quantity, quantity_unit, line_total')
+      .order('order_id')
+      .order('line_no')
+      .order('id')
+      .range(from, to),
+  );
+}
+
+/** Every fee, tax and discount of every order, for the spreadsheet. */
+export function fetchSheetCharges() {
+  return readAllPages((from, to) =>
+    supabase
+      .from('order_charges')
+      .select('order_id, kind, label_raw, amount, tax_component, taxed_charge_kind')
+      .order('order_id')
+      .order('kind')
+      .order('id')
+      .range(from, to),
+  );
+}
+
 /** The user's own rows, or while they look around the sample ones, which are never mixed in. */
 function useRead<Data>(
   queryKey: readonly unknown[],

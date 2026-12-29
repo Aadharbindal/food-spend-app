@@ -67,6 +67,8 @@ export type AuthGate = {
   phase: GatePhase;
   /** Someone is signed in, whatever keeps them out of the app. */
   signedIn: boolean;
+  /** The app was opened with them signed in: they have not just shown who they are. */
+  restored: boolean;
   /** The app's own screens exist: also behind a consent that is asked for once they are open. */
   mainOpen: boolean;
   /** The last session ended by itself, so the user is sent to sign in, not to the start. */
@@ -162,6 +164,7 @@ export function AuthGateProvider({ children }: { children: ReactNode }) {
     () => ({
       phase,
       signedIn: session.status === 'signedIn',
+      restored: session.status === 'signedIn' && session.restored,
       mainOpen: openNow !== null && phase !== 'update',
       sessionEnded: session.status === 'signedOut' && session.ended,
       accountDeleted: session.status === 'signedOut' && session.deleted,

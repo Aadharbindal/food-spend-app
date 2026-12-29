@@ -108,6 +108,7 @@ describe('app.config', () => {
     expect(config.backgroundColor).toBe(tokens.color.ink);
     expect(config.android?.adaptiveIcon?.backgroundColor).toBe(tokens.color.ink);
     expect(pluginOptions('expo-splash-screen').backgroundColor).toBe(tokens.color.ink);
+    expect(pluginOptions('expo-notifications').color).toBe(tokens.color.emerald);
     expect(pluginOptions('expo-font')).toEqual({
       android: {
         fonts: [
@@ -127,8 +128,13 @@ describe('app.config', () => {
     expect(pluginOptions('expo-splash-screen').imageWidth).toBe(tokens.size.launch.from);
   });
 
-  it('does not ask for the Wi-Fi state, which NetInfo would add', () => {
-    expect(config.android?.blockedPermissions).toEqual(['android.permission.ACCESS_WIFI_STATE']);
+  it('does not ask for what its libraries would add and it has no use for', () => {
+    expect(config.android?.blockedPermissions).toEqual([
+      'android.permission.ACCESS_WIFI_STATE',
+      'android.permission.READ_EXTERNAL_STORAGE',
+      'android.permission.READ_MEDIA_IMAGES',
+      'com.google.android.c2dm.permission.RECEIVE',
+    ]);
   });
 
   it('receives shared PDFs, one or many, and nothing else', () => {

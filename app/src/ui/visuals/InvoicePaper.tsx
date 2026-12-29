@@ -9,7 +9,7 @@ import { useEffect, useMemo } from 'react';
 import { StyleSheet } from 'react-native';
 import Animated, { useDerivedValue, useSharedValue, withTiming } from 'react-native-reanimated';
 
-import { dishImage, type DishCategory } from '@/lib/dishes';
+import { dishImage } from '@/lib/dishes';
 
 import { DensityCanvas } from '../DensityCanvas';
 import { timing } from '../motion/presets';
@@ -56,18 +56,13 @@ const LABEL: Record<PaperScene, string> = {
 const STILL = { guideStep: 1, dropped: 2.62 };
 const EMPTY = createPicture(() => undefined);
 
-/** A bundled dish photo as Skia takes it: Metro turns every bundled image into a number. */
-function photoSource(category: DishCategory): number {
-  return dishImage(category) as number;
-}
-
 /** The four small dish photos on the phone's list of orders. */
 function usePhonePhotos(): SkImage[] | null {
   const photos = [
-    useImage(photoSource('paneer_curry')),
-    useImage(photoSource('samosa')),
-    useImage(photoSource('coffee_cold')),
-    useImage(photoSource('naan')),
+    useImage(dishImage('paneer_curry')),
+    useImage(dishImage('samosa')),
+    useImage(dishImage('coffee_cold')),
+    useImage(dishImage('naan')),
   ].filter((photo) => photo !== null);
   return photos.length === 4 ? photos : null;
 }

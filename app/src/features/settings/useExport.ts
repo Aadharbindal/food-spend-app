@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { cancelExport, exportMyData } from './dataExport';
+import { cancelSharing } from '@/lib/sharedFile';
+
+import { exportMyData } from './dataExport';
 
 type ExportState = { at: 'idle' } | { at: 'preparing' } | { at: 'failed'; error: unknown };
 
@@ -28,7 +30,7 @@ export function useExport() {
 
   const close = useCallback(() => {
     latest.current = null;
-    cancelExport();
+    cancelSharing();
     setState({ at: 'idle' });
   }, []);
 
@@ -36,7 +38,7 @@ export function useExport() {
   useEffect(
     () => () => {
       latest.current = null;
-      cancelExport();
+      cancelSharing();
     },
     [],
   );

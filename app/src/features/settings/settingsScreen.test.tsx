@@ -17,11 +17,12 @@ import { apiFetch } from '@/lib/api';
 import { appGate } from '@/lib/appGate';
 import { ApiError } from '@/lib/errors';
 import { NOTICE } from '@/lib/notice';
+import { cancelSharing, forgetSharedFiles } from '@/lib/sharedFile';
 import { UNSAVED_KEY } from '@/lib/shareIntake';
 import { disk } from '@/lib/testing/fakeFiles';
 import { enqueue, readQueue } from '@/lib/uploadQueue';
 
-import { cancelExport, exportMyData, forgetExport } from './dataExport';
+import { exportMyData } from './dataExport';
 
 jest.mock('@/lib/config', () => {
   const { config } = jest.requireActual<typeof import('@/lib/config')>('@/lib/config');
@@ -39,11 +40,11 @@ jest.mock('@/ui/motion/useMotionPolicy', () => ({
 }));
 // Native too: the test runtime's Web Crypto stands in for it.
 jest.mock('expo-crypto', () => ({ randomUUID: () => crypto.randomUUID() }));
-jest.mock('./dataExport', () => ({
-  exportMyData: jest.fn(),
-  cancelExport: jest.fn(),
-  forgetExport: jest.fn(),
-  keepExportsClear: () => () => undefined,
+jest.mock('./dataExport', () => ({ exportMyData: jest.fn() }));
+jest.mock('@/lib/sharedFile', () => ({
+  cancelSharing: jest.fn(),
+  forgetSharedFiles: jest.fn(),
+  keepSharedFilesClear: () => () => undefined,
 }));
 
 const google = jest.mocked(GoogleSignin);
@@ -125,8 +126,8 @@ beforeEach(async () => {
   google.signIn.mockReset();
   google.signOut.mockClear();
   exportData.mockReset().mockResolvedValue(undefined);
-  jest.mocked(cancelExport).mockClear();
-  jest.mocked(forgetExport).mockClear();
+  jest.mocked(cancelSharing).mockClear();
+  jest.mocked(forgetSharedFiles).mockClear();
   fake.restoreSession('user-a');
   fake.acceptedVersion(NOTICE.version);
   fake.counts = { orders: 62, invoices: 64, pdfs: 9 };
@@ -177,14 +178,11 @@ describe('the update screen', () => {
 });
 
 describe('Settings', () => {
-  it('is opened from Account, and shows the account, what it holds and the versions', async () => {
-    fake.provider = 'google';
+  it('is opened from Account, and says the versions', async () => {
     await renderApp();
     await press('Account', 'tab');
     await press('Settings');
     expect(screen).toHavePathname('/settings');
-    expect(screen.getByText('user-a@example.com\nSigned in with Google')).toBeTruthy();
-    ['62', '64', '9'].forEach((count) => expect(screen.getByText(count)).toBeTruthy());
     expect(screen.getByText(new RegExp(`Privacy notice ${NOTICE.version}$`))).toBeTruthy();
     await press('Back');
     expect(screen).toHavePathname('/account');
@@ -194,18 +192,6 @@ describe('Settings', () => {
     await openSettings();
     await press('Privacy notice');
     expect(screen).toHavePathname('/notice');
-  });
-
-  it('shows no zero for numbers it could not read, and reads them again', async () => {
-    fake.counts = 'offline';
-    await openSettings();
-    await act(() => jest.advanceTimersByTimeAsync(5_000));
-    expect(screen.getByText('Couldn’t load your counts.')).toBeTruthy();
-    expect(screen.getAllByText('–')).toHaveLength(3);
-    fake.counts = { orders: 1, invoices: 2, pdfs: 0 };
-    await press('Try again');
-    expect(screen.getByText('0')).toBeTruthy();
-    expect(screen.queryByText('–')).toBeNull();
   });
 
   it('offline: says so, blocks what needs internet, and still signs out', async () => {
@@ -239,7 +225,7 @@ describe('Export my data', () => {
     await openSettings();
     await row(/^Export my data/);
     await press('Cancel');
-    expect(cancelExport).toHaveBeenCalledTimes(1);
+    expect(cancelSharing).toHaveBeenCalledTimes(1);
     exportData.mockReturnValue(new Promise<void>(() => undefined));
     await act(() => jest.advanceTimersByTimeAsync(1_000));
     await row(/^Export my data/);
@@ -435,7 +421,7 @@ describe('Delete account', () => {
     expect(await filesLeft()).toEqual(NO_FILES);
     expect(cleared).toHaveBeenCalled();
     cleared.mockRestore();
-    expect(forgetExport).toHaveBeenCalled();
+    expect(forgetSharedFiles).toHaveBeenCalled();
     expect(google.signOut).toHaveBeenCalled();
     // Not "you've been signed out": the user did this.
     expect(screen.queryByText(/signed out/)).toBeNull();
@@ -621,7 +607,7 @@ describe('Delete account', () => {
 
 describe('the guide', () => {
   it('explains the three steps, plays one when it is tapped, and leads to the upload', async () => {
-    await openSettings();
+    await renderApp('/account');
     await press('How to get invoices');
     expect(screen).toHavePathname('/guide');
     const second = /^Step 2\. Open an order and tap “Invoice”, next to the download icon/;

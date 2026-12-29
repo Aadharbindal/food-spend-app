@@ -7,10 +7,10 @@ import { writeRupees } from '@/lib/format';
 import { ProblemText } from '@/ui/primitives/ProblemText';
 import { Text } from '@/ui/primitives/Text';
 import { SectionTitle } from '@/ui/SectionTitle';
+import { SheetActions } from '@/ui/SheetActions';
 import { tokens } from '@/ui/tokens';
 
 import { AmountPicker } from './AmountPicker';
-import { SheetActions } from './SheetActions';
 
 const { step } = BUDGET.slider;
 

@@ -4,10 +4,11 @@ import { shareAsync } from 'expo-sharing';
 import { AppState } from 'react-native';
 
 import { ApiError } from '@/lib/errors';
+import { cancelSharing, forgetSharedFiles, keepSharedFilesClear } from '@/lib/sharedFile';
 import { mockAppState } from '@/lib/testing/appState';
 import { disk } from '@/lib/testing/fakeFiles';
 
-import { cancelExport, exportMyData, forgetExport, keepExportsClear } from './dataExport';
+import { exportMyData } from './dataExport';
 import { deleteAccount } from './deleteAccount';
 import { mayBeDeleted, notDeleted } from './deletionSent';
 
@@ -70,7 +71,7 @@ describe('exportMyData', () => {
     const NOW = Date.parse('2026-12-25T10:00:00Z');
     const clock = jest.spyOn(Date, 'now').mockReturnValue(NOW);
     const app = mockAppState();
-    const stop = keepExportsClear();
+    const stop = keepSharedFilesClear();
     let shared: string[] = [];
     share.mockImplementation(async () => {
       shared = [...disk.files.keys()];
@@ -105,9 +106,9 @@ describe('exportMyData', () => {
     expect(disk.files.size).toBe(1);
     expect(disk.files.has(first ?? '')).toBe(false);
     // Closing Settings is not leaving.
-    cancelExport();
+    cancelSharing();
     expect(disk.files.size).toBe(1);
-    forgetExport();
+    forgetSharedFiles();
     expect(disk.files.size).toBe(0);
   });
 
@@ -127,7 +128,7 @@ describe('exportMyData', () => {
     await expect(exportMyData()).rejects.toMatchObject({ code: 'network' });
     downloads(() => Promise.reject(new Error('write failed: ENOSPC')));
     await expect(exportMyData()).rejects.toMatchObject({ code: 'storage_full' });
-    cancelExport();
+    cancelSharing();
     expect(disk.files.size).toBe(0);
   });
 
@@ -151,7 +152,7 @@ describe('exportMyData', () => {
     downloads(() => new Promise<Result>((resolve) => (finish = resolve)));
     const running = exportMyData();
     await tick();
-    cancelExport();
+    cancelSharing();
     expect(cancelled).toHaveBeenCalledTimes(1);
     finish({ status: 200 }); // It was all here just before.
     await expect(running).resolves.toBeUndefined();
@@ -161,7 +162,7 @@ describe('exportMyData', () => {
 
   it('waits for the user to come back before it opens the share menu', async () => {
     const app = mockAppState();
-    const stop = keepExportsClear();
+    const stop = keepSharedFilesClear();
     AppState.currentState = 'background';
     const running = exportMyData();
     await tick();
@@ -173,13 +174,13 @@ describe('exportMyData', () => {
   });
 });
 
-describe('keepExportsClear', () => {
+describe('keepSharedFilesClear', () => {
   const LEFT = 'file://cache/data-export/a/spendish-data.json';
 
   it('deletes what was left behind at the start and on every return, until stopped', () => {
     const app = mockAppState();
     disk.put(LEFT, '{}');
-    const stop = keepExportsClear();
+    const stop = keepSharedFilesClear();
     expect(disk.files.size).toBe(0);
     disk.put(LEFT, '{}');
     app.change('active');
@@ -190,7 +191,7 @@ describe('keepExportsClear', () => {
 
   it('leaves a file alone while it is fetched, and deletes an old one behind an open menu', async () => {
     const app = mockAppState();
-    const stop = keepExportsClear();
+    const stop = keepSharedFilesClear();
     let closeMenu = () => undefined as void;
     share.mockReturnValue(new Promise<void>((resolve) => (closeMenu = resolve)));
     let finish = (_: Result) => undefined as void;

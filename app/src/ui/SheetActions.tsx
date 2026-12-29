@@ -1,7 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 
-import { Button } from '@/ui/primitives/Button';
-import { tokens } from '@/ui/tokens';
+import { Button } from './primitives/Button';
+import { tokens } from './tokens';
 
 export type SheetActionsProps = {
   leave: { label: string; onPress: () => void };

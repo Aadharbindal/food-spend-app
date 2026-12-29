@@ -267,6 +267,61 @@ half4 main(float2 q) {
   return half4(half3(clamp(col, 0., 1.) * a), a);
 }`;
 
+/** The card on Account: black steel turned on a lathe, with a plate pressed into it. Sizes in dp. */
+const STEEL = `
+uniform float2 R;     // the card's size
+uniform float corner;
+uniform float2 tilt;  // to the side and up, -1 to 1: where the light comes from
+uniform float back;   // 1 on the side with the numbers, where the steel stays dark
+uniform float3 ink;
+float h(float n) { return fract(sin(n * 127.1) * 43758.5453); }
+// A streak of light at one part of a round, as turned metal has it.
+float streak(float turn, float at, float width) {
+  float d = abs(fract(turn - at + .5) - .5) / width;
+  return exp(-d * d);
+}
+// A soft line, 1 in its middle.
+float soft(float d) { return exp(-d * d); }
+// A ring pressed in: lit on the side away from the light, dark on the other.
+float ring(float r, float at, float width) {
+  float d = (r - at) / width;
+  return d * exp(-d * d) * 2.3;
+}
+half4 main(float2 p) {
+  float2 q = abs(p - R * .5) - R * .5 + corner;
+  float off = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - corner;
+  float shape = clamp(.5 - off * 3., 0., 1.);
+  if (shape <= 0.) return half4(0);
+  float2 d = p - R * float2(.76, .52);
+  float r = length(d);
+  float2 dir = d / max(r, .001);
+  // Every groove of the lathe catches the light a little differently.
+  float groove = r / 1.5, own = mix(h(floor(groove)), h(floor(groove) + 1.), smoothstep(0., 1., fract(groove)));
+  float turn = atan(d.x, -d.y) / 6.2831853 - .583 - tilt.x * .178 - tilt.y * .055 + (own - .5) * .014;
+  float s = .085 + .10 * streak(turn, .13, .17) + .74 * streak(turn, .13, .042)
+    + .08 * streak(turn, .60, .15) + .60 * streak(turn, .59, .046) + .05 * streak(turn, .86, .06);
+  s *= .82 + .30 * own;
+  float2 light = normalize(float2(-.55 + tilt.x, -.9 + tilt.y * .6));
+  float side = dot(dir, light);
+  s *= mix(.72, 1., smoothstep(72., 75., r));
+  s += (ring(r, 74., 1.5) - ring(r, 110., 1.7)) * side * (.34 + s * .5);
+  s *= 1. - .5 * soft((r - 111.5) / 1.6) - .45 * soft((r - 72.) / 1.4);
+  float3 col = max(s, 0.) * float3(.97, .99, 1.04);
+  col = mix(col, ink + col * .30, back);
+  // Dark where the words are.
+  float x = p.x / R.x;
+  col = mix(col, ink, mix(.94, .02, smoothstep(.16, .82, x)) * (1. - back * .45));
+  float2 g = (p - R * float2(.5 + tilt.x * .48, .4 - tilt.y * .5)) / float2(118., 86.);
+  col += .10 * exp(-dot(g, g));
+  // The cut edge: bright along the top, dark along the bottom.
+  float line = soft((off + .9) / .75);
+  float high = 1. - smoothstep(0., R.y * .5, p.y);
+  float near = soft((x - .5 - tilt.x * .5) / .28);
+  col += line * (.13 + .30 * high + .34 * high * near);
+  col *= 1. - .7 * line * smoothstep(R.y - corner, R.y, p.y);
+  return half4(half3(clamp(col, 0., 1.)) * shape, shape);
+}`;
+
 /** A token colour as a shader takes it: red, green, blue and alpha, 0 to 1. */
 export function unitRgba(color: string): number[] {
   return Array.from(Skia.Color(color));
@@ -285,3 +340,4 @@ export const curtainEffect = compile('curtain', CURTAIN);
 export const grainEffect = compile('grain', GRAIN);
 export const bowlEffect = compile('bowl', BOWL);
 export const launchEffect = compile('launch', LAUNCH);
+export const steelEffect = compile('steel', STEEL);

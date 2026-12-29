@@ -321,8 +321,34 @@ const size = {
     ring: 2,
     gap: 2,
   },
+  /**
+   * The card on Account: its height (more with larger text), its corners, how far into the distance
+   * it turns, the logo and the name on it, and how far under it its shadow falls.
+   */
+  card: { height: 212, larger: 90, corner: 22, depth: 900, logo: 46, name: 25 },
+  /**
+   * The picture of a month: its size in the file (px), how wide it is on the screen, and in the
+   * file the plate, the dish on it (a share of the plate) and where each line stands (from the top).
+   */
+  poster: {
+    file: { width: 1080, height: 1350 },
+    shown: 296,
+    plate: { size: 730, top: 268, dish: 0.64 },
+    title: { fontSize: 112, top: 62 },
+    about: { fontSize: 54, top: 196 },
+    dish: { fontSize: 66, top: 1010 },
+    times: { fontSize: 50, top: 1096 },
+    brand: { fontSize: 46, top: 1230, logo: 84 },
+    side: 60,
+  },
+  /** The way to it on Account: its height, the plate on it and how far that reaches past its corner. */
+  offer: { height: 112, plate: 168, past: 28, text: 180 },
+  /** A switch, its knob and the gap around that. */
+  switch: { width: 54, height: 32, knob: 26, gap: 3 },
+  /** The logo on the locked app. */
+  lockLogo: 132,
   /** The 3D gear on Account. */
-  gear: 40,
+  gear: 48,
   /** A filter to press; its touch area reaches `touchTarget`. */
   pill: 36,
   /** A month in the picker, and the share of it that the costliest month fills. */
@@ -506,6 +532,10 @@ const motion = {
    * without motion, and the longest the app waits for it.
    */
   signedIn: { still: 1600, longest: 6000 },
+  /** The card on Account: the light sways over it, one way and back (seconds), by this much. */
+  card: { sway: 9, by: [0.55, 0.28], lean: 4 },
+  /** The app asks for the phone's lock again after this long away (ms). */
+  lockAfter: 60000,
   /** The kadhai: one turn by itself (ms), and by a drag (dp). */
   kadhai: { turn: 16000, turnDrag: 620 },
   /**

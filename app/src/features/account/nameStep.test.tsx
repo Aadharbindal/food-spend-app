@@ -35,7 +35,7 @@ it('asks a new user for a name before the tabs, and keeps it on the phone', asyn
   expect(screen.getByRole('header', { name: 'Nice to meet you, Ravi' })).toBeOnTheScreen();
   await press('Continue');
   await press('Account', 'tab');
-  expect(screen.getByRole('header', { name: 'Ravi' })).toBeOnTheScreen();
+  expect(screen.getByText('Ravi')).toBeOnTheScreen();
   expect(JSON.parse(secureItems.get(NAME_KEY) ?? '')).toEqual({ userId: 'user-a', name: 'Ravi' });
   await screen.unmount();
   await renderApp();
@@ -46,7 +46,7 @@ it('does not ask again once skipped, and uses the email', async () => {
   await renderApp();
   await press('Skip for now');
   await press('Account', 'tab');
-  expect(screen.getByRole('header', { name: 'Your account' })).toBeOnTheScreen();
+  expect(screen.getByText('Your account')).toBeOnTheScreen();
   expect(screen.getByText('user-a@example.com')).toBeOnTheScreen();
   await screen.unmount();
   await renderApp();

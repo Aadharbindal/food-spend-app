@@ -7,12 +7,12 @@ import { AuthGateProvider, useAuthGate, type GatePhase } from '@/features/auth/A
 import type { SentCode } from '@/features/auth/useSentCode';
 import { AppError } from '@/features/errors/ErrorScreens';
 import { LaunchFilm } from '@/features/launch/LaunchFilm';
-import { keepExportsClear } from '@/features/settings/dataExport';
 import { useShareIntake } from '@/features/upload/useShareIntake';
 import { watchConnection } from '@/lib/connection';
 import { refetchOnForeground } from '@/lib/foreground';
 import { keepPdfCacheClear } from '@/lib/pdfCache';
 import { createQueryClient } from '@/lib/queryClient';
+import { keepSharedFilesClear } from '@/lib/sharedFile';
 import { SCREEN_OPTIONS } from '@/ui/screenOptions';
 
 export { AppError as ErrorBoundary };
@@ -26,7 +26,7 @@ export default function RootLayout() {
   useShareIntake();
   useEffect(watchConnection, []);
   useEffect(keepPdfCacheClear, []);
-  useEffect(keepExportsClear, []);
+  useEffect(keepSharedFilesClear, []);
   useEffect(refetchOnForeground, []);
   return (
     <QueryClientProvider client={queryClient}>

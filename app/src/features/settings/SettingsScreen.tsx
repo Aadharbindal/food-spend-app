@@ -1,6 +1,5 @@
 import { router } from 'expo-router';
 import { ArrowLeft, WifiOff } from 'lucide-react-native';
-import type { ReactNode } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -13,19 +12,18 @@ import { ActionRow } from '@/ui/ActionRow';
 import { Banner } from '@/ui/primitives/Banner';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Text } from '@/ui/primitives/Text';
+import { RowGroup } from '@/ui/RowGroup';
 import { ScreenWithSheet } from '@/ui/ScreenWithSheet';
 import { tokens } from '@/ui/tokens';
 
-import { AccountNumbers } from './AccountNumbers';
 import { DeleteAccountSheet } from './DeleteAccountSheet';
 import { ExportSheet } from './ExportSheet';
 import { passwordTitle } from './PasswordScreen';
 import { useAccount, useAccountCounts } from './queries';
-import { signedInWith } from './settingsText';
 import { useDeleteAccount } from './useDeleteAccount';
 import { useExport } from './useExport';
 
-/** Settings (screen 9): the account, the user's rights over their data, and the way out. */
+/** Settings (screen 9), from the gear on Account: the user's rights over their data, and the way out. */
 export function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const { signOut } = useAuthGate();
@@ -66,18 +64,10 @@ export function SettingsScreen() {
         </View>
         <View style={styles.body}>
           {!online && <Banner icon={WifiOff} message="Offline. Some settings need internet." />}
-          <View>
-            <Text variant="h1" weight="bold" accessibilityRole="header">
-              Settings
-            </Text>
-            {account !== null && (
-              <Text tone="muted">
-                {[account.email, signedInWith(account.provider)].filter(Boolean).join('\n')}
-              </Text>
-            )}
-          </View>
-          <AccountNumbers query={counts} />
-          <Group title="Your data">
+          <Text variant="h1" weight="bold" accessibilityRole="header">
+            Settings
+          </Text>
+          <RowGroup title="Your data">
             <ActionRow label="Privacy notice" onPress={() => router.navigate('/notice')} />
             <ActionRow
               label="Export my data"
@@ -85,9 +75,8 @@ export function SettingsScreen() {
               disabled={!online}
               onPress={() => void exporting.start()}
             />
-            <ActionRow label="How to get invoices" onPress={() => router.navigate('/guide')} />
-          </Group>
-          <Group title="Account">
+          </RowGroup>
+          <RowGroup title="Account">
             {account?.email != null && (
               <ActionRow
                 label={passwordTitle(account.hasPassword)}
@@ -104,27 +93,16 @@ export function SettingsScreen() {
               disabled={!online || account === null}
               onPress={deletion.ask}
             />
-          </Group>
-          <Group title="About">
+          </RowGroup>
+          <RowGroup title="About">
             <ActionRow label="Open-source licences" onPress={() => router.navigate('/licences')} />
-          </Group>
+          </RowGroup>
           <Text variant="small" tone="muted">
             {`Spendish ${config.appVersion} · Privacy notice ${NOTICE.version}`}
           </Text>
         </View>
       </ScrollView>
     </ScreenWithSheet>
-  );
-}
-
-function Group({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <View>
-      <Text variant="small" weight="semibold" tone="muted" accessibilityRole="header">
-        {title}
-      </Text>
-      {children}
-    </View>
   );
 }
 

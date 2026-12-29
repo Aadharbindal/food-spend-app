@@ -1,5 +1,12 @@
 /** @jest-environment ./jest.skia-env.js */
-import { bowlEffect, curtainEffect, launchEffect, steamEffect, waterEffect } from './shaders';
+import {
+  bowlEffect,
+  curtainEffect,
+  launchEffect,
+  steamEffect,
+  steelEffect,
+  waterEffect,
+} from './shaders';
 
 jest.mock('@shopify/react-native-skia', () =>
   jest.requireActual<{ skiaMock: () => unknown }>('../testing/skiaMock').skiaMock(),
@@ -13,6 +20,7 @@ describe('shaders', () => {
   it.each([
     ['steam', steamEffect, ['R', 't']],
     ['curtain', curtainEffect, ['size', 'open', 't', 'air', 'light', 'near', 'far', 'plate']],
+    ['steel', steelEffect, ['R', 'corner', 'tilt', 'back', 'ink']],
     ['bowl', bowlEffect, [...LOOK, 'box']],
     [
       'water',

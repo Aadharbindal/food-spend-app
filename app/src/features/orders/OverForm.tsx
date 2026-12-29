@@ -4,11 +4,11 @@ import { StyleSheet, View } from 'react-native';
 import { inRange, type AmountRange } from '@/lib/amountRange';
 import { formatCount } from '@/lib/format';
 import { SectionTitle } from '@/ui/SectionTitle';
+import { SheetActions } from '@/ui/SheetActions';
 import { tokens } from '@/ui/tokens';
 
 import { AmountPicker } from './AmountPicker';
 import type { OrderListRow } from './queries';
-import { SheetActions } from './SheetActions';
 
 const OVER: AmountRange = {
   least: 5000,

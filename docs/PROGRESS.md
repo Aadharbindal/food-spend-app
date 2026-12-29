@@ -335,6 +335,12 @@ Spec: `docs/superpowers/specs/2026-12-28-accounts-and-home-design.md`. Plan: `do
 - Seen on the owner's phone (debug build, morning, 40 sample orders): the opening, a tap for the next slip, a past month, all months, scrolling. At rest 2 of 311 frames were late, with a sheet and a scroll 19 of 207.
 - **Not seen on a phone:** noon, evening and night light, larger text, "Reduce motion", and how smooth it is in a release build.
 
+## 2026-12-29 - A fuller Account (0.2)
+- Approved preview `docs/design/v02/account.src.html`; the owner's conditions: nothing in two places, everything works end to end (spec, "A fuller Account"). So the counts, the email and the guide left Settings, the budget's record went to Home, and invoices are two filters on Orders.
+- Account: a steel card that turns over, the picture of a month to share, orders for Excel, app lock, hide amounts, weekly reminder, an email to us.
+- Nothing new is sent or stored on the server. Three native modules are new (`expo-local-authentication`, `expo-notifications`, `expo-screen-capture`), so the phone needs a new build.
+- **Not seen on a phone yet:** all of it. To check there: the lock with a fingerprint and with a PIN, the reminder arriving and its tap, the share menu with both files, a dish named in Hindi on the picture, how smooth the card is.
+
 ## 2026-12-29 - The parser reads the newer Zomato invoices (`zomato-invoice-2.5.0`)
 - A tester said the numbers of their invoices were not read right. Their 73 real PDFs (kept outside git) showed why: `2.4.0` read 10 in full and sent 60 to review, most of them without a total, because page 2 now prints its total with three decimals and its order ID in brackets.
 - `2.5.0` reads all 70 that hold a food order. Checked without the parser's code: paid total, items, quantities, discounts, taxes, fees, dates and order IDs equal the printed ones on 70 of 70; all 70 were uploaded through the local service and read back the same; the app's month, dish and overall sums equal the printed ones to the paisa.

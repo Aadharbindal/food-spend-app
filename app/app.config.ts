@@ -124,10 +124,11 @@ const LOCAL_HTTP_ONLY: XmlResource = {
 
 /**
  * The native config is loaded by Node before any bundling, so it cannot import src/ui/tokens.ts
- * (a TypeScript module). The two values it needs are repeated here; app.config.test.ts pins them
+ * (a TypeScript module). The three values it needs are repeated here; app.config.test.ts pins them
  * to the tokens so they cannot drift.
  */
 const INK = '#0A0A0B';
+const EMERALD = '#2EE59D';
 const FONT_FAMILY = 'Geist';
 
 /** Geist, embedded at build time as one Android font family with a face per weight. */
@@ -163,8 +164,16 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       // Invoices and the session never leave the phone through Android's backup (foundation 7.8);
       // DATA_STAYS_HERE adds the move to a new phone.
       allowBackup: false,
-      // NetInfo asks for it, to tell the Wi-Fi's name. The app only asks whether it is connected.
-      blockedPermissions: ['android.permission.ACCESS_WIFI_STATE'],
+      blockedPermissions: [
+        // NetInfo asks for it, to tell the Wi-Fi's name. The app only asks whether it is connected.
+        'android.permission.ACCESS_WIFI_STATE',
+        // expo-screen-capture asks for them, to notice a screenshot. The app only prevents them.
+        'android.permission.READ_EXTERNAL_STORAGE',
+        'android.permission.READ_MEDIA_IMAGES',
+        // expo-notifications asks for it, for messages from a server. The app's reminder is made
+        // on the phone, and nothing is ever sent to it.
+        'com.google.android.c2dm.permission.RECEIVE',
+      ],
       adaptiveIcon: {
         backgroundColor: INK,
         foregroundImage: './assets/android-icon-foreground.png',
@@ -214,6 +223,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
           },
         },
       ],
+      // The mark in the status bar next to the weekly reminder: Android wants it white.
+      ['expo-notifications', { icon: './assets/notification-icon.png', color: EMERALD }],
       'expo-build-properties',
     ],
     experiments: { typedRoutes: true },
