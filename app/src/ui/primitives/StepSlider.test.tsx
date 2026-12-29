@@ -97,8 +97,12 @@ describe('under a finger', () => {
   const letGo = () =>
     act(async () => finger.onPanResponderRelease?.(...([{}, {}] as unknown as Touch)));
   const animatedStyleOf = getAnimatedStyle as unknown as (element: unknown) => ViewStyle;
-  const knobAt = () =>
-    animatedStyleOf(screen.getByTestId('slider-knob', { includeHiddenElements: true })).transform;
+  /** Reanimated's Jest build brings a style up to date in a timer, not at once. */
+  const knobAt = async () => {
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    return animatedStyleOf(screen.getByTestId('slider-knob', { includeHiddenElements: true }))
+      .transform;
+  };
 
   it('is asked about a drag though the press has the touch: only what is around that is', async () => {
     await show(2, jest.fn());
@@ -111,12 +115,12 @@ describe('under a finger', () => {
     await show(2, onChange);
     // Taken by its edge: it does not jump to the finger.
     await drag(WAY / 2 + 10, 0);
-    expect(knobAt()).toEqual([{ translateX: 150 }]);
+    expect(await knobAt()).toEqual([{ translateX: 150 }]);
     await drag(WAY / 2 + 10, 50);
-    expect(knobAt()).toEqual([{ translateX: 200 }]);
+    expect(await knobAt()).toEqual([{ translateX: 200 }]);
     expect(onChange).toHaveBeenLastCalledWith(3);
     await letGo();
-    expect(knobAt()).toEqual([{ translateX: 225 }]);
+    expect(await knobAt()).toEqual([{ translateX: 225 }]);
   });
 
   it('keeps hold of a drag while its screen renders again with another callback', async () => {
@@ -136,9 +140,9 @@ describe('under a finger', () => {
     const onChange = jest.fn();
     await show(0, onChange);
     await drag(200, 10);
-    expect(knobAt()).toEqual([{ translateX: 210 }]);
+    expect(await knobAt()).toEqual([{ translateX: 210 }]);
     await drag(200, 900);
-    expect(knobAt()).toEqual([{ translateX: WAY }]);
+    expect(await knobAt()).toEqual([{ translateX: WAY }]);
     expect(onChange).toHaveBeenLastCalledWith(4);
   });
 });
