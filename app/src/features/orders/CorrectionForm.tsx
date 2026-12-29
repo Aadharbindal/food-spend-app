@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { describeError } from '@/lib/errors';
-import { formatMoney, parseMoney } from '@/lib/format';
+import { writeMoney, parseMoney } from '@/lib/format';
 import { Button } from '@/ui/primitives/Button';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Money } from '@/ui/primitives/Money';
@@ -47,11 +47,11 @@ export function CorrectionForm({ detail, write, onSaved }: CorrectionFormProps) 
             key={each.id}
             onPress={() => setLineId(each.id)}
             accessibilityRole="button"
-            accessibilityLabel={`${each.name}, ${formatMoney(each.sign * each.amount)}`}
+            accessibilityLabel={`${each.name}, ${writeMoney(each.sign * each.amount)}`}
             style={styles.choice}
           >
             <Text style={styles.fill}>{each.name}</Text>
-            <Money paise={each.sign * each.amount} size="sm" />
+            <Money always paise={each.sign * each.amount} size="sm" />
           </Pressable>
         ))}
       </View>
@@ -109,7 +109,7 @@ function LineForm({ line, orderTotal, write, onSaved, onBack }: LineFormProps) {
       />
       {amount !== null && problem === null && (
         <Text weight="medium" tabular accessibilityLiveRegion="polite">
-          New order total {formatMoney(totalAfter(orderTotal, line, amount))}
+          New order total {writeMoney(totalAfter(orderTotal, line, amount))}
         </Text>
       )}
       {write.error && <ProblemText>{describeError(write.error)}</ProblemText>}

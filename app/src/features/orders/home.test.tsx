@@ -6,6 +6,7 @@ import { Dimensions, StyleSheet } from 'react-native';
 import { secureItems } from '@/features/auth/testing/fakeSecureStore';
 import { doneItem, queueItem } from '@/features/upload/testing/queueItem';
 import { ApiError } from '@/lib/errors';
+import { amountsHidden } from '@/lib/amountsHidden';
 import { saveBudget } from '@/lib/budget';
 import { refetchOnForeground } from '@/lib/foreground';
 import { mockAppState } from '@/lib/testing/appState';
@@ -246,7 +247,24 @@ describe('Home', () => {
       await press('November, pick a month');
       await press('All months together');
       expect(plate()).toBe('Spent ₹1,172');
-      expect(screen.queryByText(/budget/)).toBeNull();
+      expect(screen.queryByText(/of the budget|monthly budget/)).toBeNull();
+    });
+
+    it('says in how many months the budget held', async () => {
+      await saveBudget('user-a', 20000);
+      await renderScreen(<HomeScreen />);
+      expect(screen.getByText('Under budget in 1 of 1 month')).toBeOnTheScreen();
+    });
+
+    it('hides every amount but those somebody sets', async () => {
+      amountsHidden.set(true);
+      await saveBudget('user-a', 50000);
+      await renderScreen(<HomeScreen />);
+      expect(plate()).toBe('Spent ₹•••• of ₹••••');
+      expect(screen.queryByText(/₹\d/)).toBeNull();
+      await press('Change, your monthly budget');
+      expect(screen.getByText('About ₹17 a day')).toBeOnTheScreen();
+      amountsHidden.set(false);
     });
 
     it('can lose its budget again', async () => {

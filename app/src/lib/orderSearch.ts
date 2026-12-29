@@ -1,6 +1,7 @@
-/** Finding orders on the Orders page: by words, month, city, discount and size, in the order asked for. Pure. */
+/** Finding orders on the Orders page: by words, month, city and the rest, in the order asked for. Pure. */
 import { savedOn } from './discounts';
 import { parseInstant } from './format';
+import { needsCheck, pdfKept } from './sourceInvoice';
 import { ALL_MONTHS, dishKey, isDishLine, monthOf } from './summary';
 import type { ItemRow, OrderRow, Period } from './summary';
 
@@ -16,13 +17,19 @@ export type OrderFilter = {
   discounted: boolean;
   /** Only orders that cost more than this (paise); 0 for all. */
   over: number;
+  /** Only orders whose PDF can still be opened at this time (epoch ms); null for all. */
+  pdfAt: number | null;
+  /** Only orders whose bill the user should look at. */
+  toCheck: boolean;
   sort: OrderSort;
 };
 
-type NamedOrder = OrderRow & {
+export type SearchedOrder = OrderRow & {
   merchant_name: string | null;
   merchant_city: string | null;
   discount_total: number;
+  corrected_at: string | null;
+  source_invoice: { status: string; held_until: string | null } | null;
 };
 
 /** The dish of an order that a search found, with what it cost in that order. */
@@ -39,10 +46,10 @@ export type OrderSearch<Order> = {
   dishes: { total: number; times: number } | null;
 };
 
-export function searchOrders<Order extends NamedOrder>(
+export function searchOrders<Order extends SearchedOrder>(
   orders: readonly Order[],
   items: readonly ItemRow[],
-  { text, period, city, discounted, over, sort }: OrderFilter,
+  { text, period, city, discounted, over, pdfAt, toCheck, sort }: OrderFilter,
 ): OrderSearch<Order> {
   const words = dishKey(text).split(' ').filter(Boolean);
   const dishes = foundDishes(items, words);
@@ -52,6 +59,8 @@ export function searchOrders<Order extends NamedOrder>(
         (period === ALL_MONTHS || monthOf(parseInstant(order.ordered_at)) === period) &&
         (city === null || order.merchant_city === city) &&
         (!discounted || savedOn(order) > 0) &&
+        (pdfAt === null || pdfKept(order.source_invoice, new Date(pdfAt))) &&
+        (!toCheck || needsCheck(order.source_invoice, order.corrected_at)) &&
         (over === 0 || order.grand_total > over) &&
         (words.length === 0 ||
           dishes.has(order.id) ||
@@ -89,7 +98,7 @@ function foundDishes(items: readonly ItemRow[], words: readonly string[]): Map<s
 }
 
 /** `found` comes newest first, as the orders do. The costliest is by what the row shows. */
-function sorted<Order extends NamedOrder>(
+function sorted<Order extends SearchedOrder>(
   found: FoundOrder<Order>[],
   sort: OrderSort,
 ): FoundOrder<Order>[] {

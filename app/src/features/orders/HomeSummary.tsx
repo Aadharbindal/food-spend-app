@@ -3,9 +3,17 @@ import { useCallback, useMemo, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { dishCategory } from '@/lib/dishes';
-import { formatMoney, formatRupees, toIndiaClock } from '@/lib/format';
+import { budgetRecord } from '@/lib/budget';
+import { formatCount, formatMoney, formatRupees, toIndiaClock } from '@/lib/format';
 import { busiestWeekday, heaviestDay, heavyDayAbove } from '@/lib/orderDays';
-import { ALL_MONTHS, monthOf, summarise, type Period, type Summary } from '@/lib/summary';
+import {
+  ALL_MONTHS,
+  allMonths,
+  monthOf,
+  summarise,
+  type Period,
+  type Summary,
+} from '@/lib/summary';
 import { ProblemText } from '@/ui/primitives/ProblemText';
 import { Skeleton } from '@/ui/primitives/Skeleton';
 import { Text } from '@/ui/primitives/Text';
@@ -77,14 +85,19 @@ export function HomeSummary(props: HomeSummaryProps) {
 
 type MonthsProps = Pick<
   HomeSummaryProps,
-  'orders' | 'now' | 'period' | 'scrubbed' | 'onScrub' | 'onPick'
+  'orders' | 'now' | 'period' | 'scrubbed' | 'onScrub' | 'onPick' | 'budget'
 > & {
   summary: Summary;
 };
 
-/** Six months as stacks of plates, and how the one picked compares with the one before. */
-function Months({ orders, now, summary, period, scrubbed, onScrub, onPick }: MonthsProps) {
+/** Six months as stacks of plates, how the one picked compares with the one before, and the budget. */
+function Months(props: MonthsProps) {
+  const { orders, now, summary, period, scrubbed, onScrub, onPick, budget } = props;
   const { months: shown, average } = summary;
+  const record = useMemo(() => {
+    const first = allMonths(orders, now).at(-1)?.month;
+    return budget == null || first === undefined ? null : budgetRecord(shown, first, now, budget);
+  }, [orders, now, shown, budget]);
   const change = useMemo(
     () => monthChange(orders, now, scrubbed ?? period),
     [orders, now, scrubbed, period],
@@ -108,6 +121,11 @@ function Months({ orders, now, summary, period, scrubbed, onScrub, onPick }: Mon
         <Text variant="small" weight="medium" tone={change.tone} tabular>
           {change.text}
         </Text>
+        {record && (
+          <Text variant="small" tone="muted" tabular>
+            Under budget in {record.under} of {formatCount(record.of, 'month')}
+          </Text>
+        )}
       </View>
       <SpendPlates
         months={shown}

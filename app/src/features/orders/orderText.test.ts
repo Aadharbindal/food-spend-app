@@ -2,10 +2,7 @@ import {
   billLines,
   chargeName,
   copyStatus,
-  daysLeft,
-  daysLeftText,
   itemNote,
-  needsCheck,
   platformName,
   reviewText,
   taxName,
@@ -89,23 +86,12 @@ it('gives one reason to check a bill, the weightiest first', () => {
   expect(reviewText([])).toBe('Check the numbers on this bill.');
 });
 
-it('asks for a look only until the user corrected the bill', () => {
-  const unsure = invoice({ status: 'needs_review' });
-  expect(needsCheck(unsure, null)).toBe(true);
-  expect(needsCheck(unsure, '2026-12-20T10:00:00Z')).toBe(false);
-  expect(needsCheck(invoice(), null)).toBe(false);
-  expect(needsCheck(null, null)).toBe(false);
-});
-
-it('counts the last day as one, and never below none', () => {
-  expect(daysLeft('2026-12-23T07:00:00Z', NOW)).toBe(1);
-  expect(daysLeft('2026-12-22T07:00:00Z', NOW)).toBe(0);
-  expect(daysLeftText(1)).toBe('1 day left');
-});
-
 it('says what became of a copy and its PDF', () => {
   expect(copyStatus(invoice({ held_until: null }), NOW)).toBe('Read · PDF deleted');
   expect(copyStatus(invoice({ pinned_for_feedback: true }), NOW)).toBe(
     'Read · Kept for your report',
+  );
+  expect(copyStatus(invoice({ held_until: '2026-12-23T07:00:00Z' }), NOW)).toBe(
+    'Read · 1 day left',
   );
 });

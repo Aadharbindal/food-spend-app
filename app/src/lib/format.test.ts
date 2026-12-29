@@ -12,12 +12,35 @@ import {
   parseMonth,
   toIndiaClock,
   formatMoneyShort,
+  formatRupees,
+  writeMoney,
+  writeRupees,
 } from './format';
+import { amountsHidden } from './amountsHidden';
 
 it('nextIndiaMidnight is the start of the next day in India', () => {
   const next = (iso: string) => new Date(nextIndiaMidnight(Date.parse(iso))).toISOString();
   expect(next('2026-12-31T18:29:59Z')).toBe('2026-12-31T18:30:00.000Z');
   expect(next('2026-12-31T18:30:00Z')).toBe('2027-01-01T18:30:00.000Z');
+});
+
+describe('while amounts are hidden', () => {
+  beforeEach(() => amountsHidden.set(true));
+  afterEach(() => amountsHidden.set(false));
+
+  it('says no amount, nor how long or whether below zero it is', () => {
+    for (const paise of [0, 5, -4000, 12450000]) {
+      expect(formatMoney(paise)).toBe('₹••••');
+      expect(formatRupees(paise)).toBe('₹••••');
+      expect(formatMoneyShort(paise)).toBe('₹••••');
+    }
+    expect(() => formatMoney(0.5)).toThrow(RangeError);
+  });
+
+  it('still writes the amounts somebody sets', () => {
+    expect(writeMoney(48650)).toBe('₹486.50');
+    expect(writeRupees(48650)).toBe('₹487');
+  });
 });
 
 describe('formatMoney', () => {

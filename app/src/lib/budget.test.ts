@@ -1,6 +1,6 @@
 import { secureItems } from '@/features/auth/testing/fakeSecureStore';
 
-import { BUDGET, budgetState, readBudget, saveBudget, usualMonth } from './budget';
+import { BUDGET, budgetRecord, budgetState, readBudget, saveBudget, usualMonth } from './budget';
 
 jest.mock(
   'expo-secure-store',
@@ -88,5 +88,26 @@ describe('usualMonth', () => {
   it('is unknown in the first month', () => {
     expect(usualMonth([order('2026-12-20T10:00:00Z', 1)], now)).toBeNull();
     expect(usualMonth([], now)).toBeNull();
+  });
+});
+
+describe('budgetRecord', () => {
+  const now = new Date('2026-12-28T06:30:00Z');
+  const months = [
+    { month: '2026-07', total: 0 },
+    { month: '2026-08', total: 40000 },
+    { month: '2026-09', total: 50000 },
+    { month: '2026-10', total: 50001 },
+    { month: '2026-11', total: 0 },
+    { month: '2026-12', total: 90000 },
+  ];
+
+  it('counts the months that are over, from the one with the first order', () => {
+    expect(budgetRecord(months, '2026-08', now, 50000)).toEqual({ under: 3, of: 4 });
+    expect(budgetRecord(months, '2025-01', now, 50000)).toEqual({ under: 4, of: 5 });
+  });
+
+  it('is none before a month is over', () => {
+    expect(budgetRecord(months, '2026-12', now, 50000)).toBeNull();
   });
 });

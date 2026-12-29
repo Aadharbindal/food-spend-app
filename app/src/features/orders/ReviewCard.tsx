@@ -1,10 +1,11 @@
 import { StyleSheet } from 'react-native';
 
+import { needsCheck } from '@/lib/sourceInvoice';
 import { GlassCard } from '@/ui/primitives/GlassCard';
 import { Text } from '@/ui/primitives/Text';
 import { tokens } from '@/ui/tokens';
 
-import { dateOf, needsCheck, reviewText } from './orderText';
+import { dateOf, reviewText } from './orderText';
 import type { InvoiceState } from './queries';
 
 export type ReviewCardProps = {

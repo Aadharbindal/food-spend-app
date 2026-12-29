@@ -4,23 +4,26 @@ import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { formatDate, formatMoney } from '@/lib/format';
 import type { FoundDish } from '@/lib/orderSearch';
+import { needsCheck } from '@/lib/sourceInvoice';
 import { Money } from '@/ui/primitives/Money';
 import { PressableRow } from '@/ui/primitives/PressableRow';
 import { Text } from '@/ui/primitives/Text';
 import { tokens } from '@/ui/tokens';
 
 import { DishThumb } from './DishThumb';
-import { feesText, needsCheck, orderPhoto, restaurantName, savedText } from './orderText';
+import { feesText, orderPhoto, restaurantName, savedText } from './orderText';
 import type { OrderListRow } from './queries';
 
 export type OrderRowProps = {
   order: OrderListRow;
   /** What a search found in it: the row is then about that dish. */
   dish?: FoundDish | null;
+  /** Said instead of what it saved or its fees. */
+  note?: string;
 };
 
 /** One order: photo, restaurant, day and dish, amount and what it saved, or its fees. Opens the order. */
-export const OrderRow = memo(function OrderRow({ order, dish = null }: OrderRowProps) {
+export const OrderRow = memo(function OrderRow({ order, dish = null, note: said }: OrderRowProps) {
   const name = restaurantName(order.merchant_name);
   const named = dish?.name ?? order.first_item;
   const about = [formatDate(order.ordered_at, 'date'), named].filter(Boolean).join(' · ');
@@ -28,12 +31,13 @@ export const OrderRow = memo(function OrderRow({ order, dish = null }: OrderRowP
   const check = needsCheck(order.source_invoice, order.corrected_at);
   // Side by side, large text leaves a name no room: the amount goes under it.
   const stacked = useWindowDimensions().fontScale >= tokens.font.stackFrom;
-  const saved = check || dish !== null ? null : savedText(order);
+  const saved = check || said !== undefined || dish !== null ? null : savedText(order);
   const note = check
     ? 'Check this bill'
-    : dish === null
-      ? (saved ?? feesText(order.fee_total))
-      : `of ${formatMoney(order.grand_total)}`;
+    : (said ??
+      (dish === null
+        ? (saved ?? feesText(order.fee_total))
+        : `of ${formatMoney(order.grand_total)}`));
   return (
     <PressableRow
       // Not `push`: a second tap must not open the order twice.

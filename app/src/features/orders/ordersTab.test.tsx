@@ -7,7 +7,7 @@ import { ApiError } from '@/lib/errors';
 import type { ItemRow } from '@/lib/summary';
 
 import { OrdersScreen } from './OrdersScreen';
-import { listRow } from './testing/orderRows';
+import { invoice, listRow } from './testing/orderRows';
 import {
   leaveScreen,
   navigation,
@@ -244,6 +244,59 @@ describe('Orders', () => {
       navigation.params = { city: 'Atlantis' };
       await renderScreen(<OrdersScreen />);
       expect(names()).toHaveLength(3);
+    });
+  });
+
+  describe('with PDFs and bills to check', () => {
+    beforeEach(() => {
+      const kept = '2026-12-25T06:30:00.000Z';
+      reads.orders.mockResolvedValue([
+        {
+          ...row('a', 'Royal Handi', '2026-12-20', 48600, 'Biryani'),
+          source_invoice: invoice({ held_until: kept }),
+        },
+        {
+          ...row('b', 'Dosa Corner', '2026-12-10', 20000, 'Dosa'),
+          source_invoice: invoice({ held_until: kept, pinned_for_feedback: true }),
+        },
+        {
+          ...row('c', 'Biryani Blues', '2026-11-05', 90000, 'Kebab'),
+          source_invoice: invoice({ held_until: null, status: 'needs_review' }),
+        },
+      ]);
+    });
+    const names = () => screen.getAllByRole('button', { name: /, ₹\d/ });
+
+    it('shows the orders whose PDF is still here, and for how long', async () => {
+      await renderScreen(<OrdersScreen />);
+      await press('PDF kept');
+      expect(names().map(({ props }) => props.accessibilityLabel)).toEqual([
+        'Royal Handi, 20 Dec · Biryani, ₹486, 2 days left',
+        'Dosa Corner, 10 Dec · Dosa, ₹200, Kept for your report',
+      ]);
+      await press('PDF kept');
+      expect(names()).toHaveLength(3);
+    });
+
+    it('shows the bills to check, and opens on the PDFs from Account', async () => {
+      navigation.params = { month: 'all', pdf: '1', visit: '5' };
+      await renderScreen(<OrdersScreen />);
+      expect(names()).toHaveLength(2);
+      await press('To check');
+      expect(screen.getByText('Nothing found')).toBeOnTheScreen();
+      await press('Show all orders');
+      await press('To check');
+      expect(names()).toHaveLength(1);
+    });
+
+    it('offers neither where there is nothing to find', async () => {
+      navigation.params = { month: 'all', pdf: '1', visit: '6' };
+      reads.orders.mockResolvedValue([
+        { ...row('a', 'Royal Handi', '2026-12-20', 48600, 'Biryani'), source_invoice: null },
+      ]);
+      await renderScreen(<OrdersScreen />);
+      expect(names()).toHaveLength(1);
+      expect(screen.queryByRole('button', { name: /^(PDF kept|To check)$/ })).toBeNull();
     });
   });
 

@@ -124,6 +124,41 @@ No step bars; `StepHeader` becomes `BackHeader`. The Home icon is drawn as tall 
 - The city is the restaurant's, on each order. The rest of its address is dropped before anything
   is stored; the user's address is never read.
 
+### A fuller Account (added 2026-12-29, preview `docs/design/v02/account.src.html`)
+
+The owner approved the preview on two conditions: nothing is in two places of the app, and every
+function works from end to end. So each thing has one home, and what the preview repeated moved there:
+
+| Thing | Its one home |
+|---|---|
+| What was spent, ordered and tried since the first order | The back of the card on Account. Settings loses its counts |
+| The email and the way of signing in | Account. Settings loses them |
+| The budget and its "Change" | Home. The record ("Under budget in 3 of 5 months") is said there too, over the six months |
+| Which dish and which restaurant cost the most | Home and Insights, not the card |
+| Invoices | Orders, with two more filters: "PDF kept" and "To check". Account opens it with the first one on |
+| How to get invoices | Account, and where there is no invoice yet. Settings loses it |
+| Sign out, password, export of everything we hold, delete | Settings, which the gear on Account opens. It stays in reach when a tab fails |
+
+- **The card.** Black steel, turned on a lathe, with a plate pressed into it. The light moves as the
+  phone tilts; a tap turns it over. Front: name, and since when the account exists. Without motion
+  (Reduce motion) it lies still and turns over at once.
+- **Share your month.** A picture of 1080 by 1350 drawn on the phone: the month, how many orders from
+  how many places, the dish ordered most often. What is on the screen is the file that is shared.
+  Amounts are left out until "Show amounts" is on, whatever "Hide amounts" says.
+- **Orders for Excel.** One CSV file, one line per dish, fee, tax and discount; the lines of an order
+  add up to its total. A name that a spreadsheet would run as a formula is written as text.
+- **App lock.** The fingerprint, face or PIN of the phone, asked for when the app opens and after a
+  minute away. Turning it on or off asks too. While it is on, Android shows the app neither among the
+  open apps nor in screenshots. A phone that has lost its own lock lets the user in: nothing is left
+  to ask for. It guards the screen, not the server: whoever knows the password still signs in.
+- **Hide amounts.** Every amount reads `₹••••`. It is done where money is written (`lib/format`), so a
+  new screen cannot forget it. Amounts somebody is typing or correcting stay readable.
+- **Weekly reminder.** A notification this phone makes itself, on a day and at a time of the user's
+  choice. It says nothing about orders. It stops at the sign-out and is back at the next sign-in.
+- **Write to us.** Opens an email to the contact of the notice. Reports about one order stay on it.
+
+These settings are kept like the budget (`lib/phoneStore`): encrypted, per account, never sent to us.
+
 ## 9. Different from the preview
 
 - What a sum is made of (an order's food, fees, tax and discount; a month's fees and discounts) is

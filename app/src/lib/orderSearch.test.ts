@@ -1,4 +1,4 @@
-import { searchOrders, type OrderFilter } from './orderSearch';
+import { searchOrders, type OrderFilter, type SearchedOrder } from './orderSearch';
 import { ALL_MONTHS, type ItemRow } from './summary';
 
 const order = (
@@ -8,6 +8,7 @@ const order = (
   merchant_name: string | null,
   merchant_city: string | null = 'Jaipur',
   discount_total = 0,
+  more: Partial<Pick<SearchedOrder, 'source_invoice' | 'corrected_at'>> = {},
 ) => ({
   id,
   ordered_at,
@@ -16,6 +17,9 @@ const order = (
   merchant_name,
   merchant_city,
   discount_total,
+  source_invoice: null,
+  corrected_at: null,
+  ...more,
 });
 const line = (order_id: string, raw_name: string, line_total: number): ItemRow => ({
   order_id,
@@ -40,16 +44,17 @@ const ITEMS = [
   line('a', 'Dosa', 18000),
 ];
 
-const search = (filter: Partial<OrderFilter>) =>
-  searchOrders(ORDERS, ITEMS, {
-    text: '',
-    period: ALL_MONTHS,
-    city: null,
-    discounted: false,
-    over: 0,
-    sort: 'newest',
-    ...filter,
-  });
+const ALL: OrderFilter = {
+  text: '',
+  period: ALL_MONTHS,
+  city: null,
+  discounted: false,
+  pdfAt: null,
+  toCheck: false,
+  over: 0,
+  sort: 'newest',
+};
+const search = (filter: Partial<OrderFilter>) => searchOrders(ORDERS, ITEMS, { ...ALL, ...filter });
 const ids = (filter: Partial<OrderFilter>) => search(filter).found.map((row) => row.order.id);
 
 describe('searchOrders', () => {
@@ -83,6 +88,25 @@ describe('searchOrders', () => {
     expect(ids({ city: 'Jaipur' })).toEqual(['d', 'c']);
     expect(search({ discounted: true })).toMatchObject({ total: 68600, saved: 5500 });
     expect(ids({ discounted: true, city: 'Jaipur' })).toEqual(['d']);
+  });
+
+  it('keeps to orders whose PDF can still be opened, and to bills to check', () => {
+    const at = Date.parse('2026-12-28T06:30:00Z');
+    const with_ = (id: string, held_until: string | null, status: string, corrected_at = null) =>
+      order(id, '2026-12-20T10:00:00Z', 1, 'A', null, 0, {
+        source_invoice: { held_until, status },
+        corrected_at,
+      });
+    const orders = [
+      with_('kept', '2026-12-29T00:00:00Z', 'parsed'),
+      with_('lapsed', '2026-12-28T00:00:00Z', 'needs_review'),
+      with_('gone', null, 'parsed'),
+      order('none', '2026-12-20T10:00:00Z', 1, 'A'),
+    ];
+    const found = (filter: Partial<OrderFilter>) =>
+      searchOrders(orders, [], { ...ALL, ...filter }).found.map((row) => row.order.id);
+    expect(found({ pdfAt: at })).toEqual(['kept']);
+    expect(found({ toCheck: true })).toEqual(['lapsed']);
   });
 
   it('puts the oldest or the costliest first, a found dish by its own cost', () => {

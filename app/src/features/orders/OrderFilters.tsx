@@ -1,6 +1,6 @@
 import { ScrollView, StyleSheet } from 'react-native';
 
-import { formatMoney } from '@/lib/format';
+import { writeMoney } from '@/lib/format';
 import type { OrderSort } from '@/lib/orderSearch';
 import { ALL_MONTHS, type Period } from '@/lib/summary';
 import { Pill } from '@/ui/primitives/Pill';
@@ -23,12 +23,18 @@ export type OrderFiltersProps = {
   city: string | null | undefined;
   /** Undefined while no order has a discount. */
   discounted: boolean | undefined;
+  /** Undefined while no PDF is kept. */
+  pdfKept: boolean | undefined;
+  /** Undefined while there is no bill to check. */
+  toCheck: boolean | undefined;
   /** Only orders over this amount; 0 for all. */
   over: number;
   onMonth: () => void;
   onSort: () => void;
   onCity: () => void;
   onDiscounted: () => void;
+  onPdfKept: () => void;
+  onToCheck: () => void;
   onOver: () => void;
 };
 
@@ -38,11 +44,15 @@ export function OrderFilters({
   sort,
   city,
   discounted,
+  pdfKept,
+  toCheck,
   over,
   onMonth,
   onSort,
   onCity,
   onDiscounted,
+  onPdfKept,
+  onToCheck,
   onOver,
 }: OrderFiltersProps) {
   return (
@@ -71,7 +81,7 @@ export function OrderFilters({
       )}
       <Pill
         opens
-        label={over === 0 ? 'Any amount' : `Over ${formatMoney(over)}`}
+        label={over === 0 ? 'Any amount' : `Over ${writeMoney(over)}`}
         hint="show only the large orders"
         selected={over !== 0}
         onPress={onOver}
@@ -79,6 +89,8 @@ export function OrderFilters({
       {discounted !== undefined && (
         <Pill label="With a discount" selected={discounted} onPress={onDiscounted} />
       )}
+      {toCheck !== undefined && <Pill label="To check" selected={toCheck} onPress={onToCheck} />}
+      {pdfKept !== undefined && <Pill label="PDF kept" selected={pdfKept} onPress={onPdfKept} />}
       <Pill opens label={sort} hint="change the order" onPress={onSort} />
     </ScrollView>
   );

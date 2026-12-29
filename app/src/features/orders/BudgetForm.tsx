@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { inRange } from '@/lib/amountRange';
 import { BUDGET } from '@/lib/budget';
-import { formatRupees } from '@/lib/format';
+import { writeRupees } from '@/lib/format';
 import { ProblemText } from '@/ui/primitives/ProblemText';
 import { Text } from '@/ui/primitives/Text';
 import { SectionTitle } from '@/ui/SectionTitle';
@@ -40,7 +40,7 @@ export function BudgetForm({ budget, usual, onSave, onClose }: BudgetFormProps) 
         <SectionTitle>Monthly budget</SectionTitle>
         {usual !== null && (
           <Text variant="small" tone="muted" tabular>
-            Usually {formatRupees(usual)}
+            Usually {writeRupees(usual)}
           </Text>
         )}
       </View>
@@ -48,7 +48,7 @@ export function BudgetForm({ budget, usual, onSave, onClose }: BudgetFormProps) 
         label="Monthly budget"
         range={BUDGET}
         first={first}
-        about={(fits) => `About ${formatRupees(fits / DAYS)} a day`}
+        about={(fits) => `About ${writeRupees(fits / DAYS)} a day`}
         per=" a month"
         onChange={setAmount}
       />

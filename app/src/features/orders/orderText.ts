@@ -1,7 +1,8 @@
 /** What the order screens call things, in one place. */
 import { savedOn } from '@/lib/discounts';
 import { dishCategory, type DishCategory } from '@/lib/dishes';
-import { formatCount, formatDate, formatMoney, parseInstant } from '@/lib/format';
+import { formatCount, formatDate, formatMoney } from '@/lib/format';
+import { daysLeft } from '@/lib/sourceInvoice';
 
 import type { InvoiceState, OrderDetail, OrderListRow } from './queries';
 
@@ -116,11 +117,6 @@ export function billLines({ items, charges, order }: OrderDetail): BillLine[] {
   ];
 }
 
-/** Whether to ask for a look at the bill. A correction by the user settles it. */
-export function needsCheck(source: InvoiceState | null, correctedAt: string | null): boolean {
-  return source?.status === 'needs_review' && correctedAt === null;
-}
-
 const REVIEW_COPY: Record<ReviewReason, string> = {
   arithmetic_mismatch: 'The items and charges don’t add up to the total on the invoice.',
   unknown_charge_label: 'We found a charge we don’t recognise.',
@@ -143,13 +139,6 @@ export function reviewText(reasons: readonly ReviewReason[]): string {
   return reason === undefined ? 'Check the numbers on this bill.' : REVIEW_COPY[reason];
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** Whole days until `heldUntil`, the last one counting as 1. */
-export function daysLeft(heldUntil: string, now: Date): number {
-  return Math.max(0, Math.ceil((parseInstant(heldUntil) - now.getTime()) / DAY_MS));
-}
-
 export function daysLeftText(days: number): string {
   return `${formatCount(days, 'day')} left`;
 }
@@ -163,13 +152,16 @@ const COPY_STATUS: Names<InvoiceState['status']> = {
 
 /** One of the order's other invoices: `Needs review · 26 days left`. */
 export function copyStatus(invoice: InvoiceState, now: Date): string {
-  const pdf =
-    invoice.held_until === null
-      ? 'PDF deleted'
-      : invoice.pinned_for_feedback
-        ? 'Kept for your report'
-        : daysLeftText(daysLeft(invoice.held_until, now));
-  return `${COPY_STATUS[invoice.status] ?? 'Saved'} · ${pdf}`;
+  return `${COPY_STATUS[invoice.status] ?? 'Saved'} · ${pdfText(invoice, now)}`;
+}
+
+/** How long the PDF can still be opened: `26 days left`. */
+export function pdfText(
+  { held_until, pinned_for_feedback }: Pick<InvoiceState, 'held_until' | 'pinned_for_feedback'>,
+  now: Date,
+): string {
+  if (held_until === null) return 'PDF deleted';
+  return pinned_for_feedback ? 'Kept for your report' : daysLeftText(daysLeft(held_until, now));
 }
 
 /** `₹31 fees`, or nothing without fees. */

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 
 import { inRange, sliderEnd, type AmountRange } from '@/lib/amountRange';
-import { formatRupees, parseMoney } from '@/lib/format';
+import { writeRupees, parseMoney } from '@/lib/format';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { ProblemText } from '@/ui/primitives/ProblemText';
 import { StepSlider } from '@/ui/primitives/StepSlider';
@@ -75,11 +75,11 @@ export function AmountPicker({
         </View>
         {inRange(range, amount) || (amount !== null && amount < least) ? (
           <Text variant="small" tone="muted" tabular style={styles.under}>
-            {amount < least ? `At least ${formatRupees(least)}` : about(amount)}
+            {amount < least ? `At least ${writeRupees(least)}` : about(amount)}
           </Text>
         ) : (
           <View style={styles.problem}>
-            <ProblemText>{`From ${formatRupees(least)} to ${formatRupees(most)}${per}.`}</ProblemText>
+            <ProblemText>{`From ${writeRupees(least)} to ${writeRupees(most)}${per}.`}</ProblemText>
           </View>
         )}
       </View>
@@ -89,13 +89,13 @@ export function AmountPicker({
           value={place}
           max={last}
           stride={slider.stride}
-          valueText={formatRupees(amount ?? 0)}
+          valueText={writeRupees(amount ?? 0)}
           onChange={(next) => show(amountText(amountAt(next)))}
         />
         <View style={styles.ends}>
           {[0, end].map((side) => (
             <Text key={side} variant="small" tone="muted" tabular>
-              {formatRupees(side)}
+              {writeRupees(side)}
             </Text>
           ))}
         </View>

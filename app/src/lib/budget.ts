@@ -7,7 +7,7 @@ import { z } from 'zod';
 import type { AmountRange } from './amountRange';
 import type { MonthRun } from './insights';
 import { phoneStore } from './phoneStore';
-import { allMonths, type OrderRow } from './summary';
+import { allMonths, monthOf, type OrderRow, type Summary } from './summary';
 
 /** What can be saved, and what the slider goes over. */
 export const BUDGET = {
@@ -34,6 +34,22 @@ export function usualMonth(orders: readonly OrderRow[], now: Date): number | nul
   const over = allMonths(orders, now).slice(1, 1 + USUAL_MONTHS);
   if (over.length === 0) return null;
   return Math.round(over.reduce((sum, { total }) => sum + total, 0) / over.length);
+}
+
+/**
+ * In how many of these months the budget, as it is today, would have held; null when none counts.
+ * They count once they are over, from the month of the first order on.
+ */
+export function budgetRecord(
+  months: Summary['months'],
+  first: string,
+  now: Date,
+  budget: number,
+): { under: number; of: number } | null {
+  const running = monthOf(now.getTime());
+  const over = months.filter(({ month }) => month >= first && month < running);
+  if (over.length === 0) return null;
+  return { under: over.filter(({ total }) => total <= budget).length, of: over.length };
 }
 
 export type BudgetState = {
