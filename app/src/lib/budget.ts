@@ -8,12 +8,15 @@ import type { MonthRun } from './insights';
 import { phoneStore } from './phoneStore';
 import { allMonths, type OrderRow } from './summary';
 
-/** What can be typed, and what the slider goes over. */
+/** What can be saved, and what the slider goes over. */
 export const BUDGET = {
-  least: 50000,
+  least: 5000,
   most: 10000000,
-  /** `stride`: how many steps the slider ticks after. */
-  slider: { from: 200000, to: 1500000, step: 5000, stride: 10 },
+  /**
+   * The slider, from nothing: it goes to `to`, and for a larger budget to the next whole `grow`.
+   * `stride`: how many steps it ticks after.
+   */
+  slider: { to: 1500000, grow: 500000, step: 5000, stride: 10 },
   /** For somebody whose months say nothing yet. */
   first: 500000,
 } as const;
@@ -23,6 +26,12 @@ export const {
   save: saveBudget,
   forget: forgetBudget,
 } = phoneStore('spendish-budget', 'budget', z.int().min(BUDGET.least).max(BUDGET.most));
+
+/** Where the slider ends when it has to show this budget. */
+export function sliderEnd(budget: number): number {
+  const { to, grow } = BUDGET.slider;
+  return Math.min(BUDGET.most, Math.max(to, Math.ceil(budget / grow) * grow));
+}
 
 /** From this share on, Home says how much of the budget is gone. */
 const NEARLY = 0.8;

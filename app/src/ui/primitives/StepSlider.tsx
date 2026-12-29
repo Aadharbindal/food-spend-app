@@ -53,9 +53,13 @@ export function StepSlider({
   const way = Math.max(0, width - thumb);
   // Also for touches that arrive before the next render.
   const current = useRef(value);
+  // Not the callback itself: the drag's own callbacks have to stay the same while its screen renders
+  // again and again under the finger, or the drag is lost.
+  const changed = useRef(onChange);
   useEffect(() => {
     current.current = value;
-  }, [value]);
+    changed.current = onChange;
+  }, [value, onChange]);
 
   const place = useSharedValue(value / max);
   const lift = useSharedValue(0);
@@ -69,9 +73,9 @@ export function StepSlider({
       if (step === before) return;
       current.current = step;
       if (Math.floor(step / stride) !== Math.floor(before / stride)) tick();
-      onChange(step);
+      changed.current(step);
     },
-    [max, stride, onChange],
+    [max, stride],
   );
   const rest = useCallback(
     (step: number) => place.set(reduced ? step / max : withTiming(step / max, timing('fast'))),
@@ -121,20 +125,24 @@ export function StepSlider({
   const filled = useAnimatedStyle(() => ({ width: place.value * way + thumb / 2 }));
 
   return (
-    <Pressable
-      testID="step-slider"
-      onPress={press}
-      onPressIn={() => raise(true)}
-      onPressOut={() => raise(false)}
-      onLayout={onLayout}
-      accessibilityRole="adjustable"
-      accessibilityLabel={label}
-      accessibilityValue={{ text: valueText }}
-      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-      onAccessibilityAction={step}
-    >
-      {/* The handlers' positions are those in this view: nothing in it takes a touch. */}
-      <View style={styles.area} {...handlers}>
+    // Around the press, not in it: once a press has the touch, only what is around it is asked
+    // whether the finger is dragging.
+    <View {...handlers}>
+      <Pressable
+        testID="step-slider"
+        style={styles.area}
+        onPress={press}
+        onPressIn={() => raise(true)}
+        // A drag takes the touch from the press, which then ends; the knob is still held.
+        onPressOut={() => raise(taken.current !== null)}
+        onLayout={onLayout}
+        accessibilityRole="adjustable"
+        accessibilityLabel={label}
+        accessibilityValue={{ text: valueText }}
+        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+        onAccessibilityAction={step}
+      >
+        {/* Nothing in it takes a touch, so a finger's position is always the one in here. */}
         <View style={styles.track} pointerEvents="none">
           <Animated.View style={[styles.fill, filled]}>
             <GradientFill
@@ -147,8 +155,8 @@ export function StepSlider({
         <Animated.View testID="slider-knob" style={[styles.thumb, moved]} pointerEvents="none">
           <SliderKnob lift={lift} />
         </Animated.View>
-      </View>
-    </Pressable>
+      </Pressable>
+    </View>
   );
 }
 

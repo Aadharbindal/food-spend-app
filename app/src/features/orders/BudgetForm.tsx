@@ -2,8 +2,8 @@ import { Minus, Plus } from 'lucide-react-native';
 import { useState } from 'react';
 import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 
-import { BUDGET } from '@/lib/budget';
-import { formatMoney, formatRupees, parseMoney } from '@/lib/format';
+import { BUDGET, sliderEnd } from '@/lib/budget';
+import { formatRupees, parseMoney } from '@/lib/format';
 import { Button } from '@/ui/primitives/Button';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { ProblemText } from '@/ui/primitives/ProblemText';
@@ -14,12 +14,10 @@ import { tokens } from '@/ui/tokens';
 
 import { amountText } from './corrections';
 
-const { from, to, step, stride } = BUDGET.slider;
-const STEPS = (to - from) / step;
-/** The slider's nearest place for an amount, which may lie outside it. */
-const placeOf = (amount: number): number =>
-  Math.max(0, Math.min(STEPS, Math.round((amount - from) / step)));
-const amountAt = (place: number): number => from + place * step;
+const { step, stride } = BUDGET.slider;
+/** The slider's place for an amount, and the other way round. */
+const placeOf = (amount: number): number => Math.round(amount / step);
+const amountAt = (place: number): number => place * step;
 
 export type BudgetFormProps = {
   budget: number | null;
@@ -32,9 +30,12 @@ export type BudgetFormProps = {
 
 /** In a sheet: what a month may cost, by the slider or typed. */
 export function BudgetForm({ budget, usual, onSave, onClose }: BudgetFormProps) {
-  const [text, setText] = useState(
-    amountText(budget ?? (usual === null ? BUDGET.first : amountAt(placeOf(usual)))),
+  const [first] = useState(
+    () => budget ?? (usual === null ? BUDGET.first : amountAt(placeOf(usual))),
   );
+  const [text, setText] = useState(amountText(first));
+  /** Moves only for what is typed or stepped to, never under a finger that is sliding. */
+  const [end, setEnd] = useState(sliderEnd(first));
   const [failed, setFailed] = useState(false);
   const amount = parseMoney(text);
   const fits = amount !== null && amount >= BUDGET.least && amount <= BUDGET.most;
@@ -42,7 +43,12 @@ export function BudgetForm({ budget, usual, onSave, onClose }: BudgetFormProps) 
     setFailed(false);
     onSave(next).then(onClose, () => setFailed(true));
   };
-  const place = placeOf(amount ?? from);
+  const most = placeOf(end);
+  const place = Math.min(most, placeOf(amount ?? 0));
+  const type = (typed: string) => {
+    setText(typed);
+    setEnd(sliderEnd(parseMoney(typed) ?? 0));
+  };
   return (
     <View style={styles.form}>
       <View style={styles.head}>
@@ -60,25 +66,29 @@ export function BudgetForm({ budget, usual, onSave, onClose }: BudgetFormProps) 
             icon={Minus}
             label="Less"
             disabled={place === 0}
-            onPress={() => setText(amountText(amountAt(place - 1)))}
+            onPress={() => type(amountText(amountAt(place - 1)))}
           />
-          <AmountInput value={text} onChangeText={setText} />
+          <AmountInput value={text} onChangeText={type} />
           <IconButton
             on="sheet"
             icon={Plus}
             label="More"
-            disabled={place === STEPS}
-            onPress={() => setText(amountText(amountAt(place + 1)))}
+            disabled={amountAt(place) === BUDGET.most}
+            onPress={() => type(amountText(amountAt(place + 1)))}
           />
         </View>
         {fits ? (
           <Text variant="small" tone="muted" tabular style={styles.under}>
             About {formatRupees(amount / DAYS)} a day
           </Text>
+        ) : amount !== null && amount < BUDGET.least ? (
+          <Text variant="small" tone="muted" tabular style={styles.under}>
+            At least {formatRupees(BUDGET.least)}
+          </Text>
         ) : (
           <View style={styles.problem}>
             <ProblemText>
-              {`From ${formatMoney(BUDGET.least)} to ${formatMoney(BUDGET.most)} a month.`}
+              {`From ${formatRupees(BUDGET.least)} to ${formatRupees(BUDGET.most)} a month.`}
             </ProblemText>
           </View>
         )}
@@ -87,15 +97,15 @@ export function BudgetForm({ budget, usual, onSave, onClose }: BudgetFormProps) 
         <StepSlider
           label="Monthly budget"
           value={place}
-          max={STEPS}
+          max={most}
           stride={stride}
-          valueText={formatRupees(amount ?? from)}
+          valueText={formatRupees(amount ?? 0)}
           onChange={(next) => setText(amountText(amountAt(next)))}
         />
         <View style={styles.ends}>
-          {[from, to].map((end) => (
-            <Text key={end} variant="small" tone="muted" tabular>
-              {formatRupees(end)}
+          {[0, end].map((side) => (
+            <Text key={side} variant="small" tone="muted" tabular>
+              {formatRupees(side)}
             </Text>
           ))}
         </View>

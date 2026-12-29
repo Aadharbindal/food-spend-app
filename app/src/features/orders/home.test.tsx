@@ -183,19 +183,29 @@ describe('Home', () => {
       expect(screen.getByText('Set a monthly budget')).toBeOnTheScreen();
       await press('Set, your monthly budget');
       expect(screen.getByText('Usually ₹200')).toBeOnTheScreen();
-      // The slider begins where the budgets of most people do.
-      expect(screen.getByLabelText('Amount in rupees').props.value).toBe('2000');
-      await fireEvent.changeText(screen.getByLabelText('Amount in rupees'), '499');
-      expect(screen.getByText('From ₹500 to ₹1,00,000 a month.')).toBeOnTheScreen();
+      const typed = () => screen.getByLabelText('Amount in rupees');
+      expect(typed().props.value).toBe('200');
+      await fireEvent.changeText(typed(), '0');
+      expect(screen.getByText('At least ₹50')).toBeOnTheScreen();
       expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Less' })).toBeDisabled();
+      await fireEvent.changeText(typed(), '100001');
+      expect(screen.getByText('From ₹50 to ₹1,00,000 a month.')).toBeOnTheScreen();
+      // The slider grows with a budget past its end.
+      await fireEvent.changeText(typed(), '15000');
+      expect(screen.getByText('₹15,000')).toBeOnTheScreen();
+      await press('More');
+      expect(typed().props.value).toBe('15050');
+      expect(screen.getByText('₹20,000')).toBeOnTheScreen();
+      await fireEvent.changeText(typed(), '2000');
       const { onAccessibilityAction } = screen.getByTestId('step-slider').props;
       await act(async () => onAccessibilityAction({ nativeEvent: { actionName: 'increment' } }));
-      expect(screen.getByLabelText('Amount in rupees').props.value).toBe('2500');
+      expect(typed().props.value).toBe('2500');
       expect(screen.getByText('About ₹83 a day')).toBeOnTheScreen();
       await press('More');
-      expect(screen.getByLabelText('Amount in rupees').props.value).toBe('2550');
+      expect(typed().props.value).toBe('2550');
       await press('Less');
-      await fireEvent.changeText(screen.getByLabelText('Amount in rupees'), '2250');
+      await fireEvent.changeText(typed(), '2250');
       await press('Save');
       expect(plate()).toBe('Spent ₹972 of ₹2,250');
       // The 23rd to the 31st: nine days.

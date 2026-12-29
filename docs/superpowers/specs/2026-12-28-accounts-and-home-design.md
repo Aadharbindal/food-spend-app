@@ -92,7 +92,7 @@ dishes; six months of plates; latest orders; order days.
   "₹684 over", "Used up on 26 December".
 - **Tip:** the habit that saves most (`dishHabits`), as one order less a week, per month. None: no
   card.
-- **Budget:** ₹500 to ₹1,00,000 typed, the slider runs from ₹2,000 to ₹15,000 in steps of ₹50;
+- **Budget:** ₹50 to ₹1,00,000; the slider runs from ₹0 to ₹15,000, further for a larger budget, in steps of ₹50;
   integer paise.
 
 ## 8. Small things
