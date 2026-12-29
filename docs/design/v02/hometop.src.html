@@ -10,17 +10,14 @@
 .sky .g{width:560px;height:560px;background:radial-gradient(circle,rgb(var(--h)/.95),rgb(var(--c)/.8) 9%,rgb(var(--c)/.34) 24%,rgb(var(--c)/.09) 45%,transparent 68%)}
 .st{position:absolute;inset:0;opacity:0;transition:opacity .6s;background:radial-gradient(1px 1px at 40px 118px,#fff,#0000),radial-gradient(1.4px 1.4px at 96px 104px,#fffc,#0000),radial-gradient(1px 1px at 150px 20px,#fff9,#0000),radial-gradient(1.3px 1.3px at 214px 96px,#fffc,#0000),radial-gradient(1px 1px at 262px 26px,#fffa,#0000),radial-gradient(1.4px 1.4px at 322px 126px,#fff,#0000),radial-gradient(1px 1px at 20px 210px,#fff9,#0000),radial-gradient(1px 1px at 342px 220px,#fffa,#0000)}.n .st{opacity:1}
 .rim.in{transform:scale(.955);opacity:.45}.rim{position:absolute;z-index:3;left:23px;width:314px;height:314px;top:calc(var(--cy)*1px - 157px);border-radius:50%;pointer-events:none;background:conic-gradient(from calc(var(--a)*1deg - 60deg),#0000,rgb(var(--h)) 60deg,#0000 120deg);-webkit-mask:radial-gradient(circle,#0000 153px,#000 154.5px 156px,#0000 157px);mask:radial-gradient(circle,#0000 153px,#000 154.5px 156px,#0000 157px)}
-/* the slip */
-.slot{position:absolute;z-index:4;left:20px;right:20px;top:102px;height:7px;border-radius:9px;background:linear-gradient(#000,#1d2024);box-shadow:inset 0 1px 2px #000,0 1px 0 #ffffff24}
-.clip{position:absolute;z-index:1;left:26px;right:26px;top:105px;height:112px;overflow:hidden}.slip{position:relative;display:flex;flex-direction:column;justify-content:flex-start;width:100%;height:104px;padding:15px 16px 0;color:#1b1c1f;text-align:left;background:linear-gradient(#8d877a,#dcd6c8 9%,#f3efe5 34%,#e7e1d3);clip-path:polygon(0 0,100% 0,100% 94%,97% 100%,94% 94%,91% 100%,88% 94%,85% 100%,82% 94%,79% 100%,76% 94%,73% 100%,70% 94%,67% 100%,64% 94%,61% 100%,58% 94%,55% 100%,52% 94%,49% 100%,46% 94%,43% 100%,40% 94%,37% 100%,34% 94%,31% 100%,28% 94%,25% 100%,22% 94%,19% 100%,16% 94%,13% 100%,10% 94%,7% 100%,4% 94%,0 100%);animation:feed 1s steps(14) both}
-.slip b{display:block;font-size:19px;letter-spacing:-.6px;line-height:24px}.slip small{color:#5d594f;font-size:13px}@keyframes feed{from{transform:translateY(-108px)}}
-/* the light from behind the plate falls on the paper, and the plate's shadow on its end */
-.slip:after{content:"";position:absolute;inset:0;mix-blend-mode:multiply;background:radial-gradient(260px 120px at calc(var(--x)*1px - 26px) 104px,rgb(var(--h)),#0000 78%),radial-gradient(210px 60px at 50% 118%,#17181a 30%,#0000)}
+/* the slip: a curtain of paper on a rail */
+.rail{position:absolute;z-index:4;left:0;right:0;top:101px;height:5px;background:linear-gradient(#5b6068,#f6f6f4 28%,#8b8f96 50%,#1b1d20 82%,#000);box-shadow:0 3px 6px #000a}
+.curtain{position:absolute;z-index:1;left:0;top:104px;width:360px;height:130px;padding:0}.curtain canvas{display:block;width:360px;height:130px}
 .note{max-width:360px;margin:14px 0 0;font-size:14px;line-height:20px;color:#a9adb4}.note b{color:var(--tx)}
 label{display:flex;align-items:center;gap:12px;margin:14px 0 0;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}input[type=range]{flex:1;accent-color:var(--em);height:28px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
 main{max-width:1640px}</style></head><body><main>
-<h1>The top of Home</h1><p>The light of the day rises behind the plate and falls on a slip that has just been printed. Tap the slip for the next one, or move the time.</p>
+<h1>The top of Home</h1><p>The slip is drawn across the screen like a curtain, then moves a little in the air. Tap it for the next one, or move the time.</p>
 <div class="row">
 <figure><figcaption>Morning</figcaption><div class="ph"></div><label><span></span><input type="range" min="5" max="28.9" step=".1" value="9" aria-label="Time of day"></label></figure>
 <figure><figcaption>Evening</figcaption><div class="ph"></div><label><span></span><input type="range" min="5" max="28.9" step=".1" value="18.5" aria-label="Time of day"></label></figure>
@@ -29,15 +26,82 @@ main{max-width:1640px}</style></head><body><main>
 const I=@@IMG@@,$=(s,r=document)=>r.querySelector(s);
 const S=[['3 days without ordering','The longest this month was 5'],['₹421 less than November','At this point in the month'],['₹3,569 a day','Until 31 December, to stay in your budget'],['Wednesday is your day','4 of your last 7 orders']];
 const top_=`<div class="head"><div class="owner"><img src="${I.orb}" alt=""><b>A</b></div><div class="who"><small class="hi">Good morning</small><b>Aadhar</b></div><span class="pill">December</span></div>`;
-const sky='<div class="sky"><div class="st"></div><i class="g"></i></div>',rim='<div class="rim"></div><div class="rim in"></div>',slip=([a,b])=>`<button class="slip"><b>${a}</b><small>${b}</small></button>`;
+const sky='<div class="sky"><div class="st"></div><i class="g"></i></div>',rim='<div class="rim"></div><div class="rim in"></div>';
 const CY=336;
 document.querySelectorAll('.ph').forEach((p,i)=>{p.style.setProperty('--cy',CY);
-p.innerHTML=`<div class="sb">9:41</div>${sky}${top_}<div class="slot"></div><div class="clip">${slip(S[i])}</div><img class="big-plate" src="${I.dish}" alt="">${rim}<img class="under" src="${I.rest}" alt="">`});
+p.innerHTML=`<div class="sb">9:41</div>${sky}${top_}<div class="rail"></div><button class="curtain" aria-label="${S[i].join('. ')}"><canvas></canvas></button><img class="big-plate" src="${I.dish}" alt="">${rim}<img class="under" src="${I.rest}" alt="">`});
 // Emerald in the morning, porcelain at noon, red in the evening, and a pale moon.
 const C=[[5,[31,170,118],[150,255,214]],[9,[46,229,157],[190,255,228]],[13,[226,220,204],[255,252,244]],[16,[226,214,196],[255,248,236]],[18.5,[255,77,94],[255,190,180]],[20,[190,30,48],[255,130,130]]];
 const mix=(h,i)=>{const b=C.findIndex(c=>c[0]>=h);if(b<1)return C[b<0?5:0][i].join(' ');const[p,q]=[C[b-1],C[b]],t=(h-p[0])/(q[0]-p[0]);return p[i].map((v,j)=>Math.round(v+(q[i][j]-v)*t)).join(' ')};
 const time=(p,h,l)=>{const night=h>=20,t=night?(h-20)/9:(h-5)/15,a=-58+t*116,r=132,cy=CY,s=p.style;s.setProperty('--a',a);s.setProperty('--x',180+r*Math.sin(a*Math.PI/180));s.setProperty('--y',cy-r*Math.cos(a*Math.PI/180));s.setProperty('--c',night?'150 156 168':mix(h,1));s.setProperty('--h',night?'225 226 230':mix(h,2));$('.sky',p).classList.toggle('n',night);
 const H=Math.floor(h)%24,m=Math.floor(h%1*60);$('.hi',p).textContent=H>=5&&H<12?'Good morning':H>=12&&H<17?'Good afternoon':'Good evening';l.textContent=`${H%12||12}:${String(m).padStart(2,0)} ${H<12?'am':'pm'}`;$('.sb',p).firstChild.textContent=`${H%12||12}:${String(m).padStart(2,0)}`};
 document.querySelectorAll('input').forEach(i=>{const p=$('.ph',i.closest('figure')),l=$('span',i.parentNode),f=()=>time(p,+i.value,l);i.oninput=f;f()});
-let at=2;document.addEventListener('click',e=>{const c=e.target.closest('.clip');if(c){at=(at+1)%S.length;c.innerHTML=slip(S[at])}});
+
+// The curtain. One fragment shader: the app can draw the same one with Skia.
+const FRAG=`precision highp float;
+uniform vec2 open;uniform float t,wind,px;uniform vec2 light;uniform vec3 near,far;uniform sampler2D words;
+const float W=360.,H=104.;
+// How far the paper stands off the page: hanging folds, deeper while it is pushed together, and the air.
+float cloth(vec2 c,float tight){
+  float a=c.x+7.*sin(c.x*.021+c.y*.012-t*.45);
+  float folds=sin(a*.115)+.42*sin(a*.23+1.3)+.16*sin(a*.41+.4);
+  float air=sin(c.x*.031-t*1.25+c.y*.02)+.6*sin(c.x*.017-t*.8+2.)+.35*sin(c.x*.06-t*1.9-c.y*.03);
+  float low=.25+.75*c.y/H;
+  // The folds lie flatter where the words are, once it is open.
+  float flat_=(1.-tight)*(1.-smoothstep(230.,330.,c.x))*(1.-smoothstep(58.,92.,c.y));
+  return folds*(1.9+tight*1.7)*(.55+.45*low)*(1.-.68*flat_)+air*low*(3.+wind*5.);}
+void main(){
+  vec2 q=vec2(gl_FragCoord.x,130.*px-gl_FragCoord.y)/px;
+  float v=clamp(q.y/H,0.,1.2),p=mix(open.x,open.y,v*v),tight=1.-clamp(p,0.,1.);
+  vec2 c=vec2(q.x/max(p,.001),q.y);
+  float low=v*v,h=cloth(c,tight);
+  c.x+=low*(3.+wind*5.)*sin(c.x*.02-t*1.1);
+  c.y+=low*((2.4+wind*4.)*sin(c.x*.024-t*1.35)+h*.62);
+  float tooth=abs(fract(c.x/14.4)-.5)*2.,end=H-6.*tooth;
+  float a=smoothstep(0.,1./px,end-c.y)*smoothstep(0.,1.2/px,(W+2.-c.x)*p);
+  if(p<.01||a<=0.){gl_FragColor=vec4(0.);return;}
+  float e=.7,h0=cloth(c,tight),hx=(cloth(c+vec2(e/max(p,.12),0.),tight)-h0)/e,hy=(cloth(c+vec2(0.,e),tight)-h0)/e;
+  vec3 n=normalize(vec3(-hx*1.15,-hy*1.6,1.));
+  float lit=clamp(.16+.92*dot(n,normalize(vec3(-.62,-.34,.72))),.2,1.12);
+  vec3 col=vec3(.955,.925,.865)*mix(vec3(.80,.77,.76),vec3(1.),smoothstep(.3,.95,lit))*lit*1.12;
+  col+=pow(max(dot(n,normalize(vec3(-.3,-.35,1.))),0.),60.)*.13;
+  vec4 ink=texture2D(words,vec2(c.x/W,c.y/130.));
+  col=mix(col,ink.rgb/max(ink.a,.001)*(.6+.4*lit),ink.a);
+  // The light of the day comes through the paper, near the plate.
+  float g=exp(-pow(distance(q,light)/105.,2.));
+  col=mix(col,col*mix(near,far,.5)*1.02+far*.05,g*.8*(1.-ink.a));
+  // The rail above it, and the plate in front of it.
+  col*=mix(.45,1.,smoothstep(0.,13.,q.y));
+  col*=mix(.28,1.,smoothstep(154.,186.,distance(q,vec2(180.,232.))));
+  gl_FragColor=vec4(col*a,a);}`;
+const D=Math.min(2,Math.max(1.5,devicePixelRatio||1)),still=false; // The motion is what this page is for: it also runs where a computer has animations off. The app obeys the phone's setting.
+const ease=x=>x>=1?1:1-Math.exp(-5.2*x)*Math.cos(5.6*x);
+function curtain(phone,first){
+  const button=$('.curtain',phone),cv=$('canvas',button);cv.width=360*D;cv.height=130*D;
+  const gl=cv.getContext('webgl',{premultipliedAlpha:true}),prog=gl.createProgram();
+  for(const[k,src]of[[gl.VERTEX_SHADER,'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'],[gl.FRAGMENT_SHADER,FRAG]]){const o=gl.createShader(k);gl.shaderSource(o,src);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(o));gl.attachShader(prog,o)}
+  gl.linkProgram(prog);gl.useProgram(prog);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+  const at_=Object.fromEntries(['px','t','wind','open','light','near','far'].map(n=>[n,gl.getUniformLocation(prog,n)])),u=n=>at_[n];
+  let seen=true;new IntersectionObserver(([e])=>{seen=e.isIntersecting}).observe(button);
+  gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);for(const k of[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  let at=first,from=0,leaving=null;
+  const write=()=>{const c=document.createElement('canvas');c.width=cv.width;c.height=cv.height;const x=c.getContext('2d');x.scale(D,D);x.fillStyle='#17181b';x.font='700 20px Geist';x.letterSpacing='-.6px';x.fillText(S[at][0],24,36);x.fillStyle='#3a3730';x.font='600 14px Geist';x.letterSpacing='0px';x.fillText(S[at][1],24,56);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c);button.setAttribute('aria-label',S[at].join('. '))};
+  const draw=now=>{
+    if(!seen&&!window.held)return;
+    if(from===0)from=now+250;
+    if(leaving!==null&&now-leaving>420){at=(at+1)%S.length;write();leaving=null;from=now}
+    const run=lag=>leaving!==null?1-Math.pow(Math.min(1,Math.max(0,(now-leaving-lag)/360)),2):ease(Math.max(0,(now-from-lag)/2500));
+    const t=now/1000,since=(now-from)/1000;
+    // It settles after it opens; every few seconds the air moves it a little more.
+    const wind=still?0:Math.min(1.5,1.4*Math.exp(-Math.max(0,since-.3)*.9)+.42*Math.pow(Math.max(0,Math.sin(t*.55)),3)+.12);
+    const s=phone.style,v=k=>s.getPropertyValue(k).trim().split(' ').map(Number);
+    gl.viewport(0,0,cv.width,cv.height);gl.uniform1f(u('px'),D);gl.uniform1f(u('t'),still?0:t);gl.uniform1f(u('wind'),wind);
+    gl.uniform2f(u('open'),still?1:run(0),still?1:run(120));gl.uniform2f(u('light'),v('--x')[0],v('--y')[0]-104);
+    gl.uniform3fv(u('near'),v('--h').map(n=>n/255));gl.uniform3fv(u('far'),v('--c').map(n=>n/255));
+    gl.drawArrays(gl.TRIANGLES,0,3)};
+  button.onclick=()=>{if(leaving===null)leaving=performance.now()};
+  write();draw.start=ms=>{from=ms};return draw}
+document.fonts.load('700 20px Geist').then(()=>document.fonts.load('600 14px Geist')).then(()=>{
+  const all=[...document.querySelectorAll('.ph')].map(curtain);window.at=ms=>all.forEach(d=>d(ms));window.again=ms=>all.forEach(d=>d.start(ms));
+  const loop=now=>{if(!window.held)window.at(now);requestAnimationFrame(loop)};requestAnimationFrame(loop)});
 </script></body></html>
