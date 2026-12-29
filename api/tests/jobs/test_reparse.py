@@ -132,9 +132,8 @@ def test_reparse_brings_an_old_order_to_the_current_parser(
 
     assert (result.exit_code, result.summary["outcome"]) == (0, "ok")
     assert result.summary["counts"] == {"reparsed": 1}
-    [version] = current_parser_versions()
     for invoice_id in order.invoice_ids:
-        assert parse_state(stack, invoice_id)["parser_version"] == version
+        assert parse_state(stack, invoice_id)["parser_version"] in current_parser_versions()
         assert parse_state(stack, invoice_id)["order_id"] == str(order.order_id)
     assert children_sources(stack, order.order_id) == {str(combined)}
     assert order_totals(stack, order.order_id) == child_sums(stack, order.order_id)
@@ -232,7 +231,7 @@ def test_reparse_from_a_held_pdf_stores_a_new_snapshot(
     with connect_as_api(stack) as conn:
         replayed = replay_snapshot(conn, user.id, invoice_id, order.key)
     assert replayed is not None
-    assert {replayed.parser_version} == current_parser_versions()
+    assert replayed.parser_version in current_parser_versions()
     assert children_sources(stack, order.order_id) == {str(invoice_id)}
 
 

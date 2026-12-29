@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "platform": "swiggy",
+  "brand": "toing",
+  "doc_kind": "merchant_tax_invoice",
+  "external_order_id": "800000000000001",
+  "ordered_at": "2026-11-05T00:00:00+05:30",
+  "ordered_at_precision": "date",
+  "merchant": {
+    "name_raw": "Test Kitchen",
+    "gstin": null,
+    "fssai": "12345678901234",
+    "city": "Jaipur",
+    "state": null
+  },
+  "items": [
+    {
+      "line_no": 1,
+      "line_kind": "item",
+      "parent_line_no": null,
+      "raw_name": "Masala Dosa",
+      "variant_raw": null,
+      "is_veg": null,
+      "quantity": "2",
+      "quantity_unit": null,
+      "unit_price": 12000,
+      "line_total": 24000
+    }
+  ],
+  "charges": [
+    {
+      "kind": "packaging",
+      "label_raw": "Order Packing Charges",
+      "amount": 1500,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "tax",
+      "label_raw": "CGST",
+      "amount": 638,
+      "tax_component": "cgst",
+      "tax_rate_bp": 250,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "tax",
+      "label_raw": "SGST/UTGST",
+      "amount": 638,
+      "tax_component": "sgst",
+      "tax_rate_bp": 250,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    }
+  ],
+  "grand_total": 26776,
+  "currency": "INR",
+  "review_reasons": []
+}

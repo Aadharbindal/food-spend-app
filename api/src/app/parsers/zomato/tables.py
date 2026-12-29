@@ -23,13 +23,19 @@ the table is marked unreadable, which the parser flags as ``missing_field``.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, fields
 from decimal import Decimal
 
 from app.parsers.document import Line
 from app.parsers.models import TaxComponent
-from app.parsers.money import parse_money_or_none, parse_unrounded_money_or_none
+from app.parsers.table_lines import (
+    TableLine,
+    centred,
+    group_around_number_lines,
+    index_of,
+    read_values,
+)
 from app.parsers.zomato import labels
 from app.parsers.zomato.dish_name import looks_like_dish_name
 
@@ -44,14 +50,7 @@ __all__ = [
     "read_platform_table",
 ]
 
-# How far (in points) a text line may start from the table's left edge and still be part of it.
-_ALIGNMENT_TOLERANCE_PT = 2.0
-# How far (in points) a row's number line may sit from the middle of the row's first and last
-# line. The samples centre it exactly (to extraction rounding); a whole line pitch is ~8 pt.
-_CENTRING_TOLERANCE_PT = 1.5
-_RATE = re.compile(r"(?P<percent>\d+(?:\.\d+)?)%")
 _SERIAL = re.compile(r"(?P<serial>\d+)\s+(?P<label>\S.*)")
-_BASIS_POINTS_PER_PERCENT = 100
 
 # The shapes of the number part of each kind of line: M = money, R = tax rate ("2.50%"),
 # U = money that may be unrounded ("17.582"), read to the paisa.
@@ -123,68 +122,13 @@ class PlatformTable:
     readable: bool
 
 
-# --- Splitting a line into text and numbers ---------------------------------------------------
+# --- Reading the lines ----------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class _Split:
-    """A table line: the text left of the number columns, and the words in them."""
-
-    text: str
-    numbers: tuple[str, ...]
-    x0: float  # where the line's first word starts
-    top: float
-
-    @classmethod
-    def of(cls, line: Line, numbers_from_x: float) -> _Split:
-        text = [word.text for word in line.words if word.x0 < numbers_from_x]
-        numbers = tuple(word.text for word in line.words if word.x0 >= numbers_from_x)
-        return cls(" ".join(text), numbers, line.words[0].x0, line.top)
-
-    def aligned_with(self, left: float) -> bool:
-        return abs(self.x0 - left) <= _ALIGNMENT_TOLERANCE_PT
-
-
-def _split_lines(header: Line, column_word: str, lines: Sequence[Line]) -> list[_Split]:
+def _split_lines(header: Line, column_word: str, lines: Sequence[Line]) -> list[TableLine]:
     """The lines under ``header`` split at the left edge of its word ``column_word``."""
     numbers_from_x = next(word.x0 for word in header.words if word.text == column_word)
-    return [_Split.of(line, numbers_from_x) for line in lines]
-
-
-def _values(numbers: Sequence[str], shape: str) -> list[int] | None:
-    """The numbers read as paise (money) or basis points (rates), or ``None`` if they do not
-    have exactly ``shape``."""
-    if len(numbers) != len(shape):
-        return None
-    values: list[int] = []
-    for text, kind in zip(numbers, shape, strict=True):
-        value = _READERS[kind](text)
-        if value is None:
-            return None
-        values.append(value)
-    return values
-
-
-def _rate_bp(text: str) -> int | None:
-    """ "2.50%" -> 250; ``None`` unless it is a percentage in whole basis points."""
-    match = _RATE.fullmatch(text)
-    if match is None:
-        return None
-    basis_points = Decimal(match["percent"]) * _BASIS_POINTS_PER_PERCENT
-    if basis_points != basis_points.to_integral_value():
-        return None
-    return int(basis_points)
-
-
-_READERS: Mapping[str, Callable[[str], int | None]] = {
-    "M": parse_money_or_none,
-    "R": _rate_bp,
-    "U": parse_unrounded_money_or_none,
-}
-
-
-def _index_of(splits: Sequence[_Split], text: str, start: int = 0) -> int | None:
-    return next((i for i in range(start, len(splits)) if splits[i].text == text), None)
+    return [TableLine.of(line, numbers_from_x) for line in lines]
 
 
 # --- The merchant table -----------------------------------------------------------------------
@@ -201,10 +145,8 @@ def read_merchant_table(header: Line, lines: Sequence[Line]) -> MerchantTable:
             return MerchantTable((), (), None, None, readable=False)
         lines = lines[1:]
     splits = _split_lines(header, "Gross", lines)
-    items_at = _index_of(splits, labels.ITEMS_TOTAL_LABEL)
-    total_at = (
-        None if items_at is None else _index_of(splits, labels.MERCHANT_TOTAL_LABEL, items_at)
-    )
+    items_at = index_of(splits, labels.ITEMS_TOTAL_LABEL)
+    total_at = None if items_at is None else index_of(splits, labels.MERCHANT_TOTAL_LABEL, items_at)
     if items_at is None or total_at is None:
         return MerchantTable((), (), None, None, readable=False)
     left = splits[items_at].x0
@@ -224,9 +166,9 @@ def read_merchant_table(header: Line, lines: Sequence[Line]) -> MerchantTable:
     )
 
 
-def _read_items(splits: Sequence[_Split], left: float) -> tuple[list[ItemRow], bool]:
+def _read_items(splits: Sequence[TableLine], left: float) -> tuple[list[ItemRow], bool]:
     """Item rows from "<qty> x" groups, and whether every line could be read."""
-    groups: list[tuple[re.Match[str], list[_Split]]] = []
+    groups: list[tuple[re.Match[str], list[TableLine]]] = []
     readable = True
     for split in splits:
         start = labels.ITEM_LINE_PATTERN.fullmatch(split.text) if split.aligned_with(left) else None
@@ -246,7 +188,7 @@ def _read_items(splits: Sequence[_Split], left: float) -> tuple[list[ItemRow], b
 
 
 def _read_item(
-    start: re.Match[str], group: Sequence[_Split], left: float
+    start: re.Match[str], group: Sequence[TableLine], left: float
 ) -> tuple[ItemRow | None, bool]:
     """One item from its lines: ``start`` matched the "<qty> x" line, ``group[0]``; the other
     lines continue the name (if aligned with the table) or carry the numbers, which must sit
@@ -257,7 +199,7 @@ def _read_item(
     quantity = Decimal(start["quantity"])
     if (
         len(number_lines) != 1
-        or not _centred(number_lines[0], group)
+        or not centred(number_lines[0], group)
         or quantity < 1
         or quantity != quantity.to_integral_value()
     ):
@@ -273,16 +215,9 @@ def _read_item(
     return item, placed
 
 
-def _centred(number_line: _Split, row_lines: Sequence[_Split]) -> bool:
-    """Whether the number line sits midway between the row's first and last line."""
-    tops = [split.top for split in row_lines]
-    middle = (min(tops) + max(tops)) / 2
-    return abs(number_line.top - middle) <= _CENTRING_TOLERANCE_PT
-
-
-def _read_charge_rows(splits: Sequence[_Split], left: float) -> tuple[list[TaxedRow], bool]:
+def _read_charge_rows(splits: Sequence[TableLine], left: float) -> tuple[list[TaxedRow], bool]:
     """Restaurant charges: each number line plus the text lines nearest to it."""
-    groups, readable = _group_around_number_lines(splits, left)
+    groups, readable = group_around_number_lines(splits, left)
     rows: list[TaxedRow] = []
     for number_line, texts in groups:
         row = _taxed_row(" ".join(texts), number_line.numbers)
@@ -294,7 +229,7 @@ def _read_charge_rows(splits: Sequence[_Split], left: float) -> tuple[list[Taxed
 
 
 def _taxed_row(label: str, numbers: Sequence[str]) -> TaxedRow | None:
-    values = _values(numbers, _MERCHANT_ROW)
+    values = read_values(numbers, _MERCHANT_ROW)
     if values is None or not label:
         return None
     gross, discount, net, cgst_rate, cgst, sgst_rate, sgst, total = values
@@ -314,10 +249,10 @@ def _tax_cells(
     )
 
 
-def _totals(split: _Split, shape: str) -> TotalsRow | None:
+def _totals(split: TableLine, shape: str) -> TotalsRow | None:
     """A summary row: ``Item(s) Total`` (gross, discount, net, taxes, total) or a four-column
     total (net or taxable amount, CGST, SGST, total)."""
-    values = _values(split.numbers, shape)
+    values = read_values(split.numbers, shape)
     if values is None:
         return None
     if shape == _ITEMS_TOTAL:
@@ -334,10 +269,10 @@ def read_platform_table(header: Line, lines: Sequence[Line]) -> PlatformTable:
     """Read the platform-fee table ("1 Platform fee 12.00 1.08 1.08 14.16", ..., "Total ...")
     from the lines below its ``header`` on the same page."""
     splits = _split_lines(header, "Taxable", lines)
-    total_at = _index_of(splits, labels.PLATFORM_TOTAL_LABEL)
+    total_at = index_of(splits, labels.PLATFORM_TOTAL_LABEL)
     if total_at is None:
         return PlatformTable((), None, readable=False)
-    groups, readable = _group_around_number_lines(splits[:total_at], splits[total_at].x0)
+    groups, readable = group_around_number_lines(splits[:total_at], splits[total_at].x0)
     rows: list[TaxedRow] = []
     for serial, (number_line, texts) in enumerate(groups, start=1):
         row = _platform_row(serial, " ".join(texts), number_line.numbers)
@@ -352,54 +287,9 @@ def read_platform_table(header: Line, lines: Sequence[Line]) -> PlatformTable:
 def _platform_row(serial: int, text: str, numbers: Sequence[str]) -> TaxedRow | None:
     """A row whose text starts with its serial number (1, 2, ...) and whose numbers fit."""
     match = _SERIAL.fullmatch(text)
-    values = _values(numbers, _PLATFORM_ROW)
+    values = read_values(numbers, _PLATFORM_ROW)
     if match is None or int(match["serial"]) != serial or values is None:
         return None
     taxable, cgst, sgst, total = values
     taxes = _tax_cells(labels.PLATFORM_TAX_LABELS, (None, None), (cgst, sgst))
     return TaxedRow(match["label"], taxable, 0, taxable, taxes, total)
-
-
-# --- Rows without a start marker ---------------------------------------------------------------
-
-
-def _group_around_number_lines(
-    splits: Sequence[_Split], left: float
-) -> tuple[list[tuple[_Split, list[str]]], bool]:
-    """Each number line with the texts that belong to it, in printed order; and whether every
-    line could be placed.
-
-    A wrapped label is printed around its numbers, so a text-only line belongs to the number
-    line nearest to it. A text line exactly as near to two rows, with no number line at all,
-    or not aligned with the table's left edge cannot be placed and is left out. A row whose
-    number line is not midway between its first and last line makes the table unreadable.
-    """
-    number_lines = [split for split in splits if split.numbers]
-    texts: dict[int, list[_Split]] = {id(line): [] for line in number_lines}
-    readable = True
-    for split in splits:
-        if split.numbers:
-            continue
-        owner = _nearest(split, number_lines)
-        if owner is None or not split.aligned_with(left):
-            readable = False
-        else:
-            texts[id(owner)].append(split)
-    groups: list[tuple[_Split, list[str]]] = []
-    for line in number_lines:
-        row_lines = sorted([line, *texts[id(line)]], key=lambda s: s.top)
-        readable = readable and _centred(line, row_lines)
-        groups.append((line, [s.text for s in row_lines if s.text]))
-    return groups, readable
-
-
-def _nearest(split: _Split, number_lines: Sequence[_Split]) -> _Split | None:
-    """The number line vertically nearest to ``split``; ``None`` on a tie or with none."""
-    by_distance = sorted(number_lines, key=lambda line: abs(line.top - split.top))
-    if not by_distance:
-        return None
-    if len(by_distance) > 1 and abs(by_distance[0].top - split.top) == abs(
-        by_distance[1].top - split.top
-    ):
-        return None
-    return by_distance[0]

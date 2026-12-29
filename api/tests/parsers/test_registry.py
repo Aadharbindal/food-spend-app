@@ -10,7 +10,8 @@ from app.parsers.registry import (
     current_parser_versions,
     default_registry,
 )
-from app.parsers.zomato.invoice import PARSER_VERSION
+from app.parsers.swiggy.invoice import PARSER_VERSION as SWIGGY_VERSION
+from app.parsers.zomato.invoice import PARSER_VERSION as ZOMATO_VERSION
 
 EMPTY_DOCUMENT = ExtractedDocument(pages=(), producer=None)
 
@@ -82,4 +83,4 @@ def test_default_registry_is_a_fresh_registry() -> None:
 
 
 def test_current_parser_versions_are_the_built_in_parsers_versions() -> None:
-    assert current_parser_versions() == frozenset({PARSER_VERSION})
+    assert current_parser_versions() == frozenset({ZOMATO_VERSION, SWIGGY_VERSION})

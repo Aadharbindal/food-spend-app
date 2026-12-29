@@ -9,6 +9,8 @@ from typing import Any, cast
 
 import pdfplumber
 
+from app.parsers.logos import known_logo, logo_line
+
 __all__ = [
     "SNAPSHOT_SCHEMA_VERSION",
     "ExtractedDocument",
@@ -199,7 +201,8 @@ def _word_from_dict(raw: object) -> Word:
 
 
 def load_document(pdf_bytes: bytes) -> ExtractedDocument:
-    """Extract words with positions and group them into lines.
+    """Extract words with positions and group them into lines. A known logo (``app.parsers.logos``)
+    adds a line of its own.
 
     Parses untrusted input, so call it only inside the sandbox worker.
     """
@@ -209,17 +212,20 @@ def load_document(pdf_bytes: bytes) -> ExtractedDocument:
                 number=page.page_number,
                 width=float(page.width),
                 height=float(page.height),
-                lines=_group_into_lines(
-                    [
-                        Word(
-                            w["text"],
-                            float(w["x0"]),
-                            float(w["top"]),
-                            float(w["x1"]),
-                            float(w["bottom"]),
-                        )
-                        for w in page.extract_words()
-                    ]
+                lines=_with_logos(
+                    _group_into_lines(
+                        [
+                            Word(
+                                w["text"],
+                                float(w["x0"]),
+                                float(w["top"]),
+                                float(w["x1"]),
+                                float(w["bottom"]),
+                            )
+                            for w in page.extract_words()
+                        ]
+                    ),
+                    page.images,
                 ),
             )
             for page in pdf.pages
@@ -241,6 +247,18 @@ def _group_into_lines(words: list[Word]) -> tuple[Line, ...]:
         else:
             rows.append([word])
     return tuple(_make_line(sorted(row, key=lambda w: w.x0)) for row in rows)
+
+
+def _with_logos(lines: tuple[Line, ...], images: list[dict[str, Any]]) -> tuple[Line, ...]:
+    """The lines, with one more for each known logo, where it is printed."""
+    logos: list[Line] = []
+    for image in images:
+        name = known_logo(image)
+        if name is not None:
+            top, x0 = float(image["top"]), float(image["x0"])
+            word = Word(logo_line(name), x0, top, float(image["x1"]), float(image["bottom"]))
+            logos.append(_make_line([word]))
+    return tuple(sorted((*lines, *logos), key=lambda line: line.top)) if logos else lines
 
 
 def _make_line(words: list[Word]) -> Line:

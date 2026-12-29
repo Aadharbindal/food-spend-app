@@ -19,6 +19,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
+from app.parsers.charges import ROUND_OFF_LABEL
 from app.parsers.models import (
     ChargeKind,
     DiscountFunder,
@@ -33,7 +34,6 @@ from app.parsers.models import (
 )
 from app.parsers.timeutil import IST, Precision
 from app.parsers.zomato import labels
-from app.parsers.zomato.invoice import ROUND_OFF_LABEL
 from app.tools.expected import ExpectedInvoice
 
 # Fonts are vendored (see fonts/README.md) and loaded by repo-relative path, so fixtures render
@@ -74,7 +74,7 @@ _TAX_COMPONENTS = (TaxComponent.CGST, TaxComponent.SGST)
 _OPERATOR = "ETERNAL LIMITED (FORMERLY KNOWN AS ZOMATO LIMITED)"
 
 
-def _new_canvas(buffer: io.BytesIO, pagesize: tuple[float, float]) -> Canvas:
+def new_canvas(buffer: io.BytesIO, pagesize: tuple[float, float]) -> Canvas:
     """A canvas whose output bytes depend only on what is drawn.
 
     ``invariant`` fixes the creation date and document ID; compression is off so the bytes do
@@ -88,7 +88,7 @@ def _new_canvas(buffer: io.BytesIO, pagesize: tuple[float, float]) -> Canvas:
 def build_simple_pdf(lines: list[str], producer: str = _PRODUCER) -> bytes:
     """One A4 page with each string drawn on its own row, top to bottom."""
     buffer = io.BytesIO()
-    canvas = _new_canvas(buffer, A4)
+    canvas = new_canvas(buffer, A4)
     canvas.setProducer(producer)
     canvas.setFont(_FONT_NAME, _SIMPLE_FONT_SIZE)
     _, page_height = A4
@@ -195,7 +195,7 @@ class SynthInvoice:
 # --- Arithmetic, derived from the description only -----------------------------------------
 
 
-def _round(value: Decimal) -> int:
+def round_paise(value: Decimal) -> int:
     """To the paisa, half to even (0.125 -> 0.12, as on real invoices)."""
     return int(value.quantize(Decimal(1), rounding=ROUND_HALF_EVEN))
 
@@ -215,8 +215,8 @@ class _PrintedRow:
 def _printed_row(gross: int, discount: int, rate_bp: int, skew: int = 0) -> _PrintedRow:
     net = gross - discount
     exact = Decimal(net * rate_bp) / _BASIS_POINTS
-    total = _round(net + exact * len(_TAX_COMPONENTS)) + skew
-    return _PrintedRow(gross, discount, net, exact, _round(exact), total)
+    total = round_paise(net + exact * len(_TAX_COMPONENTS)) + skew
+    return _PrintedRow(gross, discount, net, exact, round_paise(exact), total)
 
 
 def _item_rows(spec: SynthInvoice) -> list[_PrintedRow]:
@@ -253,7 +253,7 @@ def _totals(rows: list[_PrintedRow]) -> _PrintedTotals:
         gross=sum(row.gross for row in rows),
         discount=sum(row.discount for row in rows),
         net=sum(row.net for row in rows),
-        tax=_round(sum((row.exact_tax for row in rows), Decimal(0))),
+        tax=round_paise(sum((row.exact_tax for row in rows), Decimal(0))),
         total=sum(row.total for row in rows),
     )
 
@@ -327,10 +327,10 @@ def _expected_round_off(spec: SynthInvoice) -> list[ParsedCharge]:
     )
     if residual == 0 or ReviewReason.ARITHMETIC_MISMATCH in spec.review_reasons:
         return []
-    return [_charge(ChargeKind.ROUND_OFF, ROUND_OFF_LABEL, residual)]
+    return [expected_charge(ChargeKind.ROUND_OFF, ROUND_OFF_LABEL, residual)]
 
 
-def _charge(kind: ChargeKind, label: str, amount: int, **extra: object) -> ParsedCharge:
+def expected_charge(kind: ChargeKind, label: str, amount: int, **extra: object) -> ParsedCharge:
     fields: dict[str, object] = {
         "tax_component": None,
         "tax_rate_bp": None,
@@ -353,7 +353,7 @@ def _expected_taxes(
             continue
         for component, label in zip(_TAX_COMPONENTS, tax_labels, strict=True):
             taxes.append(
-                _charge(
+                expected_charge(
                     ChargeKind.TAX,
                     label,
                     sum(row.tax for row in rows),
@@ -377,11 +377,11 @@ def _by_kind(
 
 def _expected_charges(spec: SynthInvoice) -> list[ParsedCharge]:
     item_rows, charge_rows = _item_rows(spec), _charge_rows(spec)
-    charges = [_charge(c.kind, c.label, c.gross) for c in spec.charges]
+    charges = [expected_charge(c.kind, c.label, c.gross) for c in spec.charges]
     discount = sum(row.discount for row in (*item_rows, *charge_rows))
     if discount:
         charges.append(
-            _charge(
+            expected_charge(
                 ChargeKind.DISCOUNT,
                 labels.DISCOUNT_LABEL,
                 -discount,
@@ -394,7 +394,7 @@ def _expected_charges(spec: SynthInvoice) -> list[ParsedCharge]:
         [*food, *charge_groups], labels.MERCHANT_TAX_LABELS, spec.food_rate_bp
     )
     if spec.with_platform_page:
-        charges += [_charge(fee.kind, fee.label, fee.taxable) for fee in spec.fees]
+        charges += [expected_charge(fee.kind, fee.label, fee.taxable) for fee in spec.fees]
         fee_groups = _by_kind([fee.kind for fee in spec.fees], _fee_rows(spec))
         charges += _expected_taxes(list(fee_groups), labels.PLATFORM_TAX_LABELS, None)
     return charges
@@ -402,7 +402,6 @@ def _expected_charges(spec: SynthInvoice) -> list[ParsedCharge]:
 
 # --- Printing -------------------------------------------------------------------------------
 
-_PAGE_HEIGHT = LETTER[1]
 # Merchant page (page 1): 7 pt text, rows 10.5 pt apart, wrapped lines 8.3 pt apart (as real).
 _M_FONT = 7
 _M_TEXT_X = 48
@@ -459,15 +458,16 @@ def _rate(rate_bp: int) -> str:
     return f"{Decimal(rate_bp) / 100:.2f}%"
 
 
-class _Page:
+class PageDrawing:
     """Draws on one page with y measured from the TOP, like the extracted ``top`` values."""
 
-    def __init__(self, canvas: Canvas, font_size: float) -> None:
+    def __init__(self, canvas: Canvas, font_size: float, height: float = LETTER[1]) -> None:
         self._canvas = canvas
         self._size = font_size
+        self._height = height
 
     def text(self, x: float, top: float, text: str) -> None:
-        y = _PAGE_HEIGHT - top - self._size
+        y = self._height - top - self._size
         for font, run in _script_runs(text):
             self._canvas.setFont(font, self._size)
             self._canvas.drawString(x, y, run)
@@ -478,7 +478,7 @@ class _Page:
 
     def right(self, x_right: float, top: float, text: str) -> None:
         self._canvas.setFont(_FONT_NAME, self._size)
-        self._canvas.drawRightString(x_right, _PAGE_HEIGHT - top - self._size, text)
+        self._canvas.drawRightString(x_right, self._height - top - self._size, text)
 
     def words(self, top: float, placed: tuple[tuple[str, float], ...]) -> None:
         for word, x in placed:
@@ -517,7 +517,7 @@ def _platform_order_ref(spec: SynthInvoice) -> str:
     return _order_ref(spec, "Order id")
 
 
-def _draw_merchant_page(page: _Page, spec: SynthInvoice) -> None:
+def _draw_merchant_page(page: PageDrawing, spec: SynthInvoice) -> None:
     merchant = spec.merchant
     page.text(282, 56, "Tax Invoice")
     page.text(248, 75.5, "ORIGINAL FOR RECIPIENT")
@@ -627,7 +627,7 @@ def amount_in_words(paise: int) -> str:
     return f"{_number_in_words(rupees)} Rupees{paisa} Only"
 
 
-def _draw_merchant_header(page: _Page, top: float, *, wrapped: bool) -> None:
+def _draw_merchant_header(page: PageDrawing, top: float, *, wrapped: bool) -> None:
     """The column titles, on one line or with "CGST (Rate)" and the like split over the lines
     above ("CGST") and below ("(Rate)") the others, as real: 5.25 pt apart."""
     if not wrapped:
@@ -642,7 +642,7 @@ def _draw_merchant_header(page: _Page, top: float, *, wrapped: bool) -> None:
             page.text(x, top, title)
 
 
-def _draw_merchant_rows(page: _Page, spec: SynthInvoice, top: float) -> float:
+def _draw_merchant_rows(page: PageDrawing, spec: SynthInvoice, top: float) -> float:
     """Item rows, Item(s) Total, charge rows and Total Value; returns the top after them."""
     item_rows, charge_rows = _item_rows(spec), _charge_rows(spec)
     for item, row in zip(spec.items, item_rows, strict=True):
@@ -684,7 +684,12 @@ def _draw_merchant_rows(page: _Page, spec: SynthInvoice, top: float) -> float:
 
 
 def _draw_taxed_row(
-    page: _Page, spec: SynthInvoice, top: float, lines: list[str], row: _PrintedRow, gross: str
+    page: PageDrawing,
+    spec: SynthInvoice,
+    top: float,
+    lines: list[str],
+    row: _PrintedRow,
+    gross: str,
 ) -> float:
     """Text lines 8.3 pt apart with the numbers level with their vertical middle (so: on the
     line itself for 1 line, between the lines for 2, on the middle line for 3, as real)."""
@@ -709,12 +714,12 @@ def _draw_taxed_row(
     return top + (len(lines) - 1) * _M_WRAP_PITCH + _M_ROW_PITCH
 
 
-def _draw_numbers(page: _Page, top: float, cells: list[tuple[float, str]]) -> None:
+def _draw_numbers(page: PageDrawing, top: float, cells: list[tuple[float, str]]) -> None:
     for x_right, text in cells:
         page.right(x_right, top, text)
 
 
-def _draw_platform_page(page: _Page, spec: SynthInvoice) -> None:
+def _draw_platform_page(page: PageDrawing, spec: SynthInvoice) -> None:
     page.text(238, 60.9, "ORIGINAL FOR RECIPIENT")
     page.text(_P_X, 104.9, "Tax Invoice")
     page.text(56, 137, _OPERATOR)
@@ -750,7 +755,7 @@ def _draw_platform_page(page: _Page, spec: SynthInvoice) -> None:
     page.text(439, 698.7, "Authorized Signatory")
 
 
-def _draw_platform_settled(page: _Page, top: float, spec: SynthInvoice) -> None:
+def _draw_platform_settled(page: PageDrawing, top: float, spec: SynthInvoice) -> None:
     """ "Amount of [₹]14.16 settled ... against Order id ... dated ...". By default the ₹ is
     drawn 3.5 pt lower in the gap before the amount, so it is extracted as its own line, as in
     most real samples, leaving the real 7 pt gap between "of" and the amount."""
@@ -770,7 +775,7 @@ _SETTLED_RUPEE_GAP = 7.0  # pt, as measured on the real platform pages
 
 
 def _draw_platform_numbers(
-    page: _Page, top: float, spec: SynthInvoice, row: _PrintedRow | _PrintedTotals
+    page: PageDrawing, top: float, spec: SynthInvoice, row: _PrintedRow | _PrintedTotals
 ) -> None:
     amounts = (*map(format_amount, (row.net, row.tax, row.tax)), _platform_amount(spec, row))
     for x_right, amount in zip((_P_TAXABLE, _P_CGST, _P_SGST, _P_TOTAL), amounts, strict=True):
@@ -793,11 +798,11 @@ def build_zomato_invoice(spec: SynthInvoice) -> bytes:
     is all the parser needs; those strings are asserted in the tests.
     """
     buffer = io.BytesIO()
-    canvas = _new_canvas(buffer, LETTER)
-    _draw_merchant_page(_Page(canvas, _M_FONT), spec)
+    canvas = new_canvas(buffer, LETTER)
+    _draw_merchant_page(PageDrawing(canvas, _M_FONT), spec)
     canvas.showPage()
     if spec.with_platform_page:
-        _draw_platform_page(_Page(canvas, _P_FONT), spec)
+        _draw_platform_page(PageDrawing(canvas, _P_FONT), spec)
         canvas.showPage()
     canvas.save()
     return buffer.getvalue()

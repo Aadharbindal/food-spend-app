@@ -54,3 +54,10 @@ The committed file `api/tests/fixtures/snapshots/v1_zomato_single_item.json` is 
 snapshot, made once from the synthetic `zomato_single_item` fixture and never regenerated. A
 change to `ExtractedDocument` must keep `test_v1_snapshot_fixture_reparses_to_the_same_invoice`
 green, or add a v2 together with a loader that still reads v1.
+
+## Lines that are not text on the page
+
+A known logo (`app.parsers.logos`) is stored as a line with one word, `[logo toing]` or `[logo swiggy]`, at
+the picture's place. The format is the same; a reader that does not know such a line sees ordinary text.
+A Swiggy bill's snapshot holds the page as `app.parsers.swiggy.columns.arrange` leaves it: one field per
+line, and `Restaurant City: <city>` in place of the restaurant's address.

@@ -36,20 +36,20 @@ numbers are rounded one by one, so the rows can miss the grand total by a few pa
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 
 from app.parsers.base import Detection, ParserResult, UnsupportedDocKind
+from app.parsers.charges import discount_charge, fee_charge, round_off_charge, tax_charge
 from app.parsers.document import ExtractedDocument, Line
 from app.parsers.fingerprint import layout_fingerprint, present_anchors
+from app.parsers.free_text import split_variant
 from app.parsers.gst import state_from_gstin
 from app.parsers.labelled import labelled_value
 from app.parsers.models import (
     ChargeKind,
-    DiscountFunder,
     DocKind,
     LineKind,
     Merchant,
@@ -79,7 +79,7 @@ from app.parsers.zomato.tables import (
     read_platform_table,
 )
 
-__all__ = ["KNOWN_FINGERPRINTS", "PARSER_VERSION", "ROUND_OFF_LABEL", "ZomatoInvoiceParser"]
+__all__ = ["KNOWN_FINGERPRINTS", "PARSER_VERSION", "ZomatoInvoiceParser"]
 
 PARSER_VERSION = "zomato-invoice-2.6.0"
 
@@ -100,11 +100,6 @@ KNOWN_FINGERPRINTS: frozenset[str] = frozenset(
         "ee82a3e77a61be3734cbac1d4488b354bcaefc73851904a025f4c150b7861f35",
     }
 )
-
-# "Masala Dosa (Large)": the bracketed tail of an item name is its variant.
-_VARIANT = re.compile(r"(?P<name>.+?)\s*\((?P<variant>[^()]+)\)")
-# ``label_raw`` of the derived round-off charge; nothing like it is printed on the invoice.
-ROUND_OFF_LABEL = "rounding (derived)"
 
 
 class ZomatoInvoiceParser:
@@ -479,7 +474,7 @@ def _items(rows: Sequence[ItemRow]) -> list[ParsedItem]:
     items: list[ParsedItem] = []
     for line_no, row in enumerate(rows, start=1):
         quantity = row.quantity
-        name, variant = _split_variant(row.label)
+        name, variant = split_variant(row.label)
         items.append(
             ParsedItem(
                 line_no=line_no,
@@ -497,13 +492,6 @@ def _items(rows: Sequence[ItemRow]) -> list[ParsedItem]:
     return items
 
 
-def _split_variant(printed_name: str) -> tuple[str, str | None]:
-    match = _VARIANT.fullmatch(printed_name)
-    if match is None:
-        return printed_name, None
-    return match["name"], match["variant"]
-
-
 def _charges(
     merchant_table: MerchantTable, platform_table: PlatformTable | None
 ) -> list[ParsedCharge]:
@@ -511,15 +499,15 @@ def _charges(
     discount, then taxes; platform part: fees, then taxes. Taxes are summed per column, rate and
     taxed charge (food tax has ``taxed_charge_kind=None``)."""
     merchant_fees = [(row, _charge_kind(row.label)) for row in merchant_table.charges]
-    charges = [_fee(row, kind) for row, kind in merchant_fees]
+    charges = [fee_charge(kind, row.label, row.gross) for row, kind in merchant_fees]
     discount = sum(row.discount for row in (*merchant_table.items, *merchant_table.charges))
     if discount:
-        charges.append(_discount(discount))
+        charges.append(discount_charge(labels.DISCOUNT_LABEL, discount))
     food: list[tuple[TaxedRow, ChargeKind | None]] = [(row, None) for row in merchant_table.items]
     charges.extend(_taxes([*food, *merchant_fees]))
     if platform_table is not None:
         platform_fees = [(row, _charge_kind(row.label)) for row in platform_table.rows]
-        charges.extend(_fee(row, kind) for row, kind in platform_fees)
+        charges.extend(fee_charge(kind, row.label, row.gross) for row, kind in platform_fees)
         charges.extend(_taxes(platform_fees))
     return charges
 
@@ -548,43 +536,7 @@ def _round_off(
     residual = grand_total - sum(i.line_total for i in items) - sum(c.amount for c in charges)
     if residual == 0 or abs(residual) > round_off_limit(taxed_rows):
         return []
-    return [
-        ParsedCharge(
-            kind=ChargeKind.ROUND_OFF,
-            label_raw=ROUND_OFF_LABEL,
-            amount=residual,
-            tax_component=None,
-            tax_rate_bp=None,
-            taxed_charge_kind=None,
-            discount_funder=None,
-        )
-    ]
-
-
-def _fee(row: TaxedRow, kind: ChargeKind) -> ParsedCharge:
-    return ParsedCharge(
-        kind=kind,
-        label_raw=row.label,
-        amount=row.gross,
-        tax_component=None,
-        tax_rate_bp=None,
-        taxed_charge_kind=None,
-        discount_funder=None,
-    )
-
-
-def _discount(total_discount: int) -> ParsedCharge:
-    """The discount column summed over the merchant rows. The invoice does not say who funds
-    it (restaurant or Zomato), so the funder is UNKNOWN."""
-    return ParsedCharge(
-        kind=ChargeKind.DISCOUNT,
-        label_raw=labels.DISCOUNT_LABEL,
-        amount=-total_discount,
-        tax_component=None,
-        tax_rate_bp=None,
-        taxed_charge_kind=None,
-        discount_funder=DiscountFunder.UNKNOWN,
-    )
+    return [round_off_charge(residual)]
 
 
 def _taxes(rows: Sequence[tuple[TaxedRow, ChargeKind | None]]) -> list[ParsedCharge]:
@@ -595,14 +547,6 @@ def _taxes(rows: Sequence[tuple[TaxedRow, ChargeKind | None]]) -> list[ParsedCha
             key = (cell.label, cell.component, cell.rate_bp, taxed_kind)
             sums[key] = sums.get(key, 0) + cell.amount
     return [
-        ParsedCharge(
-            kind=ChargeKind.TAX,
-            label_raw=label,
-            amount=amount,
-            tax_component=component,
-            tax_rate_bp=rate_bp,
-            taxed_charge_kind=taxed_kind,
-            discount_funder=None,
-        )
+        tax_charge(label, amount, component, rate_bp, taxed_kind)
         for (label, component, rate_bp, taxed_kind), amount in sums.items()
     ]

@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "platform": "zomato",
+  "brand": null,
   "doc_kind": "combined",
   "external_order_id": "8000000012",
   "ordered_at": "2026-10-01T00:00:00+05:30",

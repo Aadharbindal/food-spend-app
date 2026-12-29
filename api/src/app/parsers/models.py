@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.parsers.timeutil import Precision
 
 __all__ = [
+    "Brand",
     "ChargeKind",
     "DiscountFunder",
     "DocKind",
@@ -31,7 +32,16 @@ __all__ = [
 
 
 class Platform(StrEnum):
+    """Who issues the invoice; order ids are unique within one."""
+
     ZOMATO = "zomato"
+    SWIGGY = "swiggy"
+
+
+class Brand(StrEnum):
+    """The app the order was made in, when its invoice shows it is not the platform's own."""
+
+    TOING = "toing"
 
 
 class DocKind(StrEnum):
@@ -39,6 +49,7 @@ class DocKind(StrEnum):
     PLATFORM_FEE_INVOICE = "platform_fee_invoice"
     COMBINED = "combined"
     UNKNOWN = "unknown"
+    DELIVERY_FEE_INVOICE = "delivery_fee_invoice"
 
 
 class LineKind(StrEnum):
@@ -60,6 +71,7 @@ class ChargeKind(StrEnum):
     TAX = "tax"
     ROUND_OFF = "round_off"
     OTHER = "other"
+    QUICK_MODE = "quick_mode"  # a fee for a faster delivery
 
 
 class TaxComponent(StrEnum):
@@ -129,6 +141,7 @@ class ParsedInvoice(_ParsedModel):
     and the validator demands ``MISSING_FIELD`` for it, so it can only be ``needs_review``."""
 
     platform: Platform
+    brand: Brand | None = None
     doc_kind: DocKind
     external_order_id: str
     ordered_at: datetime | None

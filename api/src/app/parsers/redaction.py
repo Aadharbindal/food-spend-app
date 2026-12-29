@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from enum import Enum, auto
 from functools import cache
@@ -121,6 +121,9 @@ class RedactionLabels:
     producer is free text written by whatever made the PDF, so any other value could carry
     personal data and is dropped (fail closed). A dropped producer also changes the layout
     fingerprint, so such an invoice goes to review as a new layout.
+
+    ``arrange`` (optional) puts a page that prints fields side by side into one field per line
+    before anything else is decided. It must leave a document it already arranged unchanged.
     """
 
     block_start_labels: tuple[str, ...]
@@ -128,6 +131,7 @@ class RedactionLabels:
     line_drop_patterns: tuple[re.Pattern[str], ...]
     allow_list: AllowList | None = None
     known_producers: frozenset[str] = frozenset()
+    arrange: Callable[[ExtractedDocument], ExtractedDocument] | None = None
 
 
 class _Region(Enum):
@@ -153,8 +157,10 @@ def redact_document(doc: ExtractedDocument, labels: RedactionLabels) -> Extracte
     only its start label as configured (e.g. ``Customer Name``), and the line that closes it
     becomes a stub of its end label: its value may still be the customer's (the place of
     supply is the customer's state). So a redacted document still shows that a block was found
-    (``redaction_verified`` stays true), and redacting it again changes nothing.
+    (``redaction_verified`` stays true), and redacting it again changes nothing. An end label that
+    is itself a header field ("Order ID") keeps its value if that fits the field.
     """
+    doc = _arranged(doc, labels)
     customer_words = _customer_name_words(doc, labels.allow_list)
     producer = doc.producer if doc.producer in labels.known_producers else None
     inside_block = False
@@ -184,6 +190,9 @@ def _redact_line(
         closed_by = _matching_prefix(line, labels.block_end_labels)
         if closed_by is None:
             return None, True
+        allow = labels.allow_list
+        if allow is not None and any(field.label == closed_by for field in allow.header_fields):
+            return _allowed_header_line(line, allow, labels, context), False
         return _stub_line(line, closed_by), False
     opened_by = _opening_label(line, labels)
     if opened_by is not None:
@@ -209,10 +218,15 @@ def redaction_verified(doc: ExtractedDocument, labels: RedactionLabels) -> bool:
     unnoticed, and one whose totals row drifted would keep its footer as table lines, past the
     footer allow-list). Without one, a block start on any line is enough.
     """
+    doc = _arranged(doc, labels)
     allow = labels.allow_list
     if allow is None:
         return any(_opens_block(line, labels) for page in doc.pages for line in page.lines)
     return bool(doc.pages) and all(_complete_part(page, labels, allow) for page in doc.pages)
+
+
+def _arranged(doc: ExtractedDocument, labels: RedactionLabels) -> ExtractedDocument:
+    return doc if labels.arrange is None else labels.arrange(doc)
 
 
 def _complete_part(page: Page, labels: RedactionLabels, allow: AllowList) -> bool:

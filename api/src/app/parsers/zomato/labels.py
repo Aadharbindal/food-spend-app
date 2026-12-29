@@ -10,6 +10,14 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 
+from app.parsers.free_text import (
+    CONTACT_LINE,
+    EMAIL,
+    INDIAN_MOBILE,
+    INSTRUCTION_LINE,
+    NO_CUSTOMER_WORDS,
+    ONE_CELL,
+)
 from app.parsers.gst import GSTIN_PATTERN
 from app.parsers.models import ChargeKind
 from app.parsers.money import PRINTED_AMOUNT, PRINTED_UNROUNDED_AMOUNT
@@ -30,7 +38,6 @@ __all__ = [
     "HEADER_FIELDS",
     "HEADER_LINE_PATTERNS",
     "INSTRUCTION_PATTERNS",
-    "INSTRUCTION_WORDS",
     "INVOICE_DATE_LABEL",
     "INVOICE_NO_LABEL",
     "KNOWN_HEADER_LABELS",
@@ -191,11 +198,6 @@ HEADER_LINE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
 # (see ``HeaderField``). A customer name joined at normal word spacing that shares no word with
 # the printed customer name still cannot be told from a longer restaurant name by text rules;
 # the schema therefore never publishes a name before several users report it (spec, merchants).
-_NO_CUSTOMER_WORDS = (
-    r"(?!.*\b(?:customer|recipient|buyer|consignee|bill(?:ed)?\s+to|ship(?:ped)?\s+to"
-    r"|deliver(?:y|ed)?\s+(?:to|address)|ordered\s+by|contact|user)\b)"
-)
-_ONE_CELL = r"[^\s:]+(?: [^\s:]+)*"
 # Header fields (only those the parser reads; the invoice number is not one of them, so its
 # line is dropped rather than kept as a one-word slot). A field printed with a value that does
 # not fit (or on a two-column line) is kept as a label-only stub, which the parser flags as a
@@ -204,7 +206,7 @@ _ONE_CELL = r"[^\s:]+(?: [^\s:]+)*"
 HEADER_FIELDS: tuple[HeaderField, ...] = (
     HeaderField(
         RESTAURANT_NAME_LABEL,
-        re.compile(_NO_CUSTOMER_WORDS + _ONE_CELL, re.IGNORECASE),
+        re.compile(NO_CUSTOMER_WORDS + ONE_CELL, re.IGNORECASE),
         free_text=True,
     ),
     HeaderField(
@@ -217,7 +219,7 @@ HEADER_FIELDS: tuple[HeaderField, ...] = (
         # All 75 real food orders print it as "..., <city>". Up to three words of letters only: a
         # PIN code, a plot number or a phone number is not a city.
         RESTAURANT_ADDRESS_LABEL,
-        re.compile(_NO_CUSTOMER_WORDS + r"[a-z]{2,30}(?: [a-z]{2,30}){0,2}", re.IGNORECASE),
+        re.compile(NO_CUSTOMER_WORDS + r"[a-z]{2,30}(?: [a-z]{2,30}){0,2}", re.IGNORECASE),
         last_part=True,
     ),
     HeaderField(INVOICE_DATE_LABEL, re.compile(r"\d{2}/\d{2}/\d{4}|\d{4}-\d{2}-\d{2}")),
@@ -290,10 +292,6 @@ ALLOW_LIST = AllowList(
 # personal name ("Legal Entity Name", dropped for data minimisation), the customer GSTIN and any
 # contact detail. Inside the tables (between header and totals) this is the only filter; the
 # table reader flags any line it cannot place.
-_EMAIL = r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"
-# 10 digits starting 6-9, optionally written "98765 43210" or "98765-43210", optionally
-# prefixed "+91", "91" or "0" (with a space or hyphen). Not part of a longer number or amount.
-_INDIAN_MOBILE = r"(?<![\d.])(?:(?:\+?91|0)[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d|\.\d)"
 # A Zomato order ID is 10 digits starting with 8, exactly like a mobile number. Only the exact
 # printed form is exempt: "against Order ID 8000000001" or "against Order id (8000000001)" in
 # the settled sentence (any case), and
@@ -303,62 +301,14 @@ _ID_LABEL = (
     r"\bagainst\s+order\s+id\s+(?:\d{10}(?!\d)|\(\d{10}\))"
     r"|\binvoice\s+no\.?\s*:?\s*(?=[\w/-]*[a-z])[\w/-]++"
 )
-_MOBILE_OUTSIDE_ID_LABELS = rf"^(?:{_ID_LABEL}|(?!{_ID_LABEL}).)*?{_INDIAN_MOBILE}"
+_MOBILE_OUTSIDE_ID_LABELS = rf"^(?:{_ID_LABEL}|(?!{_ID_LABEL}).)*?{INDIAN_MOBILE}"
 INSTRUCTION_PATTERNS: tuple[re.Pattern[str], ...] = (
-    # "Instructions", "Special Instructions: ...", "Delivery Note ring bell", "Notes", ...
-    # No business or tax line the parser needs starts with these words.
-    re.compile(
-        r"^\s*(?:(?:special|order|delivery|cooking)\s+)?(?:instructions?|notes?|requests?)\b",
-        re.IGNORECASE,
-    ),
+    INSTRUCTION_LINE,
     re.compile(r"^\s*legal\s+entity\s+name\b", re.IGNORECASE),
     re.compile(r"^\s*customer\s+gstin\b", re.IGNORECASE),
-    re.compile(r"^\s*(phone|mobile|mob\.?|contact|tel\.?|e-?mail)\b", re.IGNORECASE),
+    CONTACT_LINE,
     re.compile(_MOBILE_OUTSIDE_ID_LABELS, re.IGNORECASE),
-    re.compile(_EMAIL),
-)
-
-# Whole words (any case) that make a name's continuation line look like a customer's
-# instruction rather than part of a dish name; see ``dish_name.looks_like_dish_name``.
-INSTRUCTION_WORDS: tuple[str, ...] = (
-    "please",
-    "pls",
-    "plz",
-    "ring",
-    "bell",
-    "call",
-    "phone",
-    "gate",
-    "floor",
-    "flat",
-    "door",
-    "deliver",
-    "delivery",
-    "address",
-    "landmark",
-    "near",
-    "less",
-    "extra",
-    "spicy",
-    "no",
-    "dont",
-    "don't",
-    "without",
-    "cutlery",
-    "note",
-    "instruction",
-    # Hinglish
-    "kripya",
-    "bajao",
-    "bajana",
-    "ghanti",
-    "darwaza",
-    "darwaze",
-    "rakh",
-    "rakhna",
-    "rakhdo",
-    "bhaiya",
-    "mat",
+    EMAIL,
 )
 
 REDACTION_LABELS = RedactionLabels(
