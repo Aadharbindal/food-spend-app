@@ -68,7 +68,11 @@ jobs:
           profile: pixel_6
           ram-size: 4096M
           disable-animations: true
-          script: bash scripts/run-e2e app/android/app/build/outputs/apk/release/app-release.apk e2e-results
+          # The new emulator's own home screen may hang, and Android's message about it would lie over
+          # the app. A crash of the app itself still fails the flow: its screen is gone.
+          script: |
+            adb shell settings put global hide_error_dialogs 1
+            bash scripts/run-e2e app/android/app/build/outputs/apk/release/app-release.apk e2e-results
       # Only made-up data is in them.
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

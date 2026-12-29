@@ -74,9 +74,10 @@ describe('Order', () => {
   it('shows the restaurant, when, the total, the dishes and the bill', async () => {
     await renderScreen(ORDER);
     expect(header('Dum Pukht House')).toBeOnTheScreen();
-    expect(screen.getByText('18 Dec 2026 · 9:12 PM · Zomato')).toBeOnTheScreen();
+    expect(screen.getByText('18 Dec 2026 · 9:12 PM · Zomato · Jaipur')).toBeOnTheScreen();
     expect(screen.getAllByText('₹486').length).toBeGreaterThan(0);
     expect(screen.getByText('11% went to fees')).toBeOnTheScreen();
+    expect(screen.getByText('₹40 saved')).toBeOnTheScreen();
     expect(header('2 dishes')).toBeOnTheScreen();
     expect(screen.getByText('Half')).toBeOnTheScreen();
     expect(screen.getByText('Packaging')).toBeOnTheScreen();

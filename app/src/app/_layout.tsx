@@ -4,14 +4,15 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 
 import { AuthGateProvider, useAuthGate, type GatePhase } from '@/features/auth/AuthGate';
+import type { SentCode } from '@/features/auth/useSentCode';
 import { AppError } from '@/features/errors/ErrorScreens';
 import { LaunchFilm } from '@/features/launch/LaunchFilm';
-import { keepExportsClear } from '@/features/settings/dataExport';
 import { useShareIntake } from '@/features/upload/useShareIntake';
 import { watchConnection } from '@/lib/connection';
 import { refetchOnForeground } from '@/lib/foreground';
 import { keepPdfCacheClear } from '@/lib/pdfCache';
 import { createQueryClient } from '@/lib/queryClient';
+import { keepSharedFilesClear } from '@/lib/sharedFile';
 import { SCREEN_OPTIONS } from '@/ui/screenOptions';
 
 export { AppError as ErrorBoundary };
@@ -25,7 +26,7 @@ export default function RootLayout() {
   useShareIntake();
   useEffect(watchConnection, []);
   useEffect(keepPdfCacheClear, []);
-  useEffect(keepExportsClear, []);
+  useEffect(keepSharedFilesClear, []);
   useEffect(refetchOnForeground, []);
   return (
     <QueryClientProvider client={queryClient}>
@@ -41,6 +42,7 @@ export default function RootLayout() {
 const HOME = {
   starting: '(onboarding)',
   signedOut: '(onboarding)',
+  finishing: '(onboarding)',
   checking: '(onboarding)',
   sending: 'review-consent',
   consent: 'review-consent',
@@ -48,6 +50,15 @@ const HOME = {
   ready: '(main)',
   update: 'update-required',
 } as const satisfies Record<GatePhase, string>;
+
+/** The screen a code is typed on. Whoever was signed in when they asked for theirs logs in again. */
+const CODE_SCREEN = {
+  signup: '/sign-up',
+  login: '/log-in',
+  reset: '/forgot-password',
+  change: '/log-in',
+  confirm: '/log-in',
+} as const satisfies Record<SentCode['for'], string>;
 
 /**
  * Which routes exist follows the auth gate, so no screen decides by itself where to go. A guard
@@ -64,10 +75,14 @@ function RootNavigator() {
     if (reviewing && mainOpen) router.navigate('/review-consent');
   }, [reviewing, mainOpen]);
   // No welcome for whoever was signed in, or left the app to read the code in their email.
-  const toSignIn = sessionEnded || (phase === 'signedOut' && sentCode !== null);
+  const goOn = sessionEnded
+    ? '/log-in'
+    : phase === 'signedOut' && sentCode !== null
+      ? CODE_SCREEN[sentCode.for]
+      : null;
   useEffect(() => {
-    if (toSignIn) router.navigate('/sign-in');
-  }, [toSignIn]);
+    if (goOn !== null) router.navigate(goOn);
+  }, [goOn]);
 
   const home = { name: HOME[phase] };
   return (

@@ -24,12 +24,19 @@ export async function settle(): Promise<void> {
 
 /** Lets "You're in" go by, which a new sign-in shows before the app opens. */
 export async function passGreeting(): Promise<void> {
-  await act(() => jest.advanceTimersByTimeAsync(tokens.motion.signedIn));
+  await act(() => jest.advanceTimersByTimeAsync(tokens.motion.signedIn.longest));
   await settle();
 }
 
 export async function press(name: string, role: 'button' | 'checkbox' | 'link' | 'tab' = 'button') {
   await fireEvent.press(screen.getByRole(role, { name }));
+  await settle();
+}
+
+/** Goes to the upload; an empty page offers it twice, on the page and as the menu's "+". */
+export async function openUpload(): Promise<void> {
+  const [add] = screen.getAllByRole('button', { name: 'Add invoices' });
+  if (add) await fireEvent.press(add);
   await settle();
 }
 

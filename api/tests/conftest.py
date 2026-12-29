@@ -151,7 +151,9 @@ def printed_merchant(merchant_key: MerchantKey) -> Callable[[], Merchant]:
 
     def make() -> Merchant:
         gstin, fssai = merchant_key()
-        return Merchant(name_raw="Test Kitchen", gstin=gstin, fssai=fssai, city=None, state=None)
+        return Merchant(
+            name_raw="Test Kitchen", gstin=gstin, fssai=fssai, city="Jaipur", state=None
+        )
 
     return make
 

@@ -83,7 +83,7 @@ describe('what comes before what', () => {
 
   it('puts the notice before the tick that says it was read, and the ticks last', async () => {
     await renderApp();
-    await press('Get started');
+    await press('Create account');
     expect(
       inOrder(
         'Your data, your call',
@@ -98,9 +98,8 @@ describe('what comes before what', () => {
     ).toBe(true);
   });
 
-  it('labels the sample numbers of the welcome where they are', async () => {
+  it('names the app on the welcome', async () => {
     await renderApp();
-    expect(inOrder('Sample numbers', 'in 6 months', 'orders', 'in fees')).toBe(true);
     expect(screen.getByLabelText('Spendish')).toBeTruthy();
   });
 });
@@ -109,10 +108,10 @@ describe('sending the consent after sign-in', () => {
   it('posts the pending consent once after sign-in, then clears it', async () => {
     answers['/v1/consent'] = [accepted];
     await renderApp();
-    await press('Get started');
+    await press('Create account');
     await agree();
     expect(await AsyncStorage.getItem(PENDING_CONSENT_KEY)).toBe(PENDING);
-    expect(screen).toHavePathname('/sign-in');
+    expect(screen).toHavePathname('/sign-up');
     expect(posts()).toHaveLength(0);
 
     await act(() => fake.signIn('user-a'));
@@ -189,7 +188,7 @@ describe('sending the consent after sign-in', () => {
     expect(screen).toHavePathname('/welcome');
     expect(await AsyncStorage.getItem(PENDING_CONSENT_KEY)).toBeNull();
 
-    await press('Get started');
+    await press('Create account');
     await agree();
     answerFirst(new Response(JSON.stringify(accepted.body), { status: 200 }));
     await settle();

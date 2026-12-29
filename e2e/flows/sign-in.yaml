@@ -1,13 +1,17 @@
-# A new user: what we take, the consent, the code from the email, no name.
+# A new user: what we take, the consent, the code from the email, a password, no name.
 appId: app.spendish.dev.measure
 name: sign-in
 ---
 - launchApp:
     clearState: true
+# A new emulator is slow, and Android may say so of its own home screen, over our app.
+- tapOn:
+    text: Wait
+    optional: true
 - extendedWaitUntil:
-    visible: Get started
+    visible: Create account
     timeout: 60000
-- tapOn: Get started
+- tapOn: Create account
 - scrollUntilVisible:
     element: I have read the notice and I agree
     centerElement: true
@@ -19,9 +23,12 @@ name: sign-in
 - tapOn: Email me a code
 - runFlow: ../steps/enter-code.yaml
 - extendedWaitUntil:
-    visible: Skip for now
+    visible: Almost there
     timeout: 60000
-- tapOn: Skip for now
+- tapOn: Password
+- inputText: two plain naans
+- hideKeyboard
+- tapOn: Create account
 - extendedWaitUntil:
     visible: Add invoices
     timeout: 60000

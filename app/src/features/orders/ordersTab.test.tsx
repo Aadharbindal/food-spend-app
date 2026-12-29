@@ -7,7 +7,7 @@ import { ApiError } from '@/lib/errors';
 import type { ItemRow } from '@/lib/summary';
 
 import { OrdersScreen } from './OrdersScreen';
-import { listRow } from './testing/orderRows';
+import { invoice, listRow } from './testing/orderRows';
 import {
   leaveScreen,
   navigation,
@@ -169,8 +169,135 @@ describe('Orders', () => {
     await press('Most expensive', 'radio');
     expect(shown()).toEqual(['Biryani Blues', 'Royal Handi', 'Dosa Corner']);
     expect(screen.queryByRole('header', { name: 'December 2026' })).toBeNull();
-    await press('Over ₹500');
+    // Nothing to choose from: no second city, no discount.
+    expect(screen.queryByRole('button', { name: /All cities|With a discount/ })).toBeNull();
+    await press('Any amount, show only the large orders');
+    await press('Show');
     expect(shown()).toEqual(['Biryani Blues']);
+  });
+
+  it('shows the orders over the amount somebody sets, until they want any again', async () => {
+    await renderScreen(<OrdersScreen />);
+    await press('Any amount, show only the large orders');
+    const typed = () => screen.getByLabelText('Amount in rupees');
+    expect(typed().props.value).toBe('500');
+    await fireEvent.changeText(typed(), '20');
+    expect(screen.getByText('At least ₹50')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Show' })).toBeDisabled();
+    await fireEvent.changeText(typed(), '20000');
+    expect(screen.getByText('From ₹50 to ₹10,000.')).toBeOnTheScreen();
+    await fireEvent.changeText(typed(), '450');
+    expect(screen.getByText('2 of 3 orders cost more')).toBeOnTheScreen();
+    await press('Show');
+    expect(shown()).toEqual(['Royal Handi', 'Biryani Blues']);
+    await press('Over ₹450, show only the large orders');
+    expect(typed().props.value).toBe('450');
+    await press('Any amount');
+    expect(shown()).toHaveLength(3);
+  });
+
+  describe('with cities and discounts', () => {
+    beforeEach(() => {
+      reads.orders.mockResolvedValue([
+        { ...row('a', 'Royal Handi', '2026-12-20', 48600, 'Biryani'), merchant_city: 'Jaipur' },
+        {
+          ...row('b', 'Dosa Corner', '2026-12-10', 20000, 'Dosa'),
+          merchant_city: 'Udaipur',
+          discount_total: -4000,
+        },
+        { ...row('c', 'Biryani Blues', '2026-11-05', 90000, 'Kebab'), merchant_city: 'Jaipur' },
+      ]);
+    });
+    const names = () => screen.getAllByRole('button', { name: /₹.*(fees|saved)$/ });
+
+    it('shows one city, with what went there', async () => {
+      await renderScreen(<OrdersScreen />);
+      await press('All cities, pick a city');
+      await press('Jaipur, ₹1,386', 'radio');
+      expect(names()).toHaveLength(2);
+      expect(screen.getByText('in Jaipur')).toBeOnTheScreen();
+      await press('Jaipur, pick a city');
+      await press('All cities, ₹1,586', 'radio');
+      expect(names()).toHaveLength(3);
+    });
+
+    it('shows the orders with a discount, and what it saved', async () => {
+      await renderScreen(<OrdersScreen />);
+      await press('With a discount');
+      expect(names()).toHaveLength(1);
+      expect(
+        screen.getByRole('button', { name: 'Dosa Corner, 10 Dec · Dosa, ₹200, ₹40 saved' }),
+      ).toBeOnTheScreen();
+      expect(screen.getAllByText('₹40 saved')).toHaveLength(2);
+    });
+
+    it('opens on the city or the discounts in its address, and leaves them again', async () => {
+      navigation.params = { month: 'all', city: 'Udaipur', discount: '1', visit: '4' };
+      await renderScreen(<OrdersScreen />);
+      expect(names()).toHaveLength(1);
+      await search('sushi');
+      await press('Show all orders');
+      expect(names()).toHaveLength(3);
+    });
+
+    it('shows every order for an address with a city nobody ordered from', async () => {
+      navigation.params = { city: 'Atlantis' };
+      await renderScreen(<OrdersScreen />);
+      expect(names()).toHaveLength(3);
+    });
+  });
+
+  describe('with PDFs and bills to check', () => {
+    beforeEach(() => {
+      const kept = '2026-12-25T06:30:00.000Z';
+      reads.orders.mockResolvedValue([
+        {
+          ...row('a', 'Royal Handi', '2026-12-20', 48600, 'Biryani'),
+          source_invoice: invoice({ held_until: kept }),
+        },
+        {
+          ...row('b', 'Dosa Corner', '2026-12-10', 20000, 'Dosa'),
+          source_invoice: invoice({ held_until: kept, pinned_for_feedback: true }),
+        },
+        {
+          ...row('c', 'Biryani Blues', '2026-11-05', 90000, 'Kebab'),
+          source_invoice: invoice({ held_until: null, status: 'needs_review' }),
+        },
+      ]);
+    });
+    const names = () => screen.getAllByRole('button', { name: /, ₹\d/ });
+
+    it('shows the orders whose PDF is still here, and for how long', async () => {
+      await renderScreen(<OrdersScreen />);
+      await press('PDF kept');
+      expect(names().map(({ props }) => props.accessibilityLabel)).toEqual([
+        'Royal Handi, 20 Dec · Biryani, ₹486, 2 days left',
+        'Dosa Corner, 10 Dec · Dosa, ₹200, Kept for your report',
+      ]);
+      await press('PDF kept');
+      expect(names()).toHaveLength(3);
+    });
+
+    it('shows the bills to check, and opens on the PDFs from Account', async () => {
+      navigation.params = { month: 'all', pdf: '1', visit: '5' };
+      await renderScreen(<OrdersScreen />);
+      expect(names()).toHaveLength(2);
+      await press('To check');
+      expect(screen.getByText('Nothing found')).toBeOnTheScreen();
+      await press('Show all orders');
+      await press('To check');
+      expect(names()).toHaveLength(1);
+    });
+
+    it('offers neither where there is nothing to find', async () => {
+      navigation.params = { month: 'all', pdf: '1', visit: '6' };
+      reads.orders.mockResolvedValue([
+        { ...row('a', 'Royal Handi', '2026-12-20', 48600, 'Biryani'), source_invoice: null },
+      ]);
+      await renderScreen(<OrdersScreen />);
+      expect(names()).toHaveLength(1);
+      expect(screen.queryByRole('button', { name: /^(PDF kept|To check)$/ })).toBeNull();
+    });
   });
 
   it('says when nothing fits, and shows everything again', async () => {

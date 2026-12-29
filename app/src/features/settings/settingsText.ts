@@ -21,8 +21,9 @@ export function whatGoes(counts: AccountCounts | undefined): string {
 export const WHAT_STAYS =
   'For a limited time we keep proof that you agreed to the notice, security and access logs, a record of this deletion, and backups. The privacy notice says how long.';
 
+/** A session does not say whether it was a password or a code, so neither do we. */
 export function signedInWith(provider: string | null): string {
-  return provider === 'google' ? 'Signed in with Google' : 'Signed in with a code by email';
+  return provider === 'google' ? 'Signed in with Google' : 'Signed in with your email';
 }
 
 /** Why there is no export. The app's own words for a full phone speak of choosing a file. */

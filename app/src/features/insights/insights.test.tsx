@@ -185,6 +185,49 @@ describe('Insights', () => {
     expect(navigation.router.navigate).toHaveBeenCalledTimes(3);
   });
 
+  it('says which cities it went to, once there are two', async () => {
+    await renderScreen(<InsightsScreen />);
+    expect(screen.queryByRole('button', { name: 'Cities' })).toBeNull();
+    await leaveScreen();
+    reads.orders.mockResolvedValue(
+      ORDERS.map((order, index) => ({
+        ...order,
+        merchant_city: index === 0 ? null : index < 4 ? 'Udaipur' : 'Jaipur',
+      })),
+    );
+    await renderScreen(<InsightsScreen />);
+    await press('Cities');
+    await press('Udaipur, 3 orders, ₹1,500');
+    expect(navigation.router.navigate).toHaveBeenCalledWith({
+      pathname: '/orders',
+      params: { month: '2026-12', city: 'Udaipur', visit: expect.any(String) },
+    });
+    expect(screen.getByLabelText('City not known, 1 order, ₹500')).not.toHaveProp('onClick');
+  });
+
+  it('adds up the discounts of a month, and leads to them', async () => {
+    await renderScreen(<InsightsScreen />);
+    expect(screen.queryByRole('header', { name: 'Discounts' })).toBeNull();
+    await leaveScreen();
+    reads.orders.mockResolvedValue(
+      ORDERS.map((order, index) => ({ ...order, discount_total: index < 2 ? -10000 : 0 })),
+    );
+    await renderScreen(<InsightsScreen />);
+    expect(screen.getByRole('header', { name: 'Discounts' })).toBeOnTheScreen();
+    expect(screen.getByText('saved on 2 of 12 orders')).toBeOnTheScreen();
+    expect(screen.getByText('Discounts took off')).toBeOnTheScreen();
+    await press('Dum Pukht House, 2 of 12 orders, ₹200');
+    expect(navigation.router.navigate).toHaveBeenCalledWith({
+      pathname: '/orders',
+      params: {
+        month: '2026-12',
+        find: 'Dum Pukht House',
+        discount: '1',
+        visit: expect.any(String),
+      },
+    });
+  });
+
   it('says so when the dishes cannot be read', async () => {
     reads.dishItems.mockRejectedValue(new ApiError('unexpected', 400));
     await renderScreen(<InsightsScreen />);
@@ -209,7 +252,7 @@ describe('Insights', () => {
 
   it('opens the most expensive order, and knows the longest break', async () => {
     await renderScreen(<InsightsScreen />);
-    expect(screen.getByLabelText('Longest break, Without a single order, 1 day')).toBeOnTheScreen();
+    expect(screen.getByLabelText(/^Longest break: 1 day, /)).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: /^Most expensive order/ }));
     expect(navigation.router.navigate).toHaveBeenCalledWith({
       pathname: '/order/[id]',

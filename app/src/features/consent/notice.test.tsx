@@ -16,7 +16,7 @@ beforeEach(() => {
 
 it('opens from the consent before anyone is signed in, and goes back to it', async () => {
   await renderApp('/welcome');
-  await press('Get started');
+  await press('Create account');
   await press('I am 18 or older', 'checkbox');
   await press('Read the full privacy notice', 'link');
   expect(screen).toHavePathname('/notice');

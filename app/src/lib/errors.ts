@@ -69,8 +69,9 @@ const COPY: Record<ErrorCode, CopyFor> = {
     action: 'choose_another',
   },
   unsupported_invoice_type: {
-    title: 'This invoice type isn’t supported yet',
-    body: 'Only Zomato food order invoices can be read for now.',
+    // Raised for one thing today: a PDF with only Zomato's page for its own fee.
+    title: 'This file has only the platform fee',
+    body: 'It doesn’t show what you ordered. Upload the invoice that lists your food.',
     action: 'choose_another',
   },
   image_pdf_unsupported: {

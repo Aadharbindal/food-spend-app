@@ -1,11 +1,14 @@
 import { Check } from 'lucide-react-native';
-import { useState } from 'react';
-import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
+import { useState, type ComponentRef, type Ref } from 'react';
+import { Pressable, StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 
 import { tokens } from '../tokens';
 import { Icon } from './Icon';
+import { dimmed } from './pressed';
 import { ProblemText } from './ProblemText';
 import { Text } from './Text';
+
+export type TextFieldInput = ComponentRef<typeof TextInput>;
 
 export type TextFieldProps = Omit<TextInputProps, 'style'> & {
   label: string;
@@ -15,6 +18,10 @@ export type TextFieldProps = Omit<TextInputProps, 'style'> & {
   valid?: boolean;
   /** What is wrong with what was typed. */
   error?: string | undefined;
+  /** For the field before it, whose "next" key leads here. */
+  inputRef?: Ref<TextFieldInput> | undefined;
+  /** A word at the end of the field that does something to it, e.g. "Show". */
+  action?: { label: string; hint: string; onPress: () => void };
 };
 
 /** A one-line text field with its label above it and its error right under it (spec 5.3). */
@@ -23,6 +30,8 @@ export function TextField({
   titled = false,
   valid = false,
   error,
+  action,
+  inputRef,
   ...input
 }: TextFieldProps) {
   const [focused, setFocused] = useState(false);
@@ -36,6 +45,7 @@ export function TextField({
       )}
       <View>
         <TextInput
+          ref={inputRef}
           accessibilityLabel={label}
           accessibilityHint={error}
           placeholderTextColor={tokens.color.muted}
@@ -43,8 +53,25 @@ export function TextField({
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           {...input}
-          style={[styles.field, focused && styles.focused, valid && styles.withTick]}
+          style={[
+            styles.field,
+            focused && styles.focused,
+            valid && styles.withTick,
+            action && styles.withAction,
+          ]}
         />
+        {action && (
+          <Pressable
+            onPress={action.onPress}
+            accessibilityRole="button"
+            accessibilityLabel={action.hint}
+            style={(state) => [styles.action, dimmed(state)]}
+          >
+            <Text variant="small" weight="semibold">
+              {action.label}
+            </Text>
+          </Pressable>
+        )}
         {valid && (
           <View testID="field-valid" style={styles.tick} pointerEvents="none">
             <Icon icon={Check} size="small" color="onEmerald" />
@@ -74,6 +101,17 @@ const styles = StyleSheet.create({
   },
   focused: { borderColor: tokens.color.emerald },
   withTick: { paddingRight: tokens.space.xxxl },
+  withAction: { paddingRight: tokens.space.xxxl + tokens.space.lg },
+  action: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    minWidth: tokens.size.touchTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: tokens.space.md,
+  },
   tick: {
     position: 'absolute',
     right: tokens.space.sm,

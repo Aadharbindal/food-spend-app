@@ -44,6 +44,10 @@ PLATFORM_LINES = [
     "Amount of 14.16 settled through digital mode/payment received against Order id 8123456789 "
     "dated 2026-12-05.",
 ]
+BRACKETED_SETTLED = (
+    "Amount of 17.582 settled through digital mode/payment received against Order id "
+    "(8123456789) dated (2026-12-05)"
+)
 # A minimal valid header (block start and end) and the merchant table header: lines placed
 # after it are below the table, where only the drop patterns apply.
 BELOW_TABLE = [
@@ -130,6 +134,36 @@ def test_settled_pattern(line: str, amount: str, order_id: str) -> None:
     assert (match["amount"], match["order_id"], match["date"]) == (amount, order_id, "2026-12-05")
 
 
+def test_settled_pattern_reads_the_bracketed_wording() -> None:
+    match = labels.SETTLED_PATTERN.fullmatch(BRACKETED_SETTLED)
+    assert match is not None
+    assert match["amount"] == "17.582"
+    assert (match["bracketed_order_id"], match["bracketed_date"]) == ("8123456789", "2026-12-05")
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "8123456789 dated 2026-12-05",
+        "(8123456789) dated 2026-12-05.",
+        "8123456789 dated (2026-12-05)",
+        "(8123456789) dated (2026-12-05) Demo",
+    ],
+)
+def test_settled_pattern_never_mixes_its_two_wordings(tail: str) -> None:
+    line = f"Amount of 14.16 settled through digital mode/payment received against Order id {tail}"
+    assert labels.SETTLED_PATTERN.fullmatch(line) is None
+
+
+def test_a_bracketed_order_id_is_not_taken_for_a_mobile_number() -> None:
+    def dropped(line: str) -> bool:
+        return any(pattern.search(line) for pattern in labels.INSTRUCTION_PATTERNS)
+
+    assert not dropped(BRACKETED_SETTLED)
+    assert dropped("Order (8123456789)")
+    assert dropped(f"{BRACKETED_SETTLED} 9000000000")
+
+
 @pytest.mark.parametrize("amount", ["1,234.50", "₹14.16", "189"])
 def test_settled_pattern_accepts_printed_amounts(amount: str) -> None:
     line = f"Amount of INR {amount} settled digitally against Order ID 8123456789 dated 2026-12-05."
@@ -183,7 +217,7 @@ def test_fingerprint_survives_redaction(lines: list[str]) -> None:
     """One part per page, as printed (a second table below a totals row would be footer)."""
     doc = load_document(build_simple_pdf(lines))
     redacted = redact_document(doc, labels.REDACTION_LABELS)
-    anchors = labels.LAYOUT_ANCHORS
+    anchors = labels.FINGERPRINT_ANCHORS
     assert layout_fingerprint(doc, anchors) == layout_fingerprint(redacted, anchors)
 
 
@@ -288,7 +322,6 @@ def test_every_real_header_label_ends_the_restaurant_name(below: str) -> None:
         "Restaurant Address: 1 Example Road, deliver to Test Guest",
         "Restaurant FSSAI: 12345678901234 Test Guest",
         "Address: 1 Operator Street",
-        "Restaurant Address: 10 Sample Road, Test Nagar",  # never read by the parser
         "Restaurant Address: 10 Road  Delivery Location: Flat 9 Test Guest",
         "Deliver To: 1 Example Road",
     ],
@@ -297,6 +330,28 @@ def test_header_allow_list_drops_every_other_line(line: str) -> None:
     kept = redact_lines([line, *BELOW_TABLE])
     assert "Test Guest" not in kept
     assert line not in kept
+
+
+@pytest.mark.parametrize(
+    ("lines", "kept_line"),
+    [
+        (["Restaurant Address: 1 Example Road, Jaipur"], "Restaurant Address: Jaipur"),
+        (["Restaurant Address: Jaipur"], "Restaurant Address: Jaipur"),  # redacted again
+        # An address that wraps ends on the next line, so this one does not end in the city.
+        (["Restaurant Address: 1 Example Road, Test Nagar", "Jaipur"], None),
+        (["Restaurant Address: 1 Example Road, deliver to Guest"], None),
+        (["Restaurant Address: 1 Example Road, Guest", "Customer Name: Test Guest"], None),
+        (["Restaurant Address: 1 Example Road, 9876543210"], None),
+        (["Restaurant Address:"], None),
+        (["Restaurant Address"], None),
+    ],
+)
+def test_only_the_city_of_the_restaurant_address_is_kept(
+    lines: list[str], kept_line: str | None
+) -> None:
+    kept = redact_lines([*lines, *BELOW_TABLE]).splitlines()
+    found = [line for line in kept if line.startswith("Restaurant Address")]
+    assert found == ([] if kept_line is None else [kept_line])
 
 
 @pytest.mark.parametrize(

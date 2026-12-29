@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { BackHandler, StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 
 import { Button } from '@/ui/primitives/Button';
 import { ProblemText } from '@/ui/primitives/ProblemText';
@@ -7,6 +7,7 @@ import { Text } from '@/ui/primitives/Text';
 import { TextLink } from '@/ui/primitives/TextLink';
 import { SectionTitle } from '@/ui/SectionTitle';
 import { tokens } from '@/ui/tokens';
+import { useHardwareBack } from '@/ui/useHardwareBack';
 
 import { CODE_LENGTH, CodeInput } from './CodeInput';
 import { openEmailApp } from './openEmailApp';
@@ -31,14 +32,7 @@ export function CodeStep({ step, sent, onChangeEmail, inSheet = false }: CodeSte
   const blocked = step.busy !== null;
 
   // Back means "another address", not "leave the sign-in".
-  useEffect(() => {
-    if (onChangeEmail === undefined) return;
-    const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      onChangeEmail();
-      return true;
-    });
-    return () => back.remove();
-  }, [onChangeEmail]);
+  useHardwareBack(onChangeEmail);
 
   return (
     <>

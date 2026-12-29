@@ -6,8 +6,8 @@ import { Money } from '@/ui/primitives/Money';
 import { Skeleton } from '@/ui/primitives/Skeleton';
 import { Text, type TextTone } from '@/ui/primitives/Text';
 import { SectionTitle } from '@/ui/SectionTitle';
+import { SplitBar } from '@/ui/SplitBar';
 import { tokens } from '@/ui/tokens';
-import { MoneyBar } from '@/ui/visuals/MoneyBar';
 
 import { DishThumb } from './DishThumb';
 import { billLines, itemNote, type BillLine, type BillTone } from './orderText';
@@ -18,11 +18,13 @@ export function OrderBill({ detail }: { detail: OrderDetail }) {
   const { order, items } = detail;
   return (
     <>
-      <MoneyBar
-        food={order.item_total}
-        fees={order.fee_total}
-        tax={order.tax_total}
-        discount={-order.discount_total}
+      <SplitBar
+        parts={[
+          { name: 'Food', total: order.item_total, colour: tokens.color.porcelain },
+          { name: 'Fees', total: order.fee_total, colour: tokens.color.red },
+          { name: 'Tax', total: order.tax_total, colour: tokens.color.slate },
+          { name: 'Discount', total: order.discount_total, colour: tokens.color.emerald },
+        ]}
       />
       {items.length > 0 && (
         <View style={styles.section}>
@@ -97,7 +99,7 @@ export function OrderBillLoading() {
       accessibilityState={{ busy: true }}
       style={styles.section}
     >
-      <Skeleton width="100%" height={tokens.size.moneyBar.height} radius="xl" />
+      <Skeleton width="100%" height={tokens.size.thumb} radius="md" />
       <Skeleton width="100%" height={tokens.size.thumb} radius="md" />
       <Skeleton width="100%" height={tokens.size.thumb} radius="md" />
       <Skeleton width="60%" height={tokens.size.body.lineHeight} />

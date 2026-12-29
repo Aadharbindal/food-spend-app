@@ -11,6 +11,8 @@ import {
   fetchFeeCharges,
   fetchOrder,
   fetchOrders,
+  fetchSheetCharges,
+  fetchSheetItems,
   isPinnedForFeedback,
   ORDERS_QUERY_KEY,
   PAGE_SIZE,
@@ -173,6 +175,8 @@ function listRow(overrides: Record<string, unknown> = {}) {
     ordered_at_precision: 'minute',
     grand_total: 48650,
     fee_total: 5400,
+    discount_total: -4000,
+    merchant_city: 'Jaipur',
     corrected_at: '2026-12-21T10:00:00+00:00',
     merchant_name_raw: 'Printed Name',
     merchants: { name_raw: 'Published Name' },
@@ -214,6 +218,8 @@ describe('fetchOrders', () => {
         ordered_at_precision: 'minute',
         grand_total: 48650,
         fee_total: 5400,
+        discount_total: -4000,
+        merchant_city: 'Jaipur',
         corrected_at: '2026-12-21T10:00:00+00:00',
         first_item: 'Masala Dosa',
         source_invoice: {
@@ -470,6 +476,28 @@ describe('fetchFeeCharges', () => {
     expect(mockCalls[0]?.table).toBe('order_charges');
     expect(selected()).toBe('order_id, kind, label_raw, amount');
     expect(mockCalls[0]?.calls).toContainEqual(['not', 'kind', 'in', '(discount,tax)']);
+    expect(mockCalls[0]?.calls).toContainEqual(['order', 'id']);
+  });
+});
+
+describe('what the spreadsheet reads', () => {
+  it('is every line, order by order, with a tie-break that keeps the pages apart', async () => {
+    queue([{ order_id: 'order-1' }]);
+    await expect(fetchSheetItems()).resolves.toEqual([{ order_id: 'order-1' }]);
+    expect(mockCalls[0]?.table).toBe('order_items');
+    expect(selected()).toBe(
+      'order_id, raw_name, variant_raw, line_kind, quantity, quantity_unit, line_total',
+    );
+    const orders = mockCalls[0]?.calls.filter(([method]) => method === 'order');
+    expect(orders?.map(([, column]) => column)).toEqual(['order_id', 'line_no', 'id']);
+  });
+
+  it('is every charge, taxes and discounts too', async () => {
+    queue([]);
+    await fetchSheetCharges();
+    expect(mockCalls[0]?.table).toBe('order_charges');
+    expect(selected()).toBe('order_id, kind, label_raw, amount, tax_component, taxed_charge_kind');
+    expect(mockCalls[0]?.calls.map(([method]) => method)).not.toContain('not');
     expect(mockCalls[0]?.calls).toContainEqual(['order', 'id']);
   });
 });

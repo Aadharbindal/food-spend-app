@@ -49,7 +49,9 @@ const storedSession = z.object({
   user: z.object({
     id: z.string().min(1),
     email: z.string().optional(),
+    created_at: z.string().optional(),
     app_metadata: z.object({ provider: z.string().optional() }).optional(),
+    user_metadata: z.looseObject({}).optional(),
   }),
 });
 
@@ -58,7 +60,15 @@ export type StoredAccount = {
   email: string | null;
   /** How the account was made: `google` or `email`. */
   provider: string | null;
+  /** Epoch ms, or null when the session does not say. */
+  createdAt: number | null;
+  /** The user has chosen a password. */
+  hasPassword: boolean;
 };
+
+/** Whether the account has a password, from what the app noted when it was chosen. */
+export const hasPassword = (metadata: { password_set?: unknown } | undefined): boolean =>
+  metadata?.password_set === true;
 
 /**
  * The account of the session kept on this phone, or null. For a start without a connection: when
@@ -69,8 +79,15 @@ export async function storedAccount(): Promise<StoredAccount | null> {
   const stored = await sessionStorage.getItem(SESSION_KEY);
   if (stored === null) return null;
   try {
-    const { id, email, app_metadata: made } = storedSession.parse(JSON.parse(stored)).user;
-    return { id, email: email ?? null, provider: made?.provider ?? null };
+    const { user } = storedSession.parse(JSON.parse(stored));
+    const createdAt = Date.parse(user.created_at ?? '');
+    return {
+      id: user.id,
+      email: user.email ?? null,
+      provider: user.app_metadata?.provider ?? null,
+      createdAt: Number.isNaN(createdAt) ? null : createdAt,
+      hasPassword: hasPassword(user.user_metadata),
+    };
   } catch {
     return null;
   }

@@ -731,10 +731,12 @@ All app data is in the app's own storage, which Android keeps from other apps.
     is taken before the first wait and checked before a file is kept:
     `src/lib/queueOwner.test.ts`, `src/lib/shareIntake.test.ts` ("the user changes while a share
     is being taken"), `src/features/upload/pickInvoices.test.ts`.
-  - **The export file.** Private cache, a name without the user in it, deleted when it cannot be
+  - **The export file**, and the spreadsheet and the picture of a month. Private cache, a name without the user in it, deleted when it cannot be
     shared, when a new one replaces it, at the next start, on a return to the app after 10
     minutes, and at once when the user leaves: `src/features/settings/settings.test.ts`
-    ("exportMyData", "keepExportsClear").
+    ("exportMyData", "keepSharedFilesClear"),
+    `src/features/account/ordersFile.test.ts`. The spreadsheet writes a name that starts like a
+    formula as text, so that an invoice cannot run one: `src/features/account/spreadsheet.test.ts`.
   - **Share intake.** Any app can send the app a file. Only `application/pdf` and
     `application/octet-stream` are accepted, the content must start with `%PDF-`, at most 5 MB is
     kept, and the parser's sandbox (section 2.3) still has the last word; the share's own copies
@@ -747,6 +749,17 @@ All app data is in the app's own storage, which Android keeps from other apps.
     holds an account id and is deleted on sign-out: `src/lib/shareIntake.test.ts` ("when Android
     hands it over again after a restart, and says so", "remembers hashes and nothing else, and not
     without end", "leaves no user id on the phone after a sign-out, also during a share").
+  - **App lock (0.2, off until the user turns it on).** The fingerprint, face or PIN of the phone,
+    asked for by Android at every start and after a minute away; the app never sees it. Turning it
+    on or off asks too. While it is on, `FLAG_SECURE` keeps the app out of screenshots and out of
+    the list of open apps: `src/features/lock/lockedApp.test.tsx`,
+    `src/features/account/phoneSettingsRoutes.test.tsx` ("locks the app when it is opened,
+    whatever it is opened on", "stays locked when the settings cannot be read, and never
+    writes over them").
+  - **The weekly reminder** is made on the phone, says nothing about orders, and stops when the
+    user leaves. The permission to receive messages from a server is taken out of the app:
+    `src/lib/reminder.test.ts`, `app.config.test.ts` ("does not ask for what its libraries would
+    add and it has no use for").
   - **The next user.** Leaving, in any of its ways, removes cached rows, the pending consent, the
     PDF and export copies, and the chosen Google account: `src/features/auth/authGate.test.tsx`
     ("nothing of the last user stays on the phone", with "%s deletes the opened PDF and the export
@@ -772,7 +785,8 @@ All app data is in the app's own storage, which Android keeps from other apps.
   - **Shared text is plain text.** Restaurant and dish names are drawn by React Native `Text`,
     which runs no markup, so a hostile merchant name (section 2.4) is only a wrong name.
 - **Residual**
-  - **An unlocked phone** shows everything the user sees: there is no app lock. Deleting the
+  - **An unlocked phone** shows everything the user sees: the app lock is off until the user turns it on, and it guards the screen, not the account:
+    whoever knows the password still signs in elsewhere, and a phone without a lock of its own opens it. Deleting the
     account needs a sign-in from the last 5 minutes (section 2.11).
   - **React Native logs a render error itself**, message included, to the phone's own log, before our
     error screen shows. Other apps cannot read that log; someone with the phone unlocked and USB
@@ -818,7 +832,13 @@ containers; "M4b" marks what is checked once the real project exists.
     server holds no login and no key of the app, logs nothing of a call, and reports an exit code
     only: `jobs/test_server.py`. The call waits for a moment in a table that every database login
     can read, so it holds a signature and never the key: `db/test_schedules.py`.
-  - **Invite only.** New sign-ups are off in the hosted Auth settings; the owner adds testers.
+  - **Open sign-up, 100 accounts.** Auth asks `limit_new_accounts` before it makes an account; only
+    accounts with a proven email count, so nobody fills the places with addresses that are not
+    theirs. No role of the API or of the app may call it: `016_account_limit_test.sql`.
+  - **Passwords** come on top of the email code, which always works too. Supabase Auth keeps only a
+    hash. A new one ends every other session, a session opened by a password cannot change it
+    without it, and one set before the address was proven is dropped: `api/test_accounts.py`. The
+    app sets one only in a session just opened by a code, and never keeps it.
   - **Backups.** `fsa-backup` dumps `public`, `auth` and the migration history as `fsa_backup`, a
     role that reads everything and changes nothing (`015_backup_role_test.sql`). The dump is
     sealed (AES-256-GCM, a key of its own, bound to the object's name) before it leaves the
@@ -840,8 +860,17 @@ containers; "M4b" marks what is checked once the real project exists.
     most); the orders are in the database.
   - **An opened backup is plain data** on the computer that restores it: delete it afterwards
     (breach runbook, section 5).
-  - **The invite-only answer** tells whoever asks whether an address was invited. Accepted for a
-    small test; the sign-in service limits how often one can ask.
+  - **"No account uses this email"** at logging in tells whoever asks whether an address has an
+    account. Accepted: without it somebody with a typing mistake waits for a code that never comes.
+    The sign-in service limits how often one can ask.
+  - **The limit can be overshot.** It is checked when an account is made, not when its email is
+    proven, so accounts made before it was reached may be proven after. It protects the free plans,
+    not data; the owner can turn sign-ups off at any time.
+  - **A stolen session opened by a code** can set a new password within 24 hours of that sign-in
+    (Supabase's idea of a recent one). The owner of the address gets the account back with a code,
+    and a new password then ends the thief's session.
+  - **Accounts whose email was never proven** stay in Auth until they are removed by hand
+    (`docs/M2-backlog.md`). They hold an address and nothing else.
   - **Free hosting.** Render handles invoices in Singapore and holds the keys in its settings. Its
     free services sleep, share 750 hours a month and may stop until the next month.
   - **The signing key.** Whoever has it and its password can sign an update that replaces the app on a

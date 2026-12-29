@@ -1,12 +1,19 @@
 import { router } from 'expo-router';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { dishCategory } from '@/lib/dishes';
-import { formatMoney, formatRupees, toIndiaClock } from '@/lib/format';
+import { budgetRecord } from '@/lib/budget';
+import { formatCount, formatMoney, formatRupees, toIndiaClock } from '@/lib/format';
 import { busiestWeekday, heaviestDay, heavyDayAbove } from '@/lib/orderDays';
-import { ALL_MONTHS, monthOf, summarise, type Period, type Summary } from '@/lib/summary';
-import { Money } from '@/ui/primitives/Money';
+import {
+  ALL_MONTHS,
+  allMonths,
+  monthOf,
+  summarise,
+  type Period,
+  type Summary,
+} from '@/lib/summary';
 import { ProblemText } from '@/ui/primitives/ProblemText';
 import { Skeleton } from '@/ui/primitives/Skeleton';
 import { Text } from '@/ui/primitives/Text';
@@ -18,7 +25,10 @@ import { Heatmap } from '@/ui/visuals/Heatmap';
 import { SpendPlates } from '@/ui/visuals/SpendPlates';
 
 import { monthChange } from './homeText';
+import { MonthPlate } from './MonthPlate';
 import type { OrderListRow, useDishItems } from './queries';
+import { TipCard } from './TipCard';
+import type { Budget } from './useBudget';
 
 export type HomeSummaryProps = {
   orders: OrderListRow[];
@@ -26,34 +36,46 @@ export type HomeSummaryProps = {
   now: Date;
   /** What the page is about. */
   period: Period;
-  /** The month under the finger on the chart: only the total and the change follow it. */
+  /** The month under the finger on the chart: only the plate and the change follow it. */
   scrubbed: string | null;
   onScrub: (month: string | null) => void;
   onPick: (month: string) => void;
+  /** What a month may cost, and what it usually does. */
+  budget: Budget['budget'];
+  usual: number | null;
+  onBudget: (() => void) | undefined;
+  /** The orders themselves. */
+  children: ReactNode;
 };
 
-/** The period's numbers: total, chart, facts, top dishes, order days. */
-export function HomeSummary({
-  orders,
-  dishItems,
-  now,
-  period,
-  scrubbed,
-  onScrub,
-  onPick,
-}: HomeSummaryProps) {
+/** The period on its plate, its facts, a tip, the dishes, the months, the orders and their days. */
+export function HomeSummary(props: HomeSummaryProps) {
+  const { orders, dishItems, now, period, scrubbed, budget, usual, onBudget, children } = props;
   const items = dishItems.data;
   const summary = useMemo(
     () => summarise(orders, items ?? [], now, period),
     [orders, items, now, period],
   );
+  const under = summary.months.find(({ month }) => month === scrubbed);
   return (
     <>
-      <Spending {...{ orders, now, summary, period, scrubbed, onScrub, onPick }} />
+      <View>
+        <MonthPlate
+          {...{ orders, now, budget, usual, onBudget }}
+          period={scrubbed ?? period}
+          total={under?.total ?? summary.total}
+        />
+        <View style={[styles.padded, styles.cards]}>
+          <Facts summary={summary} />
+          {items && <TipCard orders={orders} items={items} now={now} />}
+        </View>
+      </View>
       <TopDishes
         dishes={summary.topDishes}
         state={items ? 'ready' : dishItems.isError ? 'failed' : 'loading'}
       />
+      <Months {...props} summary={summary} />
+      {children}
       {period !== ALL_MONTHS && (
         <OrderDays orders={orders} heat={summary.heat} month={period} now={now} />
       )}
@@ -61,16 +83,21 @@ export function HomeSummary({
   );
 }
 
-type SpendingProps = Pick<
+type MonthsProps = Pick<
   HomeSummaryProps,
-  'orders' | 'now' | 'period' | 'scrubbed' | 'onScrub' | 'onPick'
+  'orders' | 'now' | 'period' | 'scrubbed' | 'onScrub' | 'onPick' | 'budget'
 > & {
   summary: Summary;
 };
 
-function Spending({ orders, now, summary, period, scrubbed, onScrub, onPick }: SpendingProps) {
+/** Six months as stacks of plates, how the one picked compares with the one before, and the budget. */
+function Months(props: MonthsProps) {
+  const { orders, now, summary, period, scrubbed, onScrub, onPick, budget } = props;
   const { months: shown, average } = summary;
-  const under = shown.find(({ month }) => month === scrubbed);
+  const record = useMemo(() => {
+    const first = allMonths(orders, now).at(-1)?.month;
+    return budget == null || first === undefined ? null : budgetRecord(shown, first, now, budget);
+  }, [orders, now, shown, budget]);
   const change = useMemo(
     () => monthChange(orders, now, scrubbed ?? period),
     [orders, now, scrubbed, period],
@@ -90,10 +117,15 @@ function Spending({ orders, now, summary, period, scrubbed, onScrub, onPick }: S
   return (
     <View>
       <View style={styles.padded}>
-        <Money paise={under?.total ?? summary.total} size="hero" />
+        <SectionTitle>Six months</SectionTitle>
         <Text variant="small" weight="medium" tone={change.tone} tabular>
           {change.text}
         </Text>
+        {record && (
+          <Text variant="small" tone="muted" tabular>
+            Under budget in {record.under} of {formatCount(record.of, 'month')}
+          </Text>
+        )}
       </View>
       <SpendPlates
         months={shown}
@@ -102,7 +134,6 @@ function Spending({ orders, now, summary, period, scrubbed, onScrub, onPick }: S
         onScrub={scrub}
         onPick={pick}
       />
-      <Facts summary={summary} />
     </View>
   );
 }
@@ -110,7 +141,7 @@ function Spending({ orders, now, summary, period, scrubbed, onScrub, onPick }: S
 /** They stay with the period while a finger is on the chart. */
 function Facts({ summary: { orderCount, feeTotal, total } }: { summary: Summary }) {
   return (
-    <View style={[styles.padded, statTiles, styles.tiles]}>
+    <View style={statTiles}>
       <StatTile value={String(orderCount)} label={orderCount === 1 ? 'order' : 'orders'} />
       <StatTile
         value={formatRupees(feeTotal)}
@@ -212,7 +243,7 @@ const styles = StyleSheet.create({
   padded: { paddingHorizontal: tokens.space.screen },
   section: { paddingHorizontal: tokens.space.screen, gap: tokens.space.sm },
   sectionGap: { gap: tokens.space.sm },
-  tiles: { marginTop: tokens.space.sm },
+  cards: { gap: tokens.space.xs, marginTop: tokens.space.xs },
   rail: {
     flexDirection: 'row',
     gap: tokens.space.sm,

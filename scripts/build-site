@@ -10,7 +10,7 @@ set -euo pipefail
 
 target=$1
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-notice=${NOTICE:-docs/legal/privacy-notice-v1.md}
+notice=${NOTICE:-docs/legal/privacy-notice.md}
 
 for unfinished in PLACEHOLDER 'Owner checks before publishing' 'This is a **draft**' '(draft)' '-draft' '.invalid'; do
   if grep --quiet --fixed-strings -e "$unfinished" "$notice"; then

@@ -216,13 +216,14 @@ def _with_reason(reasons: list[ReviewReason], reason: ReviewReason) -> list[Revi
 # The totals start at zero and are recomputed from the children in the totals step.
 _CREATE_ORDER: LiteralString = """
 insert into public.orders (
-  user_id, platform, external_order_id, currency, merchant_id, merchant_name_raw, ordered_at,
-  ordered_at_precision, completeness, item_total, discount_total, fee_total, tax_total,
+  user_id, platform, external_order_id, currency, merchant_id, merchant_name_raw, merchant_city,
+  ordered_at, ordered_at_precision, completeness, item_total, discount_total, fee_total, tax_total,
   grand_total
 )
 values (
   %(user_id)s, %(platform)s, %(external_order_id)s, %(currency)s, %(merchant_id)s,
-  %(merchant_name_raw)s, %(ordered_at)s, %(ordered_at_precision)s, %(completeness)s, 0, 0, 0, 0, 0
+  %(merchant_name_raw)s, %(merchant_city)s, %(ordered_at)s, %(ordered_at_precision)s,
+  %(completeness)s, 0, 0, 0, 0, 0
 )
 on conflict (user_id, platform, external_order_id) do nothing
 returning id

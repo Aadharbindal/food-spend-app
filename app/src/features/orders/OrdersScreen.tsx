@@ -1,31 +1,34 @@
 import { FlashList } from '@shopify/flash-list';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TabScreen, useTabRoom } from '@/features/tabs/TabScreen';
+import { knownCities } from '@/lib/cities';
+import { savedOn } from '@/lib/discounts';
 import { useNow } from '@/lib/foreground';
 import { searchOrders, type OrderSort } from '@/lib/orderSearch';
+import { needsCheck, pdfKept } from '@/lib/sourceInvoice';
 import { ALL_MONTHS, allMonths, type Period } from '@/lib/summary';
 import { ProblemText } from '@/ui/primitives/ProblemText';
 import { Text } from '@/ui/primitives/Text';
 import { TextLink } from '@/ui/primitives/TextLink';
 import { tokens } from '@/ui/tokens';
 
+import { CityPicker } from './CityPicker';
+import { FoundCard } from './FoundCard';
 import { listRows, type ListRow } from './homeText';
 import { MonthPicker } from './MonthPicker';
-import { FoundCard } from './FoundCard';
 import { OrderFilters, SORTS } from './OrderFilters';
 import { OrderRow } from './OrderRow';
+import { pdfText } from './orderText';
+import { OverForm } from './OverForm';
 import { useDishItems, type OrderListRow } from './queries';
 import { SearchField } from './SearchField';
 import { SortPicker } from './SortPicker';
 import { usePullToRefresh } from './usePullToRefresh';
 import { OrdersNotices, WithOrders, type OrdersQuery } from './WithOrders';
-
-/** What counts as a large order (paise). */
-const LARGE = 50000;
 
 /** Every order: searched, narrowed down and sorted the way the user wants to see them. */
 export function OrdersScreen() {
@@ -43,30 +46,69 @@ function OrdersPage({ orders, query }: { orders: OrderListRow[]; query: OrdersQu
   const dishItems = useDishItems();
   const pull = usePullToRefresh(() => Promise.all([query.refetch(), dishItems.refetch()]));
   const asOf = Math.max(useNow(), query.dataUpdatedAt);
-  const months = useMemo(() => allMonths(orders, new Date(asOf)), [orders, asOf]);
+  const now = useMemo(() => new Date(asOf), [asOf]);
+  const months = useMemo(() => allMonths(orders, now), [orders, now]);
 
-  // In the address, so that Home and Insights can open the page on a month and on a name.
-  const { month, find } = useLocalSearchParams<{ month?: string; find?: string }>();
+  const cities = useMemo(() => knownCities(orders), [orders]);
+  const discounts = useMemo(() => orders.some((order) => savedOn(order) > 0), [orders]);
+
+  const somePdf = useMemo(
+    () => orders.some(({ source_invoice }) => pdfKept(source_invoice, now)),
+    [orders, now],
+  );
+  const someCheck = useMemo(
+    () => orders.some((order) => needsCheck(order.source_invoice, order.corrected_at)),
+    [orders],
+  );
+
+  // In the address, so that Home, Insights and Account can open the page on what they are about.
+  const address = useLocalSearchParams<{
+    month?: string;
+    find?: string;
+    city?: string;
+    discount?: string;
+    pdf?: string;
+  }>();
+  const { month, find } = address;
   const period: Period = months.some((known) => known.month === month)
     ? (month as Period)
     : ALL_MONTHS;
   const [typed, setTyped] = useState(find ?? '');
-  const [large, setLarge] = useState(false);
+  const [pickedCity, setCity] = useState<string | null>(address.city ?? null);
+  const city = cities.some(({ name }) => name === pickedCity) ? pickedCity : null;
+  const [discounted, setDiscounted] = useState(address.discount !== undefined);
+  const [pickedPdf, setPdf] = useState(address.pdf !== undefined);
+  const withPdf = somePdf && pickedPdf;
+  const [pickedCheck, setCheck] = useState(false);
+  const toCheck = someCheck && pickedCheck;
+  const [over, setOver] = useState(0);
   const [sort, setSort] = useState<OrderSort>('newest');
-  const [sheet, setSheet] = useState<'month' | 'sort' | null>(null);
+  const [sheet, setSheet] = useState<'month' | 'sort' | 'city' | 'over' | null>(null);
 
   const text = useDeferredValue(typed);
   const items = dishItems.data;
-  const search = useMemo(
-    () => searchOrders(orders, items ?? [], { text, period, over: large ? LARGE : 0, sort }),
-    [orders, items, text, period, large, sort],
-  );
+  const search = useMemo(() => {
+    const pdfAt = withPdf ? asOf : null;
+    const filter = { text, period, city, discounted, over, pdfAt, toCheck, sort };
+    return searchOrders(orders, items ?? [], filter);
+  }, [orders, items, text, period, city, discounted, over, withPdf, asOf, toCheck, sort]);
   const rows = useMemo(
     () => listRows(search.found, { byMonth: sort !== 'costliest' }),
     [search, sort],
   );
   const searching = text.trim() !== '';
-  const narrowed = searching || large || period !== ALL_MONTHS;
+  const narrowed =
+    searching ||
+    over > 0 ||
+    discounted ||
+    withPdf ||
+    toCheck ||
+    city !== null ||
+    period !== ALL_MONTHS;
+  const renderRow = useCallback(
+    ({ item }: { item: ListRow }) => <Row item={item} pdfAt={withPdf ? now : null} />,
+    [withPdf, now],
+  );
 
   const pickMonth = (next: Period) => {
     router.setParams({ month: next });
@@ -74,7 +116,11 @@ function OrdersPage({ orders, query }: { orders: OrderListRow[]; query: OrdersQu
   };
   const clear = () => {
     setTyped('');
-    setLarge(false);
+    setCity(null);
+    setDiscounted(false);
+    setPdf(false);
+    setCheck(false);
+    setOver(0);
     pickMonth(ALL_MONTHS);
   };
   return (
@@ -88,6 +134,25 @@ function OrdersPage({ orders, query }: { orders: OrderListRow[]; query: OrdersQu
             selected={sort}
             onPick={(next) => {
               setSort(next);
+              setSheet(null);
+            }}
+          />
+        ) : sheet === 'city' ? (
+          <CityPicker
+            cities={cities}
+            total={orders.reduce((sum, { grand_total }) => sum + grand_total, 0)}
+            selected={city}
+            onPick={(next) => {
+              setCity(next);
+              setSheet(null);
+            }}
+          />
+        ) : sheet === 'over' ? (
+          <OverForm
+            over={over}
+            orders={orders}
+            onPick={(next) => {
+              setOver(next);
               setSheet(null);
             }}
           />
@@ -116,17 +181,27 @@ function OrdersPage({ orders, query }: { orders: OrderListRow[]; query: OrdersQu
               <OrderFilters
                 period={period}
                 sort={SORTS[sort]}
-                large={large}
+                city={cities.length === 0 ? undefined : city}
+                discounted={discounts ? discounted : undefined}
+                pdfKept={somePdf ? withPdf : undefined}
+                toCheck={someCheck ? toCheck : undefined}
+                over={over}
                 onMonth={() => setSheet('month')}
                 onSort={() => setSheet('sort')}
-                onLarge={() => setLarge(!large)}
+                onCity={() => setSheet('city')}
+                onDiscounted={() => setDiscounted(!discounted)}
+                onPdfKept={() => setPdf(!withPdf)}
+                onToCheck={() => setCheck(!toCheck)}
+                onOver={() => setSheet('over')}
               />
               {searching && items === undefined && dishItems.isError && (
                 <ProblemText>
                   Your dishes couldn’t be loaded, so only restaurants are searched.
                 </ProblemText>
               )}
-              {narrowed && rows.length > 0 && <FoundCard search={search} text={text} />}
+              {narrowed && rows.length > 0 && (
+                <FoundCard search={search} text={text} city={city} discounted={discounted} />
+              )}
             </View>
           }
           ListEmptyComponent={
@@ -145,8 +220,13 @@ function OrdersPage({ orders, query }: { orders: OrderListRow[]; query: OrdersQu
   );
 }
 
-function renderRow({ item }: { item: ListRow }) {
-  if (item.type === 'order') return <OrderRow order={item.order} dish={item.dish} />;
+/** `pdfAt`: the list is about the PDFs, so each order says how long its own can be opened. */
+function Row({ item, pdfAt }: { item: ListRow; pdfAt: Date | null }) {
+  if (item.type === 'order') {
+    const source = item.order.source_invoice;
+    const note = pdfAt && source ? pdfText(source, pdfAt) : undefined;
+    return <OrderRow order={item.order} dish={item.dish} note={note} />;
+  }
   return (
     <Text
       variant="small"

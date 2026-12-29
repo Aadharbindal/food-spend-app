@@ -8,16 +8,12 @@ import { ProblemText } from '@/ui/primitives/ProblemText';
 import { Skeleton } from '@/ui/primitives/Skeleton';
 import { Text } from '@/ui/primitives/Text';
 import { SectionTitle } from '@/ui/SectionTitle';
+import { SplitBar } from '@/ui/SplitBar';
 import { tokens } from '@/ui/tokens';
 
-import { feeParts, type FeePart } from './feeParts';
+import { feeParts } from './feeParts';
 
-const COLOURS = [
-  tokens.color.red,
-  tokens.color.moneyBar.food,
-  tokens.color.moneyBar.tax,
-  tokens.color.grabber,
-];
+const COLOURS = [tokens.color.red, tokens.color.porcelain, tokens.color.slate];
 
 /** What a month's orders cost on top of the food, and for what. */
 export function FeesSection({ orders }: { orders: OrderListRow[] }) {
@@ -42,38 +38,17 @@ export function FeesSection({ orders }: { orders: OrderListRow[] }) {
       </View>
       {fees > 0 &&
         (parts ? (
-          <Parts parts={parts} />
+          <SplitBar
+            parts={parts.map((part, index) => ({
+              ...part,
+              colour: COLOURS[index] ?? tokens.color.grabber,
+            }))}
+          />
         ) : charges.isError ? (
           <ProblemText>What the fees were for couldn’t be loaded.</ProblemText>
         ) : (
-          <Skeleton width="100%" height={tokens.size.moneyBar.thick} />
+          <Skeleton width="100%" height={tokens.size.touchTarget} />
         ))}
-    </View>
-  );
-}
-
-function Parts({ parts }: { parts: FeePart[] }) {
-  return (
-    <View>
-      <View
-        style={styles.bar}
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-      >
-        {parts.map(({ name, total }, index) => (
-          <View
-            key={name}
-            style={{ flexGrow: Math.max(0, total), backgroundColor: COLOURS[index] }}
-          />
-        ))}
-      </View>
-      {parts.map(({ name, total }, index) => (
-        <View key={name} accessible style={styles.part}>
-          <View style={[styles.swatch, { backgroundColor: COLOURS[index] }]} />
-          <Text style={styles.name}>{name}</Text>
-          <Money paise={total} size="md" />
-        </View>
-      ))}
     </View>
   );
 }
@@ -86,24 +61,4 @@ const styles = StyleSheet.create({
     alignItems: 'baseline',
     columnGap: tokens.space.sm,
   },
-  bar: {
-    flexDirection: 'row',
-    gap: tokens.space.xxs / 2,
-    height: tokens.size.moneyBar.thick,
-    marginBottom: tokens.space.xs,
-    borderRadius: tokens.radius.pill,
-    overflow: 'hidden',
-  },
-  part: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: tokens.space.sm,
-    minHeight: tokens.size.pill,
-  },
-  swatch: {
-    width: tokens.size.swatch,
-    height: tokens.size.swatch,
-    borderRadius: tokens.radius.xs / 2,
-  },
-  name: { flex: 1 },
 });

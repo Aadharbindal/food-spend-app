@@ -12,8 +12,11 @@ import { useQuery } from '@tanstack/react-query';
 import { ApiError } from '@/lib/errors';
 import { parseInstant } from '@/lib/format';
 import type { ItemRow } from '@/lib/summary';
+import { useSampleMode } from '@/lib/sampleMode';
 import { storedUserId, supabase } from '@/lib/supabase';
 import type { Tables } from '@/types/database';
+
+import { sampleReads } from './sampleOrders';
 
 /** The order list. Invalidating it also refreshes everything else keyed under `'orders'`. */
 export const ORDERS_QUERY_KEY = ['orders'] as const;
@@ -156,7 +159,7 @@ async function readAllPages<Row>(
 const INVOICES_EMBED =
   'invoices!invoices_order_fk(id, status, review_reasons, uploaded_at, pdf_expires_at, pdf_deleted_at, parse_feedback(status, pinned_at))';
 
-const ORDER_LIST_COLUMNS = `id, platform, ordered_at, ordered_at_precision, grand_total, fee_total, corrected_at, merchant_name_raw, merchants(name_raw), order_items(raw_name, source_invoice_id), order_charges(source_invoice_id), ${INVOICES_EMBED}`;
+const ORDER_LIST_COLUMNS = `id, platform, ordered_at, ordered_at_precision, grand_total, fee_total, discount_total, corrected_at, merchant_name_raw, merchant_city, merchants(name_raw), order_items(raw_name, source_invoice_id), order_charges(source_invoice_id), ${INVOICES_EMBED}`;
 
 export type OrderListRow = Pick<
   Tables<'orders'>,
@@ -166,6 +169,8 @@ export type OrderListRow = Pick<
   | 'ordered_at_precision'
   | 'grand_total'
   | 'fee_total'
+  | 'discount_total'
+  | 'merchant_city'
   | 'corrected_at'
 > & {
   merchant_name: string | null;
@@ -199,6 +204,8 @@ export async function fetchOrders(now: Date): Promise<OrderListRow[]> {
       ordered_at_precision: row.ordered_at_precision,
       grand_total: row.grand_total,
       fee_total: row.fee_total,
+      discount_total: row.discount_total,
+      merchant_city: row.merchant_city,
       corrected_at: row.corrected_at,
       first_item: row.order_items[0]?.raw_name ?? null,
       source_invoice: source === null ? null : invoiceState(source, now),
@@ -206,7 +213,7 @@ export async function fetchOrders(now: Date): Promise<OrderListRow[]> {
   });
 }
 
-const ORDER_DETAIL_COLUMNS = `id, platform, ordered_at, ordered_at_precision, item_total, fee_total, tax_total, discount_total, grand_total, corrected_at, merchant_name_raw, merchants(name_raw), order_items(id, line_no, line_kind, parent_item_id, raw_name, variant_raw, quantity, quantity_unit, unit_price, line_total, source_invoice_id), order_charges(id, kind, label_raw, amount, discount_funder, tax_component, taxed_charge_kind, source_invoice_id), ${INVOICES_EMBED}`;
+const ORDER_DETAIL_COLUMNS = `id, platform, ordered_at, ordered_at_precision, item_total, fee_total, tax_total, discount_total, grand_total, corrected_at, merchant_name_raw, merchant_city, merchants(name_raw), order_items(id, line_no, line_kind, parent_item_id, raw_name, variant_raw, quantity, quantity_unit, unit_price, line_total, source_invoice_id), order_charges(id, kind, label_raw, amount, discount_funder, tax_component, taxed_charge_kind, source_invoice_id), ${INVOICES_EMBED}`;
 
 type DetailQueryRow = NonNullable<Awaited<ReturnType<typeof detailQuery>>['data']>;
 
@@ -276,18 +283,66 @@ export function fetchFeeCharges(): Promise<FeeCharge[]> {
   );
 }
 
+/** Every line of every order, for the spreadsheet: the orders one after the other, line by line. */
+export function fetchSheetItems() {
+  return readAllPages((from, to) =>
+    supabase
+      .from('order_items')
+      .select('order_id, raw_name, variant_raw, line_kind, quantity, quantity_unit, line_total')
+      .order('order_id')
+      .order('line_no')
+      .order('id')
+      .range(from, to),
+  );
+}
+
+/** Every fee, tax and discount of every order, for the spreadsheet. */
+export function fetchSheetCharges() {
+  return readAllPages((from, to) =>
+    supabase
+      .from('order_charges')
+      .select('order_id, kind, label_raw, amount, tax_component, taxed_charge_kind')
+      .order('order_id')
+      .order('kind')
+      .order('id')
+      .range(from, to),
+  );
+}
+
+/** The user's own rows, or while they look around the sample ones, which are never mixed in. */
+function useRead<Data>(
+  queryKey: readonly unknown[],
+  read: () => Promise<Data>,
+  sample: (now: Date) => Data,
+) {
+  const sampled = useSampleMode();
+  return useQuery<Data>(
+    sampled
+      ? {
+          queryKey: ['sample', ...queryKey],
+          queryFn: () => sample(new Date()),
+          networkMode: 'always',
+        }
+      : { queryKey, queryFn: read },
+  );
+}
+
 export function useOrders() {
-  return useQuery({ queryKey: ORDERS_QUERY_KEY, queryFn: () => fetchOrders(new Date()) });
+  return useRead(ORDERS_QUERY_KEY, () => fetchOrders(new Date()), sampleReads.orders);
 }
 
 export function useOrder(id: string) {
-  return useQuery({ queryKey: orderQueryKey(id), queryFn: () => fetchOrder(id, new Date()) });
+  return useRead(
+    orderQueryKey(id),
+    () => fetchOrder(id, new Date()),
+    (now) => sampleReads.order(id, now),
+  );
 }
 
 export function useDishItems() {
-  return useQuery({ queryKey: DISH_ITEMS_QUERY_KEY, queryFn: fetchDishItems });
+  return useRead(DISH_ITEMS_QUERY_KEY, fetchDishItems, sampleReads.dishItems);
 }
 
 export function useFeeCharges() {
-  return useQuery({ queryKey: FEE_CHARGES_QUERY_KEY, queryFn: fetchFeeCharges });
+  return useRead(FEE_CHARGES_QUERY_KEY, fetchFeeCharges, sampleReads.feeCharges);
 }

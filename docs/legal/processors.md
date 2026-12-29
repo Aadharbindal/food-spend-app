@@ -1,7 +1,7 @@
 # Processors
 
 The vendors that process personal data for the app, as listed in the privacy notice
-(`docs/legal/privacy-notice-v1.md`, section 5) and foundation spec 7.7. This is a working list
+(`docs/legal/privacy-notice.md`, section 5) and foundation spec 7.7. This is a working list
 for the owner, not a legal opinion: before staging, the owner reads and accepts each vendor's
 data processing terms, checks every link below still points to the current version, and
 records the date accepted.

@@ -3,13 +3,12 @@
  * fees, which dishes are habits, and the records. Pure; integer paise; days are those in India.
  */
 import { habitSaving } from './dishStats';
-import { parseInstant, parseMonth, toIndiaClock } from './format';
+import { indiaDayNumber, parseInstant, parseMonth, toIndiaClock } from './format';
 import { recentStart } from './habits';
 import { allMonths, dishTotals, monthOf, type ItemRow, type OrderRow } from './summary';
 
 type Spent = Pick<OrderRow, 'ordered_at' | 'grand_total'>;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 /** A month is not worth reckoning ahead in its first days, or from an order or two. */
 const HEADING_FROM = { day: 7, orders: 3 };
 
@@ -126,12 +125,70 @@ export function dishHabits(
     .slice(0, HABITS_SHOWN);
 }
 
-/** The most days in a row without an order between two orders; 0 when there were none. */
-export function longestBreak(orders: readonly Pick<OrderRow, 'ordered_at'>[]): number {
-  const days = orders
-    .map(({ ordered_at }) => Math.floor(toIndiaClock(parseInstant(ordered_at)).getTime() / DAY_MS))
-    .sort((a, b) => a - b);
-  return days.reduce((most, day, index) => Math.max(most, day - (days[index - 1] ?? day) - 1), 0);
+export type SavingTip = Pick<DishHabit, 'key' | 'name'> & {
+  /** Having it one time less in each of these... */
+  less: 'week' | 'month';
+  /** ...keeps this much in one of these. */
+  saves: number;
+  per: 'month' | 'year';
+};
+
+/** Of the last 90 days: as many times as there are weeks in them. */
+const WEEKLY_FROM = 12;
+
+/** One habit to have a little less of: the one most is spent on; null while there is none. */
+export function savingTip(
+  orders: readonly Pick<OrderRow, 'id' | 'ordered_at'>[],
+  items: readonly ItemRow[],
+  now: Date,
+): SavingTip | null {
+  const [habit] = dishHabits(orders, items, now);
+  if (habit === undefined) return null;
+  const { key, name, times, yearlySaving } = habit;
+  if (times < WEEKLY_FROM) return { key, name, less: 'month', saves: yearlySaving, per: 'year' };
+  // One less a month saves a twelfth of that each month, and a month has 52 / 12 weeks.
+  return {
+    key,
+    name,
+    less: 'week',
+    saves: Math.round((yearlySaving * 52) / (12 * 12)),
+    per: 'month',
+  };
+}
+
+export type Break = {
+  /** The days in a row without an order. */
+  days: number;
+  /** When the orders before and after it were made. */
+  after: string;
+  until: string;
+};
+
+/** The longest time without an order between two orders, the latest of equals; null without one. */
+export function longestBreak(orders: readonly Pick<OrderRow, 'ordered_at'>[]): Break | null {
+  const made = orders
+    .map(({ ordered_at }) => ({
+      ordered_at,
+      day: indiaDayNumber(parseInstant(ordered_at)),
+    }))
+    .sort((a, b) => a.day - b.day);
+  return made.reduce<Break | null>((longest, { ordered_at, day }, index) => {
+    const before = made[index - 1];
+    const days = before === undefined ? 0 : day - before.day - 1;
+    return before === undefined || days < Math.max(1, longest?.days ?? 0)
+      ? longest
+      : { days, after: before.ordered_at, until: ordered_at };
+  }, null);
+}
+
+/** The month that cost most, the latest of equals; null while there is only one to go by. */
+export function dearestMonth(
+  orders: readonly OrderRow[],
+  now: Date,
+): { month: string; total: number } | null {
+  const months = allMonths(orders, now).filter(({ total }) => total > 0);
+  if (months.length < 2) return null;
+  return months.reduce((most, month) => (month.total > most.total ? month : most));
 }
 
 /** The order that cost most; the newest of equals, as they come newest first. */

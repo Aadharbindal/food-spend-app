@@ -14,8 +14,8 @@ import type { SharedValue } from 'react-native-reanimated';
 import { scheduleOnUI } from 'react-native-worklets';
 
 import { tokens } from '../tokens';
-import { bundledBytes } from './bundledBytes';
 import { aheadOf, parseFramePack, wrapFrame, type FrameLayout } from './framePack';
+import { frameBytes } from './framePreload';
 import {
   addPack,
   askForFrame,
@@ -59,7 +59,7 @@ function useLoadedPack(
     if (!wanted) return;
     let id: number | null = null;
     let gone = false;
-    bundledBytes(module)
+    frameBytes(module)
       .then((bytes) => {
         if (gone) return;
         const pack = parseFramePack(bytes);

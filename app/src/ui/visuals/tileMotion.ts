@@ -14,6 +14,15 @@ const PLACE = { y: 0.43, drop: 0.34, half: 0.37 };
 /** Long enough (s) after the touch that its ring has died away. */
 const RING_OVER = 9;
 
+/** Seconds after the landing began at which its shine has crossed the whole tile. */
+export const SHONE = (tile.sheen.first + tile.sheen.takes) / 1000;
+
+/** Where the shine is, 0 to 1: it glides in and out. Outside of that it is off the tile. */
+function glide(x: number): number {
+  'worklet';
+  return x <= 0 || x >= 1 ? x : x * x * (3 - 2 * x);
+}
+
 /** A springy 0 to 1 that shoots a little past and settles. */
 function bounce(x: number): number {
   'worklet';
@@ -92,7 +101,7 @@ export function tileScene(since: number, now: number, width: number, moving: boo
     t: now,
     land: ms < touch ? RING_OVER : (ms - touch) / 1000,
     al: Math.min(1, ms / fade),
-    sheen: moving ? ((ms - sheen.first) % sheen.every) / sheen.takes : -1,
+    sheen: moving ? glide(((ms - sheen.first) % sheen.every) / sheen.takes) : -1,
   };
 }
 

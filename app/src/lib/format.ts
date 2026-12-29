@@ -7,10 +7,14 @@
  * depending on the runtime's time-zone data.
  */
 
+import { amountsHidden } from './amountsHidden';
+
 const RUPEE = '₹';
 /** U+2212 MINUS SIGN: the typographic minus the design uses, not the hyphen. */
 const MINUS = '−';
 const PAISE_PER_RUPEE = 100;
+/** Always the same, so that it does not even say how large the amount is. */
+const HIDDEN = `${RUPEE}••••`;
 
 const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
 const MONTHS = [
@@ -50,6 +54,13 @@ export function fromIndiaClock(wallClock: number): Date {
   return new Date(wallClock - IST_OFFSET_MS);
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The calendar day in India of an instant, counted from a fixed one: two of them can be compared. */
+export function indiaDayNumber(instant: number): number {
+  return Math.floor(toIndiaClock(instant).getTime() / DAY_MS);
+}
+
 /** When the next day starts in India (epoch ms). */
 export function nextIndiaMidnight(now: number): number {
   const india = toIndiaClock(now);
@@ -60,11 +71,17 @@ export function nextIndiaMidnight(now: number): number {
 
 /**
  * Formats integer paise as rupees with Indian digit grouping: `₹1,24,500`, `₹486.50`, `−₹40`.
- * Paise are shown only when they are not zero.
+ * Paise are shown only when they are not zero. `₹••••` while the user hides amounts.
  */
 export function formatMoney(paise: number): string {
+  const amount = writeMoney(paise);
+  return amountsHidden.read() ? HIDDEN : amount;
+}
+
+/** `formatMoney` also while amounts are hidden: only for one that is being set, or shared on purpose. */
+export function writeMoney(paise: number): string {
   if (!Number.isSafeInteger(paise)) {
-    throw new RangeError('formatMoney expects a whole number of paise');
+    throw new RangeError('An amount is a whole number of paise');
   }
   const negative = paise < 0;
   const magnitude = Math.abs(paise);
@@ -79,7 +96,7 @@ const THOUSAND = 100000; // paise
 
 /** An amount where there is little room: `₹972`, `₹7.2k`, `₹1.2L`. */
 export function formatMoneyShort(paise: number): string {
-  if (paise < THOUSAND) return formatRupees(paise);
+  if (amountsHidden.read() || paise < THOUSAND) return formatRupees(paise);
   // 99,950 and up would read ₹100k.
   const [unit, name] = paise >= LAKH - THOUSAND / 20 ? [LAKH, 'L'] : [THOUSAND, 'k'];
   return `${RUPEE}${Number((paise / unit).toFixed(1))}${name}`;
@@ -87,8 +104,16 @@ export function formatMoneyShort(paise: number): string {
 
 /** An average or an estimate in whole rupees: paise say nothing there. */
 export function formatRupees(paise: number): string {
-  return formatMoney(Math.round(paise / PAISE_PER_RUPEE) * PAISE_PER_RUPEE);
+  return formatMoney(wholeRupees(paise));
 }
+
+/** `formatRupees` also while amounts are hidden: see `writeMoney`. */
+export function writeRupees(paise: number): string {
+  return writeMoney(wholeRupees(paise));
+}
+
+const wholeRupees = (paise: number): number =>
+  Math.round(paise / PAISE_PER_RUPEE) * PAISE_PER_RUPEE;
 
 const TYPED_AMOUNT = /^(\d+)(?:\.(\d{1,2}))?$/;
 

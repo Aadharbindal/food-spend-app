@@ -19,7 +19,7 @@ The free plan allows two active projects. Region for both: Mumbai (`ap-south-1`)
 **Main project**
 
 1. When creating it: Data API on, "Grant API access to new tables automatically" **off**.
-   Authentication: turn **off** new sign-ups; code length 6 (it starts at 8), life 1 hour. SMTP is
+   Authentication: new sign-ups on, "Confirm email" **on** (section 1.5); code length 6 (it starts at 8), life 1 hour. SMTP is
    `smtp.gmail.com`, port 465, with the Spendish Gmail address and its app password. Only then can the
    templates be edited: "Magic link or OTP" and "Confirm sign up" get
    `supabase/templates/sign-in-code.html` and the subject "Your Spendish sign-in code".
@@ -90,11 +90,18 @@ Generate a key of 32 random bytes with
 `INVOICE_MASTER_KEYS`, `CONSENT_HMAC_KEYS`, `BACKUP_KEYS` and `JOBS_SIGNING_KEY`. Copies of the first
 three belong in the password manager: without them no invoice and no backup can be opened.
 
-### 1.5 Testers
+### 1.5 Accounts
 
-Sign-ups are off, so each tester's address is added by hand: main project, Authentication, "Add
-user", "Create new user", with **auto-confirm** on and a long random password that nobody uses. Not
-"Send invitation": the address must already be confirmed, or its first code is refused.
+Anybody may sign up, up to 100 accounts (`public.account_limit()`; a new migration changes it). In
+the main project, **after** the deploy that brings the migration `account_limit`, and in this order:
+
+1. Authentication, Hooks: "Before user created" runs the Postgres function
+   `public.limit_new_accounts`.
+2. Authentication, Email: "Confirm email" on, passwords of 8 characters or more, "Secure password
+   change" on, and the current password required for a change, as in `supabase/config.jsonc`.
+3. Only then allow new sign-ups. To stop them in a hurry, turn that off again.
+
+"Confirm email" must never be off: without it a password could be set for somebody else's address.
 
 ### 1.6 Checks after the first deploy
 
@@ -103,7 +110,8 @@ what is still open, is in `docs/PROGRESS.md`.
 
 - [ ] A phone signs in, consents, adds a made-up invoice and sees the order (this parses in the
       sandbox and writes to the database).
-- [ ] An address that was not invited is told that the app is invite only.
+- [ ] With new sign-ups off, or at the limit of accounts, a new address is told so; a known one
+      still signs in.
 - [ ] A second account sees nothing of the first one's.
 - [ ] The grant and bucket checks of pgTAP `001` and `004`, run against the main project, hold.
 - [ ] 21 requests with a made-up token within a minute from one network end in 429, and a phone on

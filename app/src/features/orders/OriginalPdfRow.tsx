@@ -7,7 +7,7 @@ import { NoPdfViewer } from '@/lib/pdfCache';
 import { ActionRow } from '@/ui/ActionRow';
 import { ProblemText } from '@/ui/primitives/ProblemText';
 
-import { dateOf, daysLeft, daysLeftText } from './orderText';
+import { dateOf, pdfText } from './orderText';
 import type { InvoiceState } from './queries';
 import { useOriginalPdf } from './useOriginalPdf';
 
@@ -37,10 +37,8 @@ export function OriginalPdfRow({ invoice, asOf }: { invoice: InvoiceState; asOf:
 function keptNotes(invoice: InvoiceState, asOf: Date, opened: boolean): string[] {
   const until = invoice.held_until;
   if (until === null) return ['No longer kept'];
-  if (!invoice.pinned_for_feedback) return [daysLeftText(daysLeft(until, asOf))];
-  return opened
-    ? ['Kept for your report', `Kept until ${dateOf(until)}`]
-    : ['Kept for your report'];
+  const kept = pdfText(invoice, asOf);
+  return invoice.pinned_for_feedback && opened ? [kept, `Kept until ${dateOf(until)}`] : [kept];
 }
 
 function whyNotOpened(error: unknown): string {

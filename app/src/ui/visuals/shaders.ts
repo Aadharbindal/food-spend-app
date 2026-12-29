@@ -203,47 +203,124 @@ half4 main(float2 p) {
   return half4(half3(clamp(col * (1. - a.a) + a.rgb, 0., 1.)), 1);
 }`;
 
-const MONEY_BAR = `
-uniform float2 R;    // canvas size
-uniform float px;    // one device pixel, in dp
-uniform float thick; // how thick the bar is, in the middle of its canvas
-uniform float4 ends; // right ends of food, fees, tax and discount, 0..1
-uniform float pick;  // the picked part's index, or -1
-uniform float4 food, fees, tax, discount;
-float box(float2 p, float2 half_, float r) {
-  float2 q = abs(p) - half_ + r;
-  return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r;
-}
-// How far p is from the part between a and b: cut straight, except where the whole bar is round.
-float part(float2 p, float a, float b) {
-  float H = thick * .5, all = ends.w * R.x, gap = 1.25;
-  float l = a * R.x + (a > 0. ? gap : 0.), r = b * R.x - (b < ends.w ? gap : 0.);
-  float hw = (r - l) * .5;
-  if (hw < px) return 1e3;
-  float cut = box(p - float2((l + r) * .5, R.y * .5), float2(hw, H), min(2.5, hw));
-  return max(cut, box(p - float2(all * .5, R.y * .5), float2(all * .5, H), min(H, all * .5)));
-}
-half4 main(float2 p) {
-  float X = p.x / R.x;
-  float a = 0., b = ends.x, id = 0.;
-  float3 c = food.rgb;
-  if (X > ends.x) { a = ends.x; b = ends.y; id = 1.; c = fees.rgb; }
-  if (X > ends.y) { a = ends.y; b = ends.z; id = 2.; c = tax.rgb; }
-  if (X > ends.z) { a = ends.z; b = ends.w; id = 3.; c = discount.rgb; }
-  float m = 1. - smoothstep(-px, px, part(p, a, b));
-  if (id > 2.5) c *= mix(.55, 1., smoothstep(.40, .60, abs(fract((p.x + p.y) / 7.) - .5) * 2.));
-  // Satin, lit from above: a little lighter at the top, a little darker at the foot.
-  float v = (p.y - R.y * .5) / (thick * .5);
-  float3 col = c * (1. - .20 * smoothstep(-.3, 1., v));
-  col += (1. - col) * .22 * (1. - smoothstep(-1., -.1, v));
-  col *= abs(id - pick) < .1 || pick < 0. ? 1. : .8;
-  return half4(half3(col * m), m);
-}`;
-
 /** The fine grain of paper: a faint random darkening, one speck per pixel. */
 const GRAIN = `
 ${NOISE}
 half4 main(float2 xy) { return half4(0, 0, 0, h(floor(xy)) * .035); }`;
+
+/**
+ * The slip over the plate: a curtain of paper on a rail, from the approved preview
+ * (docs/design/v02/hometop.src.html). `size`: its width, and how long it hangs.
+ */
+const CURTAIN = `
+uniform shader words;
+uniform float2 size;
+uniform float2 open;     // how much of the width is drawn, at the rail and at the lower end
+uniform float t;
+uniform float air;
+uniform float2 light;    // where the light behind the plate stands
+uniform float3 near;
+uniform float3 far;
+uniform float3 plate;    // its middle and its radius: the paper goes behind it
+
+// How far the paper stands off the page: hanging folds, deeper while it is pushed together, flatter
+// where the words are; and what the air does to it, most at the lower end.
+float cloth(float2 c, float tight) {
+  float a = c.x + 7. * sin(c.x * .021 + c.y * .012 - t * .45);
+  float folds = sin(a * .115) + .42 * sin(a * .23 + 1.3) + .16 * sin(a * .41 + .4);
+  float wave = sin(c.x * .031 - t * 1.25 + c.y * .02) + .6 * sin(c.x * .017 - t * .8 + 2.)
+    + .35 * sin(c.x * .06 - t * 1.9 - c.y * .03);
+  float down = c.y / size.y, low = .25 + .75 * down;
+  float calm = (1. - tight) * (1. - smoothstep(size.x * .64, size.x * .92, c.x))
+    * (1. - smoothstep(.56, .89, down));
+  return folds * (1.9 + tight * 1.7) * (.55 + .45 * low) * (1. - .68 * calm)
+    + wave * low * (3. + air * 5.);
+}
+
+half4 main(float2 q) {
+  float off = distance(q, plate.xy) - plate.z;
+  float v = clamp(q.y / size.y, 0., 1.2), p = mix(open.x, open.y, v * v);
+  if (p < .01 || off < -8.) return half4(0);
+  float tight = 1. - clamp(p, 0., 1.), low = v * v;
+  float2 c = float2(q.x / p, q.y);
+  float h = cloth(c, tight);
+  c.x += low * (3. + air * 5.) * sin(c.x * .02 - t * 1.1);
+  c.y += low * ((2.4 + air * 4.) * sin(c.x * .024 - t * 1.35) + h * .62);
+  float end = size.y - 6. * abs(fract(c.x / 14.4) - .5) * 2.;
+  float a = smoothstep(0., .5, end - c.y) * smoothstep(0., .6, (size.x + 2. - c.x) * p);
+  if (a <= 0.) return half4(0);
+  float e = .7, here = cloth(c, tight);
+  float across = (cloth(c + float2(e / max(p, .12), 0), tight) - here) / e;
+  float along = (cloth(c + float2(0, e), tight) - here) / e;
+  float3 n = normalize(float3(-across * 1.15, -along * 1.6, 1.));
+  float lit = clamp(.16 + .92 * dot(n, normalize(float3(-.62, -.34, .72))), .2, 1.12);
+  float3 col = float3(.955, .925, .865)
+    * mix(float3(.80, .77, .76), float3(1), smoothstep(.3, .95, lit)) * lit * 1.12;
+  col += pow(max(dot(n, normalize(float3(-.3, -.35, 1.))), 0.), 60.) * .13;
+  float4 ink = float4(words.eval(c));
+  col = mix(col, ink.rgb / max(ink.a, .001) * (.6 + .4 * lit), ink.a);
+  // The light comes through the paper near it.
+  float g = distance(q, light) / 105.;
+  col = mix(col, col * mix(near, far, .5) * 1.02 + far * .05, exp(-g * g) * .8 * (1. - ink.a));
+  // Dark under the rail, and round the plate that lies on it.
+  col *= mix(.45, 1., smoothstep(0., 13., q.y)) * mix(.28, 1., smoothstep(-2., 30., off));
+  return half4(half3(clamp(col, 0., 1.) * a), a);
+}`;
+
+/** The card on Account: black steel turned on a lathe, with a plate pressed into it. Sizes in dp. */
+const STEEL = `
+uniform float2 R;     // the card's size
+uniform float corner;
+uniform float2 tilt;  // to the side and up, -1 to 1: where the light comes from
+uniform float back;   // 1 on the side with the numbers, where the steel stays dark
+uniform float3 ink;
+float h(float n) { return fract(sin(n * 127.1) * 43758.5453); }
+// A streak of light at one part of a round, as turned metal has it.
+float streak(float turn, float at, float width) {
+  float d = abs(fract(turn - at + .5) - .5) / width;
+  return exp(-d * d);
+}
+// A soft line, 1 in its middle.
+float soft(float d) { return exp(-d * d); }
+// A ring pressed in: lit on the side away from the light, dark on the other.
+float ring(float r, float at, float width) {
+  float d = (r - at) / width;
+  return d * exp(-d * d) * 2.3;
+}
+half4 main(float2 p) {
+  float2 q = abs(p - R * .5) - R * .5 + corner;
+  float off = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - corner;
+  float shape = clamp(.5 - off * 3., 0., 1.);
+  if (shape <= 0.) return half4(0);
+  float2 d = p - R * float2(.76, .52);
+  float r = length(d);
+  float2 dir = d / max(r, .001);
+  // Every groove of the lathe catches the light a little differently.
+  float groove = r / 1.5, own = mix(h(floor(groove)), h(floor(groove) + 1.), smoothstep(0., 1., fract(groove)));
+  float turn = atan(d.x, -d.y) / 6.2831853 - .583 - tilt.x * .178 - tilt.y * .055 + (own - .5) * .014;
+  float s = .085 + .10 * streak(turn, .13, .17) + .74 * streak(turn, .13, .042)
+    + .08 * streak(turn, .60, .15) + .60 * streak(turn, .59, .046) + .05 * streak(turn, .86, .06);
+  s *= .82 + .30 * own;
+  float2 light = normalize(float2(-.55 + tilt.x, -.9 + tilt.y * .6));
+  float side = dot(dir, light);
+  s *= mix(.72, 1., smoothstep(72., 75., r));
+  s += (ring(r, 74., 1.5) - ring(r, 110., 1.7)) * side * (.34 + s * .5);
+  s *= 1. - .5 * soft((r - 111.5) / 1.6) - .45 * soft((r - 72.) / 1.4);
+  float3 col = max(s, 0.) * float3(.97, .99, 1.04);
+  col = mix(col, ink + col * .30, back);
+  // Dark where the words are.
+  float x = p.x / R.x;
+  col = mix(col, ink, mix(.94, .02, smoothstep(.16, .82, x)) * (1. - back * .45));
+  float2 g = (p - R * float2(.5 + tilt.x * .48, .4 - tilt.y * .5)) / float2(118., 86.);
+  col += .10 * exp(-dot(g, g));
+  // The cut edge: bright along the top, dark along the bottom.
+  float line = soft((off + .9) / .75);
+  float high = 1. - smoothstep(0., R.y * .5, p.y);
+  float near = soft((x - .5 - tilt.x * .5) / .28);
+  col += line * (.13 + .30 * high + .34 * high * near);
+  col *= 1. - .7 * line * smoothstep(R.y - corner, R.y, p.y);
+  return half4(half3(clamp(col, 0., 1.)) * shape, shape);
+}`;
 
 /** A token colour as a shader takes it: red, green, blue and alpha, 0 to 1. */
 export function unitRgba(color: string): number[] {
@@ -259,7 +336,8 @@ function compile(name: string, source: string): SkRuntimeEffect {
 
 export const steamEffect = compile('steam', STEAM);
 export const waterEffect = compile('water', WATER);
-export const moneyBarEffect = compile('money bar', MONEY_BAR);
+export const curtainEffect = compile('curtain', CURTAIN);
 export const grainEffect = compile('grain', GRAIN);
 export const bowlEffect = compile('bowl', BOWL);
 export const launchEffect = compile('launch', LAUNCH);
+export const steelEffect = compile('steel', STEEL);

@@ -4,9 +4,11 @@ import { useQuery } from '@tanstack/react-query';
 import { ORDERS_QUERY_KEY, readFailed } from '@/features/orders/queries';
 import { storedAccount, supabase } from '@/lib/supabase';
 
+export const ACCOUNT_QUERY_KEY = ['account'];
+
 /** The account signed in on this phone. Read from the phone, so also without a connection. */
 export function useAccount() {
-  return useQuery({ queryKey: ['account'], queryFn: storedAccount });
+  return useQuery({ queryKey: ACCOUNT_QUERY_KEY, queryFn: storedAccount });
 }
 
 export type AccountCounts = {

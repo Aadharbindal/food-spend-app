@@ -1,0 +1,106 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Spendish 0.2: Account</title>
+<style>
+@@STYLE@@
+.pg{position:absolute;inset:32px 0 0;overflow-y:auto;scrollbar-width:none;padding:8px 12px 120px}.pg::-webkit-scrollbar{display:none}
+.pg h1{font-size:26px;line-height:32px;letter-spacing:-1px;margin:0}.pg h2{font-size:19px;line-height:24px;letter-spacing:-.6px;margin:32px 0 10px}
+.hb{display:flex;justify-content:space-between;align-items:center;min-height:48px}
+.note{max-width:360px;margin:14px 0 0;font-size:14px;line-height:20px;color:#a9adb4}
+.gearb{width:48px;height:48px;display:grid;place-items:center;margin-right:-6px}
+/* the card: turned black steel, its grooves round a plate, lit from where it is tilted */
+@property --lx{syntax:'<number>';inherits:true;initial-value:0}
+@property --ly{syntax:'<number>';inherits:true;initial-value:0}
+.hold{display:block;width:100%;height:212px;perspective:900px;margin-top:10px;--lx:0;--ly:0;animation:sway 9s ease-in-out infinite}
+.hold.held{animation:none;transition:--lx .18s linear,--ly .18s linear}
+@keyframes sway{0%,100%{--lx:-.55;--ly:.25}50%{--lx:.6;--ly:-.3}}
+.turn{position:relative;display:block;width:100%;height:100%;transform-style:preserve-3d;transform:rotateX(calc(var(--ly)*-7deg)) rotateY(calc(var(--lx)*9deg))}
+.sides{position:absolute;inset:0;transform-style:preserve-3d;transition:transform .8s cubic-bezier(.3,1.25,.45,1)}.hold.back1 .sides{transform:rotateY(180deg)}
+.side{position:absolute;inset:0;border-radius:22px;overflow:hidden;backface-visibility:hidden;background:#101113;box-shadow:0 26px 44px -10px #000,0 6px 12px #000a}
+.side.b{transform:rotateY(180deg)}
+.steel{position:absolute;inset:0;background:#17181b;isolation:isolate}
+/* only turned, never drawn again, so it stays sharp and smooth */
+.steel u{position:absolute;width:640px;height:640px;left:calc(76% - 320px);top:calc(52% - 320px);will-change:transform;transform:rotate(calc(var(--lx)*64deg + var(--ly)*20deg));background:
+ conic-gradient(from 210deg,#1a1b1e 0,#44484f 30deg,#eceef1 47deg,#6a6f77 60deg,#1f2124 94deg,#141518 150deg,#3b3f45 192deg,#c3c7cd 212deg,#42464c 230deg,#17181b 268deg,#121316 330deg,#1a1b1e 360deg)}
+.steel:before{content:"";position:absolute;inset:0;z-index:1;background:repeating-radial-gradient(circle at 76% 52%,#0007 0 .5px,#0000 1px 2px,#ffffff10 2.2px 2.6px,#0007 3px)}
+/* the plate pressed into it */
+.steel:after{content:"";z-index:1;position:absolute;width:236px;height:236px;left:calc(76% - 118px);top:calc(52% - 118px);border-radius:50%;
+ background:radial-gradient(closest-side,#0000 60.5%,#000b 61.2%,#ffffff40 62.4%,#0000 63.4%,#0000 92%,#ffffff4d 93.4%,#000c 95%,#0000 97%)}
+.dusk{position:absolute;inset:0;background:linear-gradient(90deg,#0b0c0ef2 0,#0b0c0ee0 30%,#0b0c0e80 54%,#0b0c0e0a 78%,#0000 100%),radial-gradient(160px 120px at calc(50% + var(--lx)*48%) calc(40% - var(--ly)*50%),#ffffff24,#0000)}
+.edge{position:absolute;inset:0;border-radius:22px;box-shadow:inset 0 1px 0 #ffffff85,inset 0 0 0 1px #ffffff2b,inset 0 -1.5px 1px #000}
+.side .face{position:absolute;inset:0;padding:18px 20px;display:flex;flex-direction:column;justify-content:space-between;text-align:left}
+.emb{font-weight:700;font-size:25px;line-height:30px;letter-spacing:-.8px;color:#f0f1f3;text-shadow:0 1px 0 #000,0 -1px 0 #ffffff30}
+.side small{display:block;font-size:13px;line-height:18px;color:#b5b9c0}
+.sum{font-size:32px;line-height:36px;font-weight:800;letter-spacing:-1.4px;display:block}.duo{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px}.duo b{display:block;font-size:17px;line-height:22px;letter-spacing:-.4px}
+.who{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:16px}.who span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* six months as plates */
+.six{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;text-align:center}.six div{font-size:13px;line-height:18px;color:var(--mu)}
+.mini{position:relative;display:block;width:100%;aspect-ratio:1;margin-bottom:4px}.mini img{position:absolute;inset:0;width:100%;height:100%}.mini .arc{--a:var(--to)}.mini.ov .arc{filter:hue-rotate(196deg) saturate(1.5) brightness(1.12)}
+.bud{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:14px}.bud b{font-size:17px;letter-spacing:-.4px}
+/* rows */
+.r{display:flex;width:100%;justify-content:space-between;align-items:center;gap:14px;min-height:60px;padding:8px 0;border-bottom:1px solid #ffffff10}.r:last-child{border:0}
+.r b{display:block;font-weight:600;font-size:16px;letter-spacing:-.3px}.r small{display:block;color:var(--mu);font-size:13px;line-height:18px}
+.go:after{content:"";flex:none;width:8px;height:8px;margin-right:4px;border:solid #8B8F96;border-width:1.8px 1.8px 0 0;transform:rotate(45deg)}
+.sw{flex:none;position:relative;width:54px;height:32px;border-radius:99px;background:#26292e;box-shadow:inset 0 2px 4px #000a,0 0 0 1px #ffffff14;transition:background .25s}
+.sw:after{content:"";position:absolute;left:3px;top:3px;width:26px;height:26px;border-radius:50%;background:radial-gradient(circle at 50% 50%,#0000 62%,#fff8 66%,#0000 72%),conic-gradient(from 30deg,#fff,#9ea3ab 60deg,#eceef1 120deg,#8d929b 190deg,#fbfbfc 250deg,#a9aeb6 310deg,#fff);box-shadow:0 3px 6px #000a;transition:transform .32s cubic-bezier(.3,1.4,.5,1)}
+[aria-checked=true] .sw{background:linear-gradient(#1fc47f,#2ee59d)}[aria-checked=true] .sw:after{transform:translateX(22px)}
+/* the month to share */
+.offer{position:relative;display:flex;align-items:center;gap:14px;width:100%;height:112px;margin-top:28px;padding:0 16px;overflow:hidden;text-align:left}
+.offer>span:first-child{width:168px}.offer .dp{position:absolute;right:-30px;top:-24px;width:164px;height:164px}.offer b{font-size:19px;line-height:24px;letter-spacing:-.6px;display:block}
+.dp{position:relative;display:block}.dp>img:first-child{position:absolute;inset:0;width:100%;height:100%}.dp>img:last-child{position:absolute;inset:19%;width:62%;height:62%;border-radius:50%;object-fit:cover;box-shadow:0 0 0 1px #0008,inset 0 0 10px #000}
+.poster{position:relative;width:296px;height:370px;margin:14px auto 0;border-radius:20px;overflow:hidden;background:radial-gradient(300px 260px at 50% 52%,#2ee59d3d,#0000 72%),#0c0d0f;box-shadow:0 0 0 1px #ffffff1f,0 30px 50px #000c;text-align:center;padding:20px 16px}
+.poster h3{margin:0;font-size:30px;line-height:34px;letter-spacing:-1.3px;font-weight:800}.poster p{margin:0;font-size:15px;line-height:20px;color:#c9ccd1}.poster .dp{width:212px;height:212px;margin:10px auto 6px}
+.poster .by{position:absolute;left:0;right:0;bottom:14px;display:flex;gap:6px;justify-content:center;align-items:center;font-size:13px;font-weight:600}
+.iv{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;min-height:64px;border-bottom:1px solid #ffffff10}.iv b{display:block;font-weight:600;font-size:16px;letter-spacing:-.3px}.iv small{display:block;font-size:13px;line-height:18px;color:var(--mu)}
+.pl{display:flex;gap:8px;margin:12px 0 0}.pill{min-height:38px}.pill.on{background:var(--po);color:#16181b;border-color:var(--po)}
+.lock{position:absolute;inset:32px 12px 20px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}.lock .btn{position:absolute;bottom:0}
+.dim{position:absolute;inset:0;background:#000a;z-index:20}.sheet{position:absolute;z-index:21;left:0;right:0;bottom:0;border-radius:30px 30px 0 0;padding:26px 16px 22px;background:linear-gradient(#1b1d22,#131417);box-shadow:inset 0 1px 0 #ffffff1c;animation:up .4s var(--ease)}@keyframes up{from{transform:translateY(100%)}}
+.sheet:before{content:"";position:absolute;top:9px;left:50%;margin-left:-20px;width:40px;height:4px;border-radius:9px;background:#3b3e45}
+.days{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin:16px 0}.days button{height:46px;border-radius:14px;text-align:center;font-weight:600;font-size:14px;border:1px solid #ffffff16;background:#ffffff08}.days .on{background:var(--po);color:#16181b}
+</style></head><body><main>
+<h1>A fuller Account</h1><p>The first phone works: tilt and tap the card, flip the switches, open the rows. The name and all numbers are made up.</p>
+<div class="row"><figure><figcaption>Tap through it</figcaption><div class="ph" id="live"></div></figure>
+<figure><figcaption>1. Your card, turned over</figcaption><div class="ph" data-s="turned"></div><p class="note">Black steel with a plate pressed into it. On the phone the light moves as you tilt it.</p></figure>
+<figure><figcaption>2. Further down</figcaption><div class="ph" data-s="down"></div></figure>
+<figure><figcaption>3. Share your month</figcaption><div class="ph" data-s="share"></div><p class="note">A picture made on the phone. Amounts are hidden until you show them.</p></figure>
+<figure><figcaption>4. Your invoices</figcaption><div class="ph" data-s="invoices"></div></figure>
+<figure><figcaption>5. App lock</figcaption><div class="ph" data-s="lock"></div></figure>
+<figure><figcaption>6. Weekly reminder</figcaption><div class="ph" data-s="remind"></div></figure></div>
+</main><script>
+const I=@@IMG@@,$=(s,r=document)=>r.querySelector(s),img=(n,a='')=>`<img src="${I[n]}" alt="" ${a}>`;
+const M=[['Jul',4488],['Aug',5306],['Sep',5227],['Oct',4331],['Nov',4715],['Dec',4294]],BUDGET=5000,ALL=M.reduce((t,m)=>t+m[1],0);
+const on={hide:false,lock:true,remind:true};
+const rs=v=>on.hide?'₹••••':'₹'+v.toLocaleString('en-IN');
+const bar=`<div class="fade"></div><div class="bar"><div class="tab"><i>${img('homeoff','class="hm"')}</i>Home</div><div class="tab"><i>${img('orders')}</i>Orders</div><div class="add">${img('ball','style="width:54px"')}${img('plus','style="width:29px"')}</div><div class="tab"><i>${img('insights')}</i>Insights</div><div class="tab on"><i><span class="av">${img('orb','width="20"')}<b style="font-size:11px">A</b></span></i>Account</div></div>`;
+const card=b=>`<button class="hold ${b?'back1':''}" data-flip aria-label="Your card. Tap to turn it over"><span class="turn"><span class="sides">
+<span class="side"><i class="steel"><u></u></i><i class="dusk"></i><span class="face">${img('logo','width="52" height="52" style="margin:-4px 0 0 -8px"')}<span><span class="emb">Asha Verma</span><small>With Spendish since July 2026</small></span></span><i class="edge"></i></span>
+<span class="side b"><i class="steel" style="opacity:.32"><u></u></i><i class="dusk"></i><span class="face num"><span><b class="sum">${rs(ALL)}</b><small>on food since July</small></span><span class="duo"><span><b>41</b><small>orders</small></span><span><b>12</b><small>restaurants</small></span><span><b>Chicken Biryani</b><small>ordered most</small></span><span><b>Dum Pukht House</b><small>your place</small></span></span></span><i class="edge"></i></span></span></span></button>`;
+const mini=([n,v])=>`<div><span class="mini ${v>BUDGET?'ov':''}" style="--to:${Math.min(1,v/BUDGET)}">${img('plate')}${img('plateon','class="arc"')}</span>${n}</div>`;
+const go=(t,n,to='')=>`<button class="r go" data-go="${to}"><span><b>${t}</b><small>${n}</small></span></button>`;
+const sw=(k,t,n)=>`<button class="r" role="switch" aria-checked="${on[k]}" data-sw="${k}"><span><b>${t}</b><small>${n}</small></span><i class="sw"></i></button>`;
+const dish=n=>`<span class="dp">${img('plate')}${img(n)}</span>`;
+const account=b=>`<div class="pg"><div class="hb"><h1>Account</h1><button class="gearb" aria-label="Settings">${img('gear','width="38"')}</button></div>${card(b)}
+<div class="who"><span class="mu">asha.verma@example.com</span><button class="pill">Edit name</button></div>
+<h2>Under budget in 3 of 5 months</h2><div class="six num">${M.map(mini).join('')}</div>
+<div class="bud num"><span><b>${rs(BUDGET)} a month</b><br><span class="mu sm">${rs(BUDGET-M[5][1])} left in December</span></span><button class="pill">Change</button></div>
+<button class="glass offer" data-go="share"><span style="position:relative;z-index:1"><b>December on&nbsp;a&nbsp;plate</b><span class="mu sm">A picture to send to friends</span></span>${dish('biryani')}</button>
+<h2 id="yours">Your orders</h2>${go('Invoices','41 added, 9 PDFs still here to open','invoices')}${go('Orders for Excel','One sheet with every dish, fee and discount')}${go('How to get invoices','From the Zomato app, in a minute')}
+<h2>This phone</h2>${sw('lock','App lock','Your fingerprint or the phone’s PIN')}${sw('hide','Hide amounts','For when somebody is next to you')}${sw('remind','Weekly reminder',on.remind?'Sunday at 7 PM':'Off')}
+<h2>Help and privacy</h2>${go('Something is wrong','Tell us, and we read it')}${go('Password, privacy and your data','Settings')}<button class="r"><b>Sign out</b></button></div>${bar}`;
+let bare=true;
+const share=()=>`<div class="pg" style="padding-bottom:20px"><button class="back" data-go="account" aria-label="Back">←</button><h1 style="margin-top:10px">Share your month</h1>
+<div class="poster num"><h3>December</h3><p>${bare?'7 orders from 5 places':'7 orders, ₹4,294'}</p>${dish('biryani')}<p><b style="color:#fff">Chicken Biryani</b>, 3 times</p><div class="by">${img('logo','width="20"')}Spendish</div></div>
+<div style="margin:14px 0 10px"><button class="r" role="switch" aria-checked="${!bare}" data-bare><span><b>Show amounts</b><small>Off, so only the food is on it</small></span><i class="sw"></i></button></div><button class="btn p">Share the picture</button></div>`;
+const V=[['Dum Pukht House','26 Dec, 8:12 PM',27],['Himalaya Kitchen','25 Dec, 1:40 PM',26],['Mishra Snacks','24 Dec, 9:05 AM',25],['Brew Lab','23 Dec, 5:22 PM',24],['Royal Tandoor','22 Dec, 9:31 PM',23],['Oven Story','20 Nov, 8:47 PM',0],['Royal Tandoor','16 Nov, 9:10 PM',0]];
+const invoices=()=>`<div class="pg" style="padding-bottom:20px"><button class="back" data-go="account" aria-label="Back">←</button><h1 style="margin-top:10px">Invoices</h1><span class="mu">A PDF is deleted after 30 days. Its order stays.</span>
+<div class="pl"><button class="pill on">All 41</button><button class="pill">PDF here 9</button><button class="pill">To check 1</button></div><div style="margin-top:8px">${V.map(([n,d,h])=>`<div class="iv"><span><b>${n}</b><small>${d}</small><small class="${h?'em':''}">${h?`PDF here for ${h} more days`:'PDF deleted, order kept'}</small></span>${h?'<button class="pill">Open</button>':''}</div>`).join('')}</div></div>`;
+const lock=()=>`<div class="lock">${img('logo','width="150"')}<h1 class="t1" style="margin-top:18px">Spendish is locked</h1><span class="mu">Your orders open with your fingerprint.</span><button class="btn p" data-go="account">Unlock</button></div>`;
+const remind=()=>`${account()}<div class="dim" data-go="account"></div><div class="sheet"><h1 class="t1">Weekly reminder</h1><span class="mu">“Add this week’s invoices.” It comes from this phone, nothing is sent to us.</span><div class="days">${['M','T','W','T','F','S','S'].map((d,i)=>`<button class="${i==6?'on':''}">${d}</button>`).join('')}</div><div class="r"><b>Time</b><span class="pill">7:00 PM</span></div><button class="btn p" data-go="account" style="margin-top:12px">Save</button></div>`;
+const S={account,turned:()=>account(true),down:account,share,invoices,lock,remind};
+function draw(ph,name){const keep=ph.dataset.now==name?$('.pg',ph)?.scrollTop:0;ph.dataset.now=name;ph.innerHTML='<div class="sb">9:41</div>'+S[name]();if(keep)$('.pg',ph).scrollTop=keep;if(name=='down')requestAnimationFrame(()=>$('.pg',ph).scrollTop=$('#yours',ph).offsetTop-150)}
+document.querySelectorAll('.ph[data-s]').forEach(p=>draw(p,p.dataset.s));const live=$('#live');draw(live,'account');
+document.addEventListener('click',e=>{const ph=e.target.closest('.ph');if(!ph)return;let t;
+if(t=e.target.closest('[data-flip]'))t.classList.toggle('back1');
+else if(t=e.target.closest('[data-sw]')){const k=t.dataset.sw;on[k]=!on[k];t.setAttribute('aria-checked',on[k]);setTimeout(()=>draw(ph,k=='remind'&&on[k]?'remind':ph.dataset.now=='remind'?'account':ph.dataset.now),320)}
+else if(e.target.closest('[data-bare]')){bare=!bare;draw(ph,'share')}
+else if((t=e.target.closest('[data-go]'))&&t.dataset.go)draw(ph,t.dataset.go)});
+document.addEventListener('pointermove',e=>{const h=e.target.closest?.('.hold');document.querySelectorAll('.held').forEach(x=>x!=h&&x.classList.remove('held'));if(!h)return;const b=h.getBoundingClientRect();h.classList.add('held');h.style.setProperty('--lx',(e.clientX-b.left)/b.width*2-1);h.style.setProperty('--ly',(e.clientY-b.top)/b.height*2-1)});
+</script></body></html>

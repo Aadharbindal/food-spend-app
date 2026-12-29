@@ -28,9 +28,10 @@ text note under an item) flags the invoice ``missing_field`` and is reported thr
 Nothing is guessed. A missing or unreadable value adds ``missing_field`` (the value is ``None``
 or the row is left out), an unmapped charge label is kept as ``other`` and adds
 ``unknown_charge_label``, and every printed total is cross-checked (``checks.py``). The printed
-row totals use unrounded tax, so the rows can miss the grand total by up to a paisa per taxed
-row; that residual becomes one ``round_off`` charge labelled ``rounding (derived)`` and the
-final rows must then add up exactly. A larger difference is ``arithmetic_mismatch``.
+numbers are rounded one by one, so the rows can miss the grand total by a few paise
+(``round_off_limit``); that residual becomes one ``round_off`` charge labelled
+``rounding (derived)`` and the final rows must then add up exactly. A larger difference is
+``arithmetic_mismatch``.
 """
 
 from __future__ import annotations
@@ -59,15 +60,15 @@ from app.parsers.models import (
     ReviewReason,
     TaxComponent,
 )
-from app.parsers.money import parse_money_or_none
+from app.parsers.money import parse_unrounded_money_or_none
 from app.parsers.redaction import RedactionLabels, redact_document, redaction_verified
 from app.parsers.timeutil import Precision, parse_ist_datetime
 from app.parsers.validation import compute_confidence, validate_arithmetic
 from app.parsers.zomato import labels
 from app.parsers.zomato.checks import (
-    ROW_TOTAL_SLACK,
     merchant_table_adds_up,
     platform_table_adds_up,
+    round_off_limit,
 )
 from app.parsers.zomato.tables import (
     ItemRow,
@@ -80,19 +81,23 @@ from app.parsers.zomato.tables import (
 
 __all__ = ["KNOWN_FINGERPRINTS", "PARSER_VERSION", "ROUND_OFF_LABEL", "ZomatoInvoiceParser"]
 
-PARSER_VERSION = "zomato-invoice-2.4.0"
+PARSER_VERSION = "zomato-invoice-2.6.0"
 
 # Layouts accepted without review: anchors + PDF producer + page sizes, so no personal data by
-# construction (see fingerprint.py). The real fingerprint is derived from 5 real samples (all
-# identical: one city, Oct-Nov 2026); the others are the synthetic fixtures in tests/fixtures/synth.
+# construction (see fingerprint.py). The real ones come from 78 real invoices of two users; the
+# others are the synthetic fixtures in tests/fixtures/synth.
 # Add a new layout here deliberately, only after reviewing an invoice that carries it.
 KNOWN_FINGERPRINTS: frozenset[str] = frozenset(
     {
-        # Real: merchant + platform-fee pages, 2 Letter pages, Ghostscript (5 of 5 samples).
+        # Real: merchant + platform-fee pages, 2 Letter pages, Ghostscript (71 of 78).
         "4f7156f0a53a376e9d542a09cdf98054e8d10b5db5a0570370756d38176eeed1",
+        # Real: the same with the merchant table header wrapped over three lines (4 of 78).
+        "bbf0aad616ce7dae122af3bffaf8e990773cd8a2c16bc204a031f5ed57259f69",
         # Synthetic fixtures: combined (2 pages) and merchant-only (1 page).
         "2f249c3951421064670be1db224d2280c83b5dc382b085c72d2b728bd3736552",
         "aea525f6704d1f73f5d98da3d6018931a6e6a8a340016c3761f494eeca270aeb",
+        # Synthetic, with the wrapped header.
+        "ee82a3e77a61be3734cbac1d4488b354bcaefc73851904a025f4c150b7861f35",
     }
 )
 
@@ -140,7 +145,7 @@ class ZomatoInvoiceParser:
             items=reading.items,
             charges=reading.charges,
             grand_total=reading.grand_total,
-            layout_fingerprint=layout_fingerprint(redacted, labels.LAYOUT_ANCHORS),
+            layout_fingerprint=layout_fingerprint(redacted, labels.FINGERPRINT_ANCHORS),
             confidence=compute_confidence(reasons),
             review_reasons=reasons,
             parser_version=PARSER_VERSION,
@@ -201,10 +206,10 @@ class _Parts:
     @classmethod
     def of(cls, doc: ExtractedDocument, *, with_platform: bool) -> _Parts:
         located = [(page.number, line) for page in doc.pages for line in page.lines]
-        merchant_at = _header_index(located, labels.MERCHANT_TABLE_HEADER)
-        platform_at = (
-            _header_index(located, labels.PLATFORM_TABLE_HEADER) if with_platform else None
-        )
+        merchant_headers = _header_indexes(located, labels.MERCHANT_TABLE_HEADERS)
+        platform_headers = _header_indexes(located, (labels.PLATFORM_TABLE_HEADER,))
+        merchant_at = next(iter(merchant_headers), None)
+        platform_at = next(iter(platform_headers), None) if with_platform else None
         # The merchant part runs up to the platform table (printed after it in every sample).
         merchant_end = len(located) if platform_at is None else platform_at
         before = located[: merchant_end if merchant_at is None else merchant_at]
@@ -212,19 +217,12 @@ class _Parts:
             before_merchant_table=tuple(line for _, line in before),
             merchant=_part(located, merchant_at, merchant_end),
             platform=None if not with_platform else _part(located, platform_at, len(located)),
-            extra_tables=any(
-                len(_header_indexes(located, header)) > 1
-                for header in (labels.MERCHANT_TABLE_HEADER, labels.PLATFORM_TABLE_HEADER)
-            ),
+            extra_tables=len(merchant_headers) > 1 or len(platform_headers) > 1,
         )
 
 
-def _header_indexes(located: Sequence[tuple[int, Line]], header: str) -> list[int]:
-    return [i for i, (_, line) in enumerate(located) if line.text == header]
-
-
-def _header_index(located: Sequence[tuple[int, Line]], header: str) -> int | None:
-    return next(iter(_header_indexes(located, header)), None)
+def _header_indexes(located: Sequence[tuple[int, Line]], headers: Sequence[str]) -> list[int]:
+    return [i for i, (_, line) in enumerate(located) if line.text in headers]
 
 
 def _part(located: Sequence[tuple[int, Line]], header_at: int | None, end: int) -> _Part:
@@ -336,10 +334,11 @@ def _read(parts: _Parts) -> _Reading:
 
 
 def _ids_printed(lines: Sequence[Line]) -> bool:
-    """Whether the restaurant's GSTIN line (a GSTIN or "UNREGISTERED") and FSSAI line were both
-    printed and readable, as on every real sample. A missing one is never guessed."""
+    """Whether the restaurant's GSTIN line (a GSTIN, "UNREGISTERED" or blank) and FSSAI line were
+    both printed, as on every real sample. A missing one is never guessed; one that could not be
+    read is found by ``_unreadable_header_field``."""
     return all(
-        _field(lines, label)
+        any(labelled_value(line.text, label) is not None for line in lines)
         for label in (labels.RESTAURANT_GSTIN_LABEL, labels.RESTAURANT_FSSAI_LABEL)
     )
 
@@ -370,9 +369,9 @@ def _settled(part: _Part) -> _Settled | None:
         return None
     match = found[0]
     return _Settled(
-        amount=parse_money_or_none(match["amount"]),
-        order_id=match["order_id"],
-        ordered_on=_date(match["date"]),
+        amount=parse_unrounded_money_or_none(match["amount"]),
+        order_id=match["order_id"] or match["bracketed_order_id"],
+        ordered_on=_date(match["date"] or match["bracketed_date"]),
     )
 
 
@@ -428,19 +427,21 @@ def _first_token(lines: Sequence[Line], label: str) -> str | None:
 
 def _merchant(lines: Sequence[Line]) -> Merchant | None:
     """The restaurant from its labelled lines. The state comes from the GSTIN's state code
-    (official table, ``None`` without a GSTIN). The city is not printed as a field (the address
-    is free text), so it stays ``None``: never guessed."""
+    (official table, ``None`` without a GSTIN). The city is what the address ends with, all that
+    redaction leaves of it, in one spelling ("JAIPUR" and "Jaipur" are one city); ``None`` when
+    that does not read as a city."""
     name = _field(lines, labels.RESTAURANT_NAME_LABEL)
     if not name:
         return None
     printed_gstin = _first_token(lines, labels.RESTAURANT_GSTIN_LABEL)
     # A missing GSTIN line is not "UNREGISTERED": ``_read`` flags it (``_ids_printed``).
     gstin = None if printed_gstin in (None, labels.UNREGISTERED_GSTIN) else printed_gstin
+    city = _field(lines, labels.RESTAURANT_ADDRESS_LABEL)
     return Merchant(
         name_raw=name,
         gstin=gstin,
         fssai=_first_token(lines, labels.RESTAURANT_FSSAI_LABEL),
-        city=None,
+        city=city.title() if city else None,
         state=state_from_gstin(gstin),
     )
 
@@ -537,15 +538,15 @@ def _round_off(
 ) -> list[ParsedCharge]:
     """The derived ``round_off`` charge that makes items + charges equal the grand total.
 
-    Each taxed row's printed Total may be up to ``ROW_TOTAL_SLACK`` paise off its net plus
-    printed taxes (``checks.py``), so the rows may miss the grand total by that much per row.
-    Only a residual within that bound becomes a charge; none, or a larger one, adds nothing
-    (a larger one then fails the exact total check as ``arithmetic_mismatch``).
+    Every printed number is rounded on its own (``checks.py``), so the rows may miss the grand
+    total by up to ``round_off_limit``. Only a residual within that bound becomes a charge; none,
+    or a larger one, adds nothing (a larger one then fails the exact total check as
+    ``arithmetic_mismatch``).
     """
     if grand_total is None:
         return []
     residual = grand_total - sum(i.line_total for i in items) - sum(c.amount for c in charges)
-    if residual == 0 or abs(residual) > taxed_rows * ROW_TOTAL_SLACK:
+    if residual == 0 or abs(residual) > round_off_limit(taxed_rows):
         return []
     return [
         ParsedCharge(

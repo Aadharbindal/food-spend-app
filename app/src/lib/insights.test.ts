@@ -1,4 +1,13 @@
-import { dearestOrder, dishHabits, feeBands, longestBreak, monthRun, spentBy } from './insights';
+import {
+  dearestMonth,
+  dearestOrder,
+  dishHabits,
+  feeBands,
+  longestBreak,
+  monthRun,
+  savingTip,
+  spentBy,
+} from './insights';
 
 const NOW = new Date('2026-12-10T06:30:00Z');
 const order = (id: string, day: string, grand_total: number, fee_total = 0) => ({
@@ -105,8 +114,27 @@ describe('the records', () => {
         order('b', '2026-12-01', 1),
         order('c', '2026-11-30', 1),
       ]),
-    ).toBe(7);
-    expect(longestBreak([order('a', '2026-12-09', 1)])).toBe(0);
+    ).toMatchObject({
+      days: 7,
+      after: order('b', '2026-12-01', 1).ordered_at,
+      until: order('a', '2026-12-09', 1).ordered_at,
+    });
+    expect(longestBreak([order('a', '2026-12-09', 1)])).toBeNull();
+    expect(longestBreak([order('a', '2026-12-09', 1), order('b', '2026-12-08', 1)])).toBeNull();
+  });
+
+  it('finds the month that cost most, once there are two to compare', () => {
+    const now = new Date('2026-12-20T00:00:00Z');
+    const december = [order('a', '2026-12-09', 5), order('b', '2026-12-08', 4)];
+    expect(dearestMonth(december, now)).toBeNull();
+    expect(dearestMonth([...december, order('c', '2026-10-07', 9)], now)).toEqual({
+      month: '2026-12',
+      total: 9,
+    });
+    expect(dearestMonth([...december, order('c', '2026-10-07', 10)], now)).toEqual({
+      month: '2026-10',
+      total: 10,
+    });
   });
 
   it('finds the order that cost most, the first of equals', () => {
@@ -117,5 +145,37 @@ describe('the records', () => {
     ];
     expect(dearestOrder(orders)?.id).toBe('b');
     expect(dearestOrder([])).toBeNull();
+  });
+});
+
+describe('savingTip', () => {
+  /** A biryani for ₹313 on each of the last days, so many times. */
+  const biryanis = (times: number) => {
+    const orders = Array.from({ length: times }, (_, index) =>
+      order(`b${index}`, `2026-11-${String(index + 10)}`, 40000),
+    );
+    const items = orders.map(({ id }) => ({
+      order_id: id,
+      raw_name: 'Chicken Biryani',
+      variant_raw: null,
+      line_kind: 'item' as const,
+      line_total: 31300,
+      unit_price: 31300,
+    }));
+    return savingTip(orders, items, NOW);
+  };
+  const dish = { key: 'chicken biryani', name: 'Chicken Biryani' };
+
+  it('is about a week for a dish ordered nearly weekly', () => {
+    // ₹313 in each of 52 weeks, over twelve months.
+    expect(biryanis(12)).toEqual({ ...dish, less: 'week', saves: 135633, per: 'month' });
+  });
+
+  it('is about a month for a dish ordered less often', () => {
+    expect(biryanis(11)).toEqual({ ...dish, less: 'month', saves: 375600, per: 'year' });
+  });
+
+  it('is none without a habit', () => {
+    expect(biryanis(2)).toBeNull();
   });
 });

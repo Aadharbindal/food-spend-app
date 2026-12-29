@@ -12,14 +12,14 @@ const { createHash } = jest.requireActual<{
 }>('crypto');
 
 const REPO_ROOT = join(__dirname, '../../..');
-const published = readFileSync(join(REPO_ROOT, 'docs/legal/privacy-notice-v1.md'));
+const published = readFileSync(join(REPO_ROOT, 'docs/legal/privacy-notice.md'));
 const env = String(readFileSync(join(REPO_ROOT, 'api/.env.example')));
 
 const sha256 = (data: Uint8Array | string) => createHash('sha256').update(data).digest('hex');
 const setting = (name: string) => new RegExp(`^${name}=(.*)$`, 'm').exec(env)?.[1]?.trim();
 
 describe('the bundled privacy notice', () => {
-  it('the bundled notice hash equals CONSENT_NOTICE_SHA256 in api/.env.example and the SHA-256 of docs/legal/privacy-notice-v1.md', () => {
+  it('the bundled notice hash equals CONSENT_NOTICE_SHA256 in api/.env.example and the SHA-256 of docs/legal/privacy-notice.md', () => {
     expect(NOTICE.sha256).toBe(setting('CONSENT_NOTICE_SHA256'));
     expect(NOTICE.sha256).toBe(sha256(published));
   });

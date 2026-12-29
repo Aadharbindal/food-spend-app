@@ -24,7 +24,7 @@ closed and removed: "Re-parse and snapshots" (`reparse` deletes the old snapshot
 stores a new one from a held PDF, `test_reparse_from_a_held_pdf_stores_a_new_snapshot`; the
 notice tells the user that re-parsing needs the PDF or a snapshot), T9R audit purge
 (`purge-consent-audit`, pgTAP `011`), "R21 name clear" (`clear-merchant-name`), "Consent notice
-hash" (`docs/legal/privacy-notice-v1.md`, pinned by
+hash" (`docs/legal/privacy-notice.md`, pinned by
 `api/tests/repo/test_privacy_notice.py`), the upload protocol hand-offs "sweep-orphans vs
 in-flight uploads" and "reset-stuck uses the claim token", and every M2c-2 hand-off from M2c-1
 (`finish-deletions`, `purge-pdfs`, `reparse`, "sweep-orphans covers best-effort deletes", and
@@ -59,7 +59,7 @@ No **BLOCKING** item is left: snapshots are persisted since M2b.
 | ID | Where | Recommendation |
 |---|---|---|
 | R21 Indic joiners | `api/src/app/db/merchants.py` (`_UNSAFE_CATEGORIES`), `public.merchant_name` domain | The merchant-name rule refuses every Cf character, including ZWJ (U+200D) and ZWNJ (U+200C), which some legitimate Indic names need. Such a name is never reported or published (fail closed); the user's own order still keeps the printed name in `orders.merchant_name_raw`. Revisit with a script-aware rule (joiners allowed only between letters of one Indic script) if real invoices show such names. |
-| m9 | `samples/invoices/` (gitignored) | Grow the real sample set beyond 5 invoices from one city and one month: other cities, an unregistered restaurant, discounts, packaging, pay-on-delivery, multi-page tables, and Swiggy for SP2. Every new layout gets a hand-written golden and is added to `KNOWN_FINGERPRINTS` deliberately. |
+| m9 | `samples/invoices/` (gitignored) | Partly done 2026-12-29: 73 more Zomato invoices of a second user (`docs/parsers/zomato-layout.md`). Still wanted: delivery fees and tips, multi-page tables, and Swiggy for SP2. Every new layout gets a hand-written golden and is added to `KNOWN_FINGERPRINTS` deliberately. |
 
 ## Upload protocol (from the M2b final review)
 
@@ -106,7 +106,7 @@ Before testers get a build, or with the first hosted deploy (M4):
 | API before app (deploy order) | Hosted API, Play Store release | Deploy the API first, then the app that needs it, for every release. The notice row above is one case of it. |
 | Google sign-in | `app/src/features/auth/google.ts`, `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`, hosted Supabase Auth | The owner creates the OAuth client in their Google Cloud project (web client, plus an Android client for the package and each signing key) and enables the provider. Without a client id the app shows no Google button. Never tried with a real account. |
 | Hosted `max_rows` | Hosted PostgREST settings, `PAGE_SIZE` in `app/src/features/orders/queries.ts` | The app reads orders in pages of 1000 and takes a shorter page for the last one. A hosted `max_rows` under 1000 would silently cut the list: keep it at 1000 or more. |
-| Privacy notice | `docs/legal/privacy-notice-v1.md`, `cd app && bash scripts/sync-notice.sh` | Final as `v1`, not reviewed by a lawyer. A change moves the version, both hashes and the app's copy together. |
+| Privacy notice | `docs/legal/privacy-notice.md`, `cd app && bash scripts/sync-notice.sh` | `v2` (password, budget on the phone), not reviewed by a lawyer. A change moves the version, both hashes and the app's copy together. |
 | App name | `app/app.config.ts` (`name`, `slug`, `scheme`, `package`), copy in the app | Decided on 2026-12-26: Spendish. The released app is `app.spendish` (M4c), development builds `app.spendish.dev`. Open before the first Play Store release: a trademark check; the package id cannot change after it. |
 | Second release (M4c) | `docs/ops/release-runbook.md` | 0.1.0 is signed and on the owner's phone (2026-12-28). Open: the APK in the testers' folder, and an update installed over it. |
 | Open-source notices: Android libraries (before the Play Store) | `app/scripts/gen-licences.mjs`, `app/src/lib/licences.json` | Settings lists the npm packages from the lockfile, the font, and a list of Android libraries made by hand (AndroidX, Folly, Fresco, Hermes, Kotlin, OkHttp, Skia). Compare that list with Gradle's dependency report before the first Play release. |
@@ -129,6 +129,13 @@ Later:
 | Opening film on Android 7 to 11 | `app/src/features/launch/LaunchFilm.tsx` | Not seen on a phone older than Android 12: the plate might blink for a frame or two as the splash screen hands over. Look at it on such a phone or an emulator before the Play Store release. |
 | Colour-literal rule | `app/eslint.config.js` | It finds hex, `rgb()` and `hsl()` strings, not named colours ("red") or a colour inside a longer string. Widen it if one slips through. |
 
+## Asked for by testers (2026-12-29)
+
+| Wish | What the invoices allow |
+|---|---|
+| Spending by city (somebody orders in two) | Done in 0.2: the end of the restaurant's address, in `orders.merchant_city` (one GSTIN can cover several cities, so not `merchants.city`). The customer's address is not used. |
+| Which coupons were used, and how | No invoice prints a coupon's name (none of 78). Only each dish's discount in rupees is there. Done in 0.2: how much discounts saved, per order, month and restaurant. |
+
 ## Spec leftovers (`docs/superpowers/specs/2026-12-06-foundation-zomato-parser-design.md`)
 
 | ID | Where | Recommendation |
@@ -146,5 +153,6 @@ Later:
 | Refused-token limit behind the real front end (M4b) | `api/src/app/api/auth_failures.py` | The trial on Render (2026-12-27) showed the client's address in `CF-Connecting-IP`, which a client cannot send itself (403); the code uses it. Open: the real API answers 429 after 20 refused tokens a minute, and another network is not affected. |
 | Limits at the network's edge (SP7) | Load balancer | They need a paid load balancer. Until then the instance cap, the per-user limits and the refused-token limit apply. |
 | Parser isolation on the hosted service (M4b) | `api/src/app/parsers/isolation.py`, Render | M4a refuses sockets, programs and reading other processes in the worker, and CI checks it in the image. The trial on Render shows whether its kernel accepts the filter: without it every parse fails. |
-| Hosted password policy | `supabase/config.jsonc` (`minimum_password_length` is 6), hosted Auth settings (M4) | Local config keeps the CLI default of 6. Before launch, set the hosted auth minimum password length well above 6, or disable password sign-in if only email OTP is used. |
+| Hosted password policy (deploy check) | hosted Auth settings, `supabase/config.jsonc` | Locally a password has 8 characters or more, is changed only soon after signing in, and with the current one. Set the same on the hosted project (`docs/ops/deploy-runbook.md`, 1.5) and check there that the free plan has these settings and the "before user created" hook. |
+| Unproven accounts | `auth.users` | An account whose email was never proven stays for good. Remove those older than a week in a daily job. |
 | First hosted `db push` | Hosted Supabase project (M4 ops step) | Hosted privileges differ from local. Verify that the migration role (`postgres`) can run `grant authenticated to fsa_api ... with set true`, insert into `storage.buckets`, and revoke USAGE on schema `public` from PUBLIC. Reading the push output is not enough: re-run the grant and bucket checks of pgTAP 001 and 004 against the hosted database. |

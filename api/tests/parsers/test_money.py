@@ -11,6 +11,7 @@ from app.parsers.money import (
     MoneyParseError,
     format_paise,
     parse_money,
+    parse_unrounded_money_or_none,
 )
 
 
@@ -36,6 +37,25 @@ from app.parsers.money import (
 )
 def test_parse_money_valid(text: str, paise: int) -> None:
     assert parse_money(text) == paise
+
+
+@pytest.mark.parametrize(
+    ("text", "paise"),
+    [
+        ("17.582", 1758),
+        ("17.585", 1759),
+        ("₹1,234.567", 123457),
+        ("-17.585", -1759),
+        ("14.16", 1416),
+    ],
+)
+def test_parse_unrounded_money_rounds_to_the_paisa(text: str, paise: int) -> None:
+    assert parse_unrounded_money_or_none(text) == paise
+
+
+@pytest.mark.parametrize("text", ["17.5821", "x", "1.2.3"])
+def test_parse_unrounded_money_takes_three_decimals_at_most(text: str) -> None:
+    assert parse_unrounded_money_or_none(text) is None
 
 
 @pytest.mark.parametrize(

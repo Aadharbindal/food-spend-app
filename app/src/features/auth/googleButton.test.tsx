@@ -21,7 +21,7 @@ beforeEach(async () => {
   fake.reset();
   appGate.reset();
   await renderApp();
-  await press('Get started');
+  await press('Create account');
   await agree();
 });
 

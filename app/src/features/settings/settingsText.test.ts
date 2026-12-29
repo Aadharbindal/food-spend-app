@@ -9,5 +9,5 @@ it('names what goes with its numbers, or in general while they are not known', (
 
 it('says how the user signed in', () => {
   expect(signedInWith('google')).toBe('Signed in with Google');
-  expect(signedInWith('email')).toBe('Signed in with a code by email');
+  expect(signedInWith('email')).toBe('Signed in with your email');
 });

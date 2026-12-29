@@ -169,7 +169,7 @@ Branch `feat/m2c2-jobs`. Quality gate (`bash scripts/check`) passes: format, lin
 - Database: the `fsa_jobs` role (member of `fsa_api`; the only role that may run the audit purges), `security_events` append-only for the API with a `details` column (a JSON object of at most 2 KB), the `consent_audit` purge trigger, the private `deletion-ledger` bucket, `account_subject_hashes`, `parse_feedback.resolved_at`; six forward migrations with pgTAP `009`-`014`.
 - Email change (threat model 2.11 residual) closed: re-consent on a new address, per-hash windows, consent recorded only under the email Auth holds now (a stale token gets 401).
 - The deletion ledger: `DELETE /v1/me` and `finish-deletions` record each deletion in the private `deletion-ledger` Storage bucket; `replay-deletions` deletes again what a restore brings back. Storage keeps its metadata in the project's database, so a restore most likely rewinds the ledger too; M4 moves it out of the Supabase project.
-- Documents: the draft privacy notice `docs/legal/privacy-notice-v1.md` (`v1-draft`, its SHA-256 in `api/.env.example`, pinned by `api/tests/repo/test_privacy_notice.py`), `docs/legal/processors.md`, `docs/security/breach-runbook.md`, `docs/ops/jobs-runbook.md`; threat model sections 2.12 and 2.13; backlog closed out for M2.
+- Documents: the draft privacy notice `docs/legal/privacy-notice.md` (`v1-draft`, its SHA-256 in `api/.env.example`, pinned by `api/tests/repo/test_privacy_notice.py`), `docs/legal/processors.md`, `docs/security/breach-runbook.md`, `docs/ops/jobs-runbook.md`; threat model sections 2.12 and 2.13; backlog closed out for M2.
 
 **Known limitations** (details and owners in the threat model and `docs/M2-backlog.md`)
 - The notice is a draft with placeholders (grievance address, legal name, backup window); it needs the owner's details and a review before staging.
@@ -310,3 +310,43 @@ Spec: `docs/superpowers/specs/2026-12-27-m4-zero-cost-hosting-design.md`, sectio
 - Still open: a backup started by its own timer (02:42), a phone on another network while one network is refused, an update installed over 0.1.0, and a restore into a new hosted project.
 - Found while doing it: the deploy pushed the migrations to a local database (`--remote` was missing).
 - The privacy notice is final as `v1`, approved by the owner; no lawyer has reviewed it. Render's free plan keeps the access logs for 7 days, not the year the draft said, and Supabase its log of sign-in events for 1 day.
+
+## 2026-12-28 - Version 0.2: accounts and Home (code)
+
+Spec: `docs/superpowers/specs/2026-12-28-accounts-and-home-design.md`. Plan: `docs/superpowers/plans/2026-12-28-accounts-and-home.md`. Branch `feat/accounts-and-home`.
+- Signing up and logging in are apart. A password comes on top of the email code, with a reset and a change in Settings. Signing out keeps the name; the steps of a new account are not shown again.
+- Anybody may sign up, up to 100 accounts (a hook in the database).
+- Home begins with the month on a plate whose rim fills up to a monthly budget, kept on the phone. Then a tip, the dishes, six months, the orders and their days.
+- An empty Home has a laid table and sample orders to look around in. They are invented, never written or sent, and marked on every screen.
+- The privacy notice is `v2`, approved by the owner on 2026-12-28 (no lawyer has reviewed it): the password's hash, and the budget on the phone. Everybody is asked to accept it.
+- **Not done:** not looked at on a phone. On the hosted project: the hook, the password settings and open sign-ups (`docs/ops/deploy-runbook.md`, 1.5), and Google sign-in.
+
+## 2026-12-29 - Cities, discounts and orders over an amount (0.2)
+- Two testers' wishes. Spending by city: the parser (`zomato-invoice-2.6.0`) keeps the city the restaurant's address ends with and drops the rest, `orders.merchant_city` holds it, Insights and Orders use it. Discounts: how much, on how many orders and where; no invoice names a coupon, so the app does not either.
+- "Over ₹500" on Orders is now any amount from ₹50 to ₹10,000, by slider or typed.
+- Checked on the 75 real invoices: every order has a city, read apart from the parser's code, and nothing else about them changed.
+- A drag over the plates on Home was never heard, as on the budget slider before: the handlers have to be around the press. Fixed for both in `useHorizontalPan`.
+- The owner approved the notice's new line (the city a restaurant is in) on 2026-12-29.
+- Seen on the owner's phone with the 40 sample orders: cities, discounts, the amount sheet, an order, and the drags over the slider and the plates.
+- After the deploy, `fsa-jobs reparse` gives older orders their city only while their PDF is held (30 days).
+
+## 2026-12-29 - The light and the slip over the plate (0.2)
+- Above the plate Home now has the light of the day and a paper curtain with one fact about today (spec section 7). The facts are in `lib/slips.ts`, from the orders and the budget already on the phone; nothing new is sent or stored.
+- Seen on the owner's phone (debug build, morning, 40 sample orders): the opening, a tap for the next slip, a past month, all months, scrolling. At rest 2 of 311 frames were late, with a sheet and a scroll 19 of 207.
+- **Not seen on a phone:** noon, evening and night light, larger text, "Reduce motion", and how smooth it is in a release build.
+
+## 2026-12-29 - A fuller Account (0.2)
+- Approved preview `docs/design/v02/account.src.html`; the owner's conditions: nothing in two places, everything works end to end (spec, "A fuller Account"). So the counts, the email and the guide left Settings, the budget's record went to Home, and invoices are two filters on Orders.
+- Account: a steel card that turns over, the picture of a month to share, orders for Excel, app lock, hide amounts, weekly reminder, an email to us.
+- Nothing new is sent or stored on the server. Three native modules are new (`expo-local-authentication`, `expo-notifications`, `expo-screen-capture`), so the phone needs a new build.
+- The security check found the lock open when the phone's storage did not answer. It now stays locked, amounts stay hidden, and nothing is written over what was not read.
+- The owner approved the notice's lines about the lock, hidden amounts, the reminder and the two files on 2026-12-29.
+- **Seen on the owner's phone** (29 December, debug build, an invented account with 40 orders): the card and its back, the picture with and without amounts, the share menu with both files, hidden amounts on Home and Orders, the lock asking for the fingerprint after a minute away, and the reminder's alarm set for the chosen time. Two small flaws were mended: "Signed in with a code by email" stood there also after a password, and the logo on the card was not in line with the name.
+- **Not seen on a phone yet:** the reminder arriving and its tap, the lock with a PIN, the spreadsheet opened in another app, a dish named in Hindi on the picture, and how smooth the card is in a release build.
+
+## 2026-12-29 - The parser reads the newer Zomato invoices (`zomato-invoice-2.5.0`)
+- A tester said the numbers of their invoices were not read right. Their 73 real PDFs (kept outside git) showed why: `2.4.0` read 10 in full and sent 60 to review, most of them without a total, because page 2 now prints its total with three decimals and its order ID in brackets.
+- `2.5.0` reads all 70 that hold a food order. Checked without the parser's code: paid total, items, quantities, discounts, taxes, fees, dates and order IDs equal the printed ones on 70 of 70; all 70 were uploaded through the local service and read back the same; the app's month, dish and overall sums equal the printed ones to the paisa.
+- The other 3 PDFs hold only the platform-fee page. They are refused as before, and the app now says so in plain words.
+- What was new on the invoices is in `docs/parsers/zomato-layout.md`.
+- Still to do after the deploy: `fsa-jobs reparse`, so that invoices already uploaded are read again (only those whose PDF or snapshot is still held).

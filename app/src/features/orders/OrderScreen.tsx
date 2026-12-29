@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { leave } from '@/lib/leave';
+import { useSampleMode } from '@/lib/sampleMode';
 import { tokens } from '@/ui/tokens';
 
 import { LoadFailed } from './LoadFailed';
@@ -22,6 +23,7 @@ import { usePullToRefresh } from './usePullToRefresh';
 export function OrderScreen({ id }: { id: string }) {
   const insets = useSafeAreaInsets();
   const query = useOrder(id);
+  const sampled = useSampleMode();
   const known = useKnownHeading(id);
   const [sheet, setSheet] = useState<OpenSheet | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -70,12 +72,15 @@ export function OrderScreen({ id }: { id: string }) {
                   correctedAt={detail.order.corrected_at}
                 />
                 <OrderBill detail={detail} />
-                <OrderActions
-                  detail={detail}
-                  asOf={new Date(query.dataUpdatedAt)}
-                  done={done}
-                  onOpen={open}
-                />
+                {/* Nothing can be done about an order that never was. */}
+                {!sampled && (
+                  <OrderActions
+                    detail={detail}
+                    asOf={new Date(query.dataUpdatedAt)}
+                    done={done}
+                    onOpen={open}
+                  />
+                )}
               </>
             )}
           </View>

@@ -221,14 +221,14 @@ isOneToOne: false
                   ]
                 },"orders": {
                   Row: {
-                    "completeness": Database["public"]['Enums']["order_completeness"],"corrected_at": string | null,"created_at": string,"currency": string,"discount_total": number,"external_order_id": string,"fee_total": number,"grand_total": number,"id": string,"item_total": number,"merchant_id": string | null,"merchant_name_raw": string | null,"ordered_at": string,"ordered_at_precision": Database["public"]['Enums']["time_precision"],"platform": Database["public"]['Enums']["platform"],"tax_total": number,"user_id": string
+                    "completeness": Database["public"]['Enums']["order_completeness"],"corrected_at": string | null,"created_at": string,"currency": string,"discount_total": number,"external_order_id": string,"fee_total": number,"grand_total": number,"id": string,"item_total": number,"merchant_city": string | null,"merchant_id": string | null,"merchant_name_raw": string | null,"ordered_at": string,"ordered_at_precision": Database["public"]['Enums']["time_precision"],"platform": Database["public"]['Enums']["platform"],"tax_total": number,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "completeness": Database["public"]['Enums']["order_completeness"],"corrected_at"?: string | null,"created_at"?: string,"currency"?: string,"discount_total": number,"external_order_id": string,"fee_total": number,"grand_total": number,"id"?: string,"item_total": number,"merchant_id"?: string | null,"merchant_name_raw"?: string | null,"ordered_at": string,"ordered_at_precision": Database["public"]['Enums']["time_precision"],"platform": Database["public"]['Enums']["platform"],"tax_total": number,"user_id": string
+                    "completeness": Database["public"]['Enums']["order_completeness"],"corrected_at"?: string | null,"created_at"?: string,"currency"?: string,"discount_total": number,"external_order_id": string,"fee_total": number,"grand_total": number,"id"?: string,"item_total": number,"merchant_city"?: string | null,"merchant_id"?: string | null,"merchant_name_raw"?: string | null,"ordered_at": string,"ordered_at_precision": Database["public"]['Enums']["time_precision"],"platform": Database["public"]['Enums']["platform"],"tax_total": number,"user_id": string
                   }
                   Update: {
-                    "completeness"?: Database["public"]['Enums']["order_completeness"],"corrected_at"?: string | null,"created_at"?: string,"currency"?: string,"discount_total"?: number,"external_order_id"?: string,"fee_total"?: number,"grand_total"?: number,"id"?: string,"item_total"?: number,"merchant_id"?: string | null,"merchant_name_raw"?: string | null,"ordered_at"?: string,"ordered_at_precision"?: Database["public"]['Enums']["time_precision"],"platform"?: Database["public"]['Enums']["platform"],"tax_total"?: number,"user_id"?: string
+                    "completeness"?: Database["public"]['Enums']["order_completeness"],"corrected_at"?: string | null,"created_at"?: string,"currency"?: string,"discount_total"?: number,"external_order_id"?: string,"fee_total"?: number,"grand_total"?: number,"id"?: string,"item_total"?: number,"merchant_city"?: string | null,"merchant_id"?: string | null,"merchant_name_raw"?: string | null,"ordered_at"?: string,"ordered_at_precision"?: Database["public"]['Enums']["time_precision"],"platform"?: Database["public"]['Enums']["platform"],"tax_total"?: number,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -321,11 +321,17 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "active_pin_started_at":
+            "account_limit":
+{ Args: Record<PropertyKey, never>; Returns: number
+                           },
+"active_pin_started_at":
 { Args: { "p_invoice_id": string,"p_now": string,"p_user_id": string }; Returns: string
                            },
 "feedback_pin_cap":
 { Args: Record<PropertyKey, never>; Returns: string
+                           },
+"limit_new_accounts":
+{ Args: { "event": Json }; Returns: Json
                            },
 "pdf_held_until":
 { Args: { "p_invoice_id": string,"p_now": string,"p_user_id": string }; Returns: string

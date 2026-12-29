@@ -7,10 +7,12 @@ __all__ = [
     "MINUS_LOOKALIKES",
     "PRINTED_AMOUNT",
     "PRINTED_AMOUNT_WITH_PAISE",
+    "PRINTED_UNROUNDED_AMOUNT",
     "MoneyParseError",
     "format_paise",
     "parse_money",
     "parse_money_or_none",
+    "parse_unrounded_money_or_none",
 ]
 
 PAISE_PER_RUPEE = 100
@@ -50,6 +52,8 @@ _RUPEES = r"\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3}|\d+"
 PRINTED_AMOUNT = rf"(?:{_RUPEES})(?:\.\d{{2}})?"
 # The same with the two decimals required ("14.16", "1,234.50"), as tables print every amount.
 PRINTED_AMOUNT_WITH_PAISE = rf"(?:{_RUPEES})\.\d{{2}}"
+# The same where the invoice may print the unrounded value, with a third decimal ("17.582").
+PRINTED_UNROUNDED_AMOUNT = rf"(?:{_RUPEES})\.\d{{2,3}}"
 
 _AMOUNT = re.compile(
     rf"""
@@ -58,7 +62,7 @@ _AMOUNT = re.compile(
     \s*(?:{_CURRENCY_MARKER}|{_RUPEE_STAND_IN})?
     \s*(?P<sign_after>-)?
     \s*(?P<rupees>{_RUPEES})
-    (?:\.(?P<decimals>\d{{1,2}}))?
+    (?:\.(?P<decimals>\d{{1,3}}))?
     \s*(?P<close_paren>\))?$
     """,
     re.VERBOSE,
@@ -70,8 +74,12 @@ def parse_money(text: str) -> int:
 
     Parentheses mean a negative amount, as in accounting notation. Any Unicode dash means
     minus; a dash inside parentheses is a conflicting double negative and is rejected.
-    Raises ``MoneyParseError`` for anything that is not exactly one amount.
+    Raises ``MoneyParseError`` for anything that is not exactly one amount in whole paise.
     """
+    return _parse(text, max_decimals=2)
+
+
+def _parse(text: str, *, max_decimals: int) -> int:
     match = _AMOUNT.match(text.translate(_TO_ASCII_MINUS).strip())
     if match is None:
         raise MoneyParseError("not a recognisable money amount")
@@ -86,6 +94,8 @@ def parse_money(text: str) -> int:
 
     rupees = match["rupees"].replace(",", "")
     decimals = match["decimals"] or "0"
+    if len(decimals) > max_decimals:
+        raise MoneyParseError("too many decimals in money amount")
     amount = Decimal(f"{rupees}.{decimals}") * PAISE_PER_RUPEE
     paise = int(amount.quantize(Decimal(1), rounding=ROUND_HALF_UP))
     return -paise if minus_count or parenthesised else paise
@@ -95,6 +105,18 @@ def parse_money_or_none(text: str) -> int | None:
     """Like ``parse_money``, but ``None`` for text that is not exactly one amount."""
     try:
         return parse_money(text)
+    except MoneyParseError:
+        return None
+
+
+def parse_unrounded_money_or_none(text: str) -> int | None:
+    """An amount that may carry a third decimal ("17.582"), rounded to the paisa (half up).
+
+    Only for a cell known to print unrounded values: anywhere else a third decimal means the
+    text was misread, which ``parse_money`` rejects.
+    """
+    try:
+        return _parse(text, max_decimals=3)
     except MoneyParseError:
         return None
 

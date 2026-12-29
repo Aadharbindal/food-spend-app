@@ -1,6 +1,5 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { UtensilsCrossed } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,11 +8,12 @@ import { GuideLink } from '@/features/settings/GuideLink';
 import type { Tab } from '@/features/tabs/TabBar';
 import { TabScreen } from '@/features/tabs/TabScreen';
 import { UploadsLine } from '@/features/upload/UploadsLine';
+import { sampleMode } from '@/lib/sampleMode';
 import { Button } from '@/ui/primitives/Button';
-import { Icon } from '@/ui/primitives/Icon';
 import { Skeleton } from '@/ui/primitives/Skeleton';
 import { StateScreen } from '@/ui/StateScreen';
 import { tokens } from '@/ui/tokens';
+import { LaidTable } from '@/ui/visuals/LaidTable';
 
 import { LoadFailed } from './LoadFailed';
 import { useOrders, type OrderListRow } from './queries';
@@ -59,13 +59,18 @@ export function WithOrders({ tab, children }: WithOrdersProps) {
 function NoOrders({ query }: { query: OrdersQuery }) {
   return (
     <StateScreen
-      art={<Icon icon={UtensilsCrossed} size="hero" color="muted" />}
+      art={<LaidTable />}
       title="Your plate is empty"
-      body="Add your Zomato invoices and see every dish, every fee, every month."
+      body="Add your first Zomato invoice and see every dish, fee and month."
       refreshControl={usePullToRefresh(query.refetch)}
       footer={
         <>
-          <Button kind="primary" label="Upload invoices" onPress={openUpload} />
+          <Button kind="primary" label="Add invoices" onPress={openUpload} />
+          <Button
+            kind="secondary"
+            label="Look around with sample orders"
+            onPress={sampleMode.start}
+          />
           <GuideLink />
         </>
       }

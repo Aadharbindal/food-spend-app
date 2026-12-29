@@ -1,143 +1,258 @@
 import { router } from 'expo-router';
-import { ChevronRight } from 'lucide-react-native';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useOrders, type OrderListRow } from '@/features/orders/queries';
+import { useDishItems, useOrders } from '@/features/orders/queries';
+import { useAccount } from '@/features/settings/queries';
+import { exportProblem, signedInWith } from '@/features/settings/settingsText';
 import { TabScreen, useTabRoom } from '@/features/tabs/TabScreen';
-import { formatMonthLong, formatRupees, parseInstant } from '@/lib/format';
-import { monthOf } from '@/lib/summary';
+import { useOnline } from '@/lib/connection';
+import { CONTACT_EMAIL, writeToUs } from '@/lib/contact';
+import { useNow } from '@/lib/foreground';
+import { formatCount, parseInstant } from '@/lib/format';
+import { useSampleMode } from '@/lib/sampleMode';
+import { pdfKept } from '@/lib/sourceInvoice';
+import { ALL_MONTHS, monthOf } from '@/lib/summary';
 import { ActionRow } from '@/ui/ActionRow';
-import { Avatar } from '@/ui/primitives/Avatar';
-import { GlassCard } from '@/ui/primitives/GlassCard';
 import { Glow } from '@/ui/primitives/Glow';
-import { Icon } from '@/ui/primitives/Icon';
+import { Pill } from '@/ui/primitives/Pill';
 import { dimmed } from '@/ui/primitives/pressed';
+import { ProblemText } from '@/ui/primitives/ProblemText';
 import { Text } from '@/ui/primitives/Text';
+import { RowGroup } from '@/ui/RowGroup';
 import { tokens } from '@/ui/tokens';
 
+import { AccountCard } from './AccountCard';
+import { cardFacts } from './cardFacts';
 import { EditNameForm } from './EditNameForm';
+import { monthFacts, orderedMonths } from './monthFacts';
+import { MonthOffer } from './MonthOffer';
+import { shareOrdersFile } from './ordersFile';
+import { ReminderForm } from './ReminderForm';
+import { ThisPhone } from './ThisPhone';
+import { usePhoneSettings } from './usePhoneSettings';
 import { useProfile } from './useProfile';
+import { useMayNotify } from './useReminder';
+import { useSharing } from './useSharing';
 
 const GEAR = require('../../../assets/visuals/gear.webp');
 
-/** Whose account this is, what is in it, and the way to Settings. */
+/** Whose account this is, what can be done with its orders, and how the app behaves on this phone. */
 export function AccountScreen() {
   const insets = useSafeAreaInsets();
   const room = useTabRoom();
-  const { name, email, initial, keepName } = useProfile();
+  const { name, email, keepName } = useProfile();
+  const account = useAccount().data ?? null;
   const orders = useOrders().data;
-  const [editing, setEditing] = useState(false);
-  const save = (next: string | null) => {
-    setEditing(false);
-    void keepName(next);
-  };
+  const items = useDishItems().data;
+  const sample = useSampleMode();
+  const now = useNow();
+  const { settings, unreadable, readAgain, change } = usePhoneSettings();
+  const { allowed, ask } = useMayNotify();
+  const [sheet, setSheet] = useState<'name' | 'reminder' | null>(null);
+  const close = () => setSheet(null);
+
+  const facts = useMemo(() => cardFacts(orders, items), [orders, items]);
+  const latest = useMemo(() => {
+    const month = orders && orderedMonths(orders, new Date(now))[0]?.month;
+    return month === undefined ? null : monthFacts(orders ?? [], items ?? [], month);
+  }, [orders, items, now]);
+  const oldest = orders?.at(-1); // Newest first, as they come.
+
   return (
     <TabScreen
       tab="account"
-      sheet={editing ? <EditNameForm name={name} onSave={save} /> : null}
-      onCloseSheet={() => setEditing(false)}
+      sheet={
+        sheet === 'name' ? (
+          <EditNameForm
+            name={name}
+            onSave={(next) => {
+              close();
+              void keepName(next);
+            }}
+          />
+        ) : sheet === 'reminder' ? (
+          <ReminderForm
+            reminder={settings?.reminder ?? null}
+            ask={ask}
+            onSave={(reminder) => change({ reminder })}
+            onClose={close}
+          />
+        ) : null
+      }
+      onCloseSheet={close}
     >
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingTop: insets.top + tokens.space.xl, paddingBottom: room }}
+        contentContainerStyle={{ paddingTop: insets.top + tokens.space.sm, paddingBottom: room }}
       >
         <Glow />
         <View style={styles.body}>
-          <Avatar size="large" initial={initial} />
-          <View style={styles.who}>
-            <Text variant="h1" weight="bold" accessibilityRole="header" style={styles.centred}>
-              {name ?? 'Your account'}
+          <View style={styles.header}>
+            <Text variant="h1" weight="bold" accessibilityRole="header">
+              Account
             </Text>
-            {email !== null && (
-              <Text tone="muted" style={styles.centred}>
-                {email}
-              </Text>
-            )}
+            <Pressable
+              onPress={() => router.navigate('/settings')}
+              accessibilityRole="button"
+              accessibilityLabel="Settings"
+              hitSlop={(tokens.size.touchTarget - gear.button) / 2}
+              style={(state) => [styles.settings, dimmed(state)]}
+            >
+              <Image source={GEAR} style={styles.gear} fadeDuration={0} />
+            </Pressable>
           </View>
-          <Totals orders={orders} />
-          <SettingsCard />
-          <View>
-            <ActionRow
+          <AccountCard
+            name={name}
+            since={account?.createdAt == null ? null : monthOf(account.createdAt)}
+            firstOrder={oldest === undefined ? null : monthOf(parseInstant(oldest.ordered_at))}
+            facts={facts}
+            sample={sample}
+          />
+          <View style={styles.who}>
+            <View style={styles.email}>
+              {email !== null && <Text numberOfLines={1}>{email}</Text>}
+              {account !== null && (
+                <Text variant="small" tone="muted">
+                  {signedInWith(account.provider)}
+                </Text>
+              )}
+            </View>
+            <Pill
               label={name === null ? 'Add your name' : 'Edit name'}
-              onPress={() => setEditing(true)}
+              onPress={() => setSheet('name')}
             />
-            <ActionRow label="How to get invoices" onPress={() => router.navigate('/guide')} />
           </View>
+          {latest !== null && !sample && (
+            <MonthOffer month={latest.month} dish={latest.dish?.name ?? null} />
+          )}
+          <YourOrders
+            orders={orders?.length}
+            pdfs={orders?.filter((order) => pdfKept(order.source_invoice, new Date(now))).length}
+            sample={sample}
+            visit={now}
+          />
+          {settings && (
+            <ThisPhone
+              settings={settings}
+              change={change}
+              mayNotify={allowed}
+              onReminder={() => setSheet('reminder')}
+            />
+          )}
+          {unreadable && (
+            <RowGroup title="This phone">
+              <ActionRow
+                label="Couldn’t read the settings"
+                notes={['Tap to try again. Until then amounts stay hidden.']}
+                onPress={readAgain}
+              />
+            </RowGroup>
+          )}
+          <Help />
         </View>
       </ScrollView>
     </TabScreen>
   );
 }
 
-/** What the account adds up to; a dash while that is not known, never a zero. */
-function Totals({ orders }: { orders: OrderListRow[] | undefined }) {
-  const oldest = orders?.at(-1); // Newest first, as they come.
-  const spent = orders?.reduce((total, { grand_total }) => total + grand_total, 0);
-  const places = orders && new Set(orders.flatMap((order) => order.merchant_name ?? [])).size;
-  const since =
-    oldest === undefined
-      ? 'spent'
-      : `since ${formatMonthLong(monthOf(parseInstant(oldest.ordered_at)))}`;
-  const facts = [
-    [orders?.length, orders?.length === 1 ? 'order' : 'orders'],
-    [spent === undefined ? undefined : formatRupees(spent), since],
-    [places, places === 1 ? 'restaurant' : 'restaurants'],
-  ] as const;
+type YourOrdersProps = {
+  /** How many there are, and of how many the PDF can still be opened; undefined: not known. */
+  orders: number | undefined;
+  pdfs: number | undefined;
+  sample: boolean;
+  /** Opens the Orders page afresh. */
+  visit: number;
+};
+
+const SAMPLE = 'Not for the sample orders';
+
+function YourOrders({ orders, pdfs, sample, visit }: YourOrdersProps) {
+  const online = useOnline();
+  const { busy, error, start } = useSharing(shareOrdersFile);
+  const none = orders === 0;
   return (
-    <GlassCard style={styles.totals}>
-      {facts.map(([value, label], index) => (
-        <View key={index} accessible style={[styles.total, index > 0 && styles.divided]}>
-          <Text variant="readingTitle" tabular style={styles.centred}>
-            {value ?? '–'}
-          </Text>
-          <Text variant="small" tone="muted" style={styles.centred}>
-            {label}
-          </Text>
-        </View>
-      ))}
-    </GlassCard>
+    <RowGroup title="Your orders">
+      <ActionRow
+        label="Invoice PDFs"
+        notes={[
+          sample
+            ? SAMPLE
+            : pdfs
+              ? `${formatCount(pdfs, 'PDF')} still here to open`
+              : 'Each one can be opened for 30 days',
+        ]}
+        disabled={sample || !pdfs}
+        onPress={() =>
+          router.navigate({
+            pathname: '/orders',
+            params: { month: ALL_MONTHS, pdf: '1', visit: String(visit) },
+          })
+        }
+      />
+      <ActionRow
+        label="Orders for Excel"
+        notes={[
+          sample
+            ? SAMPLE
+            : none
+              ? 'Once you have added an invoice'
+              : busy
+                ? 'Preparing the file…'
+                : 'Every dish, fee and tax on a line of its own',
+          ...(online ? [] : ['Needs internet']),
+        ]}
+        disabled={sample || none || !online}
+        busy={busy}
+        onPress={() => void start()}
+      />
+      {error !== null && <ProblemText>{exportProblem(error)}</ProblemText>}
+      <ActionRow label="How to get invoices" onPress={() => router.navigate('/guide')} />
+    </RowGroup>
   );
 }
 
-function SettingsCard() {
+function Help() {
+  const [noEmailApp, setNoEmailApp] = useState(false);
   return (
-    <Pressable
-      onPress={() => router.navigate('/settings')}
-      accessibilityRole="button"
-      accessibilityLabel="Settings"
-      style={dimmed}
-    >
-      <GlassCard style={styles.settings}>
-        <Image source={GEAR} style={styles.gear} fadeDuration={0} />
-        <View style={styles.settingsText}>
-          <Text variant="readingTitle">Settings</Text>
-          <Text variant="small" tone="muted">
-            Privacy, export and sign out
-          </Text>
-        </View>
-        <Icon icon={ChevronRight} color="muted" />
-      </GlassCard>
-    </Pressable>
+    <RowGroup title="Help">
+      <ActionRow
+        label="Write to us"
+        notes={['When something is wrong or missing in the app']}
+        onPress={() =>
+          void writeToUs().then(
+            () => setNoEmailApp(false),
+            () => setNoEmailApp(true),
+          )
+        }
+      />
+      {noEmailApp && <ProblemText>{`No email app opened. Write to ${CONTACT_EMAIL}.`}</ProblemText>}
+    </RowGroup>
   );
 }
 
+const { gear } = tokens.size;
 const styles = StyleSheet.create({
   body: { gap: tokens.space.lg, paddingHorizontal: tokens.space.screen },
-  who: { gap: tokens.space.xxs },
-  centred: { textAlign: 'center' },
-  /** Side by side; with large text they go under each other. */
-  totals: { flexDirection: 'row', flexWrap: 'wrap', paddingVertical: tokens.space.md },
-  total: { flexGrow: 1, paddingHorizontal: tokens.space.xs },
-  divided: { borderLeftWidth: tokens.size.hairline, borderColor: tokens.color.glassBorder },
-  settings: {
+  /** Its card is close under it, closer than the parts of the page to each other. */
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: tokens.space.md,
-    paddingHorizontal: tokens.space.md,
-    paddingVertical: tokens.space.sm,
+    justifyContent: 'space-between',
+    marginBottom: tokens.space.sm - tokens.space.lg,
   },
-  gear: { width: tokens.size.gear, height: tokens.size.gear },
-  settingsText: { flex: 1 },
+  settings: {
+    width: gear.button,
+    height: gear.button,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: tokens.radius.pill,
+    borderWidth: tokens.size.hairline,
+    borderColor: tokens.color.glassBorder,
+    backgroundColor: tokens.color.glassFrom,
+  },
+  gear: { width: gear.icon, height: gear.icon },
+  who: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.md },
+  email: { flex: 1 },
 });

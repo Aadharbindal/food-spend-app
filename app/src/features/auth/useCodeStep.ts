@@ -3,23 +3,24 @@ import { Keyboard } from 'react-native';
 
 import { CODE_LENGTH } from './CodeInput';
 import { codeProblemCopy } from './problemCopy';
-import { sendCodeToAccount, signInWithEmailOtp, verifyOtp, type SignInProblem } from './signIn';
+import { sendCode, verifyOtp, type CodeUse, type SignInProblem } from './signIn';
 import { useAttempt } from './useAttempt';
 import type { SentCode } from './useSentCode';
 
 /** The second step's state: the digits typed so far, and what became of them. */
 export function useCodeStep(options: {
+  use: CodeUse;
   /** Null while no code is under way: then nothing here is used. */
   sent: SentCode | null;
   onCodeSent: (email: string) => void;
   onOffline: (offline: boolean) => void;
   /**
-   * For a user who has to sign in again; `onSignedIn` runs when the code was right, `onGone` when
+   * For a user who is signed in already: `onSignedIn` runs when the code was right, `onGone` when
    * their account no longer exists.
    */
   again?: { onSignedIn: () => void; onGone: () => void };
 }) {
-  const { sent, onCodeSent, onOffline, again } = options;
+  const { use, sent, onCodeSent, onOffline, again } = options;
   const [code, setCode] = useState('');
   const [rejected, setRejected] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -80,7 +81,7 @@ export function useCodeStep(options: {
       setProblem(null);
       void run({
         kind: 'resend',
-        step: () => (again ? sendCodeToAccount(sent.to) : signInWithEmailOtp(sent.to)),
+        step: () => sendCode(sent.to, use),
         onDone: () => {
           setCode('');
           setRejected(null);

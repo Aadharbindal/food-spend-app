@@ -12,7 +12,7 @@ PLACEHOLDER items before staging.
 ## 0. Contacts and records
 
 - Owner and on-call: [PLACEHOLDER: name and phone, kept outside the repository].
-- Grievance contact shown to users: the notice's grievance address (`docs/legal/privacy-notice-v1.md`, section 7).
+- Grievance contact shown to users: the notice's grievance address (`docs/legal/privacy-notice.md`, section 7).
 - Supabase, Render and Google (Gmail) support: [PLACEHOLDER: links and account ids, set up in M4b].
 - Keep an **incident log** from the first minute: time (IST and UTC), what was seen, who did
   what. The DPDP report to the Board (section 6) is built from it. Keep it outside the

@@ -10,7 +10,7 @@ from functools import cache
 
 from app.parsers.document import ExtractedDocument, Line, Page, Word
 from app.parsers.labelled import labelled_value
-from app.parsers.money import PRINTED_AMOUNT_WITH_PAISE
+from app.parsers.money import PRINTED_AMOUNT_WITH_PAISE, PRINTED_UNROUNDED_AMOUNT
 from app.parsers.words import significant_words
 
 __all__ = [
@@ -26,7 +26,9 @@ __all__ = [
 @dataclass(frozen=True)
 class HeaderField:
     """A labelled header field, ``<label>: <value>`` (an optional ``.`` after the label, as in
-    ``Invoice No.:``). The label matches in any case; ``value`` must match the whole value.
+    ``Invoice No.:``). The label matches in any case; ``value`` must match the whole value. A
+    pattern that also matches nothing allows a blank field ("Restaurant GSTIN:"), which is kept
+    only when the next header line does not look like its value.
 
     ``free_text`` marks a value no format can pin down (a restaurant name). Such a field is
     also reduced to a stub when its value shares a word of 3+ characters with a customer name
@@ -36,11 +38,16 @@ class HeaderField:
     only if it is known to start something else: a known header line, a block start, or a line
     starting with a header-field label or one of ``AllowList.known_header_labels``. Whether it
     holds a colon says nothing: a wrapped name can ("Unit 2: Annexe").
+
+    ``last_part`` marks a value of which only what follows its last comma is kept (the city an
+    address ends in): ``value`` must match that part, under the ``free_text`` rules. Nothing
+    depends on such a field, so one that does not fit is dropped whole, without a stub.
     """
 
     label: str
     value: re.Pattern[str]
     free_text: bool = False
+    last_part: bool = False
 
 
 @dataclass(frozen=True)
@@ -49,10 +56,13 @@ class TableEnd:
     printed with paise ("Total 12.00 1.08 1.08 14.16"). Only that exact shape ends the table: a
     wrapped item name starting with "Total" does not, and neither does a row with any other
     number on it (a customer's PIN code beside the row), which leaves the page without a
-    totals row so it fails closed instead of the number being kept with the row."""
+    totals row so it fails closed instead of the number being kept with the row.
+
+    ``unrounded_total``: the last amount may carry a third decimal ("... 17.582")."""
 
     label: str
     amounts: int
+    unrounded_total: bool = False
 
 
 @dataclass(frozen=True)
@@ -67,7 +77,7 @@ class AllowList:
     - Header area: a line survives only if it fully matches one of ``header_lines``, or is a
       ``header_fields`` entry with a matching value. A field whose value does not match is
       kept as a label-only *stub* (``Restaurant GSTIN``), so the parser can tell "printed but
-      unreadable" (flagged) from "not printed".
+      unreadable" (flagged) from "not printed". A ``last_part`` field is cut down or dropped.
     - Footer area: a line survives only if it fully matches one of ``footer_lines`` or
       ``fixed_footer_lines``.
     - A header line or a ``footer_lines`` line that reads as two columns (a word gap over
@@ -248,7 +258,8 @@ def _is_table_end(line: Line, allow: AllowList) -> bool:
 
 @cache
 def _totals_row(end: TableEnd) -> re.Pattern[str]:
-    amounts = rf"(?:\s+{PRINTED_AMOUNT_WITH_PAISE}){{{end.amounts}}}"
+    last = PRINTED_UNROUNDED_AMOUNT if end.unrounded_total else PRINTED_AMOUNT_WITH_PAISE
+    amounts = rf"(?:\s+{PRINTED_AMOUNT_WITH_PAISE}){{{end.amounts - 1}}}\s+{last}"
     return re.compile(re.escape(end.label) + amounts, re.IGNORECASE)
 
 
@@ -256,18 +267,22 @@ def _allowed_header_line(
     line: Line, allow: AllowList, labels: RedactionLabels, context: _HeaderContext
 ) -> Line | None:
     """The line itself if allow-listed; a label-only stub for a known field whose value does
-    not fit (or that reads as two columns, or fails a free-text check); otherwise ``None``."""
+    not fit (or that reads as two columns, or fails a free-text check); otherwise ``None``. Of a
+    ``last_part`` field only its last part is left, or nothing."""
     text = line.text.strip()
     for field in allow.header_fields:
         if text.casefold() == field.label.casefold():
-            return line  # a stub from an earlier redaction
-        value = labelled_value(text, field.label)
-        if value is not None:
+            return None if field.last_part else line  # a stub from an earlier redaction
+        printed = labelled_value(text, field.label)
+        if printed is not None:
+            value = printed.rpartition(",")[2].strip() if field.last_part else printed
             fits = field.value.fullmatch(value) and not _two_columns(line, allow)
-            if fits and field.free_text:
+            if fits and (field.free_text or field.last_part or not value):
                 fits = not significant_words(value) & context.customer_words and not (
                     _continues(context.next_line, allow, labels)
                 )
+            if field.last_part:
+                return _stub_line(line, f"{field.label}: {value}") if fits else None
             return line if fits else _stub_line(line, field.label)
     if _two_columns(line, allow):
         return None
@@ -351,7 +366,7 @@ def _normalised(text: str) -> str:
 
 
 def _stub_line(line: Line, label: str) -> Line:
-    """A line with only ``label``, where the original line was."""
+    """A line with only ``label`` as its text, where the original line was."""
     x0 = line.words[0].x0 if line.words else 0.0
     return Line(label, (Word(label, x0, line.top, x0, line.bottom),), line.top, line.bottom)
 

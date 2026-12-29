@@ -5,7 +5,13 @@ import { fireEvent, screen } from '@testing-library/react-native';
 
 import { secureItems } from '@/features/auth/testing/fakeSecureStore';
 import { fake, NAME_KEY } from '@/features/auth/testing/fakeSupabase';
-import { press, renderApp, settle, signOutFromHome } from '@/features/auth/testing/renderApp';
+import {
+  openUpload,
+  press,
+  renderApp,
+  settle,
+  signOutFromHome,
+} from '@/features/auth/testing/renderApp';
 import { appGate } from '@/lib/appGate';
 import { NOTICE } from '@/lib/notice';
 
@@ -15,6 +21,7 @@ beforeEach(() => {
   fake.reset();
   appGate.reset();
   fake.nameAsked = false;
+  fake.accountAge = 0;
   fake.restoreSession('user-a');
   fake.acceptedVersion(NOTICE.version);
 });
@@ -28,7 +35,7 @@ it('asks a new user for a name before the tabs, and keeps it on the phone', asyn
   expect(screen.getByRole('header', { name: 'Nice to meet you, Ravi' })).toBeOnTheScreen();
   await press('Continue');
   await press('Account', 'tab');
-  expect(screen.getByRole('header', { name: 'Ravi' })).toBeOnTheScreen();
+  expect(screen.getByText('Ravi')).toBeOnTheScreen();
   expect(JSON.parse(secureItems.get(NAME_KEY) ?? '')).toEqual({ userId: 'user-a', name: 'Ravi' });
   await screen.unmount();
   await renderApp();
@@ -39,19 +46,19 @@ it('does not ask again once skipped, and uses the email', async () => {
   await renderApp();
   await press('Skip for now');
   await press('Account', 'tab');
-  expect(screen.getByRole('header', { name: 'Your account' })).toBeOnTheScreen();
+  expect(screen.getByText('Your account')).toBeOnTheScreen();
   expect(screen.getByText('user-a@example.com')).toBeOnTheScreen();
   await screen.unmount();
   await renderApp();
   expect(screen.queryByText(QUESTION)).toBeNull();
 });
 
-it('forgets the name on sign-out', async () => {
+it('keeps the name on the phone for when they come back', async () => {
   await renderApp();
   await fireEvent.changeText(screen.getByLabelText('Your name'), 'Ravi');
   await press('Continue');
   await signOutFromHome();
-  expect(secureItems.has(NAME_KEY)).toBe(false);
+  expect(JSON.parse(secureItems.get(NAME_KEY) ?? '')).toEqual({ userId: 'user-a', name: 'Ravi' });
 });
 
 it('opens the app when the phone cannot read the name', async () => {
@@ -73,7 +80,7 @@ it('goes from tab to tab', async () => {
   expect(screen.getByRole('tab', { name: 'Orders' })).toBeSelected();
   await press('Insights', 'tab');
   expect(screen).toHavePathname('/insights');
-  await press('Add invoices');
+  await openUpload();
   expect(screen).toHavePathname('/upload');
   await press('Close');
   await settle();

@@ -10,6 +10,24 @@ The parser is `app.parsers.zomato.invoice.ZomatoInvoiceParser`; every printed la
 lives in `app.parsers.zomato.labels`. Synthetic fixtures in `api/tests/fixtures/synth/` mirror
 this layout with fake data (CI has no real samples).
 
+## Second batch: 73 invoices of another user (Dec 2026)
+
+Read locally, like the first (gitignored, never copied). 70 hold both pages and 3 only the
+platform-fee page (refused, see "Document variants"). `zomato-invoice-2.4.0` read 10 of the 70 in
+full. `2.5.0` reads all 70, and their totals, items, quantities, discounts, taxes, fees, dates and
+order IDs equal the printed ones in a comparison that does not use the parser. What was new:
+
+| Seen | What | How it is read |
+|---|---|---|
+| 60/70 | page 2 prints its row `Total`, table `Total` and settled amount **unrounded**, with three decimals (`17.582`) | rounded to the paisa; only in those cells, a third decimal anywhere else is unreadable |
+| 60/70 | page 2's sentence ends `against Order id (<order id>) dated (YYYY-MM-DD)`, without a full stop | a second wording of `SETTLED_PATTERN`; the two are never mixed |
+| 9/70 | `Restaurant GSTIN:` with nothing after it | no GSTIN, not flagged; flagged when the next line is not a known label (it may be the value) |
+| 4/70 | the merchant table header wrapped over three lines (`CGST CGST SGST SGST` above, `(Rate) (INR) (Rate) (INR)` below) | `WRAPPED_MERCHANT_TABLE_HEADER`; same columns, a fingerprint of its own |
+| 1/70 | `Restaurant Packaging Charge` without its note | `packaging` |
+| 6/70 | 1-paisa differences in net, discount and the summary rows | see Arithmetic |
+
+The counts marked `n/5` below are the first batch's.
+
 ## The document (5/5)
 
 - One PDF = **one order**, two GST tax invoices, one per page (5/5):
@@ -33,7 +51,7 @@ Top to bottom (5/5, same positions in every sample):
 | `Tax Invoice on behalf of -` | literally a dash, no name (5/5) | anchor |
 | `Legal Entity Name: <owner's personal name>` | the restaurant proprietor | **dropped** (data minimisation) |
 | `Restaurant Name: <name>` | one line in 5/5 | merchant name (flagged if it wraps or shares a word with the customer name) |
-| `Restaurant Address: <free text, one line>` | ends in the city in 5/5, but free text | **dropped** (never read; city stays `None`) |
+| `Restaurant Address: <free text, one line>` | ends `, <city>` on all 75 real food orders | only the city is kept: up to three words of letters after the last comma. The rest is **dropped**; without a readable city the whole line is, and the city is `None` (never flagged) |
 | `Restaurant GSTIN: <GSTIN>` or `UNREGISTERED` | UNREGISTERED in 3/5; printed 5/5 | GSTIN, `None` when unregistered; state from its 2-digit code; a missing line is `missing_field` |
 | `Restaurant FSSAI: <14 digits>` | printed 5/5 | FSSAI; a missing line is `missing_field` |
 | `Invoice No.: <alphanumeric>` | | not used; line dropped by redaction |
@@ -127,13 +145,16 @@ synthetic fixtures print the 4/5 form by default and the inline form in one fixt
 - A row's `Total` and a summary row's tax are computed from the **unrounded** tax, so:
   - row `Total` − (net + printed taxes) is 0 or ±1 paisa (1-paisa differences in 4/5 samples);
   - a summary tax can differ from the sum of the printed row taxes (1/5: three rows, 1 paisa).
-- Everything else adds up exactly (5/5): net = gross − discount; summary gross, discount, net
-  and Total columns are plain sums; settled amounts equal their part's total.
-- The parser's checks (`app/parsers/zomato/checks.py`): printed tax within half a paisa of
-  net × rate; row Total within 1 paisa of net + printed taxes; summary taxes within
-  `(n + 1) // 2` paise of the n printed row taxes (exact for one row); all else exact.
-- Because row Totals carry the unrounded tax, items + charges can miss the grand total by up to
-  1 paisa per taxed row (3/5 samples: ±1 paisa). When every table checks out, that residual is
+- The discount is unrounded too (second batch): net can be 1 paisa off gross − discount, a tax
+  half a paisa plus the tax on that 1 paisa off net × rate, and a summary's discount, net or
+  Total 1 paisa off the sum of its rows. The gross column always adds up exactly, and settled
+  amounts equal their part's total.
+- The parser's checks (`app/parsers/zomato/checks.py`): a row's net within 1 paisa of
+  gross − discount and its Total within 1 paisa of net + printed taxes; printed tax within half a
+  paisa of net × rate, plus the tax on 1 paisa; every summary column but gross within
+  `(n + 1) // 2` paise of the n printed rows (exact for one row); gross exact.
+- So items + charges can miss the grand total by a few paise (at most 2 on the 70 invoices of
+  the second batch; the limit is `round_off_limit`). When every table checks out, that residual is
   emitted as one `round_off` charge, `label_raw = "rounding (derived)"`, so the rows sum to the
   grand total exactly, and the final check is exact. A residual beyond that bound, or any table
   that does not check out, gets no round-off row and is `arithmetic_mismatch`.
@@ -145,16 +166,16 @@ synthetic fixtures print the 4/5 form by default and the inline form in one fixt
 - One `discount` charge per invoice part with a discount: the discount column summed, negative,
   `discount_funder = unknown` (the invoice does not say who funds it). Omitted when zero.
 - Restaurant charges and platform rows: kind from `CHARGE_LABELS` (exact, case-insensitive,
-  wrapped label joined). Only the three labels seen in the samples are mapped: the packaging
-  label (with its note), `Platform fee`, and `Pay on delivery fee` (`payment_fee`). Anything
+  wrapped label joined). Only the labels seen in the samples are mapped: the packaging label
+  (with or without its note), `Platform fee`, and `Pay on delivery fee` (`payment_fee`). Anything
   else, even a plausible `Delivery fee` or tip, is `other` + `unknown_charge_label`.
 - `tax` charges summed per (column, rate, taxed charge): food tax has `taxed_charge_kind = None`,
   packaging tax `packaging`, platform taxes `platform` / `payment_fee` with `tax_rate_bp = None`
   (no rate printed). `label_raw` is the printed column header (`CGST (INR)`, `CGST`, …).
 - Merchant state: from the GSTIN's 2-digit state code via the exact official table
   (`app.parsers.gst`, codes 01–38 and 97), `None` when unregistered or malformed. City is
-  `None`: the address is free text, and the place of supply is the customer's, so neither is
-  used.
+  what the restaurant's address ends with (since `2.6.0`), in title case; the place of supply is
+  the customer's and is never used.
 - `round_off`: see Arithmetic; derived, never printed.
 
 ## Document variants
@@ -178,7 +199,8 @@ synthetic fixtures print the 4/5 form by default and the inline form in one fixt
   footer as table lines, past the footer allow-list.
 - **Regions:** header (above the table header), table (down to its totals row), footer (below).
   The totals row is matched by its exact shape: `Total Value` / `Total` followed by exactly 4
-  amounts, each with paise (all 10 real totals rows; `labels.TOTALS_ROW_AMOUNTS`). A wrapped
+  amounts, each with paise (every real totals row; `labels.TOTALS_ROW_AMOUNTS`; the platform
+  `Total`'s last one may have a third decimal). A wrapped
   item name starting with "Total" stays in the table, and a row with any other number on it (a
   customer's PIN code beside the row) is not a totals row, so the page fails closed
   (`missing_field`, no snapshot). Outside the tables, unknown
@@ -227,9 +249,9 @@ synthetic fixtures print the 4/5 form by default and the inline form in one fixt
 
 ## Layout fingerprint
 
-`sha256` over the anchors present (`LAYOUT_ANCHORS`: fixed labels only), the PDF producer and the
-page sizes: no personal data by construction. All 5 samples share one fingerprint, which is in
-`KNOWN_FINGERPRINTS` along with the two synthetic layouts. Any other layout (new producer, page
+`sha256` over the anchors present (`FINGERPRINT_ANCHORS`: fixed labels only), the PDF producer and
+the page sizes: no personal data by construction. The real invoices have two (the table header on
+one line, or wrapped), which are in `KNOWN_FINGERPRINTS` along with the three synthetic layouts. Any other layout (new producer, page
 size or missing anchor) is `new_fingerprint` → `needs_review`.
 
 ## Open questions (fail closed until a sample shows them)

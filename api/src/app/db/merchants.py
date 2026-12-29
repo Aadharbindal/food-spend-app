@@ -68,7 +68,7 @@ class _ReportedName:
     normalised: str  # what is compared between users
 
 
-# City stays null: the invoice only prints an address, which is never stored.
+# City stays null: one GSTIN can cover several cities, so it is kept on the order.
 _INSERT: LiteralString = """
 insert into public.merchants (platform, gstin, fssai, state)
 values (%(platform)s, %(gstin)s, %(fssai)s, %(state)s)

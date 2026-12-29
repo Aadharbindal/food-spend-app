@@ -22,7 +22,7 @@ const color = {
   red: '#FF4D5E',
   /** Primary text. */
   bone: '#F4F4F2',
-  /** A picked filter, the ring of the avatar, the thumb of a slider. */
+  /** A picked filter, the ring of the avatar, the knob of a slider. */
   porcelain,
   /** Secondary text. */
   muted: '#8B8F96',
@@ -81,8 +81,27 @@ const color = {
   },
   /** The spend chart: the bright thread inside the curve, and the marker's gloss and edge. */
   chart: { core: '#C9FFE8', marker: '#7BFFCB', markerEdge: '#14A56B' },
-  /** The money bar and its legend; fees and the discount are `red` and `emerald`. */
-  moneyBar: { food: porcelain, tax: '#7B838F' },
+  /** Tax in the bar of what a sum is made of. */
+  slate: '#7B838F',
+  /**
+   * The light behind the plate on Home, close by and further out: the sun at some hours of the day
+   * (evenly mixed between them), and the moon.
+   */
+  daylight: {
+    sun: [
+      { at: 5, near: '#96FFD6', far: '#1FAA76' },
+      { at: 9, near: '#BEFFE4', far: '#2EE59D' },
+      { at: 13, near: '#FFFCF4', far: '#E2DCCC' },
+      { at: 16, near: '#FFF8EC', far: '#E2D6C4' },
+      { at: 18.5, near: '#FFBEB4', far: '#FF4D5E' },
+      { at: 20, near: '#FF8282', far: '#BE1E30' },
+    ],
+    moon: { near: '#E1E2E6', far: '#969CA8' },
+  },
+  /** The rail of the slip over the plate, from its top edge down. */
+  rail: ['#5B6068', '#F6F6F4', '#8B8F96', '#1B1D20'],
+  /** A slider's knob, on the side away from the light: its porcelain, its emerald. */
+  knob: { shade: '#9C968A', gemEdge: '#0B6B45' },
   /** Calendar days: an empty day, then more and more spent. A heavy day is `red`. */
   heat: { empty: '#121315', low: '#12784D', middle: '#1FAF74' },
   /** Google's sign-in button, in the colours its branding rules fix. */
@@ -172,9 +191,8 @@ const size = {
   },
   /** The bar that stands where the next digit goes. */
   caret: { width: 2, height: 24 },
-  /** The logo as the S of the app's name on Welcome (its height), and the steps of the sign-up above a screen. */
+  /** The logo as the S of the app's name on Welcome (its height). */
   brand: 28,
-  stepBar: 4,
   /**
    * When the visual of a sign-in step has room to stay while the keyboard is up: the least height of
    * the window, and the largest text size.
@@ -185,6 +203,8 @@ const size = {
    * the height everything is at full size from, the logo, a dish near the eye, and how far the dishes go out to the side.
    */
   orbit: { least: 150, typing: 124, full: 300, logo: 150, dish: 76, reach: 142 },
+  /** The least height the logo gets over the password step. */
+  finishLogo: 72,
   /**
    * The envelope of the code step at its largest, and the stage's least height; while typing it
    * leaves room for a problem and the links under the code.
@@ -225,8 +245,57 @@ const size = {
    * wide a plate is, how far each lies over the one under it, and the most of them in a stack.
    */
   plates: { height: 208, padX: 12, bottom: 180, width: 46, step: 7.6, most: 14 },
+  /**
+   * The plate of the month on Home at its largest, and how wide its rim is (a share of its radius).
+   * The spoon and the fork on it, as shares of its width: how long, how far from its middle, and how
+   * much further with text twice as large. Their shadow is in dp.
+   */
+  budgetPlate: {
+    most: 316,
+    band: 0.21,
+    cutlery: { long: 0.5, off: 0.208, further: 0.12, shadow: { y: 5, blur: 5 } },
+  },
+  /**
+   * The light behind the plate: how wide it is, how far from the plate's middle it stands (a share of
+   * its radius), and the stars at night (where in the light, and how large).
+   */
+  daylight: {
+    width: 560,
+    off: 0.84,
+    star: 1.4,
+    stars: [
+      [150, 176],
+      [206, 162],
+      [262, 90],
+      [324, 154],
+      [372, 84],
+      [432, 184],
+      [130, 268],
+      [452, 278],
+    ],
+  },
+  /**
+   * The slip over the plate, a curtain of paper: how long it is, how much of that is over the plate,
+   * the room it needs to swing, and its rail. Its words: from the side, and their lines (dp from its
+   * top) with their sizes, `tight` as a share of a size. `larger`: how much all of it grows with text twice as large.
+   */
+  curtain: {
+    long: 104,
+    shows: 76,
+    room: 130,
+    rail: 5,
+    side: 24,
+    title: { fontSize: 20, line: 36 },
+    detail: { fontSize: 14, line: 56 },
+    tight: -0.02,
+    larger: 44,
+  },
+  /** The laid table of an empty Home: its width at most, its height as a share, the light on it. */
+  laidTable: { most: 336, shape: 0.486, shine: 80 },
   /** The amount bars on Insights: how thick, and the least of one. */
   shareBar: { thick: 6, least: 0.03 },
+  /** What a sum is made of: the bar, the gap between its parts, the swatches under it. */
+  splitBar: { thick: 16, gap: 2, swatch: 10 },
   /** An order's photo on Home and a dish's on its order, and the photo an order opens with. */
   thumb: 50,
   orderPhoto: 270,
@@ -237,13 +306,12 @@ const size = {
    * which its key is also moved up.
    */
   heatCell: { height: 34, lift: [0, 3, 5, 7, 11], rise: 0.35 },
-  /** The money bar: how thick it is, and the height it can be tapped on. */
-  moneyBar: { thick: 16, height: 48 },
   /**
-   * The menu at the bottom of every tab: its bar, the 3D icons in it, the round "+" and how far that
+   * The menu at the bottom of every tab: its bar, the 3D icons in it (the house is wide, so at
+   * the others' height it needs more room), the round "+" and how far that
    * stands out of the bar, and the distance to the navigation bar.
    */
-  tabBar: { height: 62, icon: 30, add: 54, plus: 29, lift: 22, gap: 8 },
+  tabBar: { height: 62, icon: 30, house: 36, add: 54, plus: 29, lift: 22, gap: 8 },
   /** The user's initial on the emerald ball: in the menu, on Home, on Account. */
   avatar: {
     tab: { ball: 24, text: { fontSize: 12, lineHeight: 16, letterSpacing: 0 } },
@@ -253,20 +321,46 @@ const size = {
     ring: 2,
     gap: 2,
   },
-  /** The 3D gear on Account. */
-  gear: 40,
+  /**
+   * The card on Account: its height (more with larger text), its corners, how far into the distance
+   * it turns, the logo on it and how much of the logo's left is empty, and the name.
+   */
+  card: { height: 212, larger: 90, corner: 22, depth: 900, logo: 46, logoEmpty: 12, name: 25 },
+  /**
+   * The picture of a month: its size in the file (px), how wide it is on the screen, and in the
+   * file the plate, the dish on it (a share of the plate) and where each line stands (from the top).
+   */
+  poster: {
+    file: { width: 1080, height: 1350 },
+    shown: 296,
+    plate: { size: 730, top: 268, dish: 0.64 },
+    title: { fontSize: 112, top: 62 },
+    about: { fontSize: 54, top: 196 },
+    dish: { fontSize: 66, top: 1010 },
+    times: { fontSize: 50, top: 1096 },
+    brand: { fontSize: 46, top: 1230, logo: 84 },
+    side: 60,
+  },
+  /** The way to it on Account: its height, and the plate on it, whole, with the rest around it. */
+  offer: { height: 112, plate: 96 },
+  /** A switch, its knob and the gap around that. */
+  switch: { width: 54, height: 32, knob: 26, gap: 3 },
+  /** The logo on the locked app. */
+  lockLogo: 132,
+  /** Settings on Account: a glass button, its touch area reaches `touchTarget`, and the 3D gear in it. */
+  gear: { button: 42, icon: 23 },
   /** A filter to press; its touch area reaches `touchTarget`. */
   pill: 36,
   /** A month in the picker, and the share of it that the costliest month fills. */
   monthTile: { height: 92, fill: 0.44 },
-  /** The slider on Insights: its track, its thumb. */
-  slider: { track: 10, thumb: 26 },
+  /** A slider: its track, its knob, the emerald in the knob and the light around a held one. */
+  slider: { track: 10, thumb: 34, gem: 18, halo: 7 },
+  /** The budget as it is set: its number is as wide as this at least, and grows. */
+  budgetAmount: { fontSize: 32, minWidth: 96 },
   /** The bars of the weekdays on Insights: the highest, and what a day without orders keeps. */
   weekdays: { height: 64, least: 6 },
   /** The emerald light from above on Home and Account. */
   glow: 380,
-  /** Swatches in legends. */
-  swatch: 10,
   /**
    * The kadhai's scene (dp): its size, the least height it gets on a short screen, how far down the bowl's picture starts, that picture's
    * width as a share of the stage's, and the height of the steam above it.
@@ -383,8 +477,8 @@ const motion = {
   /** A wrong code shakes its boxes once: how far (dp), and how long one beat takes (ms). */
   shake: { by: 8, beat: 60 },
   spring: {
-    /** Sheets and cards: settles quickly with a hint of bounce. */
-    gentle: { damping: 18, stiffness: 180, mass: 1 },
+    /** Sheets: quick, and never past its end, which would show a gap under them. */
+    gentle: { damping: 30, stiffness: 220, mass: 1 },
   },
   /**
    * Gyroscope parallax: the largest tilt (degrees) that is followed.
@@ -413,10 +507,35 @@ const motion = {
   orbit: { round: 48000, far: { size: 0.7, light: 0.55 } },
   /** The envelope floats: how far (dp), and how fast (radians a second). */
   envelope: { by: 4, pace: 1.6 },
+  /**
+   * The laid table floats: how far (dp) and how fast (radians a second). A light crosses it `every`
+   * so many seconds, and `takes` so many.
+   */
+  laidTable: { hover: 4, pace: 0.9, every: 5.5, takes: 2.4 },
+  /** The hours at which the sun behind the plate rises and sets, and how far (degrees) from its top. */
+  daylight: { rises: 5, sets: 20, reach: 58 },
+  /**
+   * The slip over the plate, in seconds: how long it takes to be drawn across, to be pushed back for
+   * the next, and how much later its lower end follows. The air: a gust's pace (radians a second) and
+   * strength, the most, the least, and what being drawn stirs up, which `holds` and then `settles`.
+   */
+  curtain: {
+    opens: 2.5,
+    leaves: 0.36,
+    lag: 0.12,
+    air: { pace: 0.55, gust: 0.42, most: 1.5, least: 0.12, drawn: 1.4, holds: 0.3, settles: 0.9 },
+  },
   /** The bar where the next digit goes: how long it shows, and how long it does not (ms). */
   caret: 530,
-  /** How long "You're in" stays before the app opens (ms): the tile has landed by then. */
-  signedIn: 2200,
+  /**
+   * "You're in" stays until the tile's shine has crossed it. The rest is in ms: how long it stays
+   * without motion, and the longest the app waits for it.
+   */
+  signedIn: { still: 1600, longest: 6000 },
+  /** The card on Account: the light sways over it, one way and back (seconds), by this much. */
+  card: { sway: 9, by: [0.55, 0.28], lean: 4 },
+  /** The app asks for the phone's lock again after this long away (ms). */
+  lockAfter: 60000,
   /** The kadhai: one turn by itself (ms), and by a drag (dp). */
   kadhai: { turn: 16000, turnDrag: 620 },
   /**
@@ -424,6 +543,8 @@ const motion = {
    * drawing each, and how much later the next month begins. `spring`: how far apart (dp) the plates of
    * a month come for a moment as it is picked.
    */
+  /** How much larger a slider's knob is while it is held. */
+  knobLift: 0.14,
   plates: { fall: 70, each: 0.3, apart: 0.05, spring: 2.6 },
   /** The chart marker's halo breathes this fast (radians a second). */
   halo: { pace: 2 },
@@ -475,7 +596,7 @@ const motion = {
     sway: { by: 2.4 / 72, pace: 1700 },
     bob: { by: 0.008, pace: 900 },
     /** A sheen crosses the tile: the first one, the time between them and how long one takes. */
-    sheen: { first: 1100, every: 5500, takes: 1300 },
+    sheen: { first: 900, every: 5500, takes: 1700 },
     /**
      * The dish photos: when the first pops in and each one after it, how far (dp) and how small
      * they start, and how far (degrees) the outer ones lean.
@@ -514,7 +635,7 @@ export type Tokens = typeof tokens;
 /** The single colours: the drawings' groups are left out. */
 export type ColorToken = Exclude<
   keyof typeof color,
-  'paper' | 'chart' | 'moneyBar' | 'heat' | 'google' | 'opacity'
+  'paper' | 'chart' | 'daylight' | 'rail' | 'knob' | 'heat' | 'google' | 'opacity'
 >;
 
 /**
