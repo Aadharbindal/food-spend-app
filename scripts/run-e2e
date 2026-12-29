@@ -36,7 +36,8 @@ start_api() {
 
 start_api >"$results/api.log" 2>&1 &
 api=$!
-trap 'kill "$api" 2>/dev/null || true' EXIT
+log=
+trap 'kill "$api" $log 2>/dev/null || true' EXIT
 until curl --silent --fail --output /dev/null --header "X-App-Version: $APP_VERSION" "$API/v1/health"; do
   if ! kill -0 "$api" 2>/dev/null || [ "$SECONDS" -gt 120 ]; then
     echo "ERROR: the API did not start" >&2
@@ -48,6 +49,9 @@ done
 
 adb reverse tcp:54321 tcp:54321
 adb reverse tcp:8000 tcp:8000
+# What the device says, as it says it: once an emulator has died there is nobody left to ask.
+adb logcat >"$results/device.log" 2>&1 &
+log=$!
 adb install -r "$apk"
 adb push api/tests/fixtures/synth/zomato_packaging_charge.pdf /sdcard/Download/invoice.pdf
 # Without this the file picker does not know the file yet.

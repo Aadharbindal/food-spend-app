@@ -6,6 +6,17 @@ name: e2e
 
 on:
   workflow_dispatch:
+    inputs:
+      gpu:
+        description: What the emulator draws with (its option -gpu)
+        type: choice
+        options: [software, lavapipe, swangle, swiftshader, swiftshader_indirect]
+        default: software
+      cores:
+        description: The emulator's processor cores
+        type: choice
+        options: ["2", "4"]
+        default: "2"
   schedule:
     - cron: "23 3 * * 1"
   pull_request:
@@ -16,7 +27,7 @@ on:
       - .github/actions/release-apk/**
 
 concurrency:
-  group: e2e-${{ github.ref }}
+  group: e2e-${{ github.ref }}-${{ inputs.gpu }}-${{ inputs.cores }}
   cancel-in-progress: true
 
 permissions:
@@ -49,6 +60,8 @@ jobs:
           echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | sha256sum --check
           unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/maestro/bin" >>"$GITHUB_PATH"
+      - name: Keep the stack's ports free
+        run: bash scripts/keep-ports-free
       # With the mail inbox, unlike scripts/start-supabase: the flows read the sign-in code there.
       - name: Start local Supabase
         run: >
@@ -60,6 +73,11 @@ jobs:
             sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # An emulator that dies says nothing itself; this and the kernel's messages below do.
+      - name: Watch the machine's memory
+        run: |
+          mkdir -p e2e-results
+          nohup vmstat --timestamp --unit M 5 >e2e-results/memory.txt 2>&1 &
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 34
@@ -67,12 +85,25 @@ jobs:
           arch: x86_64
           profile: pixel_6
           ram-size: 4096M
+          cores: ${{ inputs.cores || '2' }}
+          # The action's own options, except -gpu: its swiftshader_indirect is deprecated, and with it
+          # the emulator died when Home drew its first order.
+          emulator-options: >-
+            -no-window -gpu ${{ inputs.gpu || 'software' }} -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           # The new emulator's own home screen may hang, and Android's message about it would lie over
           # the app. A crash of the app itself still fails the flow: its screen is gone.
           script: |
             adb shell settings put global hide_error_dialogs 1
             bash scripts/run-e2e app/android/app/build/outputs/apk/release/app-release.apk e2e-results
+      - if: failure()
+        name: Ask the machine about the emulator
+        run: |
+          {
+            sudo dmesg --ctime | tail -60
+            free --mebi
+            ps -eo pid,rss,etime,comm --sort=-rss | head -15
+          } >e2e-results/machine.txt 2>&1
       # Only made-up data is in them.
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

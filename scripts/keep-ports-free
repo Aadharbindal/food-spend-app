@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Keeps the local Supabase stack's ports (supabase/config.jsonc) free on GitHub's Linux runners. They
+# lie in the range that Linux hands out to outgoing connections, so now and then a download had one of
+# them and the database could not start ("failed to bind host port"). For GitHub only: it needs sudo.
+set -euo pipefail
+
+ports=54320-54329
+sudo sysctl --write net.ipv4.ip_local_reserved_ports="$ports"

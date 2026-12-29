@@ -37,6 +37,8 @@ jobs:
         run: uv sync
       - name: Install repo tooling (Supabase CLI)
         run: npm ci
+      - name: Keep the stack's ports free
+        run: bash scripts/keep-ports-free
       # A step of its own, so a stack that does not start is not mistaken for a failed check.
       - name: Start local Supabase
         run: bash scripts/start-supabase

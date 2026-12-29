@@ -350,3 +350,9 @@ Spec: `docs/superpowers/specs/2026-12-28-accounts-and-home-design.md`. Plan: `do
 - The other 3 PDFs hold only the platform-fee page. They are refused as before, and the app now says so in plain words.
 - What was new on the invoices is in `docs/parsers/zomato-layout.md`.
 - Still to do after the deploy: `fsa-jobs reparse`, so that invoices already uploaded are read again (only those whose PDF or snapshot is still held).
+
+## 2026-12-29 - Version 0.2.0 is live
+- PR 38 merged and deployed (migrations, API, jobs); privacy notice `v2` in both services' settings; sign-ups open, with the limit of 100 accounts, the code from the email and passwords of 8 characters or more.
+- The signed APK 0.2.0 went over 0.1.0 on the owner's phone: still signed in, asked for the new notice, orders load. It is in the testers' folder; the file behind the public link has the checksum of the signed one.
+- Saving a setting on Render brought an old image back for a few minutes; the deploy runbook says how to avoid it.
+- Not seen yet: a real sign-up on the live service, and a city for older orders (`fsa-jobs reparse`).
