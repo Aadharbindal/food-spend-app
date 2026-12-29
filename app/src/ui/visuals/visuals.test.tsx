@@ -20,7 +20,6 @@ import { Heatmap } from './Heatmap';
 import { InvoicePaper } from './InvoicePaper';
 import { Kadhai3D } from './Kadhai3D';
 import { LaidTable } from './LaidTable';
-import { MoneyBar } from './MoneyBar';
 import { PlainPlate } from './PlainPlate';
 import { RunChart } from './RunChart';
 import { SpendChart } from './SpendChart';
@@ -119,7 +118,6 @@ describe('a change of the screen while the app is open', () => {
       <SpendPlates key="" months={MONTHS} average={1} picked={0} onScrub={noop} onPick={noop} />,
       'spend-plates',
     ],
-    ['the bar', <MoneyBar key="" food={1} fees={1} tax={1} discount={0} />, 'money-bar'],
     ['the kadhai', <Kadhai3D key="" />, 'kadhai-3d'],
     ['the paper', <InvoicePaper key="" scene="drop" />, 'invoice-paper-drop'],
     ['the tile', <SuccessTile key="" images={[]} playKey={1} />, 'success-stage'],
@@ -130,14 +128,6 @@ describe('a change of the screen while the app is open', () => {
     expect(zoom()).toEqual([{ scale: 1 }]);
     await setDensity(window.scale * 0.875);
     expect(zoom()).toEqual([{ scale: 0.875 }]);
-  });
-
-  it('the bar keeps edges of one pixel', async () => {
-    await show(<MoneyBar food={1} fees={1} tax={1} discount={0} />, 'money-bar');
-    await setDensity(window.scale * 2);
-    await nextFrame();
-    const { uniforms } = nodes('skShader')[0]?.props as { uniforms: SharedValue<{ px: number }> };
-    expect(uniforms.value.px).toBeCloseTo(1 / (window.scale * 2));
   });
 });
 
@@ -361,35 +351,6 @@ describe('SpendChart', () => {
   it('draws nothing but its label without any months', async () => {
     await show(<SpendChart months={[]} average={null} />, 'spend-chart');
     expect(nodes('skPath')).toHaveLength(0);
-  });
-});
-
-describe('MoneyBar', () => {
-  const bill = { food: 43700, fees: 5360, tax: 3540, discount: 4000 };
-
-  it('lists every part as a button, fees picked first, and moves the pick on a tap', async () => {
-    const onSelect = jest.fn();
-    await show(<MoneyBar {...bill} onSelect={onSelect} />, 'money-bar');
-    const part = (name: string) => screen.getByRole('button', { name });
-    expect(part('Fees ₹53.60')).toBeSelected();
-    await fireEvent.press(part('Discount −₹40'));
-    expect(onSelect).toHaveBeenLastCalledWith('discount');
-    expect(part('Discount −₹40')).toBeSelected();
-    expect(part('Fees ₹53.60')).not.toBeSelected();
-  });
-
-  it('picks the part tapped on the bar itself', async () => {
-    const onSelect = jest.fn();
-    await show(<MoneyBar {...bill} onSelect={onSelect} />, 'money-bar');
-    await fireEvent.press(byTestId('money-bar'), { nativeEvent: { locationX: 40 } });
-    expect(onSelect).toHaveBeenLastCalledWith('food');
-  });
-
-  it('follows its parent when told what is picked, and leaves out an absent discount', async () => {
-    await render(<MoneyBar {...bill} discount={0} selected="tax" />);
-    await fireEvent.press(screen.getByRole('button', { name: 'Food ₹437' }));
-    expect(screen.getByRole('button', { name: 'Tax ₹35.40' })).toBeSelected();
-    expect(screen.queryByText('Discount')).toBeNull();
   });
 });
 

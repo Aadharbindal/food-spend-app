@@ -7,7 +7,7 @@ import { feeBands } from '@/lib/insights';
 import { SectionTitle } from '@/ui/SectionTitle';
 
 import { bandName } from './insightsText';
-import { ShareRow } from './ShareRow';
+import { ShareRow } from '@/ui/ShareRow';
 
 /** How much of an order goes on fees when it is small, and when it is large. */
 export function FeeBands({ orders }: { orders: OrderListRow[] }) {

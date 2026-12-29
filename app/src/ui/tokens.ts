@@ -81,8 +81,8 @@ const color = {
   },
   /** The spend chart: the bright thread inside the curve, and the marker's gloss and edge. */
   chart: { core: '#C9FFE8', marker: '#7BFFCB', markerEdge: '#14A56B' },
-  /** The money bar and its legend; fees and the discount are `red` and `emerald`. */
-  moneyBar: { food: porcelain, tax: '#7B838F' },
+  /** The lines under a sum's parts, left to right; fees and savings are red and emerald. */
+  shareBar: { food: ['#BDB6A6', porcelain], tax: ['#5F6671', '#8A929E'] },
   /** A slider's knob, on the side away from the light: its porcelain, its emerald. */
   knob: { shade: '#9C968A', gemEdge: '#0B6B45' },
   /** Calendar days: an empty day, then more and more spent. A heavy day is `red`. */
@@ -252,8 +252,6 @@ const size = {
    * which its key is also moved up.
    */
   heatCell: { height: 34, lift: [0, 3, 5, 7, 11], rise: 0.35 },
-  /** The money bar: how thick it is, and the height it can be tapped on. */
-  moneyBar: { thick: 16, height: 48 },
   /**
    * The menu at the bottom of every tab: its bar, the 3D icons in it (the house is wide, so at
    * the others' height it needs more room), the round "+" and how far that
@@ -283,8 +281,6 @@ const size = {
   weekdays: { height: 64, least: 6 },
   /** The emerald light from above on Home and Account. */
   glow: 380,
-  /** Swatches in legends. */
-  swatch: 10,
   /**
    * The kadhai's scene (dp): its size, the least height it gets on a short screen, how far down the bowl's picture starts, that picture's
    * width as a share of the stage's, and the height of the steam above it.
@@ -542,7 +538,7 @@ export type Tokens = typeof tokens;
 /** The single colours: the drawings' groups are left out. */
 export type ColorToken = Exclude<
   keyof typeof color,
-  'paper' | 'chart' | 'moneyBar' | 'knob' | 'heat' | 'google' | 'opacity'
+  'paper' | 'chart' | 'shareBar' | 'knob' | 'heat' | 'google' | 'opacity'
 >;
 
 /**

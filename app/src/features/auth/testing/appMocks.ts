@@ -41,7 +41,6 @@ jest.mock('@/ui/visuals/SpendChart', () => ({ SpendChart: () => null }));
 jest.mock('@/ui/visuals/RunChart', () => ({ RunChart: () => null }));
 jest.mock('@/ui/visuals/Heatmap', () => ({ Heatmap: () => null }));
 jest.mock('@/ui/visuals/DishRail', () => ({ DishRail: () => null }));
-jest.mock('@/ui/visuals/MoneyBar', () => ({ MoneyBar: () => null }));
 jest.mock('@/ui/visuals/PlainPlate', () => ({ PlainPlate: () => null }));
 jest.mock('@/ui/visuals/LaidTable', () => ({ LaidTable: () => null }));
 jest.mock('@/ui/visuals/BudgetPlate', () => ({

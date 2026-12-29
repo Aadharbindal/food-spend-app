@@ -2,9 +2,7 @@ import {
   curveY,
   heatCell,
   leadingBlanks,
-  moneyBarGeometry,
   nearestIndex,
-  partAt,
   plateStacks,
   runningGeometry,
   shareAt,
@@ -115,44 +113,6 @@ describe('scrubbing', () => {
     expect(nearestIndex(119, 6, BOX)).toBe(1);
     expect(nearestIndex(500, 6, BOX)).toBe(5);
     expect(nearestIndex(100, 1, BOX)).toBe(0);
-  });
-});
-
-describe('moneyBarGeometry', () => {
-  // The approved Order sample: food ₹437, fees ₹53.60, tax ₹35.40, discount ₹40.
-  const parts = { food: 43700, fees: 5360, tax: 3540, discount: 4000 };
-
-  it('gives the discount its own end of the bar and shares the rest by amount', () => {
-    const [food, fees, tax, discount] = moneyBarGeometry(parts);
-    expect(discount).toBe(1);
-    expect(1 - tax).toBeCloseTo(4000 / 52600);
-    expect(food / tax).toBeCloseTo(43700 / 52600);
-    expect((fees - food) / tax).toBeCloseTo(5360 / 52600);
-  });
-
-  it('fills the bar with the bill when there was no discount', () => {
-    expect(moneyBarGeometry({ food: 300, fees: 100, tax: 0, discount: 0 })).toEqual([
-      0.75, 1, 1, 1,
-    ]);
-  });
-
-  it('caps the discount at the whole bar, reads negative parts as zero and draws no empty bill', () => {
-    expect(moneyBarGeometry({ food: 1000, fees: -50, tax: 0, discount: 5000 })).toEqual([
-      0, 0, 0, 1,
-    ]);
-    expect(moneyBarGeometry({ food: 0, fees: 0, tax: 0, discount: 0 })).toEqual([0, 0, 0, 0]);
-  });
-
-  it('finds the part under a tap', () => {
-    const ends = moneyBarGeometry(parts);
-    expect(partAt(ends, 0.1)).toBe('food');
-    expect(partAt(ends, 0.8)).toBe('fees');
-    expect(partAt(ends, 0.9)).toBe('tax');
-    expect(partAt(ends, 0.99)).toBe('discount');
-    expect(partAt(ends, 1.2)).toBe('discount');
-    expect(partAt(moneyBarGeometry({ food: 0, fees: 0, tax: 0, discount: 0 }), 0.5)).toBeNull();
-    // An empty part takes no space, so it cannot be tapped.
-    expect(partAt([0.75, 1, 1, 1], 1)).toBe('fees');
   });
 });
 

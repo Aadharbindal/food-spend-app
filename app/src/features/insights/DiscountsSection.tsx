@@ -7,11 +7,11 @@ import { discountsOf } from '@/lib/discounts';
 import { formatCount, formatMoney } from '@/lib/format';
 import { Money } from '@/ui/primitives/Money';
 import { Text } from '@/ui/primitives/Text';
+import { PartRows } from '@/ui/PartRows';
 import { SectionTitle } from '@/ui/SectionTitle';
 import { tokens } from '@/ui/tokens';
 
-import { ShareRow } from './ShareRow';
-import { SplitBar } from './SplitBar';
+import { ShareRow } from '@/ui/ShareRow';
 import { openOrders } from './WhereItGoes';
 
 const SHOWN = 5;
@@ -29,11 +29,12 @@ export function DiscountsSection({ orders, month }: { orders: OrderListRow[]; mo
           saved on {times} of {formatCount(orders.length, 'order')}
         </Text>
       </View>
-      <SplitBar
+      <PartRows
         parts={[
-          { name: 'You paid', total: paid, colour: tokens.color.moneyBar.food },
-          { name: 'Discounts took off', total: saved, colour: tokens.color.emerald },
+          { name: 'You paid', total: paid, tone: 'food' },
+          { name: 'Discounts took off', total: saved, tone: 'saving' },
         ]}
+        whole={paid + saved}
       />
       <View>
         {places.slice(0, SHOWN).map((place) => (

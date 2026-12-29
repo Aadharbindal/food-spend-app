@@ -104,8 +104,8 @@ No step bars; `StepHeader` becomes `BackHeader`. The Home icon is drawn as tall 
 - **Insights, Where it went:** Restaurants, Dishes and Cities, the last only with orders from two
   cities or more. A city opens Orders on that city and month. Orders whose city did not read are
   one row, "City not known", so the sums add up.
-- **Insights, Discounts:** what they took off, on how many of the month's orders, the bar against
-  what was paid, and the restaurants. Not there in a month without a discount. No coupon names:
+- **Insights, Discounts:** what they took off, on how many of the month's orders, their share of
+  the full price, and the restaurants. Not there in a month without a discount. No coupon names:
   no invoice prints one.
 - **Orders:** the filters are month, city, amount, "With a discount" and the sorting. The amount is
   set in a sheet (from ₹50 to ₹10,000, first ₹500), which says how many orders cost more. City and
@@ -117,6 +117,9 @@ No step bars; `StepHeader` becomes `BackHeader`. The Home icon is drawn as tall 
 
 ## 9. Different from the preview
 
+- The parts of a sum (an order's food, fees, tax and discount; a month's fees and discounts) are rows
+  like the restaurants', each over a thin line as long as its share, not one thick bar. The owner
+  asked for it on 2026-12-29.
 - The budget sheet says "Home tells you at 80% and when it is used up." There are no notifications.
 - "Continue with Google" shows only once the client ID exists, as before.
 

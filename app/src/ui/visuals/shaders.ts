@@ -203,43 +203,6 @@ half4 main(float2 p) {
   return half4(half3(clamp(col * (1. - a.a) + a.rgb, 0., 1.)), 1);
 }`;
 
-const MONEY_BAR = `
-uniform float2 R;    // canvas size
-uniform float px;    // one device pixel, in dp
-uniform float thick; // how thick the bar is, in the middle of its canvas
-uniform float4 ends; // right ends of food, fees, tax and discount, 0..1
-uniform float pick;  // the picked part's index, or -1
-uniform float4 food, fees, tax, discount;
-float box(float2 p, float2 half_, float r) {
-  float2 q = abs(p) - half_ + r;
-  return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r;
-}
-// How far p is from the part between a and b: cut straight, except where the whole bar is round.
-float part(float2 p, float a, float b) {
-  float H = thick * .5, all = ends.w * R.x, gap = 1.25;
-  float l = a * R.x + (a > 0. ? gap : 0.), r = b * R.x - (b < ends.w ? gap : 0.);
-  float hw = (r - l) * .5;
-  if (hw < px) return 1e3;
-  float cut = box(p - float2((l + r) * .5, R.y * .5), float2(hw, H), min(2.5, hw));
-  return max(cut, box(p - float2(all * .5, R.y * .5), float2(all * .5, H), min(H, all * .5)));
-}
-half4 main(float2 p) {
-  float X = p.x / R.x;
-  float a = 0., b = ends.x, id = 0.;
-  float3 c = food.rgb;
-  if (X > ends.x) { a = ends.x; b = ends.y; id = 1.; c = fees.rgb; }
-  if (X > ends.y) { a = ends.y; b = ends.z; id = 2.; c = tax.rgb; }
-  if (X > ends.z) { a = ends.z; b = ends.w; id = 3.; c = discount.rgb; }
-  float m = 1. - smoothstep(-px, px, part(p, a, b));
-  if (id > 2.5) c *= mix(.55, 1., smoothstep(.40, .60, abs(fract((p.x + p.y) / 7.) - .5) * 2.));
-  // Satin, lit from above: a little lighter at the top, a little darker at the foot.
-  float v = (p.y - R.y * .5) / (thick * .5);
-  float3 col = c * (1. - .20 * smoothstep(-.3, 1., v));
-  col += (1. - col) * .22 * (1. - smoothstep(-1., -.1, v));
-  col *= abs(id - pick) < .1 || pick < 0. ? 1. : .8;
-  return half4(half3(col * m), m);
-}`;
-
 /** The fine grain of paper: a faint random darkening, one speck per pixel. */
 const GRAIN = `
 ${NOISE}
@@ -259,7 +222,6 @@ function compile(name: string, source: string): SkRuntimeEffect {
 
 export const steamEffect = compile('steam', STEAM);
 export const waterEffect = compile('water', WATER);
-export const moneyBarEffect = compile('money bar', MONEY_BAR);
 export const grainEffect = compile('grain', GRAIN);
 export const bowlEffect = compile('bowl', BOWL);
 export const launchEffect = compile('launch', LAUNCH);

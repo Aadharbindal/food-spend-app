@@ -1,6 +1,6 @@
 /**
- * The pure maths behind the charts: where the spend curve runs, how the money bar splits, how
- * high a calendar day stands. No React and no Skia here, so every rule is unit-tested on its own
+ * The pure maths behind the charts: where the spend curve runs, how high
+ * a calendar day stands. No React and no Skia here, so every rule is unit-tested on its own
  * (geometry.test.ts) and the components only draw the result.
  *
  * Money arrives as integer paise; the maths only ever turns it into shares and coordinates.
@@ -204,40 +204,6 @@ export function curveY(
 export function nearestIndex(x: number, count: number, box: ChartBox): number {
   const share = (x - box.padX) / (box.width - box.padX * 2);
   return Math.max(0, Math.min(count - 1, Math.round(share * (count - 1))));
-}
-
-/** The parts of a bill, in paise. `food` is the item lines before the discount. */
-export type MoneyParts = { food: number; fees: number; tax: number; discount: number };
-export type MoneyPart = keyof MoneyParts;
-export const MONEY_PARTS: readonly MoneyPart[] = ['food', 'fees', 'tax', 'discount'];
-
-/** Where each part of the bar ends, 0 to 1, in the order of `MONEY_PARTS`. */
-export type MoneyBarEnds = [food: number, fees: number, tax: number, discount: number];
-
-/**
- * How the money bar splits (approved Order sample). The whole bar is the bill before the
- * discount. The discount takes its share at the right end; food, fees and tax fill the rest in
- * proportion. A negative part (a correction gone odd) counts as zero; an empty bill gives an
- * empty bar.
- */
-export function moneyBarGeometry(parts: MoneyParts): MoneyBarEnds {
-  const [food, fees, tax, discount] = MONEY_PARTS.map((part) => Math.max(0, parts[part])) as [
-    number,
-    number,
-    number,
-    number,
-  ];
-  const gross = food + fees + tax;
-  if (gross === 0) return [0, 0, 0, 0];
-  const paid = 1 - Math.min(1, discount / gross);
-  return [(food / gross) * paid, ((food + fees) / gross) * paid, paid, 1];
-}
-
-/** The part of the bar at `share` of its length; null on an empty bar. */
-export function partAt(ends: MoneyBarEnds, share: number): MoneyPart | null {
-  const place = Math.max(0, Math.min(1, share));
-  const index = ends.findIndex((end, part) => place <= end && end > (ends[part - 1] ?? 0));
-  return MONEY_PARTS[index] ?? null;
 }
 
 /** How high a calendar day stands: 0 no orders, 1 to 3 more and more spent, 4 a heavy day. */
