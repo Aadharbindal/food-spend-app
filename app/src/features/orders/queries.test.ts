@@ -18,7 +18,7 @@ import {
   PAGE_SIZE,
   pdfHeldUntil,
   orderQueryKey,
-  sourceInvoice,
+  sourceInvoices,
   useDishItems,
   useOrder,
   useOrders,
@@ -82,11 +82,13 @@ const daysBefore = (days: number) => new Date(NOW.getTime() - days * DAY_MS).toI
 
 const OLD_INVOICE = {
   id: 'inv-old',
+  doc_kind: 'combined',
   status: 'parsed' as const,
   uploaded_at: '2026-12-01T10:00:00Z',
 };
 const NEW_INVOICE = {
   id: 'inv-new',
+  doc_kind: 'combined',
   status: 'needs_review' as const,
   uploaded_at: '2026-12-20T10:00:00Z',
 };
@@ -97,21 +99,36 @@ beforeEach(() => {
   mockStoredUserId.mockReset().mockResolvedValue(null);
 });
 
-describe('sourceInvoice', () => {
-  it("sourceInvoice picks the items' source invoice, not the newest", () => {
+describe('sourceInvoices', () => {
+  it("picks the items' source invoice, not the newest", () => {
     const order = { order_items: [{ source_invoice_id: 'inv-old' }], order_charges: [] };
-    expect(sourceInvoice(order, [NEW_INVOICE, OLD_INVOICE])).toBe(OLD_INVOICE);
+    expect(sourceInvoices(order, [NEW_INVOICE, OLD_INVOICE])).toEqual([OLD_INVOICE]);
   });
 
   it("falls back to the charges' source invoice when the order has no items", () => {
     const order = { order_items: [], order_charges: [{ source_invoice_id: 'inv-new' }] };
-    expect(sourceInvoice(order, [OLD_INVOICE, NEW_INVOICE])).toBe(NEW_INVOICE);
+    expect(sourceInvoices(order, [OLD_INVOICE, NEW_INVOICE])).toEqual([NEW_INVOICE]);
   });
 
-  it('is null when nothing points at an invoice, or the invoice is not in the list', () => {
-    expect(sourceInvoice({ order_items: [], order_charges: [] }, [OLD_INVOICE])).toBeNull();
+  it('has one for each bill of an order billed in several PDFs, the food first', () => {
+    const bill = (id: string, doc_kind: string) => ({ id, doc_kind });
+    const fee = bill('fee', 'platform_fee_invoice');
+    const delivery = bill('delivery', 'delivery_fee_invoice');
+    const food = bill('food', 'merchant_tax_invoice');
+    const order = {
+      order_items: [{ source_invoice_id: 'food' }],
+      order_charges: ['delivery', 'fee', 'food', 'fee'].map((source_invoice_id) => ({
+        source_invoice_id,
+      })),
+    };
+    const copy = bill('copy', 'delivery_fee_invoice');
+    expect(sourceInvoices(order, [fee, copy, delivery, food])).toEqual([food, delivery, fee]);
+  });
+
+  it('has none when nothing points at an invoice, or the invoice is not in the list', () => {
+    expect(sourceInvoices({ order_items: [], order_charges: [] }, [OLD_INVOICE])).toEqual([]);
     const order = { order_items: [{ source_invoice_id: 'inv-gone' }], order_charges: [] };
-    expect(sourceInvoice(order, [OLD_INVOICE])).toBeNull();
+    expect(sourceInvoices(order, [OLD_INVOICE])).toEqual([]);
   });
 });
 
@@ -171,6 +188,8 @@ function listRow(overrides: Record<string, unknown> = {}) {
   return {
     id: 'order-1',
     platform: 'zomato',
+    brand: null,
+    completeness: 'complete',
     ordered_at: '2026-12-18T15:42:00+00:00',
     ordered_at_precision: 'minute',
     grand_total: 48650,
@@ -185,6 +204,7 @@ function listRow(overrides: Record<string, unknown> = {}) {
     invoices: [
       {
         id: 'inv-new',
+        doc_kind: 'combined',
         status: 'needs_review',
         review_reasons: ['arithmetic_mismatch'],
         uploaded_at: '2026-12-20T10:00:00+00:00',
@@ -194,6 +214,7 @@ function listRow(overrides: Record<string, unknown> = {}) {
       },
       {
         id: 'inv-old',
+        doc_kind: 'combined',
         status: 'parsed',
         review_reasons: [],
         uploaded_at: '2026-12-01T10:00:00+00:00',
@@ -213,6 +234,8 @@ describe('fetchOrders', () => {
       {
         id: 'order-1',
         platform: 'zomato',
+        brand: null,
+        completeness: 'complete',
         merchant_name: 'Published Name',
         ordered_at: '2026-12-18T15:42:00+00:00',
         ordered_at_precision: 'minute',
@@ -222,14 +245,17 @@ describe('fetchOrders', () => {
         merchant_city: 'Jaipur',
         corrected_at: '2026-12-21T10:00:00+00:00',
         first_item: 'Masala Dosa',
-        source_invoice: {
-          id: 'inv-old',
-          status: 'parsed',
-          review_reasons: [],
-          uploaded_at: '2026-12-01T10:00:00+00:00',
-          pinned_for_feedback: true,
-          held_until: new Date(NOW.getTime() + 55 * 24 * 60 * 60 * 1000).toISOString(),
-        },
+        source_invoices: [
+          {
+            id: 'inv-old',
+            doc_kind: 'combined',
+            status: 'parsed',
+            review_reasons: [],
+            uploaded_at: '2026-12-01T10:00:00+00:00',
+            pinned_for_feedback: true,
+            held_until: new Date(NOW.getTime() + 55 * 24 * 60 * 60 * 1000).toISOString(),
+          },
+        ],
       },
     ]);
     expect(mockCalls[0]?.table).toBe('orders');
@@ -237,7 +263,7 @@ describe('fetchOrders', () => {
     // A tie-break on the key, so pages never overlap or skip a row.
     expect(mockCalls[0]?.calls).toContainEqual(['order', 'id']);
     expect(mockCalls[0]?.calls).toContainEqual(['range', 0, PAGE_SIZE - 1]);
-    // One source reference per order is enough: every item and charge points at the same one.
+    // One item is enough: all of an order's point at the same invoice.
     expect(mockCalls[0]?.calls).toContainEqual(['limit', 1, { referencedTable: 'order_items' }]);
     // And that item is the first on the invoice: its photo stands for the order.
     expect(mockCalls[0]?.calls).toContainEqual([
@@ -245,7 +271,12 @@ describe('fetchOrders', () => {
       'line_no',
       { referencedTable: 'order_items' },
     ]);
-    expect(mockCalls[0]?.calls).toContainEqual(['limit', 1, { referencedTable: 'order_charges' }]);
+    // Its charges may come from several bills, so none may be left out.
+    expect(mockCalls[0]?.calls).not.toContainEqual([
+      'limit',
+      1,
+      { referencedTable: 'order_charges' },
+    ]);
   });
 
   it('names its columns and never selects *', async () => {
@@ -267,7 +298,7 @@ describe('fetchOrders', () => {
   it('has no source invoice when nothing points at one', async () => {
     queue([listRow({ order_items: [], order_charges: [] })]);
     const [row] = await fetchOrders(NOW);
-    expect(row?.source_invoice).toBeNull();
+    expect(row?.source_invoices).toEqual([]);
   });
 
   it('throws a network error when no response arrived', async () => {
@@ -333,6 +364,7 @@ describe('fetchOrders', () => {
 
 /** An invoice row without a stored PDF. */
 const INVOICE = {
+  doc_kind: 'combined',
   status: 'parsed',
   review_reasons: [],
   uploaded_at: '2026-12-19T10:00:00+00:00',
@@ -346,6 +378,8 @@ function detailRow() {
   return {
     id: 'order-1',
     platform: 'zomato',
+    brand: null,
+    completeness: 'complete',
     ordered_at: '2026-12-18T15:42:00+00:00',
     ordered_at_precision: 'minute',
     item_total: 44000,
@@ -363,6 +397,7 @@ function detailRow() {
       {
         ...INVOICE,
         id: 'inv-new',
+        doc_kind: 'combined',
         status: 'needs_review',
         review_reasons: ['new_fingerprint'],
         parse_feedback: [{ status: 'open', pinned_at: daysBefore(1) }],
@@ -389,6 +424,7 @@ describe('fetchOrder', () => {
     expect(detail?.invoices).toEqual([
       {
         id: 'inv-old',
+        doc_kind: 'combined',
         status: 'parsed',
         review_reasons: [],
         uploaded_at: INVOICE.uploaded_at,
@@ -397,6 +433,7 @@ describe('fetchOrder', () => {
       },
       {
         id: 'inv-new',
+        doc_kind: 'combined',
         status: 'needs_review',
         review_reasons: ['new_fingerprint'],
         uploaded_at: INVOICE.uploaded_at,

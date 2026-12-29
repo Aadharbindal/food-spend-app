@@ -15,12 +15,15 @@ export const SORTS: Record<OrderSort, string> = {
 };
 
 export const ALL_CITIES = 'All cities';
+export const ALL_APPS = 'All apps';
 
 export type OrderFiltersProps = {
   period: Period;
   sort: string;
   /** Null for all; undefined while there is only one to choose. */
   city: string | null | undefined;
+  /** The same. */
+  app: string | null | undefined;
   /** Undefined while no order has a discount. */
   discounted: boolean | undefined;
   /** Undefined while no PDF is kept. */
@@ -32,6 +35,7 @@ export type OrderFiltersProps = {
   onMonth: () => void;
   onSort: () => void;
   onCity: () => void;
+  onApp: () => void;
   onDiscounted: () => void;
   onPdfKept: () => void;
   onToCheck: () => void;
@@ -43,6 +47,7 @@ export function OrderFilters({
   period,
   sort,
   city,
+  app,
   discounted,
   pdfKept,
   toCheck,
@@ -50,6 +55,7 @@ export function OrderFilters({
   onMonth,
   onSort,
   onCity,
+  onApp,
   onDiscounted,
   onPdfKept,
   onToCheck,
@@ -70,6 +76,15 @@ export function OrderFilters({
         selected={period !== ALL_MONTHS}
         onPress={onMonth}
       />
+      {app !== undefined && (
+        <Pill
+          opens
+          label={app ?? ALL_APPS}
+          hint="pick an app"
+          selected={app !== null}
+          onPress={onApp}
+        />
+      )}
       {city !== undefined && (
         <Pill
           opens

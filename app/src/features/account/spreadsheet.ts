@@ -1,7 +1,8 @@
 /** Every order as one sheet that Excel and Google Sheets open: CSV, a line for each part of a bill. */
-import { chargeName, platformName, restaurantName, taxName } from '@/features/orders/orderText';
+import { chargeName, restaurantName, taxName } from '@/features/orders/orderText';
 import type { OrderListRow } from '@/features/orders/queries';
 import { parseInstant, toIndiaClock } from '@/lib/format';
+import { orderApp } from '@/lib/orderApps';
 import { isDishLine } from '@/lib/summary';
 import type { Tables } from '@/types/database';
 
@@ -9,6 +10,7 @@ type SheetOrder = Pick<
   OrderListRow,
   | 'id'
   | 'platform'
+  | 'brand'
   | 'merchant_name'
   | 'merchant_city'
   | 'ordered_at'
@@ -59,7 +61,7 @@ export function ordersSheet(
   const itemsOf = byOrder(items);
   const chargesOf = byOrder(charges);
   const rows = orders.flatMap((order) => {
-    const start = [...clock(order), platformName(order.platform)];
+    const start = [...clock(order), orderApp(order)];
     const place = [restaurantName(order.merchant_name), order.merchant_city ?? ''].map(text);
     return linesOf(order, itemsOf.get(order.id) ?? [], chargesOf.get(order.id) ?? []).map((line) =>
       [...start, ...place, line.type, text(line.name), line.quantity, rupees(line.amount)].map(

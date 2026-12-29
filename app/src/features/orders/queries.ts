@@ -37,7 +37,13 @@ type SourceRef = Pick<Tables<'order_items'>, 'source_invoice_id'>;
 /** The invoice columns the list and the detail read. */
 type InvoiceColumns = Pick<
   Tables<'invoices'>,
-  'id' | 'status' | 'review_reasons' | 'uploaded_at' | 'pdf_expires_at' | 'pdf_deleted_at'
+  | 'id'
+  | 'doc_kind'
+  | 'status'
+  | 'review_reasons'
+  | 'uploaded_at'
+  | 'pdf_expires_at'
+  | 'pdf_deleted_at'
 >;
 export type InvoiceState = Omit<InvoiceColumns, 'pdf_expires_at' | 'pdf_deleted_at'> & {
   pinned_for_feedback: boolean;
@@ -79,17 +85,29 @@ export function pdfHeldUntil(
   return until > now.getTime() ? new Date(until).toISOString() : null;
 }
 
+/** Where a bill comes among those of its order: the food's (with whatever is on it) first. */
+const BILL_ORDER: { readonly [docKind: string]: number | undefined } = {
+  delivery_fee_invoice: 1,
+  platform_fee_invoice: 2,
+};
+const billOrder = ({ doc_kind }: { doc_kind: string | null }): number =>
+  (doc_kind === null ? undefined : BILL_ORDER[doc_kind]) ?? 0;
+
 /**
- * The order's source invoice (M3 spec 7.8): the one its items and charges point at, which is not
- * always the newest. Every item and charge of an order shares one source, so the first found
- * names it. Null when nothing points at an invoice in the list.
+ * The order's source invoices (M3 spec 7.8): those its items and charges point at, which are not
+ * always the newest. An order billed in several PDFs has one for each of its bills; the others in
+ * the list are copies.
  */
-export function sourceInvoice<T extends { id: string }>(
+export function sourceInvoices<T extends { id: string; doc_kind: string | null }>(
   order: { order_items: readonly SourceRef[]; order_charges: readonly SourceRef[] },
   invoices: readonly T[],
-): T | null {
-  const sourceId = (order.order_items[0] ?? order.order_charges[0])?.source_invoice_id;
-  return invoices.find((invoice) => invoice.id === sourceId) ?? null;
+): T[] {
+  const ids = new Set(
+    [...order.order_items, ...order.order_charges].map(
+      ({ source_invoice_id }) => source_invoice_id,
+    ),
+  );
+  return invoices.filter(({ id }) => ids.has(id)).sort((a, b) => billOrder(a) - billOrder(b));
 }
 
 /** The name to show: the published shared name, else the one printed on the user's invoice. */
@@ -106,6 +124,7 @@ function invoiceState(
 ): InvoiceState {
   return {
     id: invoice.id,
+    doc_kind: invoice.doc_kind,
     status: invoice.status,
     review_reasons: invoice.review_reasons,
     uploaded_at: invoice.uploaded_at,
@@ -157,14 +176,16 @@ async function readAllPages<Row>(
 
 /** The invoices embed shared by the list and the detail: state plus feedback for the pin. */
 const INVOICES_EMBED =
-  'invoices!invoices_order_fk(id, status, review_reasons, uploaded_at, pdf_expires_at, pdf_deleted_at, parse_feedback(status, pinned_at))';
+  'invoices!invoices_order_fk(id, doc_kind, status, review_reasons, uploaded_at, pdf_expires_at, pdf_deleted_at, parse_feedback(status, pinned_at))';
 
-const ORDER_LIST_COLUMNS = `id, platform, ordered_at, ordered_at_precision, grand_total, fee_total, discount_total, corrected_at, merchant_name_raw, merchant_city, merchants(name_raw), order_items(raw_name, source_invoice_id), order_charges(source_invoice_id), ${INVOICES_EMBED}`;
+const ORDER_LIST_COLUMNS = `id, platform, brand, completeness, ordered_at, ordered_at_precision, grand_total, fee_total, discount_total, corrected_at, merchant_name_raw, merchant_city, merchants(name_raw), order_items(raw_name, source_invoice_id), order_charges(source_invoice_id), ${INVOICES_EMBED}`;
 
 export type OrderListRow = Pick<
   Tables<'orders'>,
   | 'id'
   | 'platform'
+  | 'brand'
+  | 'completeness'
   | 'ordered_at'
   | 'ordered_at_precision'
   | 'grand_total'
@@ -176,8 +197,8 @@ export type OrderListRow = Pick<
   merchant_name: string | null;
   /** The first dish on the invoice: its photo stands for the order. */
   first_item: string | null;
-  /** The source invoice's state; null only if nothing points at one. */
-  source_invoice: InvoiceState | null;
+  /** The state of each invoice its lines come from (`sourceInvoices`). */
+  source_invoices: InvoiceState[];
 };
 
 /** The order list, newest first. `now` decides which feedback pins are still active. */
@@ -188,17 +209,18 @@ export async function fetchOrders(now: Date): Promise<OrderListRow[]> {
       .select(ORDER_LIST_COLUMNS)
       .order('ordered_at', { ascending: false })
       .order('id')
-      // One line per order is enough: the first names the dish and the source (see sourceInvoice).
+      // One item per order is enough: the first names the dish, and they share one source. The
+      // charges may come from several bills, so all of them are needed (see sourceInvoices).
       .order('line_no', { referencedTable: 'order_items' })
       .limit(1, { referencedTable: 'order_items' })
-      .limit(1, { referencedTable: 'order_charges' })
       .range(from, to),
   );
   return rows.map((row) => {
-    const source = sourceInvoice(row, row.invoices);
     return {
       id: row.id,
       platform: row.platform,
+      brand: row.brand,
+      completeness: row.completeness,
       merchant_name: merchantName(row),
       ordered_at: row.ordered_at,
       ordered_at_precision: row.ordered_at_precision,
@@ -208,12 +230,12 @@ export async function fetchOrders(now: Date): Promise<OrderListRow[]> {
       merchant_city: row.merchant_city,
       corrected_at: row.corrected_at,
       first_item: row.order_items[0]?.raw_name ?? null,
-      source_invoice: source === null ? null : invoiceState(source, now),
+      source_invoices: sourceInvoices(row, row.invoices).map((source) => invoiceState(source, now)),
     };
   });
 }
 
-const ORDER_DETAIL_COLUMNS = `id, platform, ordered_at, ordered_at_precision, item_total, fee_total, tax_total, discount_total, grand_total, corrected_at, merchant_name_raw, merchant_city, merchants(name_raw), order_items(id, line_no, line_kind, parent_item_id, raw_name, variant_raw, quantity, quantity_unit, unit_price, line_total, source_invoice_id), order_charges(id, kind, label_raw, amount, discount_funder, tax_component, taxed_charge_kind, source_invoice_id), ${INVOICES_EMBED}`;
+const ORDER_DETAIL_COLUMNS = `id, platform, brand, completeness, ordered_at, ordered_at_precision, item_total, fee_total, tax_total, discount_total, grand_total, corrected_at, merchant_name_raw, merchant_city, merchants(name_raw), order_items(id, line_no, line_kind, parent_item_id, raw_name, variant_raw, quantity, quantity_unit, unit_price, line_total, source_invoice_id), order_charges(id, kind, label_raw, amount, discount_funder, tax_component, taxed_charge_kind, source_invoice_id), ${INVOICES_EMBED}`;
 
 type DetailQueryRow = NonNullable<Awaited<ReturnType<typeof detailQuery>>['data']>;
 
@@ -224,7 +246,7 @@ export type OrderDetail = {
   /** In invoice order (`line_no`). */
   items: DetailQueryRow['order_items'];
   charges: DetailQueryRow['order_charges'];
-  /** Every invoice of the order; `sourceInvoice` picks the one its lines come from. */
+  /** Every invoice of the order; `sourceInvoices` picks those its lines come from. */
   invoices: InvoiceState[];
 };
 

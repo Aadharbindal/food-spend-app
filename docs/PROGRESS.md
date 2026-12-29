@@ -356,3 +356,12 @@ Spec: `docs/superpowers/specs/2026-12-28-accounts-and-home-design.md`. Plan: `do
 - The signed APK 0.2.0 went over 0.1.0 on the owner's phone: still signed in, asked for the new notice, orders load. It is in the testers' folder; the file behind the public link has the checksum of the signed one.
 - Saving a setting on Render brought an old image back for a few minutes; the deploy runbook says how to avoid it.
 - Not seen yet: a real sign-up on the live service, and a city for older orders (`fsa-jobs reparse`).
+
+## 2026-12-29 - Toing invoices (code)
+Spec: `docs/superpowers/specs/2026-12-29-toing-invoices-design.md`. Branch `feat/toing-invoices`.
+- Toing sends up to three PDFs for one order (food, delivery, quick mode fee). They can be added in any order and more than once, and become one order whose total adds up by itself. Correcting, deleting and reading again work bill by bill.
+- Only the logo says Toing, so it is known by the hash of its pixels. A food bill with another logo goes to review: plain Swiggy is not supported until its PDFs are seen.
+- The app names the app of each order, has a filter by app once there are two, opens each bill of an order, and says when a bill is missing.
+- Checked on the owner's 18 real PDFs (kept outside git): uploaded in a mixed order through the local service, 9 of 9 orders equal the printed bills.
+- **Not done:** not seen on a phone; not deployed (needs the migration, the API, the jobs and a new APK). Version 0.2.0 of the app shows such an order as "Another app".
+- Seen the same day: a Zomato PDF with only the platform fee and the delivery fee, no food. It is refused as before.

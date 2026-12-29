@@ -28,16 +28,20 @@ export const OrderRow = memo(function OrderRow({ order, dish = null, note: said 
   const named = dish?.name ?? order.first_item;
   const about = [formatDate(order.ordered_at, 'date'), named].filter(Boolean).join(' · ');
   const amount = dish?.total ?? order.grand_total;
-  const check = needsCheck(order.source_invoice, order.corrected_at);
+  const check = needsCheck(order.source_invoices, order.corrected_at);
+  // Its amount is no more than fees, so that comes before what is said of other orders.
+  const noFood = order.completeness === 'fees_only';
   // Side by side, large text leaves a name no room: the amount goes under it.
   const stacked = useWindowDimensions().fontScale >= tokens.font.stackFrom;
-  const saved = check || said !== undefined || dish !== null ? null : savedText(order);
+  const saved = check || noFood || said !== undefined || dish !== null ? null : savedText(order);
   const note = check
     ? 'Check this bill'
-    : (said ??
-      (dish === null
-        ? (saved ?? feesText(order.fee_total))
-        : `of ${formatMoney(order.grand_total)}`));
+    : noFood
+      ? 'Food bill missing'
+      : (said ??
+        (dish === null
+          ? (saved ?? feesText(order.fee_total))
+          : `of ${formatMoney(order.grand_total)}`));
   return (
     <PressableRow
       // Not `push`: a second tap must not open the order twice.

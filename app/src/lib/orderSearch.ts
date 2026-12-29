@@ -1,6 +1,7 @@
-/** Finding orders on the Orders page: by words, month, city and the rest, in the order asked for. Pure. */
+/** Finding orders on the Orders page: by words, month, city, app and the rest, in the order asked for. Pure. */
 import { savedOn } from './discounts';
 import { parseInstant } from './format';
+import { orderApp, type MadeIn } from './orderApps';
 import { needsCheck, pdfKept } from './sourceInvoice';
 import { ALL_MONTHS, dishKey, isDishLine, monthOf } from './summary';
 import type { ItemRow, OrderRow, Period } from './summary';
@@ -13,6 +14,8 @@ export type OrderFilter = {
   period: Period;
   /** The restaurant's; null for all. */
   city: string | null;
+  /** The app's name (`orderApp`); null for all. */
+  app: string | null;
   /** Only orders something was taken off. */
   discounted: boolean;
   /** Only orders that cost more than this (paise); 0 for all. */
@@ -24,13 +27,14 @@ export type OrderFilter = {
   sort: OrderSort;
 };
 
-export type SearchedOrder = OrderRow & {
-  merchant_name: string | null;
-  merchant_city: string | null;
-  discount_total: number;
-  corrected_at: string | null;
-  source_invoice: { status: string; held_until: string | null } | null;
-};
+export type SearchedOrder = OrderRow &
+  MadeIn & {
+    merchant_name: string | null;
+    merchant_city: string | null;
+    discount_total: number;
+    corrected_at: string | null;
+    source_invoices: readonly { status: string; held_until: string | null }[];
+  };
 
 /** The dish of an order that a search found, with what it cost in that order. */
 export type FoundDish = { name: string; total: number };
@@ -49,7 +53,7 @@ export type OrderSearch<Order> = {
 export function searchOrders<Order extends SearchedOrder>(
   orders: readonly Order[],
   items: readonly ItemRow[],
-  { text, period, city, discounted, over, pdfAt, toCheck, sort }: OrderFilter,
+  { text, period, city, app, discounted, over, pdfAt, toCheck, sort }: OrderFilter,
 ): OrderSearch<Order> {
   const words = dishKey(text).split(' ').filter(Boolean);
   const dishes = foundDishes(items, words);
@@ -58,9 +62,10 @@ export function searchOrders<Order extends SearchedOrder>(
       (order) =>
         (period === ALL_MONTHS || monthOf(parseInstant(order.ordered_at)) === period) &&
         (city === null || order.merchant_city === city) &&
+        (app === null || orderApp(order) === app) &&
         (!discounted || savedOn(order) > 0) &&
-        (pdfAt === null || pdfKept(order.source_invoice, new Date(pdfAt))) &&
-        (!toCheck || needsCheck(order.source_invoice, order.corrected_at)) &&
+        (pdfAt === null || pdfKept(order.source_invoices, new Date(pdfAt))) &&
+        (!toCheck || needsCheck(order.source_invoices, order.corrected_at)) &&
         (over === 0 || order.grand_total > over) &&
         (words.length === 0 ||
           dishes.has(order.id) ||

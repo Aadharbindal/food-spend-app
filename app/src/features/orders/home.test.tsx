@@ -91,7 +91,7 @@ const ORDERS = [
     id: 'b',
     merchant_name: null,
     first_item: 'Kitchen 42 Special',
-    source_invoice: invoice({ status: 'needs_review' }),
+    source_invoices: [invoice({ status: 'needs_review' })],
   }),
   listRow({ id: 'c', ordered_at: '2026-11-10T15:42:00+00:00', grand_total: 20000 }),
 ];
@@ -354,7 +354,7 @@ describe('Home', () => {
   it('asks no more for a look at a bill the user corrected', async () => {
     reads.orders.mockResolvedValue([
       listRow({
-        source_invoice: invoice({ status: 'needs_review' }),
+        source_invoices: [invoice({ status: 'needs_review' })],
         corrected_at: '2026-12-20T10:00:00+00:00',
       }),
     ]);

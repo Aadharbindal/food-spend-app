@@ -13,12 +13,13 @@ export type FoundCardProps = {
   search: OrderSearch<OrderListRow>;
   text: string;
   city: string | null;
+  app: string | null;
   /** Only orders with a discount were asked for, so the card says what it saved. */
   discounted: boolean;
 };
 
 /** What the orders found add up to; for a dish only the dish, not what else was ordered. */
-export function FoundCard({ search, text, city, discounted }: FoundCardProps) {
+export function FoundCard({ search, text, city, app, discounted }: FoundCardProps) {
   const { found, dishes } = search;
   const total = dishes?.total ?? search.total;
   const times = dishes?.times ?? found.length;
@@ -30,6 +31,7 @@ export function FoundCard({ search, text, city, discounted }: FoundCardProps) {
           {[
             dishes === null ? null : `on ${text.trim().toLowerCase()}`,
             city === null ? null : `in ${city}`,
+            app === null ? null : `from ${app}`,
           ]
             .filter(Boolean)
             .join(' ') || 'altogether'}

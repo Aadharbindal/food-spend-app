@@ -247,21 +247,53 @@ describe('Orders', () => {
     });
   });
 
+  it('narrows down to one app once there are two', async () => {
+    await renderScreen(<OrdersScreen />);
+    expect(screen.queryByRole('button', { name: /pick an app/ })).toBeNull();
+    await leaveScreen();
+    reads.orders.mockResolvedValue([
+      {
+        ...row('a', 'Royal Handi', '2026-12-20', 48600, 'Biryani'),
+        platform: 'swiggy',
+        brand: 'toing',
+      },
+      row('b', 'Dosa Corner', '2026-12-10', 20000, 'Dosa'),
+    ]);
+    await renderScreen(<OrdersScreen />);
+    await press('All apps, pick an app');
+    await press('Toing, ₹486', 'radio');
+    expect(shown()).toEqual(['Royal Handi']);
+    expect(screen.getByText('from Toing')).toBeOnTheScreen();
+    await search('sushi');
+    await press('Show all orders');
+    expect(shown()).toHaveLength(2);
+  });
+
+  it('says of an order with only fee bills that its food bill is missing', async () => {
+    reads.orders.mockResolvedValue([
+      listRow({ merchant_name: null, first_item: null, completeness: 'fees_only' }),
+    ]);
+    await renderScreen(<OrdersScreen />);
+    expect(
+      screen.getByRole('button', { name: 'Unknown place, 18 Dec, ₹486, Food bill missing' }),
+    ).toBeOnTheScreen();
+  });
+
   describe('with PDFs and bills to check', () => {
     beforeEach(() => {
       const kept = '2026-12-25T06:30:00.000Z';
       reads.orders.mockResolvedValue([
         {
           ...row('a', 'Royal Handi', '2026-12-20', 48600, 'Biryani'),
-          source_invoice: invoice({ held_until: kept }),
+          source_invoices: [invoice({ held_until: kept })],
         },
         {
           ...row('b', 'Dosa Corner', '2026-12-10', 20000, 'Dosa'),
-          source_invoice: invoice({ held_until: kept, pinned_for_feedback: true }),
+          source_invoices: [invoice({ held_until: kept, pinned_for_feedback: true })],
         },
         {
           ...row('c', 'Biryani Blues', '2026-11-05', 90000, 'Kebab'),
-          source_invoice: invoice({ held_until: null, status: 'needs_review' }),
+          source_invoices: [invoice({ held_until: null, status: 'needs_review' })],
         },
       ]);
     });
@@ -292,7 +324,7 @@ describe('Orders', () => {
     it('offers neither where there is nothing to find', async () => {
       navigation.params = { month: 'all', pdf: '1', visit: '6' };
       reads.orders.mockResolvedValue([
-        { ...row('a', 'Royal Handi', '2026-12-20', 48600, 'Biryani'), source_invoice: null },
+        { ...row('a', 'Royal Handi', '2026-12-20', 48600, 'Biryani'), source_invoices: [] },
       ]);
       await renderScreen(<OrdersScreen />);
       expect(names()).toHaveLength(1);

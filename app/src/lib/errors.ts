@@ -65,7 +65,7 @@ const COPY: Record<ErrorCode, CopyFor> = {
   // The parser's codes: the file is the problem, so the way out is another file.
   not_supported_invoice: {
     title: 'This isn’t a supported invoice',
-    body: 'Upload the PDF invoice of a Zomato food order.',
+    body: 'Upload the PDF invoice of a Zomato or Toing food order.',
     action: 'choose_another',
   },
   unsupported_invoice_type: {
@@ -76,7 +76,7 @@ const COPY: Record<ErrorCode, CopyFor> = {
   },
   image_pdf_unsupported: {
     title: 'This PDF is a scan',
-    body: 'Download the invoice from the Zomato app as a PDF and upload that.',
+    body: 'Download the invoice from the food app as a PDF and upload that.',
     action: 'choose_another',
   },
   pdf_unprocessable: {

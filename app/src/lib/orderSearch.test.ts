@@ -8,7 +8,9 @@ const order = (
   merchant_name: string | null,
   merchant_city: string | null = 'Jaipur',
   discount_total = 0,
-  more: Partial<Pick<SearchedOrder, 'source_invoice' | 'corrected_at'>> = {},
+  more: Partial<
+    Pick<SearchedOrder, 'source_invoices' | 'corrected_at' | 'platform' | 'brand'>
+  > = {},
 ) => ({
   id,
   ordered_at,
@@ -17,7 +19,9 @@ const order = (
   merchant_name,
   merchant_city,
   discount_total,
-  source_invoice: null,
+  platform: 'zomato',
+  brand: null,
+  source_invoices: [],
   corrected_at: null,
   ...more,
 });
@@ -48,6 +52,7 @@ const ALL: OrderFilter = {
   text: '',
   period: ALL_MONTHS,
   city: null,
+  app: null,
   discounted: false,
   pdfAt: null,
   toCheck: false,
@@ -90,11 +95,23 @@ describe('searchOrders', () => {
     expect(ids({ discounted: true, city: 'Jaipur' })).toEqual(['d']);
   });
 
+  it('keeps to one app', () => {
+    const toing = { platform: 'swiggy', brand: 'toing' };
+    const orders = [
+      order('t', '2026-12-20T10:00:00Z', 1, 'A', null, 0, toing),
+      order('z', '2026-12-20T10:00:00Z', 1, 'A'),
+    ];
+    const found = (app: string) =>
+      searchOrders(orders, [], { ...ALL, app }).found.map((row) => row.order.id);
+    expect(found('Toing')).toEqual(['t']);
+    expect(found('Zomato')).toEqual(['z']);
+  });
+
   it('keeps to orders whose PDF can still be opened, and to bills to check', () => {
     const at = Date.parse('2026-12-28T06:30:00Z');
     const with_ = (id: string, held_until: string | null, status: string, corrected_at = null) =>
       order(id, '2026-12-20T10:00:00Z', 1, 'A', null, 0, {
-        source_invoice: { held_until, status },
+        source_invoices: [{ held_until, status }],
         corrected_at,
       });
     const orders = [

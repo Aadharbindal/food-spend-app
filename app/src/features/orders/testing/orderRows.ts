@@ -47,6 +47,7 @@ const charge = (
 
 export const invoice = (more: Partial<Invoice> = {}): Invoice => ({
   id: SOURCE,
+  doc_kind: 'combined',
   status: 'parsed',
   review_reasons: [],
   uploaded_at: '2026-12-18T16:00:00+00:00',
@@ -64,6 +65,8 @@ export function orderDetail(
     order: {
       id: 'order-1',
       platform: 'zomato',
+      brand: null,
+      completeness: 'complete',
       merchant_name: 'Dum Pukht House',
       merchant_name_raw: 'Dum Pukht House',
       merchant_city: 'Jaipur',
@@ -97,6 +100,8 @@ export function listRow(more: Partial<OrderListRow> = {}): OrderListRow {
   return {
     id: 'order-1',
     platform: 'zomato',
+    brand: null,
+    completeness: 'complete',
     merchant_name: 'Dum Pukht House',
     ordered_at: '2026-12-18T15:42:00+00:00',
     ordered_at_precision: 'minute',
@@ -106,7 +111,7 @@ export function listRow(more: Partial<OrderListRow> = {}): OrderListRow {
     merchant_city: null,
     corrected_at: null,
     first_item: 'Paneer Butter Masala',
-    source_invoice: invoice(),
+    source_invoices: [invoice()],
     ...more,
   };
 }

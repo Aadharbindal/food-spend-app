@@ -231,7 +231,7 @@ export interface components {
          * ChargeKind
          * @enum {string}
          */
-        ChargeKind: "delivery" | "platform" | "payment_fee" | "packaging" | "small_cart" | "surge" | "tip" | "donation" | "discount" | "tax" | "round_off" | "other";
+        ChargeKind: "delivery" | "platform" | "payment_fee" | "packaging" | "small_cart" | "surge" | "tip" | "donation" | "discount" | "tax" | "round_off" | "other" | "quick_mode";
         /** ChargeOut */
         ChargeOut: {
             /** Amount */
@@ -467,6 +467,8 @@ export interface components {
         LineKind: "item" | "addon" | "combo_component";
         /** OrderOut */
         OrderOut: {
+            /** Brand */
+            brand: string | null;
             /** Charges */
             charges: components["schemas"]["ChargeOut"][];
             /** Completeness */
