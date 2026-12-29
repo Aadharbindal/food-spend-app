@@ -23,7 +23,6 @@ from tests.fixtures.synth.generate import (
 from tests.golden import comparable, load_expected
 from tests.zomato_regions import Region, allow_listed, regions
 
-from app.parsers.base import UnsupportedDocKind
 from app.parsers.document import ExtractedDocument, Line, Word, load_document
 from app.parsers.fingerprint import layout_fingerprint
 from app.parsers.models import (
@@ -292,14 +291,13 @@ def platform_page_only(name: str = "zomato_single_item") -> ExtractedDocument:
     return replace(doc, pages=doc.pages[1:])
 
 
-def test_platform_fee_only_document_is_unsupported() -> None:
+def test_platform_fee_only_document_is_a_fee_invoice() -> None:
     doc = platform_page_only()
     detection = PARSER.detect(doc)
-    assert (detection.score, detection.doc_kind) == (1.0, DocKind.PLATFORM_FEE_INVOICE)
-    with pytest.raises(UnsupportedDocKind):
-        PARSER.parse(doc)
-    outcome = parse_document(doc, default_registry())
-    assert outcome == ParseOutcome.failed(ErrorCode.UNSUPPORTED_INVOICE_TYPE)
+    assert (detection.score, detection.doc_kind) == (1.0, DocKind.FEE_INVOICE)
+    invoice = PARSER.parse(doc).invoice
+    assert (invoice.merchant, invoice.items, invoice.review_reasons) == (None, [], [])
+    assert invoice.grand_total == 1416
 
 
 def test_other_platforms_gst_invoice_is_not_claimed() -> None:

@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "platform": "zomato",
+  "brand": null,
+  "doc_kind": "order_summary",
+  "external_order_id": "8000000021",
+  "ordered_at": "2026-10-01T19:53:00+05:30",
+  "ordered_at_precision": "minute",
+  "merchant": {
+    "name_raw": "Test Kitchen And Sweets House",
+    "gstin": null,
+    "fssai": null,
+    "city": "Jaipur",
+    "state": null
+  },
+  "items": [
+    {
+      "line_no": 1,
+      "line_kind": "item",
+      "parent_line_no": null,
+      "raw_name": "Hyderabadi Chicken Dum Biryani Family Pack",
+      "variant_raw": null,
+      "is_veg": null,
+      "quantity": "2",
+      "quantity_unit": null,
+      "unit_price": 95000,
+      "line_total": 190000
+    },
+    {
+      "line_no": 2,
+      "line_kind": "item",
+      "parent_line_no": null,
+      "raw_name": "Plain Naan",
+      "variant_raw": null,
+      "is_veg": null,
+      "quantity": "4",
+      "quantity_unit": null,
+      "unit_price": 2500,
+      "line_total": 10000
+    }
+  ],
+  "charges": [
+    {
+      "kind": "tax",
+      "label_raw": "Taxes",
+      "amount": 2112,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "delivery",
+      "label_raw": "Delivery charge subtotal",
+      "amount": 3570,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "platform",
+      "label_raw": "Platform fee",
+      "amount": 1490,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "round_off",
+      "label_raw": "rounding (derived)",
+      "amount": 1,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    }
+  ],
+  "grand_total": 207173,
+  "currency": "INR",
+  "review_reasons": []
+}

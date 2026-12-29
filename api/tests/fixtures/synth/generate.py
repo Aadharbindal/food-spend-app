@@ -2,8 +2,9 @@
 
 ``build_zomato_invoice`` mirrors the REAL layout described in ``docs/parsers/zomato-layout.md``
 (page 1: the merchant invoice issued on the restaurant's behalf; page 2: the platform-fee
-invoice), with made-up names, numbers and IDs. Column positions are chosen for the vendored
-font, not copied: the parser reads columns from the header words, so only the structure matters.
+invoice; page 3, on some: the bill issued on the delivery partner's behalf; a file may hold any of
+them), with made-up names, numbers and IDs. Column positions are chosen for the vendored font, not
+copied: the parser reads columns from the header words, so only the structure matters.
 The rounding follows the real invoices: each tax amount is rounded to the paisa, while row
 totals and summary taxes are computed from the unrounded tax.
 """
@@ -60,6 +61,7 @@ CUSTOMER_ADDRESS = "1 Test Lane"
 CUSTOMER_INSTRUCTION = "Test instruction leave at door"  # users type landmarks into addresses
 CUSTOMER_PHONE = "9000000000"
 LEGAL_ENTITY_NAME = "Test Proprietor"  # the restaurant owner's personal name
+DELIVERY_PARTNER_NAME = "Sample Rider"  # a person's name too; on delivery bills and summaries
 FAKE_PII_MARKERS = (
     CUSTOMER_NAME,
     CUSTOMER_ADDRESS,
@@ -174,7 +176,10 @@ class SynthInvoice:
     charges: tuple[SynthCharge, ...] = ()
     fees: tuple[SynthFee, ...] = (PLATFORM_FEE,)
     merchant: SynthMerchant = field(default_factory=SynthMerchant)
+    with_merchant_page: bool = True  # False: a file with only the order's fee bills
     with_platform_page: bool = True
+    # The taxable fee on the delivery partner's bill; None: the file has no such page.
+    delivery_fee: int | None = None
     food_rate_bp: int = 250  # per component, merchant table
     fee_rate_bp: int = 900  # per component, platform table (the rate is not printed there)
     # Paise added to the first item's printed Total (and so to every total above it), to build
@@ -239,6 +244,11 @@ def _fee_rows(spec: SynthInvoice) -> list[_PrintedRow]:
     return [_printed_row(fee.taxable, 0, spec.fee_rate_bp) for fee in spec.fees]
 
 
+def _delivery_rows(spec: SynthInvoice) -> list[_PrintedRow]:
+    fee = spec.delivery_fee
+    return [] if fee is None else [_printed_row(fee, 0, spec.fee_rate_bp)]
+
+
 @dataclass(frozen=True)
 class _PrintedTotals:
     gross: int
@@ -267,8 +277,16 @@ def platform_total(spec: SynthInvoice) -> int:
 
 
 def grand_total(spec: SynthInvoice) -> int:
-    paid = merchant_total(spec)
-    return paid + platform_total(spec) if spec.with_platform_page else paid
+    food = merchant_total(spec) if spec.with_merchant_page else 0
+    platform = platform_total(spec) if spec.with_platform_page else 0
+    return food + platform + _totals(_delivery_rows(spec)).total
+
+
+def doc_kind(spec: SynthInvoice) -> DocKind:
+    if not spec.with_merchant_page:
+        return DocKind.FEE_INVOICE
+    has_fees = spec.with_platform_page or spec.delivery_fee is not None
+    return DocKind.COMBINED if has_fees else DocKind.MERCHANT_TAX_INVOICE
 
 
 # --- Golden expected.json, written from the description and never from parser output -------
@@ -284,7 +302,7 @@ def expected_invoice(spec: SynthInvoice) -> ExpectedInvoice:
     """
     return ExpectedInvoice(
         platform=Platform.ZOMATO,
-        doc_kind=DocKind.COMBINED if spec.with_platform_page else DocKind.MERCHANT_TAX_INVOICE,
+        doc_kind=doc_kind(spec),
         external_order_id=spec.order_id,
         ordered_at=spec.ordered_on,
         ordered_at_precision=Precision.DATE,
@@ -294,26 +312,32 @@ def expected_invoice(spec: SynthInvoice) -> ExpectedInvoice:
             fssai=spec.merchant.fssai,
             city=spec.merchant.city,
             state=spec.merchant.state,
-        ),
-        items=[
-            ParsedItem(
-                line_no=line_no,
-                line_kind=LineKind.ITEM,
-                parent_line_no=None,
-                raw_name=item.raw_name,
-                variant_raw=item.variant,
-                is_veg=None,
-                quantity=Decimal(item.quantity),
-                quantity_unit=None,
-                unit_price=item.gross // item.quantity,
-                line_total=item.gross,
-            )
-            for line_no, item in enumerate(spec.items, start=1)
-        ],
+        )
+        if spec.with_merchant_page
+        else None,
+        items=expected_items(spec.items) if spec.with_merchant_page else [],
         charges=[*_expected_charges(spec), *_expected_round_off(spec)],
         grand_total=grand_total(spec),
         review_reasons=list(spec.review_reasons),
     )
+
+
+def expected_items(items: tuple[SynthItem, ...]) -> list[ParsedItem]:
+    return [
+        ParsedItem(
+            line_no=line_no,
+            line_kind=LineKind.ITEM,
+            parent_line_no=None,
+            raw_name=item.raw_name,
+            variant_raw=item.variant,
+            is_veg=None,
+            quantity=Decimal(item.quantity),
+            quantity_unit=None,
+            unit_price=item.gross // item.quantity,
+            line_total=item.gross,
+        )
+        for line_no, item in enumerate(items, start=1)
+    ]
 
 
 def _expected_round_off(spec: SynthInvoice) -> list[ParsedCharge]:
@@ -322,7 +346,7 @@ def _expected_round_off(spec: SynthInvoice) -> list[ParsedCharge]:
     charges = _expected_charges(spec)
     residual = (
         grand_total(spec)
-        - sum(item.gross for item in spec.items)
+        - sum(item.gross for item in spec.items if spec.with_merchant_page)
         - sum(charge.amount for charge in charges)
     )
     if residual == 0 or ReviewReason.ARITHMETIC_MISMATCH in spec.review_reasons:
@@ -376,6 +400,22 @@ def _by_kind(
 
 
 def _expected_charges(spec: SynthInvoice) -> list[ParsedCharge]:
+    charges = _expected_merchant_charges(spec) if spec.with_merchant_page else []
+    if spec.with_platform_page:
+        charges += [expected_charge(fee.kind, fee.label, fee.taxable) for fee in spec.fees]
+        fee_groups = _by_kind([fee.kind for fee in spec.fees], _fee_rows(spec))
+        charges += _expected_taxes(list(fee_groups), labels.PLATFORM_TAX_LABELS, None)
+    if spec.delivery_fee is not None:
+        charges.append(expected_charge(ChargeKind.DELIVERY, _DELIVERY_FEE_LABEL, spec.delivery_fee))
+        charges += _expected_taxes(
+            [(ChargeKind.DELIVERY, _delivery_rows(spec))],
+            labels.MERCHANT_TAX_LABELS,
+            spec.fee_rate_bp,
+        )
+    return charges
+
+
+def _expected_merchant_charges(spec: SynthInvoice) -> list[ParsedCharge]:
     item_rows, charge_rows = _item_rows(spec), _charge_rows(spec)
     charges = [expected_charge(c.kind, c.label, c.gross) for c in spec.charges]
     discount = sum(row.discount for row in (*item_rows, *charge_rows))
@@ -393,10 +433,6 @@ def _expected_charges(spec: SynthInvoice) -> list[ParsedCharge]:
     charges += _expected_taxes(
         [*food, *charge_groups], labels.MERCHANT_TAX_LABELS, spec.food_rate_bp
     )
-    if spec.with_platform_page:
-        charges += [expected_charge(fee.kind, fee.label, fee.taxable) for fee in spec.fees]
-        fee_groups = _by_kind([fee.kind for fee in spec.fees], _fee_rows(spec))
-        charges += _expected_taxes(list(fee_groups), labels.PLATFORM_TAX_LABELS, None)
     return charges
 
 
@@ -425,6 +461,7 @@ _M_HEADER = (
 )
 _M_GROSS, _M_DISCOUNT, _M_NET = 216, 263, 314
 _M_CGST_RATE, _M_CGST, _M_SGST_RATE, _M_SGST, _M_TOTAL = 368, 414, 464, 509, 560
+_DELIVERY_FEE_LABEL = "Fee for delivery services"
 # Platform page (page 2): 9 pt text.
 _P_FONT = 9
 _P_X = 48
@@ -533,11 +570,7 @@ def _draw_merchant_page(page: PageDrawing, spec: SynthInvoice) -> None:
     ]
     for top, text in zip(_M_FIELD_TOPS, fields, strict=True):
         page.text(_M_FIELD_X, top, text)
-    # The customer block, with a wrapped address line (free text typed by the user).
-    page.text(_M_FIELD_X, 187.5, f"Customer Name: {CUSTOMER_NAME}")
-    page.text(_M_FIELD_X, 195.8, f"Delivery Address: {CUSTOMER_ADDRESS}, Sample Nagar,")
-    page.text(_M_FIELD_X, 204.1, f"{CUSTOMER_INSTRUCTION}, {CUSTOMER_PHONE}, 302000")
-    page.text(_M_FIELD_X, 212.4, "State name and Place of Supply: Rajasthan (8)")
+    _draw_customer(page, 187.5)
     page.text(_M_FIELD_X, 228.9, "HSN Code: 996331")
     page.text(_M_FIELD_X, 237.2, "Service Description: Restaurant Service")
     _draw_merchant_header(page, 258.9, wrapped=spec.wrapped_merchant_header)
@@ -559,6 +592,57 @@ def _draw_merchant_page(page: PageDrawing, spec: SynthInvoice) -> None:
     page.text(423, 751.5, "Authorised Signatory")
     for index, text in enumerate(_LEGAL_NOTES):
         page.text(45, 760 + 8.3 * index, text)
+
+
+def _draw_customer(page: PageDrawing, top: float) -> None:
+    """The customer block, with a wrapped address line (free text typed by the user)."""
+    lines = (
+        f"Customer Name: {CUSTOMER_NAME}",
+        f"Delivery Address: {CUSTOMER_ADDRESS}, Sample Nagar,",
+        f"{CUSTOMER_INSTRUCTION}, {CUSTOMER_PHONE}, 302000",
+        "State name and Place of Supply: Rajasthan (8)",
+    )
+    for index, text in enumerate(lines):
+        page.text(_M_FIELD_X, top + index * _M_WRAP_PITCH, text)
+
+
+def _draw_delivery_page(page: PageDrawing, spec: SynthInvoice) -> None:
+    """The delivery partner's bill: the merchant page's table with one fee in it."""
+    page.text(282, 56, "Tax Invoice")
+    page.text(248, 75.5, "ORIGINAL FOR RECIPIENT")
+    page.text(_M_FIELD_X, 108, "Tax Invoice on behalf of -")
+    page.text(_M_FIELD_X, 129, f"Delivery Partner / Vendor Name: {DELIVERY_PARTNER_NAME}")
+    page.text(_M_FIELD_X, 139, "Delivery Partner / Vendor State: Rajasthan")
+    page.text(_M_FIELD_X, 150, "Invoice No. : 26SYNTH800000001")
+    page.text(_M_FIELD_X, 160, f"Invoice Date : {_dmy(spec)}")
+    _draw_customer(page, 181)
+    page.text(_M_FIELD_X, 223, "HSN Code : 996813")
+    page.text(_M_FIELD_X, 234, "Service Description : Local delivery service")
+    _draw_merchant_header(page, 265, wrapped=True)
+    rows = _delivery_rows(spec)
+    totals = _totals(rows)
+    top = _draw_taxed_row(
+        page,
+        283,
+        [_DELIVERY_FEE_LABEL],
+        rows[0],
+        format_amount(rows[0].gross),
+        _rate(spec.fee_rate_bp),
+    )
+    _draw_summary_row(page, top, labels.MERCHANT_TOTAL_LABEL, totals)
+    paid = format_amount(totals.total)
+    page.text(_M_FIELD_X, 318, f"Amount (in words): {amount_in_words(totals.total)}")
+    page.text(
+        _M_FIELD_X,
+        339,
+        f"Amount of INR {paid} settled through digital mode/payment received "
+        f"against Order Id: {spec.order_id} dated {_dmy(spec)}.",
+    )
+    page.text(_M_FIELD_X, 360, "Supply attracts reverse charge : No")
+    page.text(45, 714, f"For {_OPERATOR}")
+    for index, text in enumerate(_OPERATOR_IDS):
+        page.text(45, 735 + 10 * index, text)
+    page.text(423, 771, "Authorised Signatory")
 
 
 # Fixed footer text in the shape of the real layout (operator identifiers are fake values).
@@ -645,28 +729,16 @@ def _draw_merchant_header(page: PageDrawing, top: float, *, wrapped: bool) -> No
 def _draw_merchant_rows(page: PageDrawing, spec: SynthInvoice, top: float) -> float:
     """Item rows, Item(s) Total, charge rows and Total Value; returns the top after them."""
     item_rows, charge_rows = _item_rows(spec), _charge_rows(spec)
+    rate = _rate(spec.food_rate_bp)
     for item, row in zip(spec.items, item_rows, strict=True):
         lines = list(item.lines())
         lines[0] = f"{item.quantity} x {lines[0]}"
-        top = _draw_taxed_row(page, spec, top, lines, row, _item_gross(row.gross))
-    items = _totals(item_rows)
-    page.text(_M_TEXT_X, top, labels.ITEMS_TOTAL_LABEL)
-    _draw_numbers(
-        page,
-        top,
-        [
-            (_M_GROSS, format_amount(items.gross)),
-            (_M_DISCOUNT, format_amount(items.discount)),
-            (_M_NET, format_amount(items.net)),
-            (_M_CGST, format_amount(items.tax)),
-            (_M_SGST, format_amount(items.tax)),
-            (_M_TOTAL, format_amount(items.total)),
-        ],
-    )
+        top = _draw_taxed_row(page, top, lines, row, _item_gross(row.gross), rate)
+    _draw_summary_row(page, top, labels.ITEMS_TOTAL_LABEL, _totals(item_rows))
     top += _M_ROW_PITCH
     for charge, row in zip(spec.charges, charge_rows, strict=True):
         top = _draw_taxed_row(
-            page, spec, top, list(charge.printed_lines), row, format_amount(row.gross)
+            page, top, list(charge.printed_lines), row, format_amount(row.gross), rate
         )
     every = _totals([*item_rows, *charge_rows])
     page.text(_M_TEXT_X, top, labels.MERCHANT_TOTAL_LABEL)
@@ -683,20 +755,36 @@ def _draw_merchant_rows(page: PageDrawing, spec: SynthInvoice, top: float) -> fl
     return top + _M_ROW_PITCH
 
 
+def _draw_summary_row(page: PageDrawing, top: float, label: str, totals: _PrintedTotals) -> None:
+    """A totals row with all six amounts."""
+    page.text(_M_TEXT_X, top, label)
+    _draw_numbers(
+        page,
+        top,
+        [
+            (_M_GROSS, format_amount(totals.gross)),
+            (_M_DISCOUNT, format_amount(totals.discount)),
+            (_M_NET, format_amount(totals.net)),
+            (_M_CGST, format_amount(totals.tax)),
+            (_M_SGST, format_amount(totals.tax)),
+            (_M_TOTAL, format_amount(totals.total)),
+        ],
+    )
+
+
 def _draw_taxed_row(
     page: PageDrawing,
-    spec: SynthInvoice,
     top: float,
     lines: list[str],
     row: _PrintedRow,
     gross: str,
+    rate: str,
 ) -> float:
     """Text lines 8.3 pt apart with the numbers level with their vertical middle (so: on the
     line itself for 1 line, between the lines for 2, on the middle line for 3, as real)."""
     for index, text in enumerate(lines):
         page.text(_M_TEXT_X, top + index * _M_WRAP_PITCH, text)
     middle = top + (len(lines) - 1) * _M_WRAP_PITCH / 2
-    rate = _rate(spec.food_rate_bp)
     _draw_numbers(
         page,
         middle,
@@ -799,10 +887,14 @@ def build_zomato_invoice(spec: SynthInvoice) -> bytes:
     """
     buffer = io.BytesIO()
     canvas = new_canvas(buffer, LETTER)
-    _draw_merchant_page(PageDrawing(canvas, _M_FONT), spec)
-    canvas.showPage()
+    if spec.with_merchant_page:
+        _draw_merchant_page(PageDrawing(canvas, _M_FONT), spec)
+        canvas.showPage()
     if spec.with_platform_page:
         _draw_platform_page(PageDrawing(canvas, _P_FONT), spec)
+        canvas.showPage()
+    if spec.delivery_fee is not None:
+        _draw_delivery_page(PageDrawing(canvas, _M_FONT), spec)
         canvas.showPage()
     canvas.save()
     return buffer.getvalue()

@@ -50,6 +50,9 @@ class DocKind(StrEnum):
     COMBINED = "combined"
     UNKNOWN = "unknown"
     DELIVERY_FEE_INVOICE = "delivery_fee_invoice"
+    # Zomato's invoice file of an order whose food Zomato does not bill: all its fees, no food.
+    FEE_INVOICE = "fee_invoice"
+    ORDER_SUMMARY = "order_summary"  # Zomato's receipt: the food and everything paid
 
 
 class LineKind(StrEnum):

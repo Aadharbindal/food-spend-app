@@ -16,7 +16,7 @@ from typing import Literal, LiteralString
 
 from app.db.order_children import CurrentSource, OrderFacts, OrderPart, part_of
 from app.db.pool import Conn
-from app.parsers.models import ChargeKind, ParsedInvoice, ReviewReason
+from app.parsers.models import ChargeKind, DocKind, ParsedInvoice, ReviewReason
 from app.parsers.timeutil import IST, Precision
 from app.parsers.validation import (
     UNCOUNTED_LINE_KINDS,
@@ -46,15 +46,24 @@ def review_confidence(invoice: ParsedInvoice, reasons: list[ReviewReason]) -> fl
 
 
 @dataclass(frozen=True)
+class _Amounts:
+    """What an invoice adds up to: its items, its discounts, and all its charges."""
+
+    items: int
+    discount: int
+    charges: int
+
+
+@dataclass(frozen=True)
 class SourceFields:
     """What the source invoice of one part of an order set, as far as the conflict check compares
-    it. ``amounts`` are the source's own (``_amounts``), not the order's totals."""
+    it. The amounts are the source's own, not the order's totals."""
 
-    part: OrderPart
+    doc_kind: str
     ordered_at: datetime
     ordered_at_precision: Precision
     merchant_id: uuid.UUID | None
-    amounts: tuple[int, ...]
+    amounts: _Amounts
 
 
 _SOURCE_FIELDS: LiteralString = """
@@ -85,16 +94,25 @@ def read_source_fields(
     [(ordered_at, precision, merchant_id, items, discount, charges)] = conn.execute(
         _SOURCE_FIELDS, params
     )
-    part = part_of(source.doc_kind)
-    amounts = _amounts(part, items, discount, charges)
-    return SourceFields(part, ordered_at, Precision(precision), merchant_id, amounts)
+    amounts = _Amounts(items, discount, charges)
+    return SourceFields(source.doc_kind, ordered_at, Precision(precision), merchant_id, amounts)
 
 
-def _amounts(part: OrderPart, items: int, discount: int, charges: int) -> tuple[int, ...]:
-    """The amounts two invoices of one part must agree on. Main: the item and discount totals,
-    which the parser takes from the merchant table alone (a fee or its tax may be on either of
-    Zomato's tables). A fee bill: its whole total."""
-    return (items, discount) if part is OrderPart.MAIN else (charges,)
+def _amounts_agree(kind: str, amounts: _Amounts, other_kind: str, other: _Amounts) -> bool:
+    """Whether two invoices of one part agree on the amounts both print. Two fee bills: their
+    whole total. An order's summary and an invoice: the items, as only the summary has a discount
+    the restaurant did not give. Two invoices with the food: also the discount, which the parser
+    takes from the merchant table (a fee or its tax may be on either of Zomato's tables)."""
+    if _bills_only_fees(kind):
+        return amounts.charges == other.charges
+    if amounts.items != other.items:
+        return False
+    one_is_the_summary = (kind == DocKind.ORDER_SUMMARY) != (other_kind == DocKind.ORDER_SUMMARY)
+    return one_is_the_summary or amounts.discount == other.discount
+
+
+def _bills_only_fees(doc_kind: str) -> bool:
+    return doc_kind == DocKind.FEE_INVOICE or part_of(doc_kind) is not OrderPart.MAIN
 
 
 def conflict_checked(
@@ -122,10 +140,14 @@ def _disagrees(
     and for the main part the order date and the merchant (its GSTIN, or FSSAI when
     unregistered, through its id). A merchant with neither key has no id and cannot be compared,
     so it never disagrees on its own (as ``take_source_fields`` keeps the known merchant). The
-    order's date is the main part's, so a fee bill is not held against it."""
-    if source.amounts != _invoice_amounts(invoice, source.part):
+    order's date is the main part's, so a fee bill is not held against it. Fees alone and an
+    invoice with the food have nothing to compare: the one says nothing the other should."""
+    kind = invoice.doc_kind.value
+    if _bills_only_fees(source.doc_kind) != _bills_only_fees(kind):
+        return False
+    if not _amounts_agree(source.doc_kind, source.amounts, kind, _invoice_amounts(invoice)):
         return True
-    if source.part is not OrderPart.MAIN:
+    if _bills_only_fees(kind):
         return False
     both_keyed = source.merchant_id is not None and merchant_id is not None
     return (both_keyed and source.merchant_id != merchant_id) or not _same_moment(
@@ -144,8 +166,8 @@ def _same_moment(a: datetime, a_precision: Precision, b: datetime, b_precision: 
     return a.astimezone(IST).date() == b.astimezone(IST).date()
 
 
-def _invoice_amounts(invoice: ParsedInvoice, part: OrderPart) -> tuple[int, ...]:
-    """The invoice's ``_amounts``, as ``read_source_fields`` reads them once it is stored."""
+def _invoice_amounts(invoice: ParsedInvoice) -> _Amounts:
+    """The invoice's amounts, as ``read_source_fields`` reads them once it is stored."""
     discount = sum(c.amount for c in invoice.charges if c.kind is ChargeKind.DISCOUNT)
     charges = sum(c.amount for c in invoice.charges)
-    return _amounts(part, counted_item_total(invoice.items), discount, charges)
+    return _Amounts(counted_item_total(invoice.items), discount, charges)

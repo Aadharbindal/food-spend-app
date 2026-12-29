@@ -15,7 +15,8 @@ select enum_has_labels(
 select enum_has_labels(
   'public', 'doc_kind',
   array[
-    'merchant_tax_invoice', 'platform_fee_invoice', 'combined', 'unknown', 'delivery_fee_invoice'
+    'merchant_tax_invoice', 'platform_fee_invoice', 'combined', 'unknown', 'delivery_fee_invoice',
+    'fee_invoice', 'order_summary'
   ],
   'doc kinds'
 );

@@ -28,10 +28,14 @@ bills. The word "Toing" is never in the text: only the logo picture says it.
    layout fingerprint, so such a bill (a plain Swiggy one, unseen so far) goes to review.
 4. **An order has parts.** `main` (Zomato's invoices, the food bill), `delivery` and `fee`. Each
    part has its own source invoice; ranking, conflicts, rebuild and re-parse work inside a part.
-   Zomato orders have only `main`, so nothing changes for them.
+   Zomato orders have only `main`: each of Zomato's files is about the whole order.
+   Added the same day: Zomato's file with only fees (`fee_invoice`) and its order summary
+   (`order_summary`) are read too. The best file is the source: the summary, then the invoice with the
+   food, then the fees alone. They never add up, so no fee counts twice. A file of a kind that was
+   refused before is read again when the user uploads it again.
 5. **Order fields** (date, restaurant, city) come from the main part; an order with only fee bills
    takes its date from the first of them.
-6. **Completeness**: `complete` (Zomato combined, or food and delivery), `merchant_only` (no
+6. **Completeness**: `complete` (Zomato combined or summary, or food and delivery), `merchant_only` (no
    delivery bill), and the new `fees_only` (the food bill is missing).
 7. **Corrected orders**: a bill for a part the order does not have yet is still added; it changes
    no line and no field the user corrected. A second bill of a part it has attaches only.

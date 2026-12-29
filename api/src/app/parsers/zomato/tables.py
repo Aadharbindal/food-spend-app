@@ -1,15 +1,17 @@
-"""Reads the two tables of a Zomato invoice into printed rows; no arithmetic happens here.
+"""Reads the tables of a Zomato invoice into printed rows; no arithmetic happens here.
 
-Both tables are read the same way. Words left of the first number column (the header word
-``Gross`` on the merchant table, ``Taxable`` on the platform table) are the row's text; words
-from there on are its numbers. A line can carry text, numbers or both: a wrapped name or label
-is printed on several lines with the numbers on one of them, often in the middle.
+There are three: the merchant table, the platform-fee table and, on the delivery partner's bill,
+one with the columns of the merchant table and the fee in it. All are read the same way. Words
+left of the first number column (the header word ``Gross`` on the merchant table, ``Taxable`` on
+the platform table) are the row's text; words from there on are its numbers. A line can carry
+text, numbers or both: a wrapped name or label is printed on several lines with the numbers on one
+of them, often in the middle.
 
 - Merchant items: an item starts at a line whose text reads ``<qty> x <name>``. Every line up to
   the next such line (or ``Item(s) Total``) belongs to it: exactly one carries the numbers, the
   others continue the name, before or after the numbers.
-- Merchant charges (between ``Item(s) Total`` and ``Total Value``) and platform rows have no
-  start marker, so each text line belongs to the number line nearest to it vertically.
+- Merchant charges (between ``Item(s) Total`` and ``Total Value``), platform and delivery rows
+  have no start marker, so each text line belongs to the number line nearest to it vertically.
 - Either way the numbers sit at the vertical middle of their cell (5/5 samples), so a row's
   number line must lie midway between its first and last line. Stray text under a row (an offer
   note, a "Chef special" tag) breaks that and is never read as part of the name.
@@ -40,12 +42,13 @@ from app.parsers.zomato import labels
 from app.parsers.zomato.dish_name import looks_like_dish_name
 
 __all__ = [
+    "FeeTable",
     "ItemRow",
     "MerchantTable",
-    "PlatformTable",
     "TaxCell",
     "TaxedRow",
     "TotalsRow",
+    "read_delivery_table",
     "read_merchant_table",
     "read_platform_table",
 ]
@@ -55,7 +58,7 @@ _SERIAL = re.compile(r"(?P<serial>\d+)\s+(?P<label>\S.*)")
 # The shapes of the number part of each kind of line: M = money, R = tax rate ("2.50%"),
 # U = money that may be unrounded ("17.582"), read to the paisa.
 _MERCHANT_ROW = "MMMRMRMM"  # gross, discount, net, CGST rate, CGST, SGST rate, SGST, total
-_ITEMS_TOTAL = "MMMMMM"  # gross, discount, net, CGST, SGST, total
+_ITEMS_TOTAL = "MMMMMM"  # gross, discount, net, CGST, SGST, total; the delivery total too
 _MERCHANT_TOTAL = "MMMM"  # net, CGST, SGST, total
 _PLATFORM_ROW = "MMMU"  # taxable amount, CGST, SGST, total (no rate is printed)
 _TAX_COMPONENTS = (TaxComponent.CGST, TaxComponent.SGST)
@@ -116,7 +119,9 @@ class MerchantTable:
 
 
 @dataclass(frozen=True)
-class PlatformTable:
+class FeeTable:
+    """The platform's fees, or the delivery partner's."""
+
     rows: tuple[TaxedRow, ...]
     total: TotalsRow | None
     readable: bool
@@ -131,6 +136,16 @@ def _split_lines(header: Line, column_word: str, lines: Sequence[Line]) -> list[
     return [TableLine.of(line, numbers_from_x) for line in lines]
 
 
+def _split_merchant_lines(header: Line, lines: Sequence[Line]) -> list[TableLine]:
+    """The same for a header with the merchant table's columns; no lines when it is the wrapped
+    one without its lower line."""
+    if header.text == labels.WRAPPED_MERCHANT_TABLE_HEADER:
+        if not lines or lines[0].text != labels.WRAPPED_MERCHANT_TABLE_HEADER_BELOW:
+            return []
+        lines = lines[1:]
+    return _split_lines(header, "Gross", lines)
+
+
 # --- The merchant table -----------------------------------------------------------------------
 
 
@@ -140,11 +155,7 @@ def read_merchant_table(header: Line, lines: Sequence[Line]) -> MerchantTable:
     A table without both summary rows (e.g. one that continues on the next page, which no
     sample does) is unreadable rather than guessed at.
     """
-    if header.text == labels.WRAPPED_MERCHANT_TABLE_HEADER:
-        if not lines or lines[0].text != labels.WRAPPED_MERCHANT_TABLE_HEADER_BELOW:
-            return MerchantTable((), (), None, None, readable=False)
-        lines = lines[1:]
-    splits = _split_lines(header, "Gross", lines)
+    splits = _split_merchant_lines(header, lines)
     items_at = index_of(splits, labels.ITEMS_TOTAL_LABEL)
     total_at = None if items_at is None else index_of(splits, labels.MERCHANT_TOTAL_LABEL, items_at)
     if items_at is None or total_at is None:
@@ -265,13 +276,13 @@ def _totals(split: TableLine, shape: str) -> TotalsRow | None:
 # --- The platform-fee table -------------------------------------------------------------------
 
 
-def read_platform_table(header: Line, lines: Sequence[Line]) -> PlatformTable:
+def read_platform_table(header: Line, lines: Sequence[Line]) -> FeeTable:
     """Read the platform-fee table ("1 Platform fee 12.00 1.08 1.08 14.16", ..., "Total ...")
     from the lines below its ``header`` on the same page."""
     splits = _split_lines(header, "Taxable", lines)
     total_at = index_of(splits, labels.PLATFORM_TOTAL_LABEL)
     if total_at is None:
-        return PlatformTable((), None, readable=False)
+        return FeeTable((), None, readable=False)
     groups, readable = group_around_number_lines(splits[:total_at], splits[total_at].x0)
     rows: list[TaxedRow] = []
     for serial, (number_line, texts) in enumerate(groups, start=1):
@@ -281,7 +292,7 @@ def read_platform_table(header: Line, lines: Sequence[Line]) -> PlatformTable:
         else:
             rows.append(row)
     total = _totals(splits[total_at], _PLATFORM_ROW)
-    return PlatformTable(tuple(rows), total, readable=readable and total is not None)
+    return FeeTable(tuple(rows), total, readable=readable and total is not None)
 
 
 def _platform_row(serial: int, text: str, numbers: Sequence[str]) -> TaxedRow | None:
@@ -293,3 +304,18 @@ def _platform_row(serial: int, text: str, numbers: Sequence[str]) -> TaxedRow | 
     taxable, cgst, sgst, total = values
     taxes = _tax_cells(labels.PLATFORM_TAX_LABELS, (None, None), (cgst, sgst))
     return TaxedRow(match["label"], taxable, 0, taxable, taxes, total)
+
+
+# --- The delivery partner's table ---------------------------------------------------------------
+
+
+def read_delivery_table(header: Line, lines: Sequence[Line]) -> FeeTable:
+    """Read the delivery bill's table ("Fee for delivery services 35.70 0.00 35.70 9.00% ...",
+    "Total Value ...") from the lines below its ``header`` on the same page."""
+    splits = _split_merchant_lines(header, lines)
+    total_at = index_of(splits, labels.MERCHANT_TOTAL_LABEL)
+    if total_at is None:
+        return FeeTable((), None, readable=False)
+    rows, readable = _read_charge_rows(splits[:total_at], splits[total_at].x0)
+    total = _totals(splits[total_at], _ITEMS_TOTAL)
+    return FeeTable(tuple(rows), total, readable=readable and total is not None)

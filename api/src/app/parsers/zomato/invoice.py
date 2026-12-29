@@ -1,17 +1,16 @@
-"""Parser for the Zomato invoice PDF: the restaurant's tax invoice plus Zomato's fee invoice.
+"""Parser for the Zomato invoice PDF: the tax invoices Zomato issues for one order, in one file.
 
-One real Zomato PDF holds two GST invoices for one order (layout in
-``docs/parsers/zomato-layout.md``, from 5 real samples):
+Each is a page of its own (layout in ``docs/parsers/zomato-layout.md``):
 
 1. the merchant invoice Eternal (Zomato) issues "on behalf of" the restaurant: restaurant
    details, the item table, restaurant charges such as packaging, and ``Total Value``;
-2. Eternal's own platform-fee invoice: the platform fee and similar fees, and ``Total``.
+2. Eternal's own platform-fee invoice: the platform fee and similar fees, and ``Total``;
+3. the delivery fee, issued "on behalf of" the delivery partner, when one was paid.
 
-Both become ONE ``ParsedInvoice`` with ``doc_kind=COMBINED``; the grand total is what the user
-paid, ``Total Value`` + platform ``Total``. A merchant-only document is parsed as
-``MERCHANT_TAX_INVOICE``. A platform-only document is refused (``UnsupportedDocKind``): it has
-no food items, so on its own it is not an order this product can show, and the user is asked for
-the full invoice instead of being given an order with no food.
+They become ONE ``ParsedInvoice`` whose grand total adds them all up: ``COMBINED`` when the food
+comes with fees, ``MERCHANT_TAX_INVOICE`` for the food alone. Zomato leaves out the food when the
+restaurant issues its invoice itself; such a file is a ``FEE_INVOICE``, with no items and no
+restaurant. The order's summary (``summary.py``) then has the food.
 
 The parser only ever reads the REDACTED document, the same one the pipeline stores as the
 snapshot, so customer data cannot reach the invoice and re-parsing a snapshot gives the same
@@ -36,14 +35,15 @@ numbers are rounded one by one, so the rows can miss the grand total by a few pa
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
+from enum import Enum, auto
 
-from app.parsers.base import Detection, ParserResult, UnsupportedDocKind
+from app.parsers.base import Detection, ParserResult
 from app.parsers.charges import discount_charge, fee_charge, round_off_charge, tax_charge
-from app.parsers.document import ExtractedDocument, Line
+from app.parsers.document import ExtractedDocument, Line, Page
 from app.parsers.fingerprint import layout_fingerprint, present_anchors
 from app.parsers.free_text import split_variant
 from app.parsers.gst import state_from_gstin
@@ -66,22 +66,24 @@ from app.parsers.timeutil import Precision, parse_ist_datetime
 from app.parsers.validation import compute_confidence, validate_arithmetic
 from app.parsers.zomato import labels
 from app.parsers.zomato.checks import (
+    fee_table_adds_up,
     merchant_table_adds_up,
-    platform_table_adds_up,
     round_off_limit,
 )
 from app.parsers.zomato.tables import (
+    FeeTable,
     ItemRow,
     MerchantTable,
-    PlatformTable,
     TaxedRow,
+    TotalsRow,
+    read_delivery_table,
     read_merchant_table,
     read_platform_table,
 )
 
 __all__ = ["KNOWN_FINGERPRINTS", "PARSER_VERSION", "ZomatoInvoiceParser"]
 
-PARSER_VERSION = "zomato-invoice-2.6.0"
+PARSER_VERSION = "zomato-invoice-2.7.0"
 
 # Layouts accepted without review: anchors + PDF producer + page sizes, so no personal data by
 # construction (see fingerprint.py). The real ones come from 78 real invoices of two users; the
@@ -93,11 +95,21 @@ KNOWN_FINGERPRINTS: frozenset[str] = frozenset(
         "4f7156f0a53a376e9d542a09cdf98054e8d10b5db5a0570370756d38176eeed1",
         # Real: the same with the merchant table header wrapped over three lines (4 of 78).
         "bbf0aad616ce7dae122af3bffaf8e990773cd8a2c16bc204a031f5ed57259f69",
+        # Real, without the food: the platform-fee page alone (3 of 79), and with the delivery
+        # partner's page (1 of 79). All three bills in one file were never seen, so the first one
+        # goes to review.
+        "c413b22b5e60ffb8a29d74bbc5c3590bc049482932f4754e45e0547146b2ec09",
+        "622a834be8245073e59fd4e61342f0fcd6aaec8d5ddaa9fc7507417f1f9d9530",
         # Synthetic fixtures: combined (2 pages) and merchant-only (1 page).
         "2f249c3951421064670be1db224d2280c83b5dc382b085c72d2b728bd3736552",
         "aea525f6704d1f73f5d98da3d6018931a6e6a8a340016c3761f494eeca270aeb",
         # Synthetic, with the wrapped header.
         "ee82a3e77a61be3734cbac1d4488b354bcaefc73851904a025f4c150b7861f35",
+        # Synthetic: platform fee, delivery fee, both, and both with the food.
+        "ad06609603d7ea7ff6c1327c418f806b055f0b24eee27e6bc97be7f90aff19e5",
+        "335334992dd170528748b69ef34fe77e6f8139fdcd0cf8bd8f7cf7c76d3cf692",
+        "57c1026e6f60ef4cd3fc0999a9d0d3123937cf8197881f6e4d050249d77b1bb0",
+        "839ad93019ae1415ef35da7abaca2fe4355b9243da30fdfcf049af60186d1897",
     }
 )
 
@@ -108,31 +120,29 @@ class ZomatoInvoiceParser:
     known_fingerprints = KNOWN_FINGERPRINTS
 
     def detect(self, doc: ExtractedDocument) -> Detection:
-        """Score = fraction of the anchors of the detected kind that are present (any case).
+        """Score = fraction of the anchors of the detected bills that are present (any case).
 
         Without a Zomato marker the score is 0: the table wording is generic GST language, so
         another platform's invoice is never claimed.
         """
         if not present_anchors(doc, labels.ZOMATO_MARKERS):
             return Detection(score=0.0, doc_kind=DocKind.UNKNOWN)
-        kind = _doc_kind(doc)
-        anchors = _ANCHORS_BY_KIND[kind]
-        return Detection(score=len(present_anchors(doc, anchors)) / len(anchors), doc_kind=kind)
+        bills = _bills(doc)
+        anchors = {anchor for bill in bills for anchor in _ANCHORS[bill]}
+        score = len(present_anchors(doc, tuple(anchors))) / len(anchors)
+        return Detection(score=score, doc_kind=_doc_kind(bills))
 
     def parse(self, doc: ExtractedDocument) -> ParserResult:
         redacted = redact_document(doc, labels.REDACTION_LABELS)
-        kind = _doc_kind(redacted)
-        if kind is DocKind.PLATFORM_FEE_INVOICE:
-            raise UnsupportedDocKind("Zomato platform-fee invoice without the merchant invoice")
-        parts = _Parts.of(redacted, with_platform=kind is DocKind.COMBINED)
-        reading = _read(parts)
+        bills = _bills(redacted)
+        reading = _read(_Parts.of(redacted, bills))
         reasons = reading.reasons(
             redaction_verified=redaction_verified(redacted, labels.REDACTION_LABELS),
             header_fields_readable=not _unreadable_header_field(redacted),
         )
         invoice = ParsedInvoice(
             platform=Platform.ZOMATO,
-            doc_kind=kind,
+            doc_kind=_doc_kind(bills),
             external_order_id=reading.order_id or "",
             ordered_at=reading.ordered_at[0] if reading.ordered_at else None,
             ordered_at_precision=reading.ordered_at[1] if reading.ordered_at else None,
@@ -157,32 +167,50 @@ class ZomatoInvoiceParser:
         return labels.REDACTION_LABELS
 
 
-_ANCHORS_BY_KIND: dict[DocKind, tuple[str, ...]] = {
-    DocKind.COMBINED: labels.LAYOUT_ANCHORS,
-    DocKind.MERCHANT_TAX_INVOICE: labels.MERCHANT_ANCHORS,
-    DocKind.PLATFORM_FEE_INVOICE: labels.PLATFORM_ANCHORS,
+class _Bill(Enum):
+    """One tax invoice inside the PDF."""
+
+    MERCHANT = auto()
+    PLATFORM = auto()
+    DELIVERY = auto()
+
+
+_ANCHORS: Mapping[_Bill, tuple[str, ...]] = {
+    _Bill.MERCHANT: labels.MERCHANT_ANCHORS,
+    _Bill.PLATFORM: labels.PLATFORM_ANCHORS,
+    _Bill.DELIVERY: labels.DELIVERY_ANCHORS,
 }
 
 
-def _doc_kind(doc: ExtractedDocument) -> DocKind:
-    """COMBINED with both table headers, PLATFORM_FEE_INVOICE with only the platform table,
-    otherwise MERCHANT_TAX_INVOICE (a damaged merchant invoice is then flagged by ``parse``)."""
-    has_platform = bool(present_anchors(doc, (labels.PLATFORM_TABLE_HEADER,)))
-    has_merchant = bool(present_anchors(doc, labels.MERCHANT_ANCHORS))
-    if has_platform and has_merchant:
-        return DocKind.COMBINED
-    if has_platform:
-        return DocKind.PLATFORM_FEE_INVOICE
-    return DocKind.MERCHANT_TAX_INVOICE
+def _is_delivery(page: Page) -> bool:
+    return any(labels.DELIVERY_SERVICE_LINE.fullmatch(line.text.strip()) for line in page.lines)
 
 
-# --- Splitting the document into its two parts ------------------------------------------------
+def _bills(doc: ExtractedDocument) -> tuple[_Bill, ...]:
+    """The bills in the document. One with none is taken for a damaged merchant invoice, which
+    ``parse`` then flags."""
+    others = replace(doc, pages=tuple(page for page in doc.pages if not _is_delivery(page)))
+    found = {
+        _Bill.MERCHANT: bool(present_anchors(others, labels.MERCHANT_ANCHORS)),
+        _Bill.PLATFORM: bool(present_anchors(others, (labels.PLATFORM_TABLE_HEADER,))),
+        _Bill.DELIVERY: len(others.pages) < len(doc.pages),
+    }
+    return tuple(bill for bill in _Bill if found[bill]) or (_Bill.MERCHANT,)
+
+
+def _doc_kind(bills: Sequence[_Bill]) -> DocKind:
+    if _Bill.MERCHANT not in bills:
+        return DocKind.FEE_INVOICE
+    return DocKind.COMBINED if len(bills) > 1 else DocKind.MERCHANT_TAX_INVOICE
+
+
+# --- Splitting the document into its bills ------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class _Part:
-    """One invoice inside the PDF: its table header, the lines under it on the same page, and
-    every line from its header up to the next part (for the "settled" sentence)."""
+    """One bill inside the PDF: its table header, the lines under it on the same page, and every
+    line from its header up to the next bill's (for the "settled" sentence)."""
 
     header: Line | None
     table_lines: tuple[Line, ...]
@@ -192,37 +220,52 @@ class _Part:
 @dataclass(frozen=True)
 class _Parts:
     before_merchant_table: tuple[Line, ...]  # restaurant details and invoice date
-    merchant: _Part
-    platform: _Part | None  # None for a merchant-only document
-    # A second merchant or platform table header (a repeated page, two invoices merged into
-    # one PDF): only the first of each is read, so the lines of the others are never placed.
+    bills: Mapping[_Bill, _Part]
+    # A second table header of one kind (a repeated page, two invoices merged into one PDF):
+    # only the first of each is read, so the lines of the others are never placed.
     extra_tables: bool
 
     @classmethod
-    def of(cls, doc: ExtractedDocument, *, with_platform: bool) -> _Parts:
+    def of(cls, doc: ExtractedDocument, bills: Sequence[_Bill]) -> _Parts:
         located = [(page.number, line) for page in doc.pages for line in page.lines]
-        merchant_headers = _header_indexes(located, labels.MERCHANT_TABLE_HEADERS)
-        platform_headers = _header_indexes(located, (labels.PLATFORM_TABLE_HEADER,))
-        merchant_at = next(iter(merchant_headers), None)
-        platform_at = next(iter(platform_headers), None) if with_platform else None
-        # The merchant part runs up to the platform table (printed after it in every sample).
-        merchant_end = len(located) if platform_at is None else platform_at
-        before = located[: merchant_end if merchant_at is None else merchant_at]
+        delivery_pages = {page.number for page in doc.pages if _is_delivery(page)}
+        headers = [
+            (index, bill)
+            for index, (page, line) in enumerate(located)
+            if (bill := _billed_by(line, on_delivery_page=page in delivery_pages)) is not None
+        ]
+        first = {bill: index for index, bill in reversed(headers)}
+        starts = sorted(first.values())
+        merchant_at = first.get(_Bill.MERCHANT, min(starts, default=len(located)))
+        # Its details are printed above the table, on its page.
+        before = [
+            line
+            for page, line in located[:merchant_at]
+            if merchant_at == len(located) or page == located[merchant_at][0]
+        ]
+        ends = dict(zip(starts, [*starts[1:], len(located)], strict=True))
         return cls(
-            before_merchant_table=tuple(line for _, line in before),
-            merchant=_part(located, merchant_at, merchant_end),
-            platform=None if not with_platform else _part(located, platform_at, len(located)),
-            extra_tables=len(merchant_headers) > 1 or len(platform_headers) > 1,
+            before_merchant_table=tuple(before),
+            bills={
+                bill: _part(located, first[bill], ends[first[bill]])
+                if bill in first
+                else _Part(None, (), ())
+                for bill in bills
+            },
+            extra_tables=len(headers) > len(first),
         )
 
 
-def _header_indexes(located: Sequence[tuple[int, Line]], headers: Sequence[str]) -> list[int]:
-    return [i for i, (_, line) in enumerate(located) if line.text in headers]
+def _billed_by(line: Line, *, on_delivery_page: bool) -> _Bill | None:
+    """The bill whose table starts at this line, if one does."""
+    if line.text == labels.PLATFORM_TABLE_HEADER:
+        return _Bill.PLATFORM
+    if line.text in labels.MERCHANT_TABLE_HEADERS:
+        return _Bill.DELIVERY if on_delivery_page else _Bill.MERCHANT
+    return None
 
 
-def _part(located: Sequence[tuple[int, Line]], header_at: int | None, end: int) -> _Part:
-    if header_at is None:
-        return _Part(None, (), ())
+def _part(located: Sequence[tuple[int, Line]], header_at: int, end: int) -> _Part:
     page, header = located[header_at]
     below = located[header_at + 1 : end]
     return _Part(
@@ -277,34 +320,42 @@ class _Reading:
 
 
 def _read(parts: _Parts) -> _Reading:
-    merchant_table = _merchant_table(parts.merchant)
-    platform_table = None if parts.platform is None else _platform_table(parts.platform)
-    settled = [_settled(part) for part in (parts.merchant, parts.platform) if part is not None]
+    food = parts.bills.get(_Bill.MERCHANT)
+    merchant_table = None if food is None else _merchant_table(food)
+    fee_tables = [
+        _fee_table(parts.bills[bill], reader)
+        for bill, reader in _FEE_READERS.items()
+        if bill in parts.bills
+    ]
+    settled = [_settled(part) for part in parts.bills.values()]
+    totals = _bill_totals(merchant_table, fee_tables)
     order_id = _only_value(s.order_id for s in settled if s is not None)
     ordered_at = _order_date(settled, parts.before_merchant_table)
-    merchant = _merchant(parts.before_merchant_table)
-    items = _items(merchant_table.items)
-    grand_total = _grand_total(merchant_table, platform_table)
+    merchant = None if food is None else _merchant(parts.before_merchant_table)
+    items = [] if merchant_table is None else _items(merchant_table.items)
+    grand_total = _grand_total(totals)
     tables_readable = (
-        merchant_table.readable
-        and (platform_table is None or platform_table.readable)
+        (merchant_table is None or merchant_table.readable)
+        and all(table.readable for table in fee_tables)
         and not parts.extra_tables
     )
     arithmetic_ok = (
-        merchant_table_adds_up(merchant_table)
-        and (platform_table is None or platform_table_adds_up(platform_table))
-        and _settled_amounts_match(settled, merchant_table, platform_table)
+        (merchant_table is None or merchant_table_adds_up(merchant_table))
+        and all(fee_table_adds_up(table) for table in fee_tables)
+        and _settled_amounts_match(settled, totals)
     )
-    charges = _charges(merchant_table, platform_table)
+    charges = _charges(merchant_table, fee_tables)
     if arithmetic_ok:
         # Only a table that checked out may explain a rounding residual; otherwise the
         # residual is left visible and the exact total check flags it.
-        taxed_rows = (
-            len(merchant_table.items)
-            + len(merchant_table.charges)
-            + (0 if platform_table is None else len(platform_table.rows))
+        food_rows = (
+            0 if merchant_table is None else len(merchant_table.items) + len(merchant_table.charges)
         )
+        taxed_rows = food_rows + sum(len(table.rows) for table in fee_tables)
         charges += _round_off(items, charges, grand_total, taxed_rows)
+    food_missing = food is not None and (
+        merchant is None or not items or not _ids_printed(parts.before_merchant_table)
+    )
     return _Reading(
         order_id=order_id,
         ordered_at=ordered_at,
@@ -316,15 +367,14 @@ def _read(parts: _Parts) -> _Reading:
             any(s is None or s.amount is None for s in settled)
             or order_id is None
             or ordered_at is None
-            or merchant is None
-            or not _ids_printed(parts.before_merchant_table)
+            or food_missing
             or grand_total is None
-            or not items
             or not tables_readable
         ),
         arithmetic_ok=arithmetic_ok,
         tables_readable=tables_readable,
-        suspect_wrapped_names=any(row.suspect_wrapped for row in merchant_table.items),
+        suspect_wrapped_names=merchant_table is not None
+        and any(row.suspect_wrapped for row in merchant_table.items),
     )
 
 
@@ -351,10 +401,17 @@ def _merchant_table(part: _Part) -> MerchantTable:
     return read_merchant_table(part.header, part.table_lines)
 
 
-def _platform_table(part: _Part) -> PlatformTable:
+def _fee_table(part: _Part, read: Callable[[Line, Sequence[Line]], FeeTable]) -> FeeTable:
     if part.header is None:
-        return PlatformTable((), None, readable=False)
-    return read_platform_table(part.header, part.table_lines)
+        return FeeTable((), None, readable=False)
+    return read(part.header, part.table_lines)
+
+
+# The bills that hold only fees, in the order their charges are kept.
+_FEE_READERS: Mapping[_Bill, Callable[[Line, Sequence[Line]], FeeTable]] = {
+    _Bill.PLATFORM: read_platform_table,
+    _Bill.DELIVERY: read_delivery_table,
+}
 
 
 def _settled(part: _Part) -> _Settled | None:
@@ -387,22 +444,24 @@ def _order_date(
     return _only_value(printed)
 
 
+def _bill_totals(
+    merchant_table: MerchantTable | None, fee_tables: Sequence[FeeTable]
+) -> list[TotalsRow | None]:
+    """The printed total of each bill, in the order of ``_Bill``; None for one not read."""
+    food = [] if merchant_table is None else [merchant_table.merchant_total]
+    return [*food, *(table.total for table in fee_tables)]
+
+
 def _settled_amounts_match(
-    settled: Sequence[_Settled | None],
-    merchant_table: MerchantTable,
-    platform_table: PlatformTable | None,
+    settled: Sequence[_Settled | None], totals: Sequence[TotalsRow | None]
 ) -> bool:
-    """Each settled amount equals its part's printed total (when both could be read)."""
-    totals = [
-        merchant_table.merchant_total,
-        None if platform_table is None else platform_table.total,
-    ]
+    """Each settled amount equals its bill's printed total (when both could be read)."""
     return all(
         sentence is None
         or sentence.amount is None
         or total is None
         or sentence.amount == total.total
-        for sentence, total in zip(settled, totals, strict=False)
+        for sentence, total in zip(settled, totals, strict=True)
     )
 
 
@@ -453,14 +512,10 @@ def _date(printed: str) -> tuple[datetime, Precision] | None:
         return None
 
 
-def _grand_total(merchant_table: MerchantTable, platform_table: PlatformTable | None) -> int | None:
-    """What the user paid: ``Total Value`` plus, in a combined document, the platform ``Total``."""
-    parts = [merchant_table.merchant_total]
-    if platform_table is not None:
-        parts.append(platform_table.total)
-    if any(total is None for total in parts):
-        return None
-    return sum(total.total for total in parts if total is not None)
+def _grand_total(totals: Sequence[TotalsRow | None]) -> int | None:
+    """What the user paid: the totals of all bills."""
+    read = [total.total for total in totals if total is not None]
+    return sum(read) if len(read) == len(totals) else None
 
 
 # --- Items and charges -------------------------------------------------------------------------
@@ -493,23 +548,30 @@ def _items(rows: Sequence[ItemRow]) -> list[ParsedItem]:
 
 
 def _charges(
-    merchant_table: MerchantTable, platform_table: PlatformTable | None
+    merchant_table: MerchantTable | None, fee_tables: Sequence[FeeTable]
 ) -> list[ParsedCharge]:
     """Charges in a fixed order (ruling R17). Merchant part: restaurant charges, one aggregated
-    discount, then taxes; platform part: fees, then taxes. Taxes are summed per column, rate and
-    taxed charge (food tax has ``taxed_charge_kind=None``)."""
-    merchant_fees = [(row, _charge_kind(row.label)) for row in merchant_table.charges]
-    charges = [fee_charge(kind, row.label, row.gross) for row, kind in merchant_fees]
-    discount = sum(row.discount for row in (*merchant_table.items, *merchant_table.charges))
+    discount, then taxes; each fee bill: fees, a discount on them, then taxes. Taxes are summed
+    per column, rate and taxed charge (food tax has ``taxed_charge_kind=None``)."""
+    charges: list[ParsedCharge] = []
+    if merchant_table is not None:
+        food: list[tuple[TaxedRow, ChargeKind | None]] = [(r, None) for r in merchant_table.items]
+        charges += _billed(food, merchant_table.charges)
+    for table in fee_tables:
+        charges += _billed([], table.rows)
+    return charges
+
+
+def _billed(
+    food: Sequence[tuple[TaxedRow, ChargeKind | None]], fee_rows: Sequence[TaxedRow]
+) -> list[ParsedCharge]:
+    """The charges of one bill: its fees, one discount over all its rows, then the taxes."""
+    fees = [(row, _charge_kind(row.label)) for row in fee_rows]
+    charges = [fee_charge(kind, row.label, row.gross) for row, kind in fees]
+    discount = sum(row.discount for row, _ in (*food, *fees))
     if discount:
         charges.append(discount_charge(labels.DISCOUNT_LABEL, discount))
-    food: list[tuple[TaxedRow, ChargeKind | None]] = [(row, None) for row in merchant_table.items]
-    charges.extend(_taxes([*food, *merchant_fees]))
-    if platform_table is not None:
-        platform_fees = [(row, _charge_kind(row.label)) for row in platform_table.rows]
-        charges.extend(fee_charge(kind, row.label, row.gross) for row, kind in platform_fees)
-        charges.extend(_taxes(platform_fees))
-    return charges
+    return [*charges, *_taxes([*food, *fees])]
 
 
 def _charge_kind(label: str) -> ChargeKind:

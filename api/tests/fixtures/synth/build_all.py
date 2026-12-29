@@ -1,7 +1,8 @@
 """Regenerate the committed synthetic fixtures: ``uv run python -m tests.fixtures.synth.build_all``.
 
 Writes ``<name>.pdf`` and ``<name>.expected.json`` next to this file. The golden JSON is
-derived from each description (``SynthInvoice``, ``SynthBill``), never from parser output.
+derived from each description (``SynthInvoice``, ``SynthBill``, ``SynthSummary``), never from
+parser output.
 """
 
 from pathlib import Path
@@ -11,11 +12,16 @@ from tests.fixtures.synth.generate import (
     build_zomato_invoice,
     expected_invoice,
 )
-from tests.fixtures.synth.specs import SPECS
+from tests.fixtures.synth.specs import FEE_SPECS, SPECS
 from tests.fixtures.synth.swiggy import (
     SWIGGY_SPECS,
     build_swiggy_bill,
     expected_swiggy_invoice,
+)
+from tests.fixtures.synth.zomato_summary import (
+    SUMMARY_SPECS,
+    build_zomato_summary,
+    expected_summary,
 )
 
 from app.tools.expected import ExpectedInvoice, expected_path
@@ -34,10 +40,12 @@ def _as_json(expected: ExpectedInvoice) -> str:
 
 
 def build_all() -> None:
-    for name, spec in SPECS.items():
+    for name, spec in (SPECS | FEE_SPECS).items():
         _write(name, build_zomato_invoice(spec), expected_invoice(spec))
     for name, bill in SWIGGY_SPECS.items():
         _write(name, build_swiggy_bill(bill), expected_swiggy_invoice(bill))
+    for name, summary in SUMMARY_SPECS.items():
+        _write(name, build_zomato_summary(summary), expected_summary(summary))
 
 
 def _write(name: str, pdf: bytes, expected: ExpectedInvoice) -> None:

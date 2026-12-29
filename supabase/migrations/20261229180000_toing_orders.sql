@@ -1,11 +1,15 @@
--- Toing orders: Swiggy Limited's bills, up to three PDFs for one order. Pinned by
+-- Toing orders: Swiggy Limited's bills, up to three PDFs for one order; and the two files of a
+-- Zomato order that were refused before. Pinned by
 -- supabase/tests/018_toing_orders_test.sql and api/tests/repo/test_db_enums_match_parser.py.
 -- Design: docs/superpowers/specs/2026-12-29-toing-invoices-design.md.
 
 alter type public.platform add value 'swiggy';
--- Swiggy's own fee bill, and the bill for the delivery. Zomato's fee page alone stays refused.
+-- Swiggy's own fee bill, and the bill for the delivery.
 alter type public.doc_kind add value 'platform_fee_invoice' before 'combined';
 alter type public.doc_kind add value 'delivery_fee_invoice';
+-- Zomato's invoice file with only the order's fees, and the order's "Summary and Receipt".
+alter type public.doc_kind add value 'fee_invoice';
+alter type public.doc_kind add value 'order_summary';
 alter type public.charge_kind add value 'quick_mode';
 -- Only fee bills of the order are here so far: the food bill is missing.
 alter type public.order_completeness add value 'fees_only';

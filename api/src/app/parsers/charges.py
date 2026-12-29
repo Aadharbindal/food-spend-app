@@ -38,11 +38,12 @@ def discount_charge(label: str, amount: int) -> ParsedCharge:
 def tax_charge(
     label: str,
     amount: int,
-    component: TaxComponent,
+    component: TaxComponent | None,
     rate_bp: int | None,
     taxed_kind: ChargeKind | None,
 ) -> ParsedCharge:
-    """One tax amount on ``taxed_kind`` (None: on the food)."""
+    """One tax amount on ``taxed_kind`` (None: on the food). Without a ``component`` it is all
+    taxes of the order in one amount."""
     return ParsedCharge(
         kind=ChargeKind.TAX,
         label_raw=label,

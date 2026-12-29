@@ -20,9 +20,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 
-from app.parsers.zomato.tables import MerchantTable, PlatformTable, TaxedRow, TotalsRow
+from app.parsers.zomato.tables import FeeTable, MerchantTable, TaxedRow, TotalsRow
 
-__all__ = ["merchant_table_adds_up", "platform_table_adds_up", "round_off_limit"]
+__all__ = ["fee_table_adds_up", "merchant_table_adds_up", "round_off_limit", "summary_slack"]
 
 # Paise a row's printed net may differ from gross - discount, and its Total from net + taxes.
 _ROW_SLACK = 1
@@ -39,14 +39,14 @@ def merchant_table_adds_up(table: MerchantTable) -> bool:
     )
 
 
-def platform_table_adds_up(table: PlatformTable) -> bool:
+def fee_table_adds_up(table: FeeTable) -> bool:
     return all(_row_adds_up(row) for row in table.rows) and _totals_add_up(table.total, table.rows)
 
 
 def round_off_limit(row_count: int) -> int:
     """The most paise by which ``row_count`` rows that passed these checks can miss the printed
     totals: each row's net and Total, then the summary."""
-    return row_count * 2 * _ROW_SLACK + _summary_slack(row_count)
+    return row_count * 2 * _ROW_SLACK + summary_slack(row_count)
 
 
 def _row_adds_up(row: TaxedRow) -> bool:
@@ -75,7 +75,7 @@ def _totals_add_up(totals: TotalsRow | None, rows: Sequence[TaxedRow]) -> bool:
     table is then unreadable, which is flagged as a missing field instead)."""
     if totals is None:
         return True
-    slack = _summary_slack(len(rows))
+    slack = summary_slack(len(rows))
 
     def fits(printed: int | None, amounts: Iterable[int]) -> bool:
         return printed is None or abs(printed - sum(amounts)) <= slack
@@ -92,6 +92,6 @@ def _totals_add_up(totals: TotalsRow | None, rows: Sequence[TaxedRow]) -> bool:
     )
 
 
-def _summary_slack(row_count: int) -> int:
+def summary_slack(row_count: int) -> int:
     """Paise a rounded summary amount may differ from the sum of ``row_count`` rounded ones."""
     return 0 if row_count < 2 else (row_count + 1) // 2

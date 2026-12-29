@@ -1,8 +1,8 @@
 """Rebuilding an order's children from another of its invoices (M2c-1 spec 7.8 and 7.11).
 
 When the source invoice of a part of the order (``OrderPart``) is deleted, the next source is
-chosen among the part's other invoices by the ingest ranking (``source_rank``: combined over
-other kinds, parsed over needs_review, ties keep the earliest), and the part's children are
+chosen among the part's other invoices by the ingest ranking (``source_rank``, ties keep the
+earliest), and the part's children are
 written again from it:
 
 - from its snapshot, replayed through the parser (M2 design 7.2), read here; or

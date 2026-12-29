@@ -138,7 +138,7 @@ function UploadTitle({ nothingShared }: { nothingShared: boolean }) {
         <Text tone="muted">
           {nothingShared
             ? 'Share the invoice PDF from Zomato or Toing, or choose PDFs here.'
-            : 'Choose the PDF invoices of your Zomato and Toing orders. Toing sends up to three PDFs for one order: pick them all, and they add up to it. Up to 5 MB each.'}
+            : 'Choose the PDF invoices of your Zomato and Toing orders. One order can have more than one PDF: pick them all, and nothing is counted twice. Up to 5 MB each.'}
         </Text>
       )}
     </View>

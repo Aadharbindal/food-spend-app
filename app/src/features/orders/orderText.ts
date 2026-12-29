@@ -55,6 +55,7 @@ export function taxName({
   tax_component: string | null;
   taxed_charge_kind: string | null;
 }): string {
+  if (tax_component === null && taxed_charge_kind === null) return 'Taxes';
   const tax = TAX_NAMES[tax_component ?? ''] ?? 'Tax';
   if (taxed_charge_kind === null) return `${tax} on food`;
   return `${tax} on ${CHARGE_NAMES[taxed_charge_kind]?.toLowerCase() ?? 'another charge'}`;
@@ -158,6 +159,8 @@ const BILL_NAMES: Names<NonNullable<InvoiceState['doc_kind']>> = {
   unknown: 'Bill',
   platform_fee_invoice: 'Fee bill',
   delivery_fee_invoice: 'Delivery bill',
+  fee_invoice: 'Fee bill',
+  order_summary: 'Order summary',
 };
 
 /** What one of an order's bills is for. */
@@ -166,7 +169,8 @@ export const billName = ({ doc_kind }: Pick<InvoiceState, 'doc_kind'>): string =
 
 /**
  * What is not in the total, as far as the bills that came by themselves tell; null when nothing
- * seems to be. Zomato puts it all in one PDF, so there is nothing to add to one.
+ * seems to be. Each of Zomato's PDFs is about the whole order, but one without the food needs the
+ * order's summary.
  */
 export function missingBill({
   platform,
@@ -175,7 +179,10 @@ export function missingBill({
   if (completeness === 'fees_only') {
     return {
       title: 'The food bill is missing',
-      body: 'Only fees are counted so far. Add the food bill of this order to see the dishes and the full total.',
+      body:
+        platform === 'zomato'
+          ? 'This invoice has only the fees. Add the order summary PDF of this order to see the dishes and the full total.'
+          : 'Only fees are counted so far. Add the food bill of this order to see the dishes and the full total.',
     };
   }
   if (completeness === 'merchant_only' && platform !== 'zomato') {

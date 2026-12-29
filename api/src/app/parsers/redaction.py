@@ -10,7 +10,11 @@ from functools import cache
 
 from app.parsers.document import ExtractedDocument, Line, Page, Word
 from app.parsers.labelled import labelled_value
-from app.parsers.money import PRINTED_AMOUNT_WITH_PAISE, PRINTED_UNROUNDED_AMOUNT
+from app.parsers.money import (
+    PRINTED_AMOUNT,
+    PRINTED_AMOUNT_WITH_PAISE,
+    PRINTED_UNROUNDED_AMOUNT,
+)
 from app.parsers.words import significant_words
 
 __all__ = [
@@ -58,11 +62,13 @@ class TableEnd:
     number on it (a customer's PIN code beside the row), which leaves the page without a
     totals row so it fails closed instead of the number being kept with the row.
 
-    ``unrounded_total``: the last amount may carry a third decimal ("... 17.582")."""
+    ``unrounded_total``: the last amount may carry a third decimal ("... 17.582").
+    ``whole_rupees``: amounts have a rupee sign, and paise only when there are any ("₹357")."""
 
     label: str
     amounts: int
     unrounded_total: bool = False
+    whole_rupees: bool = False
 
 
 @dataclass(frozen=True)
@@ -272,8 +278,9 @@ def _is_table_end(line: Line, allow: AllowList) -> bool:
 
 @cache
 def _totals_row(end: TableEnd) -> re.Pattern[str]:
-    last = PRINTED_UNROUNDED_AMOUNT if end.unrounded_total else PRINTED_AMOUNT_WITH_PAISE
-    amounts = rf"(?:\s+{PRINTED_AMOUNT_WITH_PAISE}){{{end.amounts - 1}}}\s+{last}"
+    amount = f"₹{PRINTED_AMOUNT}" if end.whole_rupees else PRINTED_AMOUNT_WITH_PAISE
+    last = PRINTED_UNROUNDED_AMOUNT if end.unrounded_total else amount
+    amounts = rf"(?:\s+{amount}){{{end.amounts - 1}}}\s+{last}"
     return re.compile(re.escape(end.label) + amounts, re.IGNORECASE)
 
 

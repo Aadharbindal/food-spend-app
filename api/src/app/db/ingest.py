@@ -25,16 +25,18 @@ can arrive in any order and add up, and a second copy of one never counts twice.
 below is about the invoices of one part. An order whose food bill is missing has the date of its
 first fee bill and no merchant.
 
-Source ranking: ``combined`` over any other doc kind, then ``parsed`` over ``needs_review``;
-between equals the first stays. When this invoice and the source are both ``parsed`` but
-disagree on a field both print, this one is ``needs_review`` with ``conflicting_invoice`` and
-replaces nothing, whatever its rank.
+Source ranking (``source_rank``): the whole order (``combined``, ``order_summary``) over the food
+alone, and that over Zomato's fees alone (``fee_invoice``); then ``parsed`` over ``needs_review``;
+then the summary over an invoice; between equals the first stays. When this invoice and the source
+are both ``parsed`` but disagree on a field both print, this one is ``needs_review`` with
+``conflicting_invoice`` and replaces nothing, whatever its rank.
 
 A corrected order (``orders.corrected_at`` set, M2c-1 spec 7.11) keeps its children as the user
 left them: a new invoice of a part it has attaches to the order with its own status, but never
 becomes its source and is not checked for conflicts (the user, not the source invoice, is the
 authority). The first invoice of a part it does not have adds that part's lines and changes no
-line and no field the user could have corrected.
+line and no field the user could have corrected. An order with only a ``fee_invoice`` does not have
+its food yet: the first file with the food takes the place of the fees, which it also has.
 
 Concurrency: the profile lock (``FOR NO KEY UPDATE``, see ``app.db.profiles``) makes two
 ingests by one user run one after the other. It and the merchant row lock (taken only when a
@@ -81,7 +83,7 @@ from app.db.order_children import (
 from app.db.pool import Conn
 from app.db.profiles import Tombstoned, lock_live_profile, touch_profile
 from app.parsers.document import SNAPSHOT_SCHEMA_VERSION, ExtractedDocument
-from app.parsers.models import ParsedInvoice, ReviewReason
+from app.parsers.models import DocKind, ParsedInvoice, ReviewReason
 from app.parsers.pipeline import ParseOutcome
 
 __all__ = [
@@ -131,7 +133,7 @@ class _Source:
 class _FoundOrder:
     """The invoice's order, locked until commit: the current source of the invoice's part (None
     when the order has no lines of it), whether the user corrected the order, and whether another
-    invoice of that part is attached to it."""
+    invoice of that part is attached to it (one with the food, if this one has it)."""
 
     order_id: uuid.UUID
     source: _Source | None = None
@@ -273,7 +275,7 @@ def _place(
     if facts is None:
         return _Placement(None, _with_reason(reasons, ReviewReason.MISSING_FIELD))
     params = order_fields(user_id, invoice, facts, merchant_id)
-    order = _find_or_create_order(conn, user_id, params, part_of(invoice.doc_kind))
+    order = _find_or_create_order(conn, user_id, params, invoice.doc_kind)
     order_id, source = order.order_id, order.source
     if order.corrected and order.has_part:  # the user's corrections stand: attach only (7.11)
         return _Placement(order_id, reasons)
@@ -289,7 +291,7 @@ def _place(
 
 
 def _find_or_create_order(
-    conn: Conn, user_id: uuid.UUID, params: dict[str, object], part: OrderPart
+    conn: Conn, user_id: uuid.UUID, params: dict[str, object], doc_kind: DocKind
 ) -> _FoundOrder:
     """The order, locked until commit. Under READ COMMITTED a concurrent creator's insert makes
     ours wait and then do nothing, and the select (a new statement, so a new snapshot) reads
@@ -300,7 +302,9 @@ def _find_or_create_order(
         return _FoundOrder(order_id)
     [(order_id, corrected)] = conn.execute(_LOCK_ORDER, params)
     ids = {"order_id": order_id, "user_id": user_id}
-    [(has_part,)] = conn.execute(_HAS_PART, ids | {"kinds": kinds_of(part)})
+    part = part_of(doc_kind)
+    kinds = [k for k in kinds_of(part) if k == doc_kind or k != DocKind.FEE_INVOICE]
+    [(has_part,)] = conn.execute(_HAS_PART, ids | {"kinds": kinds})
     current = current_sources(conn, user_id, order_id).get(part)
     if current is None:  # no invoice of this part, or only one with no items and no charges
         return _FoundOrder(order_id, None, corrected, has_part)

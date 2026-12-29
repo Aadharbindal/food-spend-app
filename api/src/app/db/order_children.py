@@ -8,8 +8,9 @@ the SQL every writer of them shares.
 
 So the children are written, ranked and totalled by one rule, whoever changed them.
 
-An order has parts (``OrderPart``): the food, the delivery and the platform's own fee. Zomato
-bills all of them in one PDF, so its orders have only the main part. Swiggy Limited bills each
+An order has parts (``OrderPart``): the food, the delivery and the platform's own fee. Each
+of Zomato's files is about the whole order, so its orders have only the main part, and the best
+file is its source. Swiggy Limited bills each
 in a PDF of its own; each part then has its own source invoice, and ranking, conflicts and
 rebuilds work within a part. The order's date and merchant are the main part's; its totals add
 up all parts.
@@ -52,20 +53,24 @@ __all__ = [
     "write_children",
 ]
 
-# (doc kind is combined, status is parsed): tuples compare element by element, so a combined
-# invoice outranks any other kind, then a parsed one outranks one that needs review.
-type SourceRank = tuple[bool, bool]
+# (how much of the order the doc kind has, status is parsed, it is the order's summary): tuples
+# compare element by element, so the food with its fees outranks the food alone, and that the fees
+# alone; then a parsed invoice outranks one that needs review; then the summary, which has the
+# total that was paid, outranks an invoice.
+type SourceRank = tuple[int, bool, bool]
+_WHOLE_ORDER = (DocKind.COMBINED, DocKind.ORDER_SUMMARY)
 
 
 def source_rank(doc_kind: str, status: str) -> SourceRank:
     """How good a source an invoice of this doc kind and status is (higher is better)."""
-    return (doc_kind == DocKind.COMBINED.value, status == "parsed")
+    extent = 2 if doc_kind in _WHOLE_ORDER else 0 if doc_kind == DocKind.FEE_INVOICE else 1
+    return (extent, status == "parsed", doc_kind == DocKind.ORDER_SUMMARY)
 
 
 class OrderPart(StrEnum):
     """What of an order an invoice bills."""
 
-    MAIN = "main"  # the food, with every fee the same PDF bills
+    MAIN = "main"  # the food, with every fee the same PDF bills; any file of a Zomato order
     DELIVERY = "delivery"
     FEE = "fee"  # the platform's own
 
@@ -162,9 +167,9 @@ class Completeness(StrEnum):
 def _completeness(doc_kinds: Collection[str]) -> Completeness:
     """From the doc kinds of the order's source invoices."""
     parts = {part_of(kind) for kind in doc_kinds}
-    if OrderPart.MAIN not in parts:
+    if OrderPart.MAIN not in parts or DocKind.FEE_INVOICE in doc_kinds:
         return Completeness.FEES_ONLY
-    if DocKind.COMBINED in doc_kinds or OrderPart.DELIVERY in parts:
+    if any(kind in doc_kinds for kind in _WHOLE_ORDER) or OrderPart.DELIVERY in parts:
         return Completeness.COMPLETE
     return Completeness.MERCHANT_ONLY
 

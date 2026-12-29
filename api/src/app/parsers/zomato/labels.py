@@ -1,8 +1,9 @@
 """Printed labels of Zomato invoices, in one place so a layout change touches one file.
 
 Derived from two batches of real invoices (5, then 73 of another user); see
-``docs/parsers/zomato-layout.md``. One PDF holds two tax invoices for one order: the merchant
-invoice Eternal issues "on behalf of" the restaurant, then Eternal's own platform-fee invoice.
+``docs/parsers/zomato-layout.md``. One PDF holds the tax invoices Eternal issues for one order, a
+page each: the merchant invoice "on behalf of" the restaurant, its own platform-fee invoice and
+the delivery fee's "on behalf of" the delivery partner. Any of them may be missing.
 """
 
 from __future__ import annotations
@@ -31,6 +32,8 @@ __all__ = [
     "CUSTOMER_BLOCK_START",
     "CUSTOMER_NAME_LABELS",
     "DATETIME_FORMATS",
+    "DELIVERY_ANCHORS",
+    "DELIVERY_SERVICE_LINE",
     "DISCOUNT_LABEL",
     "FINGERPRINT_ANCHORS",
     "FIXED_FOOTER_LINE_PATTERNS",
@@ -56,6 +59,7 @@ __all__ = [
     "PLATFORM_TOTAL_LABEL",
     "REDACTION_LABELS",
     "RESTAURANT_ADDRESS_LABEL",
+    "RESTAURANT_CITY_FIELD",
     "RESTAURANT_FSSAI_LABEL",
     "RESTAURANT_GSTIN_LABEL",
     "RESTAURANT_NAME_LABEL",
@@ -85,8 +89,10 @@ MERCHANT_TOTAL_LABEL = "Total Value"
 PLATFORM_TOTAL_LABEL = "Total"
 # Both totals rows ("Total Value", "Total") print 4 amounts, each with paise: net (or taxable)
 # amount, CGST, SGST, total. So does every real totals row; only that shape ends a table. The
-# platform Total alone may be printed unrounded, with a third decimal (63 of 73: "17.582").
+# The delivery bill's "Total Value" has all 6 columns: gross, discount, net, CGST, SGST, total.
+# The platform Total alone may be printed unrounded, with a third decimal (63 of 73: "17.582").
 TOTALS_ROW_AMOUNTS = 4
+DELIVERY_TOTALS_ROW_AMOUNTS = 6
 # Tax columns in printed order, as the label kept on each tax charge (the printed header).
 MERCHANT_TAX_LABELS = ("CGST (INR)", "SGST (INR)")
 PLATFORM_TAX_LABELS = ("CGST", "SGST")
@@ -109,13 +115,14 @@ UNREGISTERED_GSTIN = "UNREGISTERED"
 # "Amount of INR 151.20 settled digitally against Order ID 8000000001 dated 2026-12-05." (merchant)
 # "Amount of 14.16 settled through digital mode/payment received against Order id 8000000001
 # dated 2026-12-05." (platform; the ₹ sign is usually extracted as a line of its own, sometimes
-# inline as "₹14.16"). The only place the order ID is printed.
+# inline as "₹14.16"). The delivery bill has the platform's words with "INR", "Order Id: 8000000001"
+# and "05/12/2026". The only place the order ID is printed.
 # The two printed wordings exactly (any case), with an amount-shaped amount, so no free text can
 # ride along in the footer.
 SETTLED_PATTERN = re.compile(
     rf"Amount of (?:INR )?(?P<amount>₹?(?:{PRINTED_UNROUNDED_AMOUNT}|{PRINTED_AMOUNT})) settled "
-    r"(?:digitally|through digital mode/payment received) against Order ID "
-    r"(?:(?P<order_id>\d+) dated (?P<date>\d{4}-\d{2}-\d{2})\."
+    r"(?:digitally|through digital mode/payment received) against Order ID:? "
+    r"(?:(?P<order_id>\d+) dated (?P<date>\d{4}-\d{2}-\d{2}|\d{2}/\d{2}/\d{4})\."
     r"|\((?P<bracketed_order_id>\d+)\) dated \((?P<bracketed_date>\d{4}-\d{2}-\d{2})\))",
     re.IGNORECASE,
 )
@@ -149,8 +156,21 @@ MERCHANT_ANCHORS: tuple[str, ...] = (
 )
 PLATFORM_ANCHORS: tuple[str, ...] = (PLATFORM_TABLE_HEADER, "Service Details")
 LAYOUT_ANCHORS: tuple[str, ...] = (*MERCHANT_ANCHORS, *PLATFORM_ANCHORS)
+# What the delivery partner's bill is for. This line alone says which bill a page is: the rest
+# reads like the merchant page.
+DELIVERY_SERVICE = "Local delivery service"
+DELIVERY_SERVICE_LINE = re.compile(rf"Service Description ?: {DELIVERY_SERVICE}", re.IGNORECASE)
+DELIVERY_ANCHORS: tuple[str, ...] = (
+    "Tax Invoice on behalf of",
+    DELIVERY_SERVICE,
+    MERCHANT_TOTAL_LABEL,
+)
 # What the layout fingerprint is taken over: a wrapped table header is a layout of its own.
-FINGERPRINT_ANCHORS: tuple[str, ...] = (*LAYOUT_ANCHORS, WRAPPED_MERCHANT_TABLE_HEADER)
+FINGERPRINT_ANCHORS: tuple[str, ...] = (
+    *LAYOUT_ANCHORS,
+    WRAPPED_MERCHANT_TABLE_HEADER,
+    DELIVERY_SERVICE,
+)
 
 # --- Redaction -----------------------------------------------------------------------------
 # A customer block runs from a line starting with a start label up to the first line starting
@@ -191,6 +211,13 @@ HEADER_LINE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         r"Tax Invoice on behalf of -",
         r"ETERNAL LIMITED \(FORMERLY KNOWN AS ZOMATO LIMITED\)",
     )
+) + (DELIVERY_SERVICE_LINE,)
+# All 75 real food orders print the address as "..., <city>". Up to three words of letters only: a
+# PIN code, a plot number or a phone number is not a city.
+RESTAURANT_CITY_FIELD = HeaderField(
+    RESTAURANT_ADDRESS_LABEL,
+    re.compile(NO_CUSTOMER_WORDS + r"[a-z]{2,30}(?: [a-z]{2,30}){0,2}", re.IGNORECASE),
+    last_part=True,
 )
 # The restaurant name is free text, so it is held to one cell: words joined by single spaces,
 # no colon (no second "Label:" on the line), and, as a last guard only, no customer words. As a
@@ -215,13 +242,7 @@ HEADER_FIELDS: tuple[HeaderField, ...] = (
         re.compile(rf"(?:{GSTIN_PATTERN.pattern}|{UNREGISTERED_GSTIN})?"),
     ),
     HeaderField(RESTAURANT_FSSAI_LABEL, re.compile(r"\d{14}")),
-    HeaderField(
-        # All 75 real food orders print it as "..., <city>". Up to three words of letters only: a
-        # PIN code, a plot number or a phone number is not a city.
-        RESTAURANT_ADDRESS_LABEL,
-        re.compile(NO_CUSTOMER_WORDS + r"[a-z]{2,30}(?: [a-z]{2,30}){0,2}", re.IGNORECASE),
-        last_part=True,
-    ),
+    RESTAURANT_CITY_FIELD,
     HeaderField(INVOICE_DATE_LABEL, re.compile(r"\d{2}/\d{2}/\d{4}|\d{4}-\d{2}-\d{2}")),
 )
 # Footer (below each table's totals row): the fixed lines of the real layout. Operator
@@ -278,6 +299,7 @@ ALLOW_LIST = AllowList(
     table_headers=(*MERCHANT_TABLE_HEADERS, PLATFORM_TABLE_HEADER),
     table_ends=(
         TableEnd(MERCHANT_TOTAL_LABEL, TOTALS_ROW_AMOUNTS),
+        TableEnd(MERCHANT_TOTAL_LABEL, DELIVERY_TOTALS_ROW_AMOUNTS),
         TableEnd(PLATFORM_TOTAL_LABEL, TOTALS_ROW_AMOUNTS, unrounded_total=True),
     ),
     header_lines=HEADER_LINE_PATTERNS,
@@ -298,7 +320,7 @@ ALLOW_LIST = AllowList(
 # an invoice number that contains a letter ("Invoice No.: 26ABCD0001"). "Order No 98765...",
 # "Order #...", "Order ID 98765 43210" and the like are not the printed form and are dropped.
 _ID_LABEL = (
-    r"\bagainst\s+order\s+id\s+(?:\d{10}(?!\d)|\(\d{10}\))"
+    r"\bagainst\s+order\s+id:?\s+(?:\d{10}(?!\d)|\(\d{10}\))"
     r"|\binvoice\s+no\.?\s*:?\s*(?=[\w/-]*[a-z])[\w/-]++"
 )
 _MOBILE_OUTSIDE_ID_LABELS = rf"^(?:{_ID_LABEL}|(?!{_ID_LABEL}).)*?{INDIAN_MOBILE}"
@@ -331,6 +353,7 @@ CHARGE_LABELS: Mapping[str, ChargeKind] = {
     "restaurant packaging charge": ChargeKind.PACKAGING,  # the same without its note
     "platform fee": ChargeKind.PLATFORM,  # platform table
     "pay on delivery fee": ChargeKind.PAYMENT_FEE,  # platform table
+    "fee for delivery services": ChargeKind.DELIVERY,  # the delivery partner's bill
 }
 
 # Tried in order; the first match decides the precision. The merchant page prints

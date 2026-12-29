@@ -19,7 +19,8 @@ import re
 from collections.abc import Sequence
 from dataclasses import replace
 
-from app.parsers.document import ExtractedDocument, Line, Page, Word
+from app.parsers.document import ExtractedDocument, Line, Page
+from app.parsers.field_lines import field_line, line_with_text
 from app.parsers.gst import GST_STATE_CODES
 from app.parsers.labelled import labelled_value
 from app.parsers.swiggy import labels
@@ -32,9 +33,6 @@ _RIGHT_COLUMN_X = 445.0
 _TOTALS_X = 500.0
 # A line this far right of its column's labels has no label: it continues the value above.
 _VALUE_INDENT_PT = 60.0
-# A wider gap between two words of one value (they are 3 pt apart) may be a second value beside
-# it: kept visible as two spaces, which redaction never lets through.
-_WORD_GAP_PT = 10.0
 
 _STATE_AND_PIN = re.compile(
     rf"(?:{'|'.join(map(re.escape, sorted(set(GST_STATE_CODES.values()))))})(?:\s*-?\s*\d{{6}})?",
@@ -60,21 +58,7 @@ def _arrange_page(page: Page) -> Page:
 def _side(lines: Sequence[Line], *, right: bool) -> list[Line]:
     """The part of each line in one column, without the lines that have none."""
     sides = ([w for w in line.words if (w.x0 >= _RIGHT_COLUMN_X) == right] for line in lines)
-    return [_field_line(words) for words in sides if words]
-
-
-def _field_line(words: Sequence[Word]) -> Line:
-    """A line above the table, with a gap inside a value kept visible."""
-    text = words[0].text
-    for before, word in zip(words, words[1:], strict=False):
-        # The gap between a label and its value is the layout's own.
-        beside = word.x0 - before.x1 > _WORD_GAP_PT and not before.text.endswith(":")
-        text += ("  " if beside else " ") + word.text
-    return _with_text(text, words)
-
-
-def _with_text(text: str, words: Sequence[Word]) -> Line:
-    return Line(text, tuple(words), min(w.top for w in words), max(w.bottom for w in words))
+    return [field_line(words) for words in sides if words]
 
 
 def _fields(lines: Sequence[Line]) -> list[Line]:
@@ -86,7 +70,7 @@ def _fields(lines: Sequence[Line]) -> list[Line]:
     for line in lines:
         continues = line.words[0].x0 > edge + _VALUE_INDENT_PT
         if continues and fields and ":" in fields[-1].text:
-            fields[-1] = _field_line((*fields[-1].words, *line.words))
+            fields[-1] = field_line((*fields[-1].words, *line.words))
         else:
             fields.append(line)
     return fields
@@ -108,7 +92,7 @@ def _with_city(fields: Sequence[Line]) -> list[Line]:
             first = field.words[0]
             label = replace(first, text=f"{labels.RESTAURANT_CITY_LABEL}:")
             word = replace(first, text=city)
-            kept.append(_with_text(f"{label.text} {city}", (label, word)))
+            kept.append(line_with_text(f"{label.text} {city}", (label, word)))
     return kept
 
 
@@ -117,7 +101,7 @@ def _city(address: str) -> str | None:
     parts = [part for part in (p.strip() for p in address.split(",")) if part]
     if len(parts) < 2 or _STATE_AND_PIN.fullmatch(parts[-1]) is None:
         return None
-    # A gap in it (two spaces, see ``_field_line``) may be another value: never closed up here.
+    # A gap in it (two spaces, see ``field_line``) may be another value: never closed up here.
     return None if "  " in parts[-2] else parts[-2]
 
 
@@ -130,7 +114,7 @@ def _table(lines: Sequence[Line]) -> list[Line]:
         if not words:
             continue
         # "CGST", its rate and its amount are far apart: columns, not a gap in a value.
-        kept.append(_with_text(" ".join(w.text for w in words), words) if totals else line)
+        kept.append(line_with_text(" ".join(w.text for w in words), words) if totals else line)
         if line.text.startswith(labels.SUBTOTAL_LABEL):
             totals = True
         elif kept[-1].text.startswith(labels.INVOICE_TOTAL_LABEL):

@@ -210,18 +210,27 @@ def test_duplicate_returns_stored_result(
 
 
 @pytest.mark.db
+@pytest.mark.parametrize(
+    "code",
+    [
+        ErrorCode.PDF_UNPROCESSABLE,
+        ErrorCode.NOT_SUPPORTED_INVOICE,
+        ErrorCode.UNSUPPORTED_INVOICE_TYPE,
+    ],
+)
 def test_retryable_failure_is_reparsed(
     stack: Stack,
     api_client: TestClient,
     uploader: Uploader,
     parse_stub: ParseStub,
+    code: ErrorCode,
 ) -> None:
-    """A timeout or crash (`pdf_unprocessable`) is not the file's fault: the same bytes are
-    parsed again on the same row."""
+    """A timeout or crash is not the file's fault, and a kind of invoice we did not know may be
+    known by now: the same bytes are parsed again on the same row."""
     user = uploader()
-    parse_stub(lambda _pdf: ParseOutcome.failed(ErrorCode.PDF_UNPROCESSABLE))
+    parse_stub(lambda _pdf: ParseOutcome.failed(code))
     first = upload(api_client, user).json()
-    assert (first["status"], first["error_code"]) == ("failed", "pdf_unprocessable")
+    assert (first["status"], first["error_code"]) == ("failed", code)
     parse_stub(parse_pdf_sandboxed)
 
     second = upload(api_client, user)

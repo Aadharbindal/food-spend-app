@@ -11,7 +11,7 @@ The router stays thin; the flow is here, one small function per step:
 3. ``upload_pdf`` refuses bytes that do not start with ``%PDF-``, whatever the declared type:
    415 ``not_a_pdf`` and a ``pdf_rejected`` security event, and no row.
 4. It claims the ``(user, sha256)`` row: a new one, or the existing one when it may be parsed
-   again (a retryable ``pdf_unprocessable`` failure, or ``processing`` left behind by a request
+   again (a retryable failure, ``_RETRYABLE``, or ``processing`` left behind by a request
    that died, once ``stale_processing_seconds`` old). Otherwise it answers with the stored
    result (200, ``duplicate``), or 409 ``upload_in_progress`` while another request has it.
    Before claiming, it refuses with 429 ``rate_limited`` (and ``Retry-After``) when the
@@ -296,6 +296,13 @@ values (%(user_id)s, %(sha256)s, 'processing', %(now)s)
 on conflict (user_id, sha256) do nothing
 returning id
 """
+# Failures that another try may not repeat: a crash or timeout, and a kind of invoice that no
+# parser knew then (a newer release may, and the user has only this one file).
+_RETRYABLE = (
+    ErrorCode.PDF_UNPROCESSABLE,
+    ErrorCode.NOT_SUPPORTED_INVOICE,
+    ErrorCode.UNSUPPORTED_INVOICE_TYPE,
+)
 # An existing row is claimed again only from a state that may be parsed again; the update
 # checks the condition itself, so of two concurrent retries only one claims the row. A failed
 # row is claimed again only after the instant of its last claim: a retry at that same instant
@@ -307,7 +314,8 @@ update public.invoices
 set status = 'processing', error_code = null, uploaded_at = %(now)s
 where user_id = %(user_id)s and sha256 = %(sha256)s
   and (
-    (status = 'failed' and error_code = %(retryable)s and uploaded_at < %(now)s)
+    (status = 'failed' and error_code = any(%(retryable)s::public.error_code[])
+      and uploaded_at < %(now)s)
     or ("""
     + STALE_CLAIM
     + """)
@@ -415,7 +423,7 @@ def _claim_or_stored(context: RequestContext, caller: Caller, pdf: bytes) -> _Cl
         # An invoice deletion may remove the row between the claim and this read (spec 7.8).
         inject_fault("stored_result")
         stored = _stored_result(conn, caller, sha256)
-    retryable = stored is None or stored.error_code is ErrorCode.PDF_UNPROCESSABLE
+    retryable = stored is None or stored.error_code in _RETRYABLE
     if at_cap and retryable:
         raise busy(context.settings)  # parsing it (again) would be one more upload in flight
     if stored is None:  # another attempt holds the row (or it was deleted meanwhile)
@@ -436,7 +444,7 @@ def _claim(
         "user_id": user_id,
         "sha256": sha256,
         "now": now,
-        "retryable": ErrorCode.PDF_UNPROCESSABLE.value,
+        "retryable": [code.value for code in _RETRYABLE],
         "stale_before": stale_before,
     }
     with read_committed_transaction(conn):
