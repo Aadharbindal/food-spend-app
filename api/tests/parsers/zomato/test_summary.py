@@ -19,10 +19,12 @@ from tests.fixtures.synth.zomato_summary import (
 )
 from tests.golden import comparable, load_expected
 
-from app.parsers.document import ExtractedDocument, load_document
+from app.parsers.document import ExtractedDocument, Line, load_document
+from app.parsers.field_lines import line_with_text
 from app.parsers.models import ChargeKind, ParsedInvoice, ReviewReason
 from app.parsers.pipeline import ParseOutcome, SnapshotStatus, parse_document
 from app.parsers.registry import default_registry
+from app.parsers.validation import counted_item_total
 from app.parsers.zomato.summary import ZomatoSummaryParser
 
 NAMES = sorted(SUMMARY_SPECS)
@@ -94,10 +96,58 @@ def replace_reasons(summary: SynthSummary, *reasons: ReviewReason) -> object:
     return expected_summary(replace(summary, review_reasons=reasons))
 
 
-def test_a_total_that_does_not_add_up_is_sent_to_review() -> None:
-    invoice = invoice_of(replace(PLAIN, rounding=3))
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Restaurant packaging charge",
+        "Restaurant Packaging Charges",
+        "Packaging fee",
+        "Packing charges subtotal",
+    ],
+)
+def test_the_restaurants_packaging_is_part_of_what_was_paid(label: str) -> None:
+    packaging = SynthLine(label, 2000, ChargeKind.PACKAGING)
+    summary = replace(PLAIN, lines=(*PLAIN.lines, packaging))
+    invoice = invoice_of(summary)
+    assert comparable(invoice) == expected_summary(summary)
+    assert invoice.review_reasons == []
+
+
+@pytest.mark.parametrize("label", ["GST on packaging", "Packaging charge waived later"])
+def test_a_charge_that_only_mentions_packaging_is_not_taken_for_it(label: str) -> None:
+    summary = replace(PLAIN, lines=(*PLAIN.lines, SynthLine(label, 100, ChargeKind.OTHER)))
+    assert comparable(invoice_of(summary)) == replace_reasons(
+        summary, ReviewReason.UNKNOWN_CHARGE_LABEL
+    )
+
+
+@pytest.mark.parametrize("off", [3, 2000, -2000])
+def test_what_the_lines_do_not_explain_is_a_line_of_its_own(off: int) -> None:
+    """The order's total is the sum of its lines, so it is what was paid only with this one."""
+    invoice = invoice_of(replace(PLAIN, rounding=off))
     assert invoice.review_reasons == [ReviewReason.ARITHMETIC_MISMATCH]
-    assert invoice.grand_total == summary_total(PLAIN) + 3
+    assert invoice.grand_total == summary_total(PLAIN) + off
+    assert (invoice.charges[-1].kind, invoice.charges[-1].amount) == (ChargeKind.OTHER, off)
+    assert lines_total(invoice) == invoice.grand_total
+
+
+@pytest.mark.parametrize("start", ["Delivery charge", "Masala Dosa"])
+def test_a_line_that_cannot_be_read_is_still_part_of_what_was_paid(start: str) -> None:
+    def garble(line: Line) -> Line:
+        words = [w if "₹" not in w.text else replace(w, text="₹?") for w in line.words]
+        text = " ".join(word.text for word in words)
+        return line_with_text(text, words) if line.text.startswith(start) else line
+
+    doc = document(PLAIN)
+    pages = tuple(replace(p, lines=tuple(map(garble, p.lines))) for p in doc.pages)
+    invoice = parsed(replace(doc, pages=pages)).invoice
+    assert invoice is not None
+    assert ReviewReason.MISSING_FIELD in invoice.review_reasons
+    assert lines_total(invoice) == invoice.grand_total == summary_total(PLAIN)
+
+
+def lines_total(invoice: ParsedInvoice) -> int:
+    return counted_item_total(invoice.items) + sum(c.amount for c in invoice.charges)
 
 
 def test_an_instruction_under_a_dish_keeps_no_snapshot() -> None:

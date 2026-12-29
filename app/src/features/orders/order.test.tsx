@@ -285,7 +285,7 @@ describe('changing the order', () => {
     );
     await renderScreen(ORDER);
     expect(header('Check this bill')).toBeOnTheScreen();
-    expect(screen.getByText('We found a charge we don’t recognise.')).toBeOnTheScreen();
+    expect(screen.getByText('The total includes a charge we don’t recognise.')).toBeOnTheScreen();
   });
 
   it('settles the check once the user corrected the bill, which stays correctable', async () => {

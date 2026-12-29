@@ -117,7 +117,7 @@ export function billLines({ items, charges, order }: OrderDetail): BillLine[] {
 
 const REVIEW_COPY: Record<ReviewReason, string> = {
   arithmetic_mismatch: 'The items and charges don’t add up to the total on the invoice.',
-  unknown_charge_label: 'We found a charge we don’t recognise.',
+  unknown_charge_label: 'The total includes a charge we don’t recognise.',
   missing_field: 'Some details were missing on the invoice.',
   new_fingerprint: 'This invoice looks new to us, so check the numbers.',
   conflicting_invoice: 'Two copies of this order disagree.',

@@ -25,11 +25,12 @@ can arrive in any order and add up, and a second copy of one never counts twice.
 below is about the invoices of one part. An order whose food bill is missing has the date of its
 first fee bill and no merchant.
 
-Source ranking (``source_rank``): the whole order (``combined``, ``order_summary``) over the food
-alone, and that over Zomato's fees alone (``fee_invoice``); then ``parsed`` over ``needs_review``;
-then the summary over an invoice; between equals the first stays. When this invoice and the source
-are both ``parsed`` but disagree on a field both print, this one is ``needs_review`` with
-``conflicting_invoice`` and replaces nothing, whatever its rank.
+Source ranking (``source_rank``): the order's summary (``order_summary``), which alone has the total
+that was paid, over the food with its fees (``combined``), that over the food alone, and that over
+Zomato's fees alone (``fee_invoice``); then ``parsed`` over ``needs_review``; between equals the
+first stays. When this invoice and the source are both ``parsed`` but disagree on a field both
+print, this one is ``needs_review`` with ``conflicting_invoice`` and replaces nothing, unless it is
+the summary of an order that had none: that is flagged too, but the order's total is what was paid.
 
 A corrected order (``orders.corrected_at`` set, M2c-1 spec 7.11) keeps its children as the user
 left them: a new invoice of a part it has attaches to the order with its own status, but never
@@ -284,10 +285,10 @@ def _place(
         return _Placement(order_id, reasons, adopt)
     parsed_source = source.fields if source.rank[1] else None
     checked = conflict_checked(reasons, parsed_source, invoice, facts, merchant_id)
-    if checked != reasons:  # it disagrees with the source: it replaces nothing
-        return _Placement(order_id, checked)
-    rank = source_rank(invoice.doc_kind.value, review_status(reasons))
-    return _Placement(order_id, reasons, adopt if rank > source.rank else None)
+    if checked != reasons and invoice.doc_kind is not DocKind.ORDER_SUMMARY:
+        return _Placement(order_id, checked)  # it disagrees with the source: it replaces nothing
+    rank = source_rank(invoice.doc_kind.value, review_status(checked))
+    return _Placement(order_id, checked, adopt if rank > source.rank else None)
 
 
 def _find_or_create_order(

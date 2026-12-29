@@ -219,11 +219,15 @@ was paid, so it is the best source an order can have.
   `Delivery charge subtotal`, `Platform fee`, and `Total`.
 - Items and charges were one paisa below the total: each line is rounded on its own, so as much as
   their number explains becomes `round_off`; more is `arithmetic_mismatch`.
-- Not seen yet: a discount or coupon, packaging, a tip. A discount is read by its minus sign; any new
-  label is counted and sent to review.
+- What was paid is never lost: what the lines that could be read do not explain of `Total` becomes a
+  charge of its own, "Other amounts" (`other`), and the summary goes to review.
+- Not seen yet: a discount or coupon, a tip, and how packaging is named. A label that is nothing but
+  packaging (`PACKAGING_LABEL`) is taken for it. A discount is read by its minus sign; any new label
+  is counted and sent to review.
 
 An order's files are never added together: the best one is the source (`source_rank` in
-`app.db.order_children`).
+`app.db.order_children`). The summary always is, also when it needs review or its dishes differ from
+the invoice's: the restaurant's packaging, for one, is on no other file.
 
 ## Redaction (customer data never parsed or stored)
 
