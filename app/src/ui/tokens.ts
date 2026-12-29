@@ -347,8 +347,8 @@ const size = {
   switch: { width: 54, height: 32, knob: 26, gap: 3 },
   /** The logo on the locked app. */
   lockLogo: 132,
-  /** The 3D gear on Account. */
-  gear: 48,
+  /** Settings on Account: a glass button, its touch area reaches `touchTarget`, and the 3D gear in it. */
+  gear: { button: 42, icon: 23 },
   /** A filter to press; its touch area reaches `touchTarget`. */
   pill: 36,
   /** A month in the picker, and the share of it that the costliest month fills. */

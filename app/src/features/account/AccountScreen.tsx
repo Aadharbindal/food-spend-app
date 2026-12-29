@@ -97,7 +97,8 @@ export function AccountScreen() {
               onPress={() => router.navigate('/settings')}
               accessibilityRole="button"
               accessibilityLabel="Settings"
-              style={dimmed}
+              hitSlop={(tokens.size.touchTarget - gear.button) / 2}
+              style={(state) => [styles.settings, dimmed(state)]}
             >
               <Image source={GEAR} style={styles.gear} fadeDuration={0} />
             </Pressable>
@@ -234,8 +235,24 @@ function Help() {
 const { gear } = tokens.size;
 const styles = StyleSheet.create({
   body: { gap: tokens.space.lg, paddingHorizontal: tokens.space.screen },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  gear: { width: gear, height: gear },
+  /** Its card is close under it, closer than the parts of the page to each other. */
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: tokens.space.sm - tokens.space.lg,
+  },
+  settings: {
+    width: gear.button,
+    height: gear.button,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: tokens.radius.pill,
+    borderWidth: tokens.size.hairline,
+    borderColor: tokens.color.glassBorder,
+    backgroundColor: tokens.color.glassFrom,
+  },
+  gear: { width: gear.icon, height: gear.icon },
   who: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.md },
   email: { flex: 1 },
 });
