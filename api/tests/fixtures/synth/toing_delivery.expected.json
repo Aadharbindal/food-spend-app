@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "platform": "swiggy",
+  "brand": null,
+  "doc_kind": "delivery_fee_invoice",
+  "external_order_id": "800000000000001",
+  "ordered_at": "2026-11-05T00:00:00+05:30",
+  "ordered_at_precision": "date",
+  "merchant": null,
+  "items": [],
+  "charges": [
+    {
+      "kind": "delivery",
+      "label_raw": "Delivery fee",
+      "amount": 2050,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "tax",
+      "label_raw": "CGST",
+      "amount": 51,
+      "tax_component": "cgst",
+      "tax_rate_bp": 250,
+      "taxed_charge_kind": "delivery",
+      "discount_funder": null
+    },
+    {
+      "kind": "tax",
+      "label_raw": "SGST/UTGST",
+      "amount": 51,
+      "tax_component": "sgst",
+      "tax_rate_bp": 250,
+      "taxed_charge_kind": "delivery",
+      "discount_funder": null
+    },
+    {
+      "kind": "round_off",
+      "label_raw": "rounding (derived)",
+      "amount": -1,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    }
+  ],
+  "grand_total": 2151,
+  "currency": "INR",
+  "review_reasons": []
+}

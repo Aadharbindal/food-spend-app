@@ -8,6 +8,7 @@ import { useSampleMode } from '@/lib/sampleMode';
 import { tokens } from '@/ui/tokens';
 
 import { LoadFailed } from './LoadFailed';
+import { MissingBill } from './MissingBill';
 import { OrderActions } from './OrderActions';
 import { OrderBill, OrderBillLoading } from './OrderBill';
 import { OrderGone } from './OrderGone';
@@ -15,7 +16,7 @@ import { OrderHeader, type OrderHeading } from './OrderHeader';
 import { OrderSheets, type OpenSheet } from './OrderSheets';
 import { ORDERS_QUERY_KEY, useOrder, type OrderDetail, type OrderListRow } from './queries';
 import { ReviewCard } from './ReviewCard';
-import { sourceInvoiceOf } from './sourceInvoiceOf';
+import { sourceInvoicesOf } from './sourceInvoicesOf';
 import { StaleBanner } from './StaleBanner';
 import { usePullToRefresh } from './usePullToRefresh';
 
@@ -68,9 +69,10 @@ export function OrderScreen({ id }: { id: string }) {
             ) : (
               <>
                 <ReviewCard
-                  invoice={sourceInvoiceOf(detail)}
+                  invoices={sourceInvoicesOf(detail)}
                   correctedAt={detail.order.corrected_at}
                 />
+                <MissingBill order={detail.order} />
                 <OrderBill detail={detail} />
                 {/* Nothing can be done about an order that never was. */}
                 {!sampled && (

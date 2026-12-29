@@ -9,6 +9,7 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from app.parsers.models import (
+    Brand,
     DocKind,
     Merchant,
     ParsedCharge,
@@ -36,6 +37,7 @@ class ExpectedInvoice(BaseModel):
 
     schema_version: Literal[1] = SCHEMA_VERSION
     platform: Platform
+    brand: Brand | None = None
     doc_kind: DocKind
     external_order_id: str
     ordered_at: datetime | None

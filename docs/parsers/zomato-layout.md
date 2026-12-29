@@ -13,7 +13,7 @@ this layout with fake data (CI has no real samples).
 ## Second batch: 73 invoices of another user (Dec 2026)
 
 Read locally, like the first (gitignored, never copied). 70 hold both pages and 3 only the
-platform-fee page (refused, see "Document variants"). `zomato-invoice-2.4.0` read 10 of the 70 in
+platform-fee page (a `fee_invoice`, see "Document variants"). `zomato-invoice-2.4.0` read 10 of the 70 in
 full. `2.5.0` reads all 70, and their totals, items, quantities, discounts, taxes, fees, dates and
 order IDs equal the printed ones in a comparison that does not use the parser. What was new:
 
@@ -181,10 +181,49 @@ synthetic fixtures print the 4/5 form by default and the inline form in one fixt
 ## Document variants
 
 - **Merchant page only**: parsed as `merchant_tax_invoice`, grand total = `Total Value`.
-- **Platform page only**: refused as `unsupported_invoice_type`; it has no food items, so it is
-  not an order on its own (the user is asked for the full invoice).
+- **No merchant page** (4 of 79 files: 3 with the platform page alone, 1 with the platform and the
+  delivery page): a `fee_invoice`, without items and restaurant. Zomato leaves out the food when
+  the restaurant issues its tax invoice itself. The order shows only fees until a file with the food
+  comes; the order's summary (below) has it.
+- **Delivery page** (1 of 79 files): see below. It may also come with a merchant page; no real file
+  had all three, so the first one goes to review by its fingerprint.
 - **Multi-page tables**: not seen. A table whose summary rows are not on the header's page is
   unreadable (`missing_field`), never stitched across pages.
+
+## Delivery page (1 of 79 files)
+
+The delivery fee's tax invoice, issued by Eternal on behalf of the delivery partner. What marks the
+page is `Service Description : Local delivery service`; everything else reads like the merchant page.
+
+- `Delivery Partner / Vendor Name: <a person's name>` and the customer block: **dropped**.
+- The merchant table's columns with the wrapped header, one row `Fee for delivery services`
+  (`delivery`), and a `Total Value` with all **six** amounts (the merchant page's has four).
+- `Amount of INR <total> settled through digital mode/payment received against Order Id: <order id>
+  dated DD/MM/YYYY.`: the same checks as on the other pages.
+
+## Order summary (1 file)
+
+A PDF of its own, "Zomato Food Order: Summary and Receipt", made by a browser (`Skia/PDF m<n>`; the
+version is left out of the fingerprint). Parser `app.parsers.zomato.summary.ZomatoSummaryParser`,
+labels in `summary_labels.py`, `doc_kind = order_summary`. It has the whole order and the total that
+was paid, so it is the best source an order can have.
+
+- Labels on the left, values in a second column. A long value wraps **upwards**: its label is level
+  with its last line. `summary_fields.arrange` makes one `Label: value` line of each field first.
+- Used: `Order ID` (ten digits that read like a mobile number: only the whole field is exempt from
+  that rule), `Order Time` (`19 September 2026, 07:53 PM`, to the minute), `Restaurant Name`, and the
+  city from `Restaurant Address`. **Dropped**: customer name, address, `Delivery partner's Name`,
+  everything under the total.
+- Table `Item | Quantity | Unit Price | Total Price`, amounts with a rupee sign and paise only when
+  there are any. Then one charge a line: `Taxes` (all taxes in one amount, no component),
+  `Delivery charge subtotal`, `Platform fee`, and `Total`.
+- Items and charges were one paisa below the total: each line is rounded on its own, so as much as
+  their number explains becomes `round_off`; more is `arithmetic_mismatch`.
+- Not seen yet: a discount or coupon, packaging, a tip. A discount is read by its minus sign; any new
+  label is counted and sent to review.
+
+An order's files are never added together: the best one is the source (`source_rank` in
+`app.db.order_children`).
 
 ## Redaction (customer data never parsed or stored)
 
@@ -250,13 +289,14 @@ synthetic fixtures print the 4/5 form by default and the inline form in one fixt
 ## Layout fingerprint
 
 `sha256` over the anchors present (`FINGERPRINT_ANCHORS`: fixed labels only), the PDF producer and
-the page sizes: no personal data by construction. The real invoices have two (the table header on
-one line, or wrapped), which are in `KNOWN_FINGERPRINTS` along with the three synthetic layouts. Any other layout (new producer, page
+the page sizes: no personal data by construction. The real invoices have four (the table header
+on one line or wrapped; the platform page alone, or with the delivery page), which are in
+`KNOWN_FINGERPRINTS` along with the synthetic layouts. The summary has one of its own. Any other layout (new producer, page
 size or missing anchor) is `new_fingerprint` → `needs_review`.
 
 ## Open questions (fail closed until a sample shows them)
 
-- Delivery fee, tip, donation, small-cart or surge rows, and on which page they appear (until
+- Tip, donation, small-cart or surge rows, and on which page they appear (until
   then they are `other` + `unknown_charge_label`).
 - IGST (inter-state) or other tax rates; add-ons and combo components; quantities that are not
   whole numbers (flagged).

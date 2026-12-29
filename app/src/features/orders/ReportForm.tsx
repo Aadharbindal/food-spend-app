@@ -11,6 +11,7 @@ import { SectionTitle } from '@/ui/SectionTitle';
 import { alpha, tokens } from '@/ui/tokens';
 
 import type { OrderWrite, Report } from './mutations';
+import { billName } from './orderText';
 import type { InvoiceState } from './queries';
 
 /** What can be read wrong, and the name it is reported under; null has to be put into words. */
@@ -28,20 +29,24 @@ type Subject = (typeof SUBJECTS)[number];
 const NOTE_LIMIT = 2000;
 
 export type ReportFormProps = {
-  invoice: InvoiceState;
+  /** The order's bills, at least one: the report is about one of them. */
+  invoices: readonly InvoiceState[];
   write: OrderWrite<Report>;
   onSent: () => void;
 };
 
 /** "Something's wrong": what we read wrong, a note, and whether we may keep the PDF to check. */
-export function ReportForm({ invoice, write, onSent }: ReportFormProps) {
+export function ReportForm({ invoices, write, onSent }: ReportFormProps) {
   const [subject, setSubject] = useState<Subject | null>(null);
   const [note, setNote] = useState('');
-  const hasPdf = invoice.held_until !== null;
+  const [picked, setPicked] = useState(0);
+  const invoice = invoices[picked];
+  const hasPdf = invoice !== undefined && invoice.held_until !== null;
   const [keepPdf, setKeepPdf] = useState(false);
   const words = note.trim();
   const needsWords = subject?.field === null;
-  const send = () =>
+  const send = () => {
+    if (invoice === undefined) return;
     write.run(
       {
         invoice_id: invoice.id,
@@ -51,8 +56,25 @@ export function ReportForm({ invoice, write, onSent }: ReportFormProps) {
       },
       onSent,
     );
+  };
   return (
     <View style={styles.form}>
+      {invoices.length > 1 && (
+        <>
+          <SectionTitle>Which bill?</SectionTitle>
+          <View style={styles.subjects} accessibilityRole="radiogroup">
+            {invoices.map((each, index) => (
+              <SubjectChip
+                key={each.id}
+                label={billName(each)}
+                picked={index === picked}
+                disabled={write.busy}
+                onPress={() => setPicked(index)}
+              />
+            ))}
+          </View>
+        </>
+      )}
       <SectionTitle>What’s wrong?</SectionTitle>
       <View style={styles.subjects} accessibilityRole="radiogroup">
         {SUBJECTS.map((each) => (

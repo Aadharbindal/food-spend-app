@@ -20,6 +20,10 @@ from tests.order_support import (
     COMBINED,
     COMBINED_OTHER_TOTALS,
     MERCHANT_ONLY,
+    TOING_BILLS,
+    TOING_DELIVERY,
+    TOING_FEE,
+    TOING_FOOD,
     SeededOrder,
     child_sums,
     children_sources,
@@ -526,3 +530,67 @@ def test_a_snapshot_that_fails_to_replay_is_500_and_changes_nothing(
 
     assert invoice_ids_of(stack, user) == set(order.invoice_ids)
     assert children_sources(stack, order.order_id) == {str(combined)}
+
+
+# --- an order billed in several PDFs ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "completeness"),
+    [(TOING_FOOD, "fees_only"), (TOING_DELIVERY, "merchant_only"), (TOING_FEE, "complete")],
+)
+def test_deleting_one_bill_takes_only_its_part_out(
+    stack: Stack,
+    api_client: TestClient,
+    uploader: Uploader,
+    seeded: Callable[..., SeededOrder],
+    name: str,
+    completeness: str,
+) -> None:
+    user = uploader()
+    order = seeded(user, TOING_BILLS)
+    bills = dict(zip(TOING_BILLS, order.invoice_ids, strict=True))
+    deleted = bills.pop(name)
+
+    assert delete_invoice(api_client, user, deleted).status_code == 204
+
+    row = order_row(stack, order.order_id)
+    assert children_sources(stack, order.order_id) == {str(bill) for bill in bills.values()}
+    assert order_totals(stack, order.order_id) == child_sums(stack, order.order_id)
+    assert (row["completeness"], row["brand"]) == (completeness, "toing")
+    merchant = (row["merchant_id"], row["merchant_name_raw"], row["merchant_city"])
+    if name == TOING_FOOD:
+        assert merchant == (None, None, None)
+    else:
+        assert None not in merchant
+
+
+def test_the_order_goes_with_its_last_bill(
+    stack: Stack, api_client: TestClient, uploader: Uploader, seeded: Callable[..., SeededOrder]
+) -> None:
+    user = uploader()
+    order = seeded(user, TOING_BILLS)
+    for left, bill in zip((1, 1, 0), order.invoice_ids, strict=True):
+        assert delete_invoice(api_client, user, bill).status_code == 204
+        assert count_for_user(stack, "orders", user) == left
+    assert count_for_user(stack, "invoices", user) == 0
+
+
+def test_a_deleted_bill_is_replaced_by_another_copy_of_it(
+    stack: Stack, api_client: TestClient, uploader: Uploader, seeded: Callable[..., SeededOrder]
+) -> None:
+    """The food bill's lines, which the user corrected, stay corrected."""
+    user = uploader()
+    order = seeded(user, (TOING_FOOD, TOING_DELIVERY, TOING_DELIVERY))
+    food, delivery, copy = order.invoice_ids
+    admin_rows(
+        stack,
+        "update public.orders set corrected_at = now() where id = %s returning id",
+        (order.order_id,),
+    )
+    before = order_row(stack, order.order_id)
+
+    assert delete_invoice(api_client, user, delivery).status_code == 204
+
+    assert order_row(stack, order.order_id) == before
+    assert children_sources(stack, order.order_id) == {str(food), str(copy)}

@@ -3,7 +3,8 @@ import {
   chargeName,
   copyStatus,
   itemNote,
-  platformName,
+  billName,
+  missingBill,
   reviewText,
   taxName,
 } from './orderText';
@@ -30,16 +31,33 @@ describe('taxName', () => {
     ['sgst', 'platform', 'State tax (SGST) on platform fee'],
     ['igst', 'packaging', 'Integrated tax (IGST) on packaging'],
     ['cess', 'other', 'Extra tax (cess) on another charge'],
-    [null, null, 'Tax on food'],
+    // An order summary prints all taxes as one amount.
+    [null, null, 'Taxes'],
   ] as const)('says %s on %s in plain words', (tax_component, taxed_charge_kind, name) => {
     expect(taxName({ tax_component, taxed_charge_kind })).toBe(name);
   });
 });
 
 describe('a value the server learned after this version of the app', () => {
+  it('knows its bills, and which one is not here yet', () => {
+    expect(billName({ doc_kind: 'delivery_fee_invoice' })).toBe('Delivery bill');
+    expect(billName({ doc_kind: 'order_summary' })).toBe('Order summary');
+    expect(billName({ doc_kind: 'fee_invoice' })).toBe('Fee bill');
+    expect(billName({ doc_kind: null })).toBe('Bill');
+    const titles = (platform: 'zomato' | 'swiggy') =>
+      (['complete', 'merchant_only', 'fees_only'] as const).map(
+        (completeness) => missingBill({ platform, completeness })?.title ?? null,
+      );
+    expect(titles('swiggy')).toEqual([null, 'No delivery bill yet', 'The food bill is missing']);
+    // Zomato's food invoice may just have no fee page. Without the food, its summary has it.
+    expect(titles('zomato')).toEqual([null, null, 'The food bill is missing']);
+    expect(missingBill({ platform: 'zomato', completeness: 'fees_only' })?.body).toContain(
+      'order summary',
+    );
+  });
+
   it('gets a plain name', () => {
-    expect(platformName('zomato')).toBe('Zomato');
-    expect(platformName('swiggy')).toBe('Another app');
+    expect(chargeName({ kind: 'quick_mode', label_raw: 'Quick Mode Fee' })).toBe('Quick mode fee');
     expect(chargeName({ kind: 'rain_fee', label_raw: 'Rain fee' })).toBe('Rain fee');
     expect(taxName({ tax_component: 'cgst', taxed_charge_kind: 'rain_fee' })).toBe(
       'Central tax (CGST) on another charge',

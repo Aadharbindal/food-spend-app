@@ -8,19 +8,20 @@ import { TabScreen, useTabRoom } from '@/features/tabs/TabScreen';
 import { knownCities } from '@/lib/cities';
 import { savedOn } from '@/lib/discounts';
 import { useNow } from '@/lib/foreground';
+import { knownApps } from '@/lib/orderApps';
 import { searchOrders, type OrderSort } from '@/lib/orderSearch';
-import { needsCheck, pdfKept } from '@/lib/sourceInvoice';
+import { longestKept, needsCheck, pdfKept } from '@/lib/sourceInvoice';
 import { ALL_MONTHS, allMonths, type Period } from '@/lib/summary';
 import { ProblemText } from '@/ui/primitives/ProblemText';
 import { Text } from '@/ui/primitives/Text';
 import { TextLink } from '@/ui/primitives/TextLink';
 import { tokens } from '@/ui/tokens';
 
-import { CityPicker } from './CityPicker';
+import { ChoicePicker } from './ChoicePicker';
 import { FoundCard } from './FoundCard';
 import { listRows, type ListRow } from './homeText';
 import { MonthPicker } from './MonthPicker';
-import { OrderFilters, SORTS } from './OrderFilters';
+import { ALL_APPS, ALL_CITIES, OrderFilters, SORTS } from './OrderFilters';
 import { OrderRow } from './OrderRow';
 import { pdfText } from './orderText';
 import { OverForm } from './OverForm';
@@ -50,14 +51,15 @@ function OrdersPage({ orders, query }: { orders: OrderListRow[]; query: OrdersQu
   const months = useMemo(() => allMonths(orders, now), [orders, now]);
 
   const cities = useMemo(() => knownCities(orders), [orders]);
+  const apps = useMemo(() => knownApps(orders), [orders]);
   const discounts = useMemo(() => orders.some((order) => savedOn(order) > 0), [orders]);
 
   const somePdf = useMemo(
-    () => orders.some(({ source_invoice }) => pdfKept(source_invoice, now)),
+    () => orders.some(({ source_invoices }) => pdfKept(source_invoices, now)),
     [orders, now],
   );
   const someCheck = useMemo(
-    () => orders.some((order) => needsCheck(order.source_invoice, order.corrected_at)),
+    () => orders.some((order) => needsCheck(order.source_invoices, order.corrected_at)),
     [orders],
   );
 
@@ -76,6 +78,8 @@ function OrdersPage({ orders, query }: { orders: OrderListRow[]; query: OrdersQu
   const [typed, setTyped] = useState(find ?? '');
   const [pickedCity, setCity] = useState<string | null>(address.city ?? null);
   const city = cities.some(({ name }) => name === pickedCity) ? pickedCity : null;
+  const [pickedApp, setApp] = useState<string | null>(null);
+  const app = apps.some(({ name }) => name === pickedApp) ? pickedApp : null;
   const [discounted, setDiscounted] = useState(address.discount !== undefined);
   const [pickedPdf, setPdf] = useState(address.pdf !== undefined);
   const withPdf = somePdf && pickedPdf;
@@ -83,15 +87,15 @@ function OrdersPage({ orders, query }: { orders: OrderListRow[]; query: OrdersQu
   const toCheck = someCheck && pickedCheck;
   const [over, setOver] = useState(0);
   const [sort, setSort] = useState<OrderSort>('newest');
-  const [sheet, setSheet] = useState<'month' | 'sort' | 'city' | 'over' | null>(null);
+  const [sheet, setSheet] = useState<'month' | 'sort' | 'city' | 'app' | 'over' | null>(null);
 
   const text = useDeferredValue(typed);
   const items = dishItems.data;
   const search = useMemo(() => {
     const pdfAt = withPdf ? asOf : null;
-    const filter = { text, period, city, discounted, over, pdfAt, toCheck, sort };
+    const filter = { text, period, city, app, discounted, over, pdfAt, toCheck, sort };
     return searchOrders(orders, items ?? [], filter);
-  }, [orders, items, text, period, city, discounted, over, withPdf, asOf, toCheck, sort]);
+  }, [orders, items, text, period, city, app, discounted, over, withPdf, asOf, toCheck, sort]);
   const rows = useMemo(
     () => listRows(search.found, { byMonth: sort !== 'costliest' }),
     [search, sort],
@@ -104,6 +108,7 @@ function OrdersPage({ orders, query }: { orders: OrderListRow[]; query: OrdersQu
     withPdf ||
     toCheck ||
     city !== null ||
+    app !== null ||
     period !== ALL_MONTHS;
   const renderRow = useCallback(
     ({ item }: { item: ListRow }) => <Row item={item} pdfAt={withPdf ? now : null} />,
@@ -117,6 +122,7 @@ function OrdersPage({ orders, query }: { orders: OrderListRow[]; query: OrdersQu
   const clear = () => {
     setTyped('');
     setCity(null);
+    setApp(null);
     setDiscounted(false);
     setPdf(false);
     setCheck(false);
@@ -138,12 +144,26 @@ function OrdersPage({ orders, query }: { orders: OrderListRow[]; query: OrdersQu
             }}
           />
         ) : sheet === 'city' ? (
-          <CityPicker
-            cities={cities}
-            total={orders.reduce((sum, { grand_total }) => sum + grand_total, 0)}
+          <ChoicePicker
+            title="City"
+            all={ALL_CITIES}
+            choices={cities}
+            total={totalOf(orders)}
             selected={city}
             onPick={(next) => {
               setCity(next);
+              setSheet(null);
+            }}
+          />
+        ) : sheet === 'app' ? (
+          <ChoicePicker
+            title="App"
+            all={ALL_APPS}
+            choices={apps}
+            total={totalOf(orders)}
+            selected={app}
+            onPick={(next) => {
+              setApp(next);
               setSheet(null);
             }}
           />
@@ -182,6 +202,7 @@ function OrdersPage({ orders, query }: { orders: OrderListRow[]; query: OrdersQu
                 period={period}
                 sort={SORTS[sort]}
                 city={cities.length === 0 ? undefined : city}
+                app={apps.length === 0 ? undefined : app}
                 discounted={discounts ? discounted : undefined}
                 pdfKept={somePdf ? withPdf : undefined}
                 toCheck={someCheck ? toCheck : undefined}
@@ -189,6 +210,7 @@ function OrdersPage({ orders, query }: { orders: OrderListRow[]; query: OrdersQu
                 onMonth={() => setSheet('month')}
                 onSort={() => setSheet('sort')}
                 onCity={() => setSheet('city')}
+                onApp={() => setSheet('app')}
                 onDiscounted={() => setDiscounted(!discounted)}
                 onPdfKept={() => setPdf(!withPdf)}
                 onToCheck={() => setCheck(!toCheck)}
@@ -200,7 +222,13 @@ function OrdersPage({ orders, query }: { orders: OrderListRow[]; query: OrdersQu
                 </ProblemText>
               )}
               {narrowed && rows.length > 0 && (
-                <FoundCard search={search} text={text} city={city} discounted={discounted} />
+                <FoundCard
+                  search={search}
+                  text={text}
+                  city={city}
+                  app={app}
+                  discounted={discounted}
+                />
               )}
             </View>
           }
@@ -220,11 +248,14 @@ function OrdersPage({ orders, query }: { orders: OrderListRow[]; query: OrdersQu
   );
 }
 
+const totalOf = (orders: readonly OrderListRow[]): number =>
+  orders.reduce((sum, { grand_total }) => sum + grand_total, 0);
+
 /** `pdfAt`: the list is about the PDFs, so each order says how long its own can be opened. */
 function Row({ item, pdfAt }: { item: ListRow; pdfAt: Date | null }) {
   if (item.type === 'order') {
-    const source = item.order.source_invoice;
-    const note = pdfAt && source ? pdfText(source, pdfAt) : undefined;
+    const kept = pdfAt && longestKept(item.order.source_invoices, pdfAt);
+    const note = pdfAt && kept ? pdfText(kept, pdfAt) : undefined;
     return <OrderRow order={item.order} dish={item.dish} note={note} />;
   }
   return (

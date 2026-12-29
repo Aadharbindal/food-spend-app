@@ -5,8 +5,7 @@ import { requestPermissionsAsync } from 'expo-notifications';
 import { setItemAsync } from 'expo-secure-store';
 import { Linking, StyleSheet } from 'react-native';
 
-import type { OrderListRow } from '@/features/orders/queries';
-import { listRow } from '@/features/orders/testing/orderRows';
+import { invoice, listRow } from '@/features/orders/testing/orderRows';
 import {
   leaveScreen,
   navigation,
@@ -118,7 +117,7 @@ const isDisabled = (name: RegExp) => row(name).props.accessibilityState.disabled
 
 const NOW = Date.parse('2026-12-23T06:30:00Z');
 const held = (until: string | null) => ({
-  ...(listRow().source_invoice as NonNullable<OrderListRow['source_invoice']>),
+  ...invoice(),
   held_until: until,
 });
 const ORDERS = [
@@ -126,21 +125,21 @@ const ORDERS = [
     id: 'a',
     grand_total: 48600,
     ordered_at: '2026-12-10T15:42:00+00:00',
-    source_invoice: held('2027-01-20T00:00:00Z'),
+    source_invoices: [held('2027-01-20T00:00:00Z')],
   }),
   listRow({
     id: 'b',
     merchant_name: 'Royal Handi',
     grand_total: 20040,
     ordered_at: '2026-12-02T15:42:00+00:00',
-    source_invoice: held(null),
+    source_invoices: [held(null)],
   }),
   listRow({
     id: 'c',
     merchant_name: null,
     ordered_at: '2026-07-10T15:42:00+00:00',
     grand_total: 0,
-    source_invoice: held(null),
+    source_invoices: [held(null)],
   }),
 ];
 

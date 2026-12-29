@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "platform": "zomato",
+  "brand": null,
+  "doc_kind": "order_summary",
+  "external_order_id": "8000000022",
+  "ordered_at": "2026-10-01T19:53:00+05:30",
+  "ordered_at_precision": "minute",
+  "merchant": {
+    "name_raw": "Test Kitchen",
+    "gstin": null,
+    "fssai": null,
+    "city": "Jaipur",
+    "state": null
+  },
+  "items": [
+    {
+      "line_no": 1,
+      "line_kind": "item",
+      "parent_line_no": null,
+      "raw_name": "Masala Dosa",
+      "variant_raw": "Large",
+      "is_veg": null,
+      "quantity": "1",
+      "quantity_unit": null,
+      "unit_price": 24000,
+      "line_total": 24000
+    }
+  ],
+  "charges": [
+    {
+      "kind": "tax",
+      "label_raw": "Taxes",
+      "amount": 2112,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "delivery",
+      "label_raw": "Delivery charge subtotal",
+      "amount": 3570,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "platform",
+      "label_raw": "Platform fee",
+      "amount": 1490,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "discount",
+      "label_raw": "Restaurant Promo",
+      "amount": -5000,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": "unknown"
+    }
+  ],
+  "grand_total": 26172,
+  "currency": "INR",
+  "review_reasons": [
+    "unknown_charge_label"
+  ]
+}

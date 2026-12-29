@@ -154,10 +154,12 @@ def test_real_samples_leak_no_customer_data() -> None:
         outcome = parse_pdf_sandboxed(pdf.read_bytes())
         document = load_document(pdf.read_bytes())
         tokens = personal_tokens(document)
-        # The merchant state is derived from the restaurant's own GSTIN code; it may name the
-        # same state as the customer's place of supply without coming from it.
+        # The merchant state is derived from the restaurant's own GSTIN code, and its city is the
+        # end of its own address; they may name the customer's state and city without coming from
+        # there.
         merchant = outcome.invoice.merchant if outcome.invoice else None
-        tokens -= significant_words(merchant.state or "") if merchant else set()
+        if merchant is not None:
+            tokens -= significant_words(f"{merchant.state or ''} {merchant.city or ''}")
         # The redacted document is checked even when its snapshot was skipped.
         stored = (
             outcome_texts(outcome) + redact_document(document, labels.REDACTION_LABELS).to_json()

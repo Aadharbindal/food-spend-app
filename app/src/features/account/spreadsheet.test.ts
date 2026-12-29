@@ -3,6 +3,7 @@ import { ordersSheet, type SheetCharge, type SheetItem } from './spreadsheet';
 const order = {
   id: 'a',
   platform: 'zomato' as const,
+  brand: null,
   merchant_name: 'Dum Pukht, "Old" House',
   merchant_city: 'Jaipur',
   ordered_at: '2026-12-18T20:42:00+00:00',

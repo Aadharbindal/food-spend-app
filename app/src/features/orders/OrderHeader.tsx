@@ -1,13 +1,14 @@
 import { StyleSheet, View } from 'react-native';
 
 import { formatDate, formatPercent } from '@/lib/format';
+import { orderApp } from '@/lib/orderApps';
 import { Chip } from '@/ui/primitives/Chip';
 import { Money } from '@/ui/primitives/Money';
 import { Skeleton } from '@/ui/primitives/Skeleton';
 import { Text } from '@/ui/primitives/Text';
 import { tokens } from '@/ui/tokens';
 
-import { orderPhoto, platformName, restaurantName, savedText } from './orderText';
+import { orderPhoto, restaurantName, savedText } from './orderText';
 import { PhotoHeader } from './PhotoHeader';
 import type { OrderListRow } from './queries';
 
@@ -15,6 +16,7 @@ import type { OrderListRow } from './queries';
 export type OrderHeading = Pick<
   OrderListRow,
   | 'platform'
+  | 'brand'
   | 'merchant_name'
   | 'ordered_at'
   | 'ordered_at_precision'
@@ -36,7 +38,7 @@ export function OrderHeader({ heading }: { heading: OrderHeading | null }) {
 
 function Heading(order: OrderHeading) {
   const when = formatDate(order.ordered_at, order.ordered_at_precision, 'with-year');
-  const where = [when, platformName(order.platform), order.merchant_city].filter(Boolean);
+  const where = [when, orderApp(order), order.merchant_city].filter(Boolean);
   const saved = savedText(order);
   const feeShare = order.grand_total > 0 ? order.fee_total / order.grand_total : 0;
   return (

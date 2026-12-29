@@ -1,4 +1,5 @@
 /** Which cities the money went to: those of the restaurants, never of the user. Pure. */
+import { choicesBy, type Choice } from './choices';
 import { placesOf } from './dishStats';
 
 type CityOrder = { merchant_city: string | null; grand_total: number };
@@ -13,12 +14,7 @@ export function cityTotals(orders: readonly CityOrder[]) {
   );
 }
 
-export type CityTotal = { name: string; total: number; times: number };
-
-/** The cities somebody can choose from; with only one there is no choice, so none. */
-export function knownCities(orders: readonly CityOrder[]): CityTotal[] {
-  const known = cityTotals(orders).flatMap(({ name, ...city }) =>
-    name === null ? [] : [{ name, ...city }],
-  );
-  return known.length < 2 ? [] : known;
+/** The cities somebody can choose from. */
+export function knownCities(orders: readonly CityOrder[]): Choice[] {
+  return choicesBy(orders, ({ merchant_city }) => merchant_city);
 }

@@ -36,6 +36,8 @@ jest.mock('@/lib/pdfCache', () => ({
   openOriginalPdf: jest.fn(),
   NoPdfViewer: class NoPdfViewer extends Error {},
 }));
+const mockOpenUpload = jest.fn();
+jest.mock('@/features/upload/useOpenUpload', () => ({ useOpenUpload: () => mockOpenUpload }));
 jest.mock('./queries', () =>
   jest
     .requireActual<typeof import('./testing/renderScreen')>('./testing/renderScreen')
@@ -55,6 +57,7 @@ const ORDER = <OrderScreen id="order-1" />;
 beforeEach(() => {
   jest.spyOn(Date, 'now').mockReturnValue(NOW.getTime());
   resetScreen();
+  mockOpenUpload.mockClear();
   api.mockReset().mockResolvedValue(undefined);
   openPdf.mockReset().mockResolvedValue(true);
   reads.order.mockResolvedValue(orderDetail());
@@ -228,6 +231,48 @@ describe('the original PDF', () => {
     expect(sent().path).toBe('/v1/invoices/inv-2');
     expect(screen.queryByText('Delete this copy?')).toBeNull();
     expect(navigation.router.back).not.toHaveBeenCalled();
+  });
+});
+
+describe('an order billed in several PDFs', () => {
+  const food = invoice({ doc_kind: 'merchant_tax_invoice' });
+  const delivery = invoice({ id: 'inv-2', doc_kind: 'delivery_fee_invoice' });
+  const toing = { platform: 'swiggy', brand: 'toing' } as const;
+  const billed = (more: Parameters<typeof orderDetail>[0] = {}) => {
+    const detail = orderDetail({ ...toing, ...more }, [delivery, food]);
+    const charges = detail.charges.map((charge) =>
+      charge.kind === 'delivery' ? { ...charge, source_invoice_id: 'inv-2' } : charge,
+    );
+    return { ...detail, charges };
+  };
+
+  it('says the app, opens each bill, and takes none for a copy', async () => {
+    reads.order.mockResolvedValue(billed());
+    await renderScreen(ORDER);
+    expect(screen.getByText('18 Dec 2026 · 9:12 PM · Toing · Jaipur')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /^Food bill PDF/ })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /^Delivery bill PDF/ })).toBeOnTheScreen();
+    expect(screen.queryByText('Other copies')).toBeNull();
+    expect(screen.queryByText('Add a bill')).toBeNull();
+  });
+
+  it('reports a problem with the bill it is about', async () => {
+    api.mockResolvedValue(undefined);
+    reads.order.mockResolvedValue(billed());
+    await renderScreen(ORDER);
+    await press('Something’s wrong');
+    await press('Delivery bill', 'radio');
+    await press('Fees', 'radio');
+    await press('Send report');
+    expect(sent().body).toMatchObject({ invoice_id: 'inv-2', field_path: 'fees' });
+  });
+
+  it('says that the food bill is missing, and leads to adding it', async () => {
+    reads.order.mockResolvedValue(billed({ completeness: 'fees_only' }));
+    await renderScreen(ORDER);
+    expect(header('The food bill is missing')).toBeOnTheScreen();
+    await press('Add a bill');
+    expect(mockOpenUpload).toHaveBeenCalledTimes(1);
   });
 });
 

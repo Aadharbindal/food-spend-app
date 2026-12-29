@@ -11,15 +11,17 @@ import { dateOf, pdfText } from './orderText';
 import type { InvoiceState } from './queries';
 import { useOriginalPdf } from './useOriginalPdf';
 
-/** Opens the source invoice's PDF, and says how long it is still kept. */
-export function OriginalPdfRow({ invoice, asOf }: { invoice: InvoiceState; asOf: Date }) {
+export type OriginalPdfRowProps = { invoice: InvoiceState; label: string; asOf: Date };
+
+/** Opens a source invoice's PDF, and says how long it is still kept. */
+export function OriginalPdfRow({ invoice, label, asOf }: OriginalPdfRowProps) {
   const navigation = useNavigation();
   const { open, opening, opened, error } = useOriginalPdf(invoice.id, () => navigation.isFocused());
   return (
     <View>
       <ActionRow
         icon={FileText}
-        label="Original PDF"
+        label={label}
         notes={opening ? ['Opening…'] : keptNotes(invoice, asOf, opened)}
         disabled={invoice.held_until === null}
         busy={opening}

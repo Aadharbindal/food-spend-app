@@ -7,12 +7,19 @@ the SQL every writer of them shares.
 - The user's corrections (``app.db.corrections``) recompute the totals after an edit.
 
 So the children are written, ranked and totalled by one rule, whoever changed them.
+
+An order has parts (``OrderPart``): the food, the delivery and the platform's own fee. Each
+of Zomato's files is about the whole order, so its orders have only the main part, and the best
+file is its source. Swiggy Limited bills each
+in a PDF of its own; each part then has its own source invoice, and ranking, conflicts and
+rebuilds work within a part. The order's date and merchant are the main part's; its totals add
+up all parts.
 """
 
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -24,57 +31,99 @@ from app.parsers.timeutil import Precision
 from app.parsers.validation import UNCOUNTED_LINE_KINDS
 
 __all__ = [
+    "Completeness",
     "CurrentSource",
     "OrderFacts",
+    "OrderPart",
     "SourceRank",
-    "current_source",
+    "clear_corrected",
+    "clear_merchant",
+    "current_sources",
     "delete_children",
     "enum_value",
+    "fill_merchant",
+    "kinds_of",
     "order_facts",
     "order_fields",
+    "part_of",
     "recompute_order_totals",
     "source_rank",
+    "summarise_order",
     "take_source_fields",
     "write_children",
 ]
 
-# (doc kind is combined, status is parsed): tuples compare element by element, so a combined
-# invoice outranks any other kind, then a parsed one outranks one that needs review.
-type SourceRank = tuple[bool, bool]
+# (how much of the order the doc kind has, status is parsed, it is the order's summary): tuples
+# compare element by element, so the food with its fees outranks the food alone, and that the fees
+# alone; then a parsed invoice outranks one that needs review; then the summary, which has the
+# total that was paid, outranks an invoice.
+type SourceRank = tuple[int, bool, bool]
+_WHOLE_ORDER = (DocKind.COMBINED, DocKind.ORDER_SUMMARY)
 
 
 def source_rank(doc_kind: str, status: str) -> SourceRank:
     """How good a source an invoice of this doc kind and status is (higher is better)."""
-    return (doc_kind == DocKind.COMBINED.value, status == "parsed")
+    extent = 2 if doc_kind in _WHOLE_ORDER else 0 if doc_kind == DocKind.FEE_INVOICE else 1
+    return (extent, status == "parsed", doc_kind == DocKind.ORDER_SUMMARY)
 
 
-# The source is the invoice every child row of the order names (there is only one).
-_CURRENT_SOURCE: LiteralString = """
-select id, doc_kind::text, status::text from public.invoices
-where user_id = %(user_id)s and id = (
+class OrderPart(StrEnum):
+    """What of an order an invoice bills."""
+
+    MAIN = "main"  # the food, with every fee the same PDF bills; any file of a Zomato order
+    DELIVERY = "delivery"
+    FEE = "fee"  # the platform's own
+
+
+_FEE_PARTS: Mapping[str, OrderPart] = {
+    DocKind.DELIVERY_FEE_INVOICE: OrderPart.DELIVERY,
+    DocKind.PLATFORM_FEE_INVOICE: OrderPart.FEE,
+}
+
+
+def part_of(doc_kind: str) -> OrderPart:
+    """The part an invoice of this doc kind bills."""
+    return _FEE_PARTS.get(doc_kind, OrderPart.MAIN)
+
+
+def kinds_of(part: OrderPart) -> list[str]:
+    """The doc kinds that bill the part."""
+    return [kind.value for kind in DocKind if part_of(kind) is part]
+
+
+# The invoices the order's child rows name: one for each part it has.
+_CURRENT_SOURCES: LiteralString = """
+select id, doc_kind::text, status::text, brand::text from public.invoices
+where user_id = %(user_id)s and id in (
   select source_invoice_id from public.order_items
   where order_id = %(order_id)s and user_id = %(user_id)s
-  union all
+  union
   select source_invoice_id from public.order_charges
   where order_id = %(order_id)s and user_id = %(user_id)s
-  limit 1
 )
 """
 
 
 @dataclass(frozen=True)
 class CurrentSource:
-    """The order's current source invoice and its rank, from its stored doc kind and status."""
+    """The source invoice of one part of the order, as its row has it."""
 
     invoice_id: uuid.UUID
-    rank: SourceRank
+    doc_kind: str
+    status: str
+    brand: str | None
+
+    @property
+    def rank(self) -> SourceRank:
+        return source_rank(self.doc_kind, self.status)
 
 
-def current_source(conn: Conn, user_id: uuid.UUID, order_id: uuid.UUID) -> CurrentSource | None:
-    """The order's current source invoice, or None when the order has no children (so no
-    source)."""
-    row = conn.execute(_CURRENT_SOURCE, {"user_id": user_id, "order_id": order_id}).fetchone()
-    return None if row is None else CurrentSource(row[0], source_rank(row[1], row[2]))
+def current_sources(
+    conn: Conn, user_id: uuid.UUID, order_id: uuid.UUID
+) -> dict[OrderPart, CurrentSource]:
+    """The source invoice of each part the order has children of."""
+    rows = conn.execute(_CURRENT_SOURCES, {"user_id": user_id, "order_id": order_id}).fetchall()
+    return {part_of(row[1]): CurrentSource(*row) for row in rows}
 
 
 # --- the order fields a source sets ------------------------------------------------------------
@@ -107,6 +156,24 @@ def order_facts(invoice: ParsedInvoice) -> OrderFacts | None:
     )
 
 
+class Completeness(StrEnum):
+    """Which of an order's bills are here."""
+
+    COMPLETE = "complete"
+    MERCHANT_ONLY = "merchant_only"  # the food, without a bill for the delivery
+    FEES_ONLY = "fees_only"  # the food bill is missing
+
+
+def _completeness(doc_kinds: Collection[str]) -> Completeness:
+    """From the doc kinds of the order's source invoices."""
+    parts = {part_of(kind) for kind in doc_kinds}
+    if OrderPart.MAIN not in parts or DocKind.FEE_INVOICE in doc_kinds:
+        return Completeness.FEES_ONLY
+    if any(kind in doc_kinds for kind in _WHOLE_ORDER) or OrderPart.DELIVERY in parts:
+        return Completeness.COMPLETE
+    return Completeness.MERCHANT_ONLY
+
+
 def order_fields(
     user_id: uuid.UUID,
     invoice: ParsedInvoice,
@@ -114,7 +181,6 @@ def order_fields(
     merchant_id: uuid.UUID | None,
 ) -> dict[str, object]:
     """The order's key, and the fields it takes from its source invoice."""
-    completeness = "complete" if invoice.doc_kind is DocKind.COMBINED else "merchant_only"
     return {
         "user_id": user_id,
         "platform": invoice.platform.value,
@@ -125,14 +191,14 @@ def order_fields(
         "merchant_city": None if invoice.merchant is None else invoice.merchant.city,
         "ordered_at": facts.ordered_at,
         "ordered_at_precision": facts.ordered_at_precision.value,
-        "completeness": completeness,
+        "completeness": _completeness({invoice.doc_kind}).value,
+        "brand": enum_value(invoice.brand),
     }
 
 
 # A source that prints no merchant (its header did not read) keeps the merchant the order knew
 # when ingest adopts it: a missing merchant is not a different one. A rebuild takes every field
-# from its new source instead, and clears ``corrected_at``: the user's corrections were made on
-# the deleted source invoice (M2c-1 spec 7.11), and stay only as the audit trail.
+# from its new source instead.
 _TAKE_SOURCE_FIELDS: LiteralString = """
 update public.orders set
   merchant_id = case when %(keep_known_merchant)s::boolean
@@ -145,8 +211,7 @@ update public.orders set
   currency = %(currency)s,
   ordered_at = %(ordered_at)s,
   ordered_at_precision = %(ordered_at_precision)s,
-  completeness = %(completeness)s,
-  corrected_at = case when %(keep_known_merchant)s::boolean then corrected_at end
+  completeness = %(completeness)s
 where id = %(order_id)s and user_id = %(user_id)s
 """
 
@@ -154,18 +219,80 @@ where id = %(order_id)s and user_id = %(user_id)s
 def take_source_fields(
     conn: Conn, adopt: Mapping[str, object], *, keep_known_merchant: bool
 ) -> None:
-    """Sets the order's date, merchant, currency and completeness from its source invoice:
-    ``adopt`` is ``order_fields`` with the ``order_id``. ``keep_known_merchant`` (ingest)
-    keeps the order's merchant when the source prints none; without it (a rebuild) every field
-    is the source's and ``corrected_at`` is cleared."""
+    """Sets the order's date, merchant, currency and completeness from the source invoice of its
+    main part: ``adopt`` is ``order_fields`` with the ``order_id``. ``keep_known_merchant``
+    (ingest) keeps the order's merchant when the source prints none; without it (a rebuild)
+    every field is the source's."""
     conn.execute(_TAKE_SOURCE_FIELDS, {**adopt, "keep_known_merchant": keep_known_merchant})
+
+
+_FILL_MERCHANT: LiteralString = """
+update public.orders set
+  merchant_id = coalesce(merchant_id, %(merchant_id)s::uuid),
+  merchant_name_raw = coalesce(merchant_name_raw, %(merchant_name_raw)s::text),
+  merchant_city = coalesce(merchant_city, %(merchant_city)s::text)
+where id = %(order_id)s and user_id = %(user_id)s
+"""
+_CLEAR_MERCHANT: LiteralString = """
+update public.orders set merchant_id = null, merchant_name_raw = null, merchant_city = null
+where id = %(order_id)s and user_id = %(user_id)s
+"""
+_CLEAR_CORRECTED: LiteralString = """
+update public.orders set corrected_at = null where id = %(order_id)s and user_id = %(user_id)s
+"""
+
+
+def fill_merchant(conn: Conn, adopt: Mapping[str, object]) -> None:
+    """Sets only what the order does not know of its merchant: the food bill of an order the
+    user corrected while only its fee bills were here. What the user typed stays."""
+    conn.execute(_FILL_MERCHANT, adopt)
+
+
+def clear_merchant(conn: Conn, order_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    """The order's food bill is gone, and the restaurant with it."""
+    conn.execute(_CLEAR_MERCHANT, {"order_id": order_id, "user_id": user_id})
+
+
+def clear_corrected(conn: Conn, order_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    """The lines the user corrected are gone (M2c-1 spec 7.11): the corrections stay only as the
+    audit trail."""
+    conn.execute(_CLEAR_CORRECTED, {"order_id": order_id, "user_id": user_id})
+
+
+_SUMMARISE: LiteralString = """
+update public.orders set completeness = %(completeness)s, brand = %(brand)s
+where id = %(order_id)s and user_id = %(user_id)s
+"""
+
+
+def summarise_order(conn: Conn, order_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    """After the order's children changed: its totals, and what its source invoices together say
+    (completeness and brand). An order without children keeps what its invoice said."""
+    recompute_order_totals(conn, order_id, user_id)
+    sources = current_sources(conn, user_id, order_id).values()
+    if not sources:
+        return
+    params = {
+        "completeness": _completeness({source.doc_kind for source in sources}).value,
+        "brand": next((source.brand for source in sources if source.brand), None),
+        "order_id": order_id,
+        "user_id": user_id,
+    }
+    conn.execute(_SUMMARISE, params)
 
 
 # --- items and charges ---------------------------------------------------------------------
 
-_DELETE_ITEMS: LiteralString = "delete from public.order_items where order_id = %s and user_id = %s"
+_OF_THE_PART: LiteralString = """
+where order_id = %(order_id)s and user_id = %(user_id)s and source_invoice_id in (
+  select id from public.invoices
+  where order_id = %(order_id)s and user_id = %(user_id)s
+    and doc_kind = any(%(kinds)s::public.doc_kind[])
+)
+"""
+_DELETE_ITEMS: LiteralString = "delete from public.order_items" + _OF_THE_PART  # noqa: S608 - constants
 _DELETE_CHARGES: LiteralString = (
-    "delete from public.order_charges where order_id = %s and user_id = %s"
+    "delete from public.order_charges" + _OF_THE_PART  # noqa: S608 - constants
 )
 _INSERT_ITEM: LiteralString = """
 insert into public.order_items (
@@ -195,10 +322,11 @@ def enum_value(member: StrEnum | None) -> str | None:
     return None if member is None else member.value
 
 
-def delete_children(conn: Conn, order_id: uuid.UUID, user_id: uuid.UUID) -> None:
-    """Deletes the order's items and charges, in the caller's transaction."""
-    conn.execute(_DELETE_ITEMS, (order_id, user_id))
-    conn.execute(_DELETE_CHARGES, (order_id, user_id))
+def delete_children(conn: Conn, order_id: uuid.UUID, user_id: uuid.UUID, part: OrderPart) -> None:
+    """Deletes the items and charges of one part of the order, in the caller's transaction."""
+    params = {"order_id": order_id, "user_id": user_id, "kinds": kinds_of(part)}
+    conn.execute(_DELETE_ITEMS, params)
+    conn.execute(_DELETE_CHARGES, params)
 
 
 def write_children(
@@ -210,7 +338,8 @@ def write_children(
     invoice: ParsedInvoice,
 ) -> None:
     """Inserts the invoice's items and charges as the order's children, naming the invoice as
-    their source, in the caller's transaction. The order must have no children left."""
+    their source, in the caller's transaction. The order must have no children of the invoice's
+    part left."""
     owner = {"order_id": order_id, "user_id": user_id, "source_invoice_id": invoice_id}
     # Ids are made here so an add-on can name its parent's; parents are inserted first.
     item_ids = {item.line_no: uuid.uuid4() for item in invoice.items}

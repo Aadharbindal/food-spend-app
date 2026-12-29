@@ -54,7 +54,8 @@
           "discount",
           "tax",
           "round_off",
-          "other"
+          "other",
+          "quick_mode"
         ],
         "title": "ChargeKind",
         "type": "string"
@@ -660,6 +661,17 @@
       "OrderOut": {
         "additionalProperties": false,
         "properties": {
+          "brand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand"
+          },
           "charges": {
             "items": {
               "$ref": "#/components/schemas/ChargeOut"
@@ -752,6 +764,7 @@
         "required": [
           "id",
           "platform",
+          "brand",
           "external_order_id",
           "merchant_name_raw",
           "ordered_at",

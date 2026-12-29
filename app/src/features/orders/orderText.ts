@@ -18,10 +18,6 @@ type Names<Known extends string> = Readonly<Record<Known, string>> & {
   readonly [newer: string]: string | undefined;
 };
 
-const PLATFORM_NAMES: Names<OrderListRow['platform']> = { zomato: 'Zomato' };
-
-export const platformName = (platform: string): string => PLATFORM_NAMES[platform] ?? 'Another app';
-
 export const restaurantName = (name: string | null): string => name ?? 'Unknown place';
 
 /** The photo that stands for an order: its first dish's, on the list and on its own page alike. */
@@ -32,6 +28,7 @@ export function orderPhoto(firstItem: string | null): DishCategory | null {
 const CHARGE_NAMES: Names<Exclude<Charge['kind'], 'other'>> = {
   delivery: 'Delivery fee',
   platform: 'Platform fee',
+  quick_mode: 'Quick mode fee',
   payment_fee: 'Payment fee',
   packaging: 'Packaging',
   small_cart: 'Small cart fee',
@@ -58,6 +55,7 @@ export function taxName({
   tax_component: string | null;
   taxed_charge_kind: string | null;
 }): string {
+  if (tax_component === null && taxed_charge_kind === null) return 'Taxes';
   const tax = TAX_NAMES[tax_component ?? ''] ?? 'Tax';
   if (taxed_charge_kind === null) return `${tax} on food`;
   return `${tax} on ${CHARGE_NAMES[taxed_charge_kind]?.toLowerCase() ?? 'another charge'}`;
@@ -153,6 +151,47 @@ const COPY_STATUS: Names<InvoiceState['status']> = {
 /** One of the order's other invoices: `Needs review · 26 days left`. */
 export function copyStatus(invoice: InvoiceState, now: Date): string {
   return `${COPY_STATUS[invoice.status] ?? 'Saved'} · ${pdfText(invoice, now)}`;
+}
+
+const BILL_NAMES: Names<NonNullable<InvoiceState['doc_kind']>> = {
+  merchant_tax_invoice: 'Food bill',
+  combined: 'Food bill',
+  unknown: 'Bill',
+  platform_fee_invoice: 'Fee bill',
+  delivery_fee_invoice: 'Delivery bill',
+  fee_invoice: 'Fee bill',
+  order_summary: 'Order summary',
+};
+
+/** What one of an order's bills is for. */
+export const billName = ({ doc_kind }: Pick<InvoiceState, 'doc_kind'>): string =>
+  (doc_kind === null ? undefined : BILL_NAMES[doc_kind]) ?? 'Bill';
+
+/**
+ * What is not in the total, as far as the bills that came by themselves tell; null when nothing
+ * seems to be. Each of Zomato's PDFs is about the whole order, but one without the food needs the
+ * order's summary.
+ */
+export function missingBill({
+  platform,
+  completeness,
+}: Pick<OrderListRow, 'platform' | 'completeness'>): { title: string; body: string } | null {
+  if (completeness === 'fees_only') {
+    return {
+      title: 'The food bill is missing',
+      body:
+        platform === 'zomato'
+          ? 'This invoice has only the fees. Add the order summary PDF of this order to see the dishes and the full total.'
+          : 'Only fees are counted so far. Add the food bill of this order to see the dishes and the full total.',
+    };
+  }
+  if (completeness === 'merchant_only' && platform !== 'zomato') {
+    return {
+      title: 'No delivery bill yet',
+      body: 'If this order came with a separate delivery bill, add it too. The total then goes up by itself.',
+    };
+  }
+  return null;
 }
 
 /** How long the PDF can still be opened: `26 days left`. */

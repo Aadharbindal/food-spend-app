@@ -129,7 +129,7 @@ export function AccountScreen() {
           )}
           <YourOrders
             orders={orders?.length}
-            pdfs={orders?.filter((order) => pdfKept(order.source_invoice, new Date(now))).length}
+            pdfs={orders?.filter((order) => pdfKept(order.source_invoices, new Date(now))).length}
             sample={sample}
             visit={now}
           />

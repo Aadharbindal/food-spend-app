@@ -7,10 +7,11 @@ charges, invoice and merchant are then read back through PostgREST with that use
 ``ExpectedInvoice`` and compared with the golden field by field, like the parser tests.
 
 Sources of the rebuilt fields: ``orders`` (platform, currency, order id, time, merchant name
-and city, total), the user's ``invoices`` row (document kind), ``merchants`` (GSTIN, FSSAI, state;
-the merchant table is readable by every signed-in user; a merchant with neither id has no row,
-so its golden is compared by name and city only), ``order_items`` and ``order_charges``, and the
-upload response (review reasons, minus ``new_fingerprint`` as ``comparable`` does).
+and city, total), the user's ``invoices`` row (document kind, brand), ``merchants`` (GSTIN,
+FSSAI, state; the merchant table is readable by every signed-in user; a merchant with neither id
+has no row, so its golden is compared by name and city only), ``order_items`` and
+``order_charges``, and the upload response (review reasons, minus ``new_fingerprint`` as
+``comparable`` does).
 
 Real user data: nothing is copied, and neither content nor file names are printed. The test
 prints a count line, and a failure names only the sample number and the differing fields (or,
@@ -39,6 +40,7 @@ from tests.real.support import (
 from tests.upload_support import Uploader, postgrest, postgrest_rows, upload
 
 from app.parsers.models import (
+    Brand,
     DocKind,
     Merchant,
     ParsedCharge,
@@ -89,6 +91,7 @@ def read_back(
     ]
     return ExpectedInvoice(
         platform=Platform(order["platform"]),
+        brand=None if invoice["brand"] is None else Brand(invoice["brand"]),
         doc_kind=DocKind(invoice["doc_kind"]),
         external_order_id=order["external_order_id"],
         ordered_at=datetime.fromisoformat(order["ordered_at"]),

@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from enum import Enum, auto
 from functools import cache
 
 from app.parsers.document import ExtractedDocument, Line, Page, Word
 from app.parsers.labelled import labelled_value
-from app.parsers.money import PRINTED_AMOUNT_WITH_PAISE, PRINTED_UNROUNDED_AMOUNT
+from app.parsers.money import (
+    PRINTED_AMOUNT,
+    PRINTED_AMOUNT_WITH_PAISE,
+    PRINTED_UNROUNDED_AMOUNT,
+)
 from app.parsers.words import significant_words
 
 __all__ = [
@@ -58,11 +62,13 @@ class TableEnd:
     number on it (a customer's PIN code beside the row), which leaves the page without a
     totals row so it fails closed instead of the number being kept with the row.
 
-    ``unrounded_total``: the last amount may carry a third decimal ("... 17.582")."""
+    ``unrounded_total``: the last amount may carry a third decimal ("... 17.582").
+    ``whole_rupees``: amounts have a rupee sign, and paise only when there are any ("₹357")."""
 
     label: str
     amounts: int
     unrounded_total: bool = False
+    whole_rupees: bool = False
 
 
 @dataclass(frozen=True)
@@ -121,6 +127,9 @@ class RedactionLabels:
     producer is free text written by whatever made the PDF, so any other value could carry
     personal data and is dropped (fail closed). A dropped producer also changes the layout
     fingerprint, so such an invoice goes to review as a new layout.
+
+    ``arrange`` (optional) puts a page that prints fields side by side into one field per line
+    before anything else is decided. It must leave a document it already arranged unchanged.
     """
 
     block_start_labels: tuple[str, ...]
@@ -128,6 +137,7 @@ class RedactionLabels:
     line_drop_patterns: tuple[re.Pattern[str], ...]
     allow_list: AllowList | None = None
     known_producers: frozenset[str] = frozenset()
+    arrange: Callable[[ExtractedDocument], ExtractedDocument] | None = None
 
 
 class _Region(Enum):
@@ -153,8 +163,10 @@ def redact_document(doc: ExtractedDocument, labels: RedactionLabels) -> Extracte
     only its start label as configured (e.g. ``Customer Name``), and the line that closes it
     becomes a stub of its end label: its value may still be the customer's (the place of
     supply is the customer's state). So a redacted document still shows that a block was found
-    (``redaction_verified`` stays true), and redacting it again changes nothing.
+    (``redaction_verified`` stays true), and redacting it again changes nothing. An end label that
+    is itself a header field ("Order ID") keeps its value if that fits the field.
     """
+    doc = _arranged(doc, labels)
     customer_words = _customer_name_words(doc, labels.allow_list)
     producer = doc.producer if doc.producer in labels.known_producers else None
     inside_block = False
@@ -184,6 +196,9 @@ def _redact_line(
         closed_by = _matching_prefix(line, labels.block_end_labels)
         if closed_by is None:
             return None, True
+        allow = labels.allow_list
+        if allow is not None and any(field.label == closed_by for field in allow.header_fields):
+            return _allowed_header_line(line, allow, labels, context), False
         return _stub_line(line, closed_by), False
     opened_by = _opening_label(line, labels)
     if opened_by is not None:
@@ -209,10 +224,15 @@ def redaction_verified(doc: ExtractedDocument, labels: RedactionLabels) -> bool:
     unnoticed, and one whose totals row drifted would keep its footer as table lines, past the
     footer allow-list). Without one, a block start on any line is enough.
     """
+    doc = _arranged(doc, labels)
     allow = labels.allow_list
     if allow is None:
         return any(_opens_block(line, labels) for page in doc.pages for line in page.lines)
     return bool(doc.pages) and all(_complete_part(page, labels, allow) for page in doc.pages)
+
+
+def _arranged(doc: ExtractedDocument, labels: RedactionLabels) -> ExtractedDocument:
+    return doc if labels.arrange is None else labels.arrange(doc)
 
 
 def _complete_part(page: Page, labels: RedactionLabels, allow: AllowList) -> bool:
@@ -258,8 +278,9 @@ def _is_table_end(line: Line, allow: AllowList) -> bool:
 
 @cache
 def _totals_row(end: TableEnd) -> re.Pattern[str]:
-    last = PRINTED_UNROUNDED_AMOUNT if end.unrounded_total else PRINTED_AMOUNT_WITH_PAISE
-    amounts = rf"(?:\s+{PRINTED_AMOUNT_WITH_PAISE}){{{end.amounts - 1}}}\s+{last}"
+    amount = f"₹{PRINTED_AMOUNT}" if end.whole_rupees else PRINTED_AMOUNT_WITH_PAISE
+    last = PRINTED_UNROUNDED_AMOUNT if end.unrounded_total else amount
+    amounts = rf"(?:\s+{amount}){{{end.amounts - 1}}}\s+{last}"
     return re.compile(re.escape(end.label) + amounts, re.IGNORECASE)
 
 

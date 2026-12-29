@@ -9,7 +9,7 @@ import { DeleteForm } from './DeleteForm';
 import { useCorrectOrder, useDeleteInvoice, useDeleteOrder, useReportProblem } from './mutations';
 import type { OrderDetail } from './queries';
 import { ReportForm } from './ReportForm';
-import { sourceInvoiceOf } from './sourceInvoiceOf';
+import { sourceInvoicesOf } from './sourceInvoicesOf';
 
 export type OpenSheet =
   { kind: 'correct' | 'report' | 'deleteOrder' } | { kind: 'deleteCopy'; invoiceId: string };
@@ -31,7 +31,7 @@ export function OrderSheets({ detail, open, onClose, onDone }: OrderSheetsProps)
   const deleteOrder = useDeleteOrder(orderId);
   const deleteCopy = useDeleteInvoice(orderId);
   const writes = [correct, report, deleteOrder, deleteCopy];
-  const source = sourceInvoiceOf(detail);
+  const sources = sourceInvoicesOf(detail);
 
   // The form stays drawn while the sheet slides away.
   const shown = useLastShown(open);
@@ -52,9 +52,9 @@ export function OrderSheets({ detail, open, onClose, onDone }: OrderSheetsProps)
           onSaved={() => onDone('Saved. Your value replaces the one we read.')}
         />
       )}
-      {shown?.kind === 'report' && source && (
+      {shown?.kind === 'report' && sources.length > 0 && (
         <ReportForm
-          invoice={source}
+          invoices={sources}
           write={report}
           onSent={() => onDone('Report sent. We’ll check it.')}
         />

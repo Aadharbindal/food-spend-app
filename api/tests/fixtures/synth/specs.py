@@ -155,3 +155,21 @@ SPECS: dict[str, SynthInvoice] = {
         wrapped_merchant_header=True,
     ),
 }
+
+# Files with a bill of the delivery partner, or with no food in them. One order for the files
+# that could be of one order, so the tests can put them together.
+_FEES = replace(
+    _SINGLE,
+    order_id="8000000020",
+    with_merchant_page=False,
+    fees=(SynthFee("Platform fee", 1490, ChargeKind.PLATFORM),),
+    bracketed_platform_ref=True,
+)
+FEE_SPECS: dict[str, SynthInvoice] = {
+    "zomato_platform_fee_only": _FEES,  # 3 of 73 invoices in the second real batch
+    "zomato_fees_only": replace(_FEES, delivery_fee=3570),
+    "zomato_delivery_fee_only": replace(_FEES, delivery_fee=3570, with_platform_page=False),
+    "zomato_all_three_bills": replace(
+        _FEES, delivery_fee=3570, with_merchant_page=True, merchant=SynthMerchant()
+    ),
+}

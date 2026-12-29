@@ -9,10 +9,10 @@ import { tokens } from '@/ui/tokens';
 
 import { editableLines } from './corrections';
 import type { OpenSheet } from './OrderSheets';
-import { copyStatus, dateOf } from './orderText';
+import { billName, copyStatus, dateOf } from './orderText';
 import { OriginalPdfRow } from './OriginalPdfRow';
 import type { InvoiceState, OrderDetail } from './queries';
-import { sourceInvoiceOf } from './sourceInvoiceOf';
+import { sourceInvoicesOf } from './sourceInvoicesOf';
 
 export type OrderActionsProps = {
   detail: OrderDetail;
@@ -25,8 +25,8 @@ export type OrderActionsProps = {
 
 /** What can be done about the order, as plain rows; deleting it comes last. */
 export function OrderActions({ detail, asOf, done, onOpen }: OrderActionsProps) {
-  const source = sourceInvoiceOf(detail);
-  const copies = detail.invoices.filter(({ id }) => id !== source?.id);
+  const sources = sourceInvoicesOf(detail);
+  const copies = detail.invoices.filter((invoice) => !sources.includes(invoice));
   return (
     <>
       {copies.length > 0 && (
@@ -48,7 +48,14 @@ export function OrderActions({ detail, asOf, done, onOpen }: OrderActionsProps) 
             {done}
           </Text>
         )}
-        {source && <OriginalPdfRow invoice={source} asOf={asOf} />}
+        {sources.map((source) => (
+          <OriginalPdfRow
+            key={source.id}
+            invoice={source}
+            label={sources.length === 1 ? 'Original PDF' : `${billName(source)} PDF`}
+            asOf={asOf}
+          />
+        ))}
         {editableLines(detail).length > 0 && (
           <ActionRow
             icon={PencilLine}
@@ -56,7 +63,7 @@ export function OrderActions({ detail, asOf, done, onOpen }: OrderActionsProps) 
             onPress={() => onOpen({ kind: 'correct' })}
           />
         )}
-        {source && (
+        {sources.length > 0 && (
           <ActionRow
             icon={Flag}
             label="Something’s wrong"

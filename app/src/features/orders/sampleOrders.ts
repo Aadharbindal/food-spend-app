@@ -120,7 +120,11 @@ function sampleOrder(index: number, now: Date): OrderDetail {
   return {
     order: {
       id,
-      platform: 'zomato',
+      // Some from another app, so that there are two to choose from.
+      ...(index % 4 === 3
+        ? ({ platform: 'swiggy', brand: 'toing' } as const)
+        : ({ platform: 'zomato', brand: null } as const)),
+      completeness: 'complete',
       merchant_name: place,
       merchant_name_raw: place,
       merchant_city: city,
@@ -151,6 +155,8 @@ export const sampleReads = {
     all(now).map(({ order, items }) => ({
       id: order.id,
       platform: order.platform,
+      brand: order.brand,
+      completeness: order.completeness,
       merchant_name: order.merchant_name,
       ordered_at: order.ordered_at,
       ordered_at_precision: order.ordered_at_precision,
@@ -160,7 +166,7 @@ export const sampleReads = {
       merchant_city: order.merchant_city,
       corrected_at: null,
       first_item: items[0]?.raw_name ?? null,
-      source_invoice: null,
+      source_invoices: [],
     })),
   order: (id: string, now: Date): OrderDetail | null =>
     all(now).find(({ order }) => order.id === id) ?? null,

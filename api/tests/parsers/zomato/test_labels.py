@@ -95,6 +95,7 @@ def test_only_charge_labels_seen_in_real_samples_are_mapped() -> None:
         ChargeKind.PACKAGING,
         ChargeKind.PLATFORM,
         ChargeKind.PAYMENT_FEE,
+        ChargeKind.DELIVERY,
     }
     for unseen in ("delivery charge", "delivery fee", "delivery partner tip", "small cart fee"):
         assert unseen not in labels.CHARGE_LABELS

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from app.parsers.swiggy.invoice import SwiggyInvoiceParser
 from app.parsers.zomato.invoice import ZomatoInvoiceParser
+from app.parsers.zomato.summary import ZomatoSummaryParser
 
 if TYPE_CHECKING:
     from app.parsers.base import Detection, InvoiceParser
@@ -42,6 +44,8 @@ def default_registry() -> ParserRegistry:
     """A fresh registry holding every built-in parser; new platforms register here."""
     registry = ParserRegistry()
     registry.register(ZomatoInvoiceParser())
+    registry.register(ZomatoSummaryParser())
+    registry.register(SwiggyInvoiceParser())
     return registry
 
 

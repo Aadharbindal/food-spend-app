@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "platform": "zomato",
+  "brand": null,
+  "doc_kind": "fee_invoice",
+  "external_order_id": "8000000020",
+  "ordered_at": "2026-10-01T00:00:00+05:30",
+  "ordered_at_precision": "date",
+  "merchant": null,
+  "items": [],
+  "charges": [
+    {
+      "kind": "platform",
+      "label_raw": "Platform fee",
+      "amount": 1490,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "tax",
+      "label_raw": "CGST",
+      "amount": 134,
+      "tax_component": "cgst",
+      "tax_rate_bp": null,
+      "taxed_charge_kind": "platform",
+      "discount_funder": null
+    },
+    {
+      "kind": "tax",
+      "label_raw": "SGST",
+      "amount": 134,
+      "tax_component": "sgst",
+      "tax_rate_bp": null,
+      "taxed_charge_kind": "platform",
+      "discount_funder": null
+    }
+  ],
+  "grand_total": 1758,
+  "currency": "INR",
+  "review_reasons": []
+}
