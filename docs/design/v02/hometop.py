@@ -1,4 +1,4 @@
-"""Packs hometop.src.html (ideas for the top of Home) into hometop.html (gitignored), with the style
+"""Packs hometop.src.html (the top of Home: the light of the day and a printed slip) into hometop.html (gitignored), with the style
 of preview.src.html. The rest of the screen is a capture of the app with made-up orders.
 
     python hometop.py <capture.png>
@@ -29,7 +29,7 @@ mask = Image.new("L", plate.size)
 ImageDraw.Draw(mask).ellipse((3, 3, REACH * 2 - 4, REACH * 2 - 4), fill=255)
 plate.putalpha(mask.filter(ImageFilter.GaussianBlur(1.2)))
 images = {"dish": webp(plate), "rest": webp(capture.crop((0, BELOW, 1080, 2020)))}
-for name in ("plate", "plate-picked", "orb"):
+for name in ("orb",):
     images[name] = uri((ASSETS / "visuals" / f"{name}.webp").read_bytes(), "image/webp")
 
 style = re.search(r"(?s)<style>(.*?)</style>", (HERE / "preview.src.html").read_text(encoding="utf-8"))[1]
