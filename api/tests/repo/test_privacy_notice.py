@@ -42,6 +42,9 @@ PHONE_FILES = [
     "original PDF you opened",
     '"Export my data"',
     "10 minutes or more after sharing the file",
+    "whether the app lock is on",
+    "The reminder itself stops when you sign out",
+    "The spreadsheet and the picture are deleted in the same way",
 ]
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
