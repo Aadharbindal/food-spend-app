@@ -37,5 +37,6 @@ const store = phoneStore('spendish-settings', 'settings', settingsSchema);
 
 export const saveSettings = store.save;
 export const forgetSettings = store.forget;
+/** Rejects when the phone's storage does not answer: that is not the same as no settings. */
 export const readSettings = async (userId: string): Promise<PhoneSettings> =>
   (await store.read(userId)) ?? NO_SETTINGS;

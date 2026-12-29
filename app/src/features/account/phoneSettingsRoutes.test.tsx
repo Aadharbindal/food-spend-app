@@ -5,6 +5,7 @@ import { act, fireEvent, screen } from '@testing-library/react-native';
 import { authenticateAsync } from 'expo-local-authentication';
 import * as Notifications from 'expo-notifications';
 
+import { secureItems } from '@/features/auth/testing/fakeSecureStore';
 import { fake } from '@/features/auth/testing/fakeSupabase';
 import { press, renderApp, settle, signOutFromHome } from '@/features/auth/testing/renderApp';
 import { amountsHidden } from '@/lib/amountsHidden';
@@ -70,6 +71,31 @@ it('locks the app when it is opened, whatever it is opened on', async () => {
   jest.mocked(authenticateAsync).mockResolvedValue({ success: true });
   await press('Unlock');
   expect(screen.getByRole('header', { name: 'Settings' })).toBeTruthy();
+});
+
+it('stays locked when the settings cannot be read, and never writes over them', async () => {
+  const mine = { ...NO_SETTINGS, locked: true, reminder: SUNDAY };
+  await saveSettings('user-a', mine);
+  const kept = secureItems.get('spendish-settings');
+  const read = Map.prototype.get.bind(secureItems) as (key: string) => string | undefined;
+  const broken = jest.spyOn(secureItems, 'get').mockImplementation((key) => {
+    if (key === 'spendish-settings') throw new Error('the keystore did not answer');
+    return read(key);
+  });
+  jest.mocked(authenticateAsync).mockResolvedValue({ success: false, error: 'user_cancel' });
+  await renderApp('/account');
+  expect(screen.getByRole('header', { name: 'Spendish is locked' })).toBeTruthy();
+  expect(amountsHidden.read()).toBe(true);
+
+  jest.mocked(authenticateAsync).mockResolvedValue({ success: true });
+  await press('Unlock');
+  expect(screen.queryByRole('switch', { name: /^App lock/ })).toBeNull();
+  broken.mockRestore();
+  await fireEvent.press(screen.getByRole('button', { name: /^Couldn’t read the settings/ }));
+  await settle();
+  expect(screen.getByRole('switch', { name: /^App lock/ })).toBeChecked();
+  expect(amountsHidden.read()).toBe(false);
+  expect(secureItems.get('spendish-settings')).toBe(kept);
 });
 
 it('lets somebody who cannot unlock it sign out', async () => {

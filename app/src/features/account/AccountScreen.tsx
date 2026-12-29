@@ -48,7 +48,7 @@ export function AccountScreen() {
   const items = useDishItems().data;
   const sample = useSampleMode();
   const now = useNow();
-  const { settings, change } = usePhoneSettings();
+  const { settings, unreadable, readAgain, change } = usePhoneSettings();
   const { allowed, ask } = useMayNotify();
   const [sheet, setSheet] = useState<'name' | 'reminder' | null>(null);
   const close = () => setSheet(null);
@@ -139,6 +139,15 @@ export function AccountScreen() {
               mayNotify={allowed}
               onReminder={() => setSheet('reminder')}
             />
+          )}
+          {unreadable && (
+            <RowGroup title="This phone">
+              <ActionRow
+                label="Couldn’t read the settings"
+                notes={['Tap to try again. Until then amounts stay hidden.']}
+                onPress={readAgain}
+              />
+            </RowGroup>
           )}
           <Help />
         </View>

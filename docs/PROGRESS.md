@@ -339,6 +339,8 @@ Spec: `docs/superpowers/specs/2026-12-28-accounts-and-home-design.md`. Plan: `do
 - Approved preview `docs/design/v02/account.src.html`; the owner's conditions: nothing in two places, everything works end to end (spec, "A fuller Account"). So the counts, the email and the guide left Settings, the budget's record went to Home, and invoices are two filters on Orders.
 - Account: a steel card that turns over, the picture of a month to share, orders for Excel, app lock, hide amounts, weekly reminder, an email to us.
 - Nothing new is sent or stored on the server. Three native modules are new (`expo-local-authentication`, `expo-notifications`, `expo-screen-capture`), so the phone needs a new build.
+- The security check found the lock open when the phone's storage did not answer. It now stays locked, amounts stay hidden, and nothing is written over what was not read.
+- The owner approved the notice's lines about the lock, hidden amounts, the reminder and the two files on 2026-12-29.
 - **Not seen on a phone yet:** all of it. To check there: the lock with a fingerprint and with a PIN, the reminder arriving and its tap, the share menu with both files, a dish named in Hindi on the picture, how smooth the card is.
 
 ## 2026-12-29 - The parser reads the newer Zomato invoices (`zomato-invoice-2.5.0`)

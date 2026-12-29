@@ -754,7 +754,8 @@ All app data is in the app's own storage, which Android keeps from other apps.
     on or off asks too. While it is on, `FLAG_SECURE` keeps the app out of screenshots and out of
     the list of open apps: `src/features/lock/lockedApp.test.tsx`,
     `src/features/account/phoneSettingsRoutes.test.tsx` ("locks the app when it is opened,
-    whatever it is opened on").
+    whatever it is opened on", "stays locked when the settings cannot be read, and never
+    writes over them").
   - **The weekly reminder** is made on the phone, says nothing about orders, and stops when the
     user leaves. The permission to receive messages from a server is taken out of the app:
     `src/lib/reminder.test.ts`, `app.config.test.ts` ("does not ask for what its libraries would
