@@ -24,6 +24,7 @@ PICTURES = {
     "home": "tab-home", "orders": "tab-orders-off", "insights": "tab-insights-off", "ball": "plus-ball",
     "plus": "plus", "orb": "orb", "orboff": "orb-off", "plate": "plate", "plateon": "plate-picked",
 }
+WEIGHTS = {"Regular": 400, "Medium": 500, "SemiBold": 600, "Bold": 700, "ExtraBold": 800}
 DISHES = ["biryani", "butter_chicken", "pizza", "dosa", "coffee_cold", "momos"]
 
 
@@ -76,10 +77,9 @@ def main(renders: Path, sample: Path) -> None:
     images["table"] = rendered(renders / "table.png", 1008, square=False)
     images["budget"] = rendered(renders / "budget.png", 948, square=True)
     images["budgeton"] = rendered(renders / "budget-on.png", 948, square=True)
-    weights = {"Regular": 400, "Medium": 500, "SemiBold": 600, "Bold": 700, "ExtraBold": 800}
     page = (HERE / "preview.src.html").read_text(encoding="utf-8")
     for mark, value in {
-        "@@FONTS@@": "\n".join(font(n, w) for n, w in weights.items()),
+        "@@FONTS@@": "\n".join(font(n, w) for n, w in WEIGHTS.items()),
         "@@WF@@": water,
         "@@IMG@@": json.dumps(images),
         "@@TILES@@": json.dumps(frames),

@@ -6,14 +6,13 @@
 import json
 import re
 
-from build import ASSETS, DISHES, HERE, font, uri
+from build import ASSETS, DISHES, HERE, WEIGHTS, font, uri
 
 PICTURES = {
     "homeoff": "tab-home-off", "orders": "tab-orders-off", "orderson": "tab-orders",
     "insights": "tab-insights-off", "insightson": "tab-insights", "ball": "plus-ball", "plus": "plus",
     "orboff": "orb-off",
 }
-WEIGHTS = {"Regular": 400, "Medium": 500, "SemiBold": 600, "Bold": 700, "ExtraBold": 800}
 
 style = re.search(r"(?s)<style>(.*?)</style>", (HERE / "preview.src.html").read_text(encoding="utf-8"))[1]
 style = style.replace("@@FONTS@@", "\n".join(font(n, w) for n, w in WEIGHTS.items()))
