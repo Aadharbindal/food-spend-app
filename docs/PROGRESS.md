@@ -372,3 +372,8 @@ Same branch. Layout: `docs/parsers/zomato-layout.md`.
 - A file refused before as an unknown kind is read again when it is uploaded again.
 - Checked on the real PDFs (kept outside git): the summary gives the paid total to the paisa, the 75 food invoices and 18 Toing bills read as before, and the 3 invoices with only the platform fee are accepted.
 - **Not done:** only one real summary was seen, without a coupon; one with a coupon or a new charge is counted and marked for review. Not deployed, not seen on a phone.
+
+## 2026-12-30 - Toing and every Zomato bill on the live service
+- PR 40 merged and deployed: the migration `20261229180000_toing_orders.sql`, the API and the jobs. Both services answer with the new release, and the end-to-end flows passed on `main` before the deploy.
+- The app's version is 0.3.0, for the APK that names Toing, filters by app and says when a bill is missing. Version 0.2.0 keeps working with the new service.
+- Not seen yet: a real Toing or summary upload on the live service, and 0.3.0 on a phone. A PDF refused before has to be uploaded again.
