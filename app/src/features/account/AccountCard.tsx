@@ -104,10 +104,11 @@ export function AccountCard({ name, since, firstOrder, facts, sample }: AccountC
   );
 }
 
-const { logo, name } = tokens.size.card;
+const { logo, logoEmpty, name } = tokens.size.card;
 const styles = StyleSheet.create({
   side: { flex: 1, justifyContent: 'space-between' },
-  logo: { width: logo, height: logo },
+  /** The S itself, not the empty edge of its file, stands in line with the words. */
+  logo: { width: logo, height: logo, marginLeft: -logoEmpty },
   /** Raised out of the steel. */
   name: {
     ...tokens.size.h1,

@@ -323,9 +323,9 @@ const size = {
   },
   /**
    * The card on Account: its height (more with larger text), its corners, how far into the distance
-   * it turns, the logo and the name on it, and how far under it its shadow falls.
+   * it turns, the logo on it and how much of the logo's left is empty, and the name.
    */
-  card: { height: 212, larger: 90, corner: 22, depth: 900, logo: 46, name: 25 },
+  card: { height: 212, larger: 90, corner: 22, depth: 900, logo: 46, logoEmpty: 12, name: 25 },
   /**
    * The picture of a month: its size in the file (px), how wide it is on the screen, and in the
    * file the plate, the dish on it (a share of the plate) and where each line stands (from the top).
