@@ -6,15 +6,21 @@ import {
   type AccessibilityActionEvent,
   type GestureResponderEvent,
 } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 
 import { tick } from '../haptics';
-import { timing } from '../motion/presets';
+import { spring, timing } from '../motion/presets';
 import { useHorizontalPan } from '../motion/useHorizontalPan';
 import { useMotionPolicy } from '../motion/useMotionPolicy';
-import { shadow, tokens } from '../tokens';
+import { alpha, tokens } from '../tokens';
 import { useLayoutSize } from '../useLayoutSize';
 import { GradientFill, HORIZONTAL } from './GradientFill';
+import { SliderKnob } from './SliderKnob';
 
 export type StepSliderProps = {
   /** From 0 to `max`, in whole steps. */
@@ -24,12 +30,24 @@ export type StepSliderProps = {
   /** What it sets, for screen readers. */
   label: string;
   valueText: string;
+  /** With many small steps: it ticks, and moves for a screen reader, by this many. */
+  stride?: number;
 };
 
-const { track, thumb, core } = tokens.size.slider;
+const { track, thumb } = tokens.size.slider;
 
-/** A slider with a few whole steps; it ticks at each, and scrolling past it changes nothing. */
-export function StepSlider({ value, max, onChange, label, valueText }: StepSliderProps) {
+/**
+ * A slider with whole steps. The knob stays under the finger and comes to rest on a step when it is
+ * let go; scrolling past it changes nothing.
+ */
+export function StepSlider({
+  value,
+  max,
+  onChange,
+  label,
+  valueText,
+  stride = 1,
+}: StepSliderProps) {
   const { reduced } = useMotionPolicy();
   const [{ width }, onLayout] = useLayoutSize();
   const way = Math.max(0, width - thumb);
@@ -39,37 +57,75 @@ export function StepSlider({ value, max, onChange, label, valueText }: StepSlide
     current.current = value;
   }, [value]);
 
+  const place = useSharedValue(value / max);
+  const lift = useSharedValue(0);
+  /** Where on the way the knob was when the finger took it; null while nobody holds it. */
+  const taken = useRef<number | null>(null);
+
   const set = useCallback(
     (next: number) => {
       const step = Math.max(0, Math.min(max, next));
-      if (step === current.current) return;
+      const before = current.current;
+      if (step === before) return;
       current.current = step;
-      tick();
+      if (Math.floor(step / stride) !== Math.floor(before / stride)) tick();
       onChange(step);
     },
-    [max, onChange],
+    [max, stride, onChange],
   );
-  const slideTo = useCallback(
-    (x: number) => {
-      if (way > 0) set(Math.round(((x - thumb / 2) / way) * max));
+  const rest = useCallback(
+    (step: number) => place.set(reduced ? step / max : withTiming(step / max, timing('fast'))),
+    [place, max, reduced],
+  );
+  const raise = useCallback(
+    (up: boolean) => {
+      const to = up ? 1 : 0;
+      lift.set(reduced ? to : withSpring(to, spring('gentle')));
     },
-    [set, way, max],
+    [lift, reduced],
   );
-  const handlers = useHorizontalPan({ onMove: slideTo, onEnd: NOTHING });
-  const step = ({ nativeEvent }: AccessibilityActionEvent) =>
-    set(current.current + (nativeEvent.actionName === 'increment' ? 1 : -1));
-
-  const place = useSharedValue(value / max);
   useEffect(() => {
-    place.value = reduced ? value / max : withTiming(value / max, timing('fast'));
-  }, [value, max, reduced, place]);
+    if (taken.current === null) rest(value);
+  }, [value, rest]);
+
+  const drag = useCallback(
+    (x: number, moved: number) => {
+      if (way === 0) return;
+      if (taken.current === null) {
+        const knob = (current.current / max) * way;
+        const landed = x - moved - thumb / 2;
+        // Taken by its edge, the knob does not jump; elsewhere it comes to the finger.
+        taken.current = Math.abs(landed - knob) <= thumb ? knob : landed;
+        raise(true);
+      }
+      const part = Math.max(0, Math.min(1, (taken.current + moved) / way));
+      place.set(part);
+      set(Math.round(part * max));
+    },
+    [way, max, place, raise, set],
+  );
+  const letGo = useCallback(() => {
+    taken.current = null;
+    raise(false);
+    rest(current.current);
+  }, [raise, rest]);
+  const handlers = useHorizontalPan({ onMove: drag, onEnd: letGo });
+
+  const press = ({ nativeEvent }: GestureResponderEvent) => {
+    if (way > 0) set(Math.round(((nativeEvent.locationX - thumb / 2) / way) * max));
+  };
+  const step = ({ nativeEvent }: AccessibilityActionEvent) =>
+    set(current.current + (nativeEvent.actionName === 'increment' ? stride : -stride));
+
   const moved = useAnimatedStyle(() => ({ transform: [{ translateX: place.value * way }] }));
   const filled = useAnimatedStyle(() => ({ width: place.value * way + thumb / 2 }));
 
   return (
     <Pressable
       testID="step-slider"
-      onPress={({ nativeEvent }: GestureResponderEvent) => slideTo(nativeEvent.locationX)}
+      onPress={press}
+      onPressIn={() => raise(true)}
+      onPressOut={() => raise(false)}
       onLayout={onLayout}
       accessibilityRole="adjustable"
       accessibilityLabel={label}
@@ -85,17 +141,16 @@ export function StepSlider({ value, max, onChange, label, valueText }: StepSlide
               colors={[tokens.color.emeraldDeep, tokens.color.emeraldLight]}
               direction={HORIZONTAL}
             />
+            <View style={styles.gloss} />
           </Animated.View>
         </View>
-        <Animated.View style={[styles.thumb, moved]} pointerEvents="none">
-          <View style={styles.core} />
+        <Animated.View testID="slider-knob" style={[styles.thumb, moved]} pointerEvents="none">
+          <SliderKnob lift={lift} />
         </Animated.View>
       </View>
     </Pressable>
   );
 }
-
-const NOTHING = () => undefined;
 
 const styles = StyleSheet.create({
   area: { height: tokens.size.touchTarget, justifyContent: 'center' },
@@ -104,22 +159,16 @@ const styles = StyleSheet.create({
     borderRadius: tokens.radius.pill,
     overflow: 'hidden',
     backgroundColor: tokens.color.skeletonHighlight,
+    // A groove: shade under its upper edge, light on its lower one.
+    boxShadow: `inset 0 1.5px 3px ${alpha(tokens.color.black, 0.65)}, 0 1px 0 ${alpha(tokens.color.white, 0.08)}`,
   },
-  fill: { height: track },
-  thumb: {
-    position: 'absolute',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: thumb,
-    height: thumb,
+  fill: { height: track, borderRadius: tokens.radius.pill, overflow: 'hidden' },
+  gloss: {
+    height: track * 0.36,
+    marginTop: track * 0.14,
+    marginHorizontal: track / 2,
     borderRadius: tokens.radius.pill,
-    backgroundColor: tokens.color.porcelain,
-    boxShadow: shadow('thumb', tokens.color.black),
+    backgroundColor: alpha(tokens.color.white, 0.32),
   },
-  core: {
-    width: core,
-    height: core,
-    borderRadius: tokens.radius.pill,
-    backgroundColor: tokens.color.emeraldDeep,
-  },
+  thumb: { position: 'absolute' },
 });

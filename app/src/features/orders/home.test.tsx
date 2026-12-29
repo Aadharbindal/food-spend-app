@@ -190,11 +190,12 @@ describe('Home', () => {
       expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
       const { onAccessibilityAction } = screen.getByTestId('step-slider').props;
       await act(async () => onAccessibilityAction({ nativeEvent: { actionName: 'increment' } }));
-      expect(screen.getByLabelText('Amount in rupees').props.value).toBe('2250');
-      expect(screen.getByText('About ₹75 a day')).toBeOnTheScreen();
-      await press('More');
       expect(screen.getByLabelText('Amount in rupees').props.value).toBe('2500');
+      expect(screen.getByText('About ₹83 a day')).toBeOnTheScreen();
+      await press('More');
+      expect(screen.getByLabelText('Amount in rupees').props.value).toBe('2550');
       await press('Less');
+      await fireEvent.changeText(screen.getByLabelText('Amount in rupees'), '2250');
       await press('Save');
       expect(plate()).toBe('Spent ₹972 of ₹2,250');
       // The 23rd to the 31st: nine days.

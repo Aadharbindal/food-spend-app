@@ -129,6 +129,13 @@ Later:
 | Opening film on Android 7 to 11 | `app/src/features/launch/LaunchFilm.tsx` | Not seen on a phone older than Android 12: the plate might blink for a frame or two as the splash screen hands over. Look at it on such a phone or an emulator before the Play Store release. |
 | Colour-literal rule | `app/eslint.config.js` | It finds hex, `rgb()` and `hsl()` strings, not named colours ("red") or a colour inside a longer string. Widen it if one slips through. |
 
+## Asked for by testers (2026-12-29)
+
+| Wish | What the invoices allow |
+|---|---|
+| Spending by city (somebody orders in two) | Possible without the customer's address: an order's restaurant is in the same city, and the restaurant's address ends in it. Read only the city, from a list of known cities, into `merchants.city` (exists, always null today); decide what is kept in the privacy notice first. |
+| Which coupons were used, and how | No invoice prints a coupon's name (none of 78). Only each dish's discount in rupees is there. So: how much discounts saved, per order, month and restaurant. |
+
 ## Spec leftovers (`docs/superpowers/specs/2026-12-06-foundation-zomato-parser-design.md`)
 
 | ID | Where | Recommendation |

@@ -54,6 +54,7 @@ describe('tokens', () => {
         'paper',
         'chart',
         'moneyBar',
+        'knob',
         'heat',
         'google',
         'opacity',

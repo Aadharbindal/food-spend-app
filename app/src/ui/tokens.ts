@@ -22,7 +22,7 @@ const color = {
   red: '#FF4D5E',
   /** Primary text. */
   bone: '#F4F4F2',
-  /** A picked filter, the ring of the avatar, the thumb of a slider. */
+  /** A picked filter, the ring of the avatar, the knob of a slider. */
   porcelain,
   /** Secondary text. */
   muted: '#8B8F96',
@@ -83,6 +83,8 @@ const color = {
   chart: { core: '#C9FFE8', marker: '#7BFFCB', markerEdge: '#14A56B' },
   /** The money bar and its legend; fees and the discount are `red` and `emerald`. */
   moneyBar: { food: porcelain, tax: '#7B838F' },
+  /** A slider's knob, on the side away from the light: its porcelain, its emerald. */
+  knob: { shade: '#9C968A', gemEdge: '#0B6B45' },
   /** Calendar days: an empty day, then more and more spent. A heavy day is `red`. */
   heat: { empty: '#121315', low: '#12784D', middle: '#1FAF74' },
   /** Google's sign-in button, in the colours its branding rules fix. */
@@ -273,8 +275,8 @@ const size = {
   pill: 36,
   /** A month in the picker, and the share of it that the costliest month fills. */
   monthTile: { height: 92, fill: 0.44 },
-  /** The slider on Insights: its track, its thumb. */
-  slider: { track: 8, thumb: 24, core: 8 },
+  /** A slider: its track, its knob, the emerald in the knob and the light around a held one. */
+  slider: { track: 10, thumb: 34, gem: 18, halo: 7 },
   /** The budget as it is set: its number is as wide as this at least, and grows. */
   budgetAmount: { fontSize: 32, minWidth: 96 },
   /** The bars of the weekdays on Insights: the highest, and what a day without orders keeps. */
@@ -448,6 +450,8 @@ const motion = {
    * drawing each, and how much later the next month begins. `spring`: how far apart (dp) the plates of
    * a month come for a moment as it is picked.
    */
+  /** How much larger a slider's knob is while it is held. */
+  knobLift: 0.14,
   plates: { fall: 70, each: 0.3, apart: 0.05, spring: 2.6 },
   /** The chart marker's halo breathes this fast (radians a second). */
   halo: { pace: 2 },
@@ -538,7 +542,7 @@ export type Tokens = typeof tokens;
 /** The single colours: the drawings' groups are left out. */
 export type ColorToken = Exclude<
   keyof typeof color,
-  'paper' | 'chart' | 'moneyBar' | 'heat' | 'google' | 'opacity'
+  'paper' | 'chart' | 'moneyBar' | 'knob' | 'heat' | 'google' | 'opacity'
 >;
 
 /**

@@ -12,7 +12,8 @@ import { allMonths, type OrderRow } from './summary';
 export const BUDGET = {
   least: 50000,
   most: 10000000,
-  slider: { from: 200000, to: 1500000, step: 25000 },
+  /** `stride`: how many steps the slider ticks after. */
+  slider: { from: 200000, to: 1500000, step: 5000, stride: 10 },
   /** For somebody whose months say nothing yet. */
   first: 500000,
 } as const;

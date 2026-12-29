@@ -14,7 +14,7 @@ import { tokens } from '@/ui/tokens';
 
 import { amountText } from './corrections';
 
-const { from, to, step } = BUDGET.slider;
+const { from, to, step, stride } = BUDGET.slider;
 const STEPS = (to - from) / step;
 /** The slider's nearest place for an amount, which may lie outside it. */
 const placeOf = (amount: number): number =>
@@ -83,13 +83,23 @@ export function BudgetForm({ budget, usual, onSave, onClose }: BudgetFormProps) 
           </View>
         )}
       </View>
-      <StepSlider
-        label="Monthly budget"
-        value={place}
-        max={STEPS}
-        valueText={formatRupees(amount ?? from)}
-        onChange={(next) => setText(amountText(amountAt(next)))}
-      />
+      <View>
+        <StepSlider
+          label="Monthly budget"
+          value={place}
+          max={STEPS}
+          stride={stride}
+          valueText={formatRupees(amount ?? from)}
+          onChange={(next) => setText(amountText(amountAt(next)))}
+        />
+        <View style={styles.ends}>
+          {[from, to].map((end) => (
+            <Text key={end} variant="small" tone="muted" tabular>
+              {formatRupees(end)}
+            </Text>
+          ))}
+        </View>
+      </View>
       {failed && <ProblemText>It couldn’t be saved on this phone. Try again.</ProblemText>}
       <View style={styles.actions}>
         <View style={styles.action}>
@@ -157,6 +167,7 @@ const styles = StyleSheet.create({
     fontVariant: [...tokens.font.tabularNums],
   },
   under: { textAlign: 'center' },
+  ends: { flexDirection: 'row', justifyContent: 'space-between' },
   problem: { alignItems: 'center' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space.xs },
   /** Side by side; under each other with large text. */
