@@ -131,6 +131,9 @@ what is still open, is in `docs/PROGRESS.md`.
    deploys the image by digest and waits until both services answer as this commit.
 3. A new privacy notice: change its version and hash in the API's settings **and** in `jobs.env`
    before the app that shows it goes out.
+4. Render deploys again when a setting or a secret file is saved, and then takes the image named in
+   the service, which is an old one, not the image deployed last. So save such changes with "Save
+   only" and run `deploy-staging` right after them, every time.
 
 ## 3. Going back
 

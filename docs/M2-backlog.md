@@ -116,7 +116,6 @@ Later:
 | ID | Where | Recommendation |
 |---|---|---|
 | Analytics (SP7) | `app/src/lib/analytics.ts`, `POST /v1/events` | `track` does nothing. Events need a change of the notice and a new consent; moved from M4, since a dozen testers can be asked directly. |
-| Maestro flows | `app/` | No end-to-end flow runs on a device yet. Start with sign-in, upload, correct and delete, against the local stack. |
 | Round-off counts as a fee | `order_children` (`fee_total`) | A round-off is a charge that is no tax and no discount, so `fee_total` includes it and the fees shown are off by that round-off. Decide before the fee X-ray (SP4). |
 | "Unknown place" | Parser privacy rule (R21), `app/src/features/orders/` | A restaurant that shares a word with the customer's name is not stored, so the app shows "Unknown place". Ask testers how often; naming it by hand would be a correction field. |
 | Guide wording | `app/src/features/settings/` (the guide) | “Invoice” (with a download icon) is the button's name in the Zomato app, reported by the owner on 26 December 2026. The way to past orders stays in general words; look at both again with a tester before the launch, as such names change. |
