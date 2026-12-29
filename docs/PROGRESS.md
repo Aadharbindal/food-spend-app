@@ -341,7 +341,8 @@ Spec: `docs/superpowers/specs/2026-12-28-accounts-and-home-design.md`. Plan: `do
 - Nothing new is sent or stored on the server. Three native modules are new (`expo-local-authentication`, `expo-notifications`, `expo-screen-capture`), so the phone needs a new build.
 - The security check found the lock open when the phone's storage did not answer. It now stays locked, amounts stay hidden, and nothing is written over what was not read.
 - The owner approved the notice's lines about the lock, hidden amounts, the reminder and the two files on 2026-12-29.
-- **Not seen on a phone yet:** all of it. To check there: the lock with a fingerprint and with a PIN, the reminder arriving and its tap, the share menu with both files, a dish named in Hindi on the picture, how smooth the card is.
+- **Seen on the owner's phone** (29 December, debug build, an invented account with 40 orders): the card and its back, the picture with and without amounts, the share menu with both files, hidden amounts on Home and Orders, the lock asking for the fingerprint after a minute away, and the reminder's alarm set for the chosen time. Two small flaws were mended: "Signed in with a code by email" stood there also after a password, and the logo on the card was not in line with the name.
+- **Not seen on a phone yet:** the reminder arriving and its tap, the lock with a PIN, the spreadsheet opened in another app, a dish named in Hindi on the picture, and how smooth the card is in a release build.
 
 ## 2026-12-29 - The parser reads the newer Zomato invoices (`zomato-invoice-2.5.0`)
 - A tester said the numbers of their invoices were not read right. Their 73 real PDFs (kept outside git) showed why: `2.4.0` read 10 in full and sent 60 to review, most of them without a total, because page 2 now prints its total with three decimals and its order ID in brackets.
