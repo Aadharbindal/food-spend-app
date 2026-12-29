@@ -50,6 +50,13 @@ export function fromIndiaClock(wallClock: number): Date {
   return new Date(wallClock - IST_OFFSET_MS);
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The calendar day in India of an instant, counted from a fixed one: two of them can be compared. */
+export function indiaDayNumber(instant: number): number {
+  return Math.floor(toIndiaClock(instant).getTime() / DAY_MS);
+}
+
 /** When the next day starts in India (epoch ms). */
 export function nextIndiaMidnight(now: number): number {
   const india = toIndiaClock(now);

@@ -3,13 +3,12 @@
  * fees, which dishes are habits, and the records. Pure; integer paise; days are those in India.
  */
 import { habitSaving } from './dishStats';
-import { parseInstant, parseMonth, toIndiaClock } from './format';
+import { indiaDayNumber, parseInstant, parseMonth, toIndiaClock } from './format';
 import { recentStart } from './habits';
 import { allMonths, dishTotals, monthOf, type ItemRow, type OrderRow } from './summary';
 
 type Spent = Pick<OrderRow, 'ordered_at' | 'grand_total'>;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 /** A month is not worth reckoning ahead in its first days, or from an order or two. */
 const HEADING_FROM = { day: 7, orders: 3 };
 
@@ -170,7 +169,7 @@ export function longestBreak(orders: readonly Pick<OrderRow, 'ordered_at'>[]): B
   const made = orders
     .map(({ ordered_at }) => ({
       ordered_at,
-      day: Math.floor(toIndiaClock(parseInstant(ordered_at)).getTime() / DAY_MS),
+      day: indiaDayNumber(parseInstant(ordered_at)),
     }))
     .sort((a, b) => a.day - b.day);
   return made.reduce<Break | null>((longest, { ordered_at, day }, index) => {

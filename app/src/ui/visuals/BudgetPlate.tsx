@@ -1,10 +1,14 @@
 import {
+  Circle,
   ColorMatrix,
+  Group,
   Image,
   Mask,
   Path,
   Shadow,
+  SweepGradient,
   useImage,
+  vec,
   type SkImage,
 } from '@shopify/react-native-skia';
 import { useEffect, type ReactNode } from 'react';
@@ -17,12 +21,15 @@ import { timing } from '../motion/presets';
 import { useMotionPolicy } from '../motion/useMotionPolicy';
 import { alpha, tokens } from '../tokens';
 import { useLayoutSize } from '../useLayoutSize';
+import type { Daylight } from './daylight';
 
 export type BudgetPlateProps = {
   /** How far round the rim lights up, 0 to 1. */
   share: number;
   /** The budget is used up: the light is red. */
   over: boolean;
+  /** The light behind it, which its edge catches. */
+  light?: Pick<Daylight, 'angle' | 'near'>;
   /** What lies on the plate. */
   children: ReactNode;
 };
@@ -40,7 +47,7 @@ const RED = [0, 1, 0, 0, 0, 0.85, 0.05, 0.1, 0, 0, 0.8, 0.05, 0.15, 0, 0, 0, 0, 
  * A plate from above whose rim lights up as the month's money goes, from the top round. A spoon lies
  * on it over the words, and a fork under them.
  */
-export function BudgetPlate({ share, over, children }: BudgetPlateProps) {
+export function BudgetPlate({ share, over, light, children }: BudgetPlateProps) {
   const [{ width: size }, onLayout] = useLayoutSize();
   const resting = useImage(RESTING);
   const lit = useImage(LIT);
@@ -80,6 +87,7 @@ export function BudgetPlate({ share, over, children }: BudgetPlateProps) {
                 {over && <ColorMatrix matrix={RED} />}
               </Image>
             </Mask>
+            {light && <Rim plate={size} {...light} />}
             <Lying image={spoon} plate={size} middle={size / 2 - off} />
             <Lying image={fork} plate={size} middle={size / 2 + off} />
           </DensityCanvas>
@@ -89,6 +97,44 @@ export function BudgetPlate({ share, over, children }: BudgetPlateProps) {
     </View>
   );
 }
+
+/** The light from behind on the plate's edge, and fainter on the edge inside it. */
+function Rim({ plate, angle, near }: { plate: number } & Pick<Daylight, 'angle' | 'near'>) {
+  const middle = plate / 2;
+  // The gradient begins at the right, so all of it is turned to where the light is.
+  const turn = [{ rotate: ((angle - 90 - RIM.wide / 2) * Math.PI) / 180 }];
+  return (
+    <Group origin={vec(middle, middle)} transform={turn}>
+      <SweepGradient
+        c={vec(middle, middle)}
+        start={0}
+        end={RIM.wide}
+        colors={[alpha(near, 0), near, alpha(near, 0)]}
+      />
+      {RIM.edges.map(({ at, opacity }) => (
+        <Circle
+          key={at}
+          cx={middle}
+          cy={middle}
+          r={middle * at}
+          style="stroke"
+          strokeWidth={RIM.line}
+          opacity={opacity}
+        />
+      ))}
+    </Group>
+  );
+}
+
+/** Where the two edges are (shares of the radius), their line, and how far round they shine. */
+const RIM = {
+  wide: 120,
+  line: 1.6,
+  edges: [
+    { at: 0.984, opacity: 1 },
+    { at: 0.94, opacity: 0.45 },
+  ],
+};
 
 type LyingProps = {
   image: SkImage | null;

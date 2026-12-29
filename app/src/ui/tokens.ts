@@ -83,6 +83,23 @@ const color = {
   chart: { core: '#C9FFE8', marker: '#7BFFCB', markerEdge: '#14A56B' },
   /** Tax in the bar of what a sum is made of. */
   slate: '#7B838F',
+  /**
+   * The light behind the plate on Home, close by and further out: the sun at some hours of the day
+   * (evenly mixed between them), and the moon.
+   */
+  daylight: {
+    sun: [
+      { at: 5, near: '#96FFD6', far: '#1FAA76' },
+      { at: 9, near: '#BEFFE4', far: '#2EE59D' },
+      { at: 13, near: '#FFFCF4', far: '#E2DCCC' },
+      { at: 16, near: '#FFF8EC', far: '#E2D6C4' },
+      { at: 18.5, near: '#FFBEB4', far: '#FF4D5E' },
+      { at: 20, near: '#FF8282', far: '#BE1E30' },
+    ],
+    moon: { near: '#E1E2E6', far: '#969CA8' },
+  },
+  /** The rail of the slip over the plate, from its top edge down. */
+  rail: ['#5B6068', '#F6F6F4', '#8B8F96', '#1B1D20'],
   /** A slider's knob, on the side away from the light: its porcelain, its emerald. */
   knob: { shade: '#9C968A', gemEdge: '#0B6B45' },
   /** Calendar days: an empty day, then more and more spent. A heavy day is `red`. */
@@ -237,6 +254,41 @@ const size = {
     most: 316,
     band: 0.21,
     cutlery: { long: 0.5, off: 0.208, further: 0.12, shadow: { y: 5, blur: 5 } },
+  },
+  /**
+   * The light behind the plate: how wide it is, how far from the plate's middle it stands (a share of
+   * its radius), and the stars at night (where in the light, and how large).
+   */
+  daylight: {
+    width: 560,
+    off: 0.84,
+    star: 1.4,
+    stars: [
+      [150, 176],
+      [206, 162],
+      [262, 90],
+      [324, 154],
+      [372, 84],
+      [432, 184],
+      [130, 268],
+      [452, 278],
+    ],
+  },
+  /**
+   * The slip over the plate, a curtain of paper: how long it is, how much of that is over the plate,
+   * the room it needs to swing, and its rail. Its words: from the side, and their lines (dp from its
+   * top) with their sizes, `tight` as a share of a size. `larger`: how much all of it grows with text twice as large.
+   */
+  curtain: {
+    long: 104,
+    shows: 76,
+    room: 130,
+    rail: 5,
+    side: 24,
+    title: { fontSize: 20, line: 36 },
+    detail: { fontSize: 14, line: 56 },
+    tight: -0.02,
+    larger: 44,
   },
   /** The laid table of an empty Home: its width at most, its height as a share, the light on it. */
   laidTable: { most: 336, shape: 0.486, shine: 80 },
@@ -434,6 +486,19 @@ const motion = {
    * so many seconds, and `takes` so many.
    */
   laidTable: { hover: 4, pace: 0.9, every: 5.5, takes: 2.4 },
+  /** The hours at which the sun behind the plate rises and sets, and how far (degrees) from its top. */
+  daylight: { rises: 5, sets: 20, reach: 58 },
+  /**
+   * The slip over the plate, in seconds: how long it takes to be drawn across, to be pushed back for
+   * the next, and how much later its lower end follows. The air: a gust's pace (radians a second) and
+   * strength, the most, the least, and what being drawn stirs up, which `holds` and then `settles`.
+   */
+  curtain: {
+    opens: 2.5,
+    leaves: 0.36,
+    lag: 0.12,
+    air: { pace: 0.55, gust: 0.42, most: 1.5, least: 0.12, drawn: 1.4, holds: 0.3, settles: 0.9 },
+  },
   /** The bar where the next digit goes: how long it shows, and how long it does not (ms). */
   caret: 530,
   /**
@@ -540,7 +605,7 @@ export type Tokens = typeof tokens;
 /** The single colours: the drawings' groups are left out. */
 export type ColorToken = Exclude<
   keyof typeof color,
-  'paper' | 'chart' | 'knob' | 'heat' | 'google' | 'opacity'
+  'paper' | 'chart' | 'daylight' | 'rail' | 'knob' | 'heat' | 'google' | 'opacity'
 >;
 
 /**

@@ -43,6 +43,10 @@ jest.mock('@/ui/visuals/Heatmap', () => ({ Heatmap: () => null }));
 jest.mock('@/ui/visuals/DishRail', () => ({ DishRail: () => null }));
 jest.mock('@/ui/visuals/PlainPlate', () => ({ PlainPlate: () => null }));
 jest.mock('@/ui/visuals/LaidTable', () => ({ LaidTable: () => null }));
+jest.mock('@/ui/visuals/SlipCurtain', () => ({
+  SlipCurtain: () => null,
+  useCurtainGrowth: () => 0,
+}));
 jest.mock('@/ui/visuals/BudgetPlate', () => ({
   BudgetPlate: ({ children }: { children: unknown }) => children,
 }));

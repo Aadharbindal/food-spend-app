@@ -6,8 +6,7 @@ import { TabScreen, useTabRoom } from '@/features/tabs/TabScreen';
 import { usualMonth } from '@/lib/budget';
 import { useNow } from '@/lib/foreground';
 import { allMonths, monthOf, type Period } from '@/lib/summary';
-import { Glow } from '@/ui/primitives/Glow';
-import { tokens } from '@/ui/tokens';
+import { alpha, tokens } from '@/ui/tokens';
 import { useLayoutSize } from '@/ui/useLayoutSize';
 
 import { BudgetForm } from './BudgetForm';
@@ -75,13 +74,14 @@ function HomePage({ orders, query }: { orders: OrderListRow[]; query: OrdersQuer
     >
       {/* The page starts below the status bar, and so does the spinner of a pull. */}
       <View style={[styles.screen, { paddingTop: insets.top }]}>
-        <Glow />
         <ScrollView
           testID="home-scroll"
           showsVerticalScrollIndicator={false}
           refreshControl={pull}
           contentContainerStyle={{ paddingBottom: room }}
         >
+          {/* The light of the day further down reaches up behind these, and ends softly. */}
+          <View style={styles.lightEnds} pointerEvents="none" />
           <View style={[styles.banner, notices.height > 0 && styles.bannerShown]}>
             <View testID="home-notices" onLayout={onNoticesLayout}>
               <OrdersNotices query={query} />
@@ -112,7 +112,16 @@ function HomePage({ orders, query }: { orders: OrderListRow[]; query: OrdersQuer
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  banner: { paddingHorizontal: tokens.space.screen },
+  lightEnds: {
+    zIndex: 1,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: tokens.space.xxxl,
+    backgroundImage: `linear-gradient(${tokens.color.ink}, ${alpha(tokens.color.ink, 0)})`,
+  },
+  banner: { zIndex: 1, paddingHorizontal: tokens.space.screen },
   /** Only with a notice in it: the greeting is at the very top otherwise. */
   bannerShown: { paddingVertical: tokens.space.xs },
   sections: { gap: tokens.space.xxl },

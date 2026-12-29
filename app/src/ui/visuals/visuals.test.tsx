@@ -24,6 +24,8 @@ import { PlainPlate } from './PlainPlate';
 import { RunChart } from './RunChart';
 import { SpendChart } from './SpendChart';
 import { SpendPlates } from './SpendPlates';
+import { daylight } from './daylight';
+import { SlipCurtain } from './SlipCurtain';
 import { SuccessTile } from './SuccessTile';
 
 /** What `useImage` gives: nothing, unless a test needs a picture. */
@@ -517,6 +519,59 @@ describe('BudgetPlate', () => {
     await renderPlate(1.4, true);
     expect(lit()).toBe(1);
     expect(nodes('skMatrixColorFilter')).toHaveLength(1);
+  });
+});
+
+describe('SlipCurtain', () => {
+  const SLIPS = [
+    { title: '3 days without ordering', detail: 'Your longest is 17' },
+    { title: '₹421 less than November', detail: 'At this point in the month' },
+  ];
+  const curtain = () => screen.getByTestId('slip');
+  async function renderCurtain(slips = SLIPS) {
+    await render(<SlipCurtain slips={slips} light={daylight(9)} />);
+    await fireEvent(curtain(), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 76 } },
+    });
+  }
+
+  it('reads a slip out, and the next one after a tap, round and round', async () => {
+    mockPolicy.reduced = true;
+    await renderCurtain();
+    expect(curtain()).toHaveProp(
+      'accessibilityLabel',
+      '3 days without ordering. Your longest is 17',
+    );
+    await fireEvent.press(curtain());
+    expect(curtain()).toHaveProp(
+      'accessibilityLabel',
+      '₹421 less than November. At this point in the month',
+    );
+    await fireEvent.press(curtain());
+    expect(curtain()).toHaveProp(
+      'accessibilityLabel',
+      '3 days without ordering. Your longest is 17',
+    );
+  });
+
+  it('is pushed aside before the next slip comes, however often it is tapped', async () => {
+    jest.useFakeTimers();
+    try {
+      await renderCurtain();
+      await fireEvent.press(curtain());
+      await fireEvent.press(curtain());
+      expect(curtain().props.accessibilityLabel).toMatch(/^3 days/);
+      await act(async () => jest.advanceTimersByTime(1000));
+      expect(curtain().props.accessibilityLabel).toMatch(/^₹421/);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('is no button when there is no other slip', async () => {
+    await renderCurtain(SLIPS.slice(0, 1));
+    expect(curtain()).toHaveProp('accessibilityRole', 'text');
+    expect(curtain()).toBeDisabled();
   });
 });
 

@@ -208,6 +208,65 @@ const GRAIN = `
 ${NOISE}
 half4 main(float2 xy) { return half4(0, 0, 0, h(floor(xy)) * .035); }`;
 
+/**
+ * The slip over the plate: a curtain of paper on a rail, from the approved preview
+ * (docs/design/v02/hometop.src.html). `size`: its width, and how long it hangs.
+ */
+const CURTAIN = `
+uniform shader words;
+uniform float2 size;
+uniform float2 open;     // how much of the width is drawn, at the rail and at the lower end
+uniform float t;
+uniform float air;
+uniform float2 light;    // where the light behind the plate stands
+uniform float3 near;
+uniform float3 far;
+uniform float3 plate;    // its middle and its radius: the paper goes behind it
+
+// How far the paper stands off the page: hanging folds, deeper while it is pushed together, flatter
+// where the words are; and what the air does to it, most at the lower end.
+float cloth(float2 c, float tight) {
+  float a = c.x + 7. * sin(c.x * .021 + c.y * .012 - t * .45);
+  float folds = sin(a * .115) + .42 * sin(a * .23 + 1.3) + .16 * sin(a * .41 + .4);
+  float wave = sin(c.x * .031 - t * 1.25 + c.y * .02) + .6 * sin(c.x * .017 - t * .8 + 2.)
+    + .35 * sin(c.x * .06 - t * 1.9 - c.y * .03);
+  float down = c.y / size.y, low = .25 + .75 * down;
+  float calm = (1. - tight) * (1. - smoothstep(size.x * .64, size.x * .92, c.x))
+    * (1. - smoothstep(.56, .89, down));
+  return folds * (1.9 + tight * 1.7) * (.55 + .45 * low) * (1. - .68 * calm)
+    + wave * low * (3. + air * 5.);
+}
+
+half4 main(float2 q) {
+  float off = distance(q, plate.xy) - plate.z;
+  float v = clamp(q.y / size.y, 0., 1.2), p = mix(open.x, open.y, v * v);
+  if (p < .01 || off < -8.) return half4(0);
+  float tight = 1. - clamp(p, 0., 1.), low = v * v;
+  float2 c = float2(q.x / p, q.y);
+  float h = cloth(c, tight);
+  c.x += low * (3. + air * 5.) * sin(c.x * .02 - t * 1.1);
+  c.y += low * ((2.4 + air * 4.) * sin(c.x * .024 - t * 1.35) + h * .62);
+  float end = size.y - 6. * abs(fract(c.x / 14.4) - .5) * 2.;
+  float a = smoothstep(0., .5, end - c.y) * smoothstep(0., .6, (size.x + 2. - c.x) * p);
+  if (a <= 0.) return half4(0);
+  float e = .7, here = cloth(c, tight);
+  float across = (cloth(c + float2(e / max(p, .12), 0), tight) - here) / e;
+  float along = (cloth(c + float2(0, e), tight) - here) / e;
+  float3 n = normalize(float3(-across * 1.15, -along * 1.6, 1.));
+  float lit = clamp(.16 + .92 * dot(n, normalize(float3(-.62, -.34, .72))), .2, 1.12);
+  float3 col = float3(.955, .925, .865)
+    * mix(float3(.80, .77, .76), float3(1), smoothstep(.3, .95, lit)) * lit * 1.12;
+  col += pow(max(dot(n, normalize(float3(-.3, -.35, 1.))), 0.), 60.) * .13;
+  float4 ink = float4(words.eval(c));
+  col = mix(col, ink.rgb / max(ink.a, .001) * (.6 + .4 * lit), ink.a);
+  // The light comes through the paper near it.
+  float g = distance(q, light) / 105.;
+  col = mix(col, col * mix(near, far, .5) * 1.02 + far * .05, exp(-g * g) * .8 * (1. - ink.a));
+  // Dark under the rail, and round the plate that lies on it.
+  col *= mix(.45, 1., smoothstep(0., 13., q.y)) * mix(.28, 1., smoothstep(-2., 30., off));
+  return half4(half3(clamp(col, 0., 1.) * a), a);
+}`;
+
 /** A token colour as a shader takes it: red, green, blue and alpha, 0 to 1. */
 export function unitRgba(color: string): number[] {
   return Array.from(Skia.Color(color));
@@ -222,6 +281,7 @@ function compile(name: string, source: string): SkRuntimeEffect {
 
 export const steamEffect = compile('steam', STEAM);
 export const waterEffect = compile('water', WATER);
+export const curtainEffect = compile('curtain', CURTAIN);
 export const grainEffect = compile('grain', GRAIN);
 export const bowlEffect = compile('bowl', BOWL);
 export const launchEffect = compile('launch', LAUNCH);

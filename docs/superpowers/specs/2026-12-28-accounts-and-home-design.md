@@ -78,11 +78,20 @@ that writes. It ends with "Add mine", an upload, a sign-out, or the app closing.
 
 ## 7. Home
 
-From the top: greeting and month; the budget plate; the budget card; three facts; the tip; top
+From the top: greeting and month; the slip, with the light of the day behind the plate; the budget plate; the budget card; three facts; the tip; top
 dishes; six months of plates; latest orders; order days.
 
 - **Plate:** the emerald rim shows how much of the budget is used, from the top clockwise; red once
   it is over. In the middle "Spent", the sum, "of ₹9,000".
+- **Light** (added 2026-12-29, preview `docs/design/v02/hometop.src.html`): it stands behind the
+  plate and moves round it from left to right with the hour in India: emerald in the morning, white
+  at noon, red in the evening, a grey moon with a few stars from eight to five. The plate's edge
+  catches it.
+- **Slip:** a paper curtain on a rail, as wide as the screen. It is drawn across from the left and
+  then sways in the air. It says one true thing about today, whatever month is picked: days without
+  an order, less or more than the month before at this point, what each day may still cost, or the
+  weekday ordered on most. A tap pushes it aside and the next one comes. With "Reduce motion" it
+  hangs still.
 - **Without a budget** the plate measures against the usual month (the mean of the finished months
   shown) and says "usual ₹5,668"; the card offers "Set a budget". In the first month there is
   nothing to measure against: the rim stays dark.

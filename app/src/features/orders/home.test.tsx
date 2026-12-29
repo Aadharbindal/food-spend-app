@@ -174,6 +174,18 @@ describe('Home', () => {
     expect(screen.getByTestId('spend-plates')).toBeOnTheScreen();
   });
 
+  it('hangs a slip over the plate with what is worth knowing today, one at a time', async () => {
+    await renderScreen(<HomeScreen />);
+    const slip = () => screen.getByTestId('slip').props.accessibilityLabel;
+    const first = slip();
+    expect(first).toBe('₹772 more than November. At this point in the month');
+    await saveBudget('user-a', 225000);
+    await screen.unmount();
+    await renderScreen(<HomeScreen />);
+    await fireEvent.press(screen.getByTestId('slip'));
+    expect(slip()).toBe('₹142 a day. Until 31 December, to stay in your budget');
+  });
+
   describe('the month’s plate', () => {
     const plate = () => screen.getByLabelText(/^Spent /).props.accessibilityLabel;
 

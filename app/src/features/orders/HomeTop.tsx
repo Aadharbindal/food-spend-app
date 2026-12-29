@@ -48,6 +48,8 @@ export function HomeTop({ now, period, onPickMonth }: HomeTopProps) {
 
 const styles = StyleSheet.create({
   top: {
+    // Over the light of the day, which reaches up behind it.
+    zIndex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: tokens.space.sm,

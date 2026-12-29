@@ -1,8 +1,16 @@
-import { StyleSheet, View } from 'react-native';
+import { useMemo } from 'react';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { budgetState, type BudgetState } from '@/lib/budget';
-import { formatMoney, formatMonthLong, formatPercent, formatRupees } from '@/lib/format';
+import {
+  formatMoney,
+  formatMonthLong,
+  formatPercent,
+  formatRupees,
+  toIndiaClock,
+} from '@/lib/format';
 import { monthRun } from '@/lib/insights';
+import { slipsOf } from '@/lib/slips';
 import { ALL_MONTHS, monthOf, type Period } from '@/lib/summary';
 import { GlassCard } from '@/ui/primitives/GlassCard';
 import { Money } from '@/ui/primitives/Money';
@@ -10,6 +18,9 @@ import { Pill } from '@/ui/primitives/Pill';
 import { Text } from '@/ui/primitives/Text';
 import { tokens } from '@/ui/tokens';
 import { BudgetPlate } from '@/ui/visuals/BudgetPlate';
+import { daylight, lightAt } from '@/ui/visuals/daylight';
+import { PlateGlow } from '@/ui/visuals/PlateGlow';
+import { SlipCurtain, useCurtainGrowth } from '@/ui/visuals/SlipCurtain';
 
 import type { OrderListRow } from './queries';
 import type { Budget } from './useBudget';
@@ -26,7 +37,10 @@ export type MonthPlateProps = Pick<Budget, 'budget'> & {
   onBudget: (() => void) | undefined;
 };
 
-/** What was spent, on a plate whose rim fills up to the budget, or to the usual month without one. */
+/**
+ * What was spent, on a plate whose rim fills up to the budget, or to the usual month without one. The
+ * light of the day is behind it, and a slip about today hangs over it, whatever the month.
+ */
 export function MonthPlate(props: MonthPlateProps) {
   const { orders, now, period, total, budget, usual, onBudget } = props;
   const oneMonth = period !== ALL_MONTHS;
@@ -38,9 +52,20 @@ export function MonthPlate(props: MonthPlateProps) {
       : budget == null
         ? `usually ${formatRupees(limit)}`
         : `of ${formatRupees(limit)}`;
+  const slips = useMemo(() => slipsOf(orders, now, budget ?? null), [orders, now, budget]);
+  const light = useMemo(() => {
+    const clock = toIndiaClock(now.getTime());
+    return daylight(clock.getUTCHours() + clock.getUTCMinutes() / 60);
+  }, [now]);
+  const { width } = useWindowDimensions();
+  const radius = Math.min(tokens.size.budgetPlate.most, width) / 2;
+  const at = lightAt(light, radius);
+  const plateTop = tokens.size.curtain.shows + useCurtainGrowth();
   return (
     <View>
-      <BudgetPlate share={share} over={budget != null && share >= 1}>
+      <PlateGlow light={light} x={width / 2 + at.x} y={plateTop + radius + at.y} />
+      <SlipCurtain slips={slips} light={light} />
+      <BudgetPlate share={share} over={budget != null && share >= 1} light={light}>
         <View
           accessible
           accessibilityLabel={['Spent', formatMoney(total), of].filter(Boolean).join(' ')}
