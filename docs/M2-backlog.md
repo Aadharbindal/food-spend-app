@@ -133,8 +133,8 @@ Later:
 
 | Wish | What the invoices allow |
 |---|---|
-| Spending by city (somebody orders in two) | Possible without the customer's address: an order's restaurant is in the same city, and the restaurant's address ends in it. Read only the city, from a list of known cities, into `merchants.city` (exists, always null today); decide what is kept in the privacy notice first. |
-| Which coupons were used, and how | No invoice prints a coupon's name (none of 78). Only each dish's discount in rupees is there. So: how much discounts saved, per order, month and restaurant. |
+| Spending by city (somebody orders in two) | Done in 0.2: the end of the restaurant's address, in `orders.merchant_city` (one GSTIN can cover several cities, so not `merchants.city`). The customer's address is not used. |
+| Which coupons were used, and how | No invoice prints a coupon's name (none of 78). Only each dish's discount in rupees is there. Done in 0.2: how much discounts saved, per order, month and restaurant. |
 
 ## Spec leftovers (`docs/superpowers/specs/2026-12-06-foundation-zomato-parser-design.md`)
 

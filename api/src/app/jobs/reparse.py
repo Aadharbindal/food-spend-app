@@ -11,9 +11,10 @@ Each order is handled on its own:
    invoices that can be re-parsed (``rebuild_candidates``: a snapshot, or a PDF held at the
    run's clock; when none of them is old, it is skipped at once, ``skipped_no_source``) and
    the user's key.
-2. Parse each of them, outside any transaction: the snapshot replayed through the parser, else
-   the held PDF read from Storage and parsed in the sandbox. A pooled connection is held only
-   while a snapshot is read.
+2. Parse each of them, outside any transaction: the snapshot replayed through the parser, or
+   the held PDF read from Storage and parsed in the sandbox when there is no snapshot, or it has
+   no city: snapshots made before ``zomato-invoice-2.6.0`` never do. A pooled connection
+   is held only while a snapshot is read.
 3. Apply in one READ COMMITTED transaction (``app.db.reparse.apply_reparse``), which re-checks
    under the profile and order locks that the order is as step 1 read it.
 
@@ -226,24 +227,30 @@ def _parse(
     user_id: uuid.UUID,
     candidate: Candidate,
 ) -> Reparsed | None:
-    """Step 2 for one invoice: its snapshot replayed, else its held PDF parsed in the sandbox;
-    None when neither is there any more (the snapshot was deleted, or the blob is gone). A
-    snapshot or PDF that does not open or parse raises."""
+    """Step 2 for one invoice: its snapshot replayed, or its held PDF parsed in the sandbox when
+    there is no snapshot or it has no city; None when neither is there any more (the snapshot was
+    deleted, or the blob is gone). A snapshot that does not open or parse raises, and so does a
+    PDF without a snapshot to fall back on."""
+    replayed = None
     if candidate.has_snapshot:
         with context.pool.connection() as conn:
             invoice = replay_snapshot(conn, user_id, candidate.invoice_id, key)
         if invoice is not None:
-            return Reparsed(candidate.invoice_id, invoice)
+            replayed = Reparsed(candidate.invoice_id, invoice)
+            if invoice.merchant is not None and invoice.merchant.city is not None:
+                return replayed
     if candidate.pdf_path is None:
-        return None
+        return replayed
     pdf = read_held_pdf(store, key, user_id, candidate.invoice_id, candidate.pdf_path)
     if pdf is None:
-        return None
+        return replayed
     limits = SandboxLimits(timeout_s=context.settings.parse_timeout_seconds)
     outcome = parse_pdf_sandboxed(pdf, limits)
-    if outcome.invoice is None:
+    if outcome.invoice is not None:
+        return Reparsed(candidate.invoice_id, outcome.invoice, outcome)
+    if replayed is None:
         raise PdfParseFailed
-    return Reparsed(candidate.invoice_id, outcome.invoice, outcome)
+    return replayed
 
 
 def _apply(

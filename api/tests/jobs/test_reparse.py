@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -44,6 +45,7 @@ from tests.upload_support import Uploader
 from app.config import Settings
 from app.db.rebuild import replay_snapshot
 from app.jobs import reparse as reparse_module
+from app.parsers.document import ExtractedDocument
 from app.parsers.pipeline import ErrorCode, ParseOutcome
 from app.parsers.registry import current_parser_versions
 from app.parsers.sandbox import SandboxLimits
@@ -232,6 +234,47 @@ def test_reparse_from_a_held_pdf_stores_a_new_snapshot(
     assert replayed is not None
     assert {replayed.parser_version} == current_parser_versions()
     assert children_sources(stack, order.order_id) == {str(invoice_id)}
+
+
+def snapshot_without_city(name: str) -> bytes:
+    """The fixture's snapshot as redaction made it before it kept the restaurant's city."""
+    document = ExtractedDocument.from_json(snapshot_of_seed_order(name).decode())
+    pages = tuple(
+        replace(
+            page,
+            lines=tuple(line for line in page.lines if "Restaurant Address" not in line.text),
+        )
+        for page in document.pages
+    )
+    return replace(document, pages=pages).to_json().encode()
+
+
+@pytest.mark.parametrize(
+    ("held", "city"),
+    [pytest.param(True, "Jaipur", id="held"), pytest.param(False, None, id="gone")],
+)
+def test_reparse_takes_the_city_an_old_snapshot_lacks_from_the_held_pdf(
+    stack: Stack,
+    uploader: Uploader,
+    clock: FakeClock,
+    run_cli: RunCli,
+    seeded: Seeded,
+    held: bool,
+    city: str | None,
+) -> None:
+    frozen_now(clock)
+    user = uploader()
+    order = seeded(user, (MERCHANT_ONLY,))
+    [invoice_id] = order.invoice_ids
+    reseal_snapshot(stack, user, invoice_id, order.key, snapshot_without_city(MERCHANT_ONLY))
+    if not held:
+        expire_pdf(stack, invoice_id)
+    make_old(stack, invoice_id)
+
+    result = run_for(run_cli, order)
+
+    assert (result.exit_code, result.summary["counts"]) == (0, {"reparsed": 1})
+    assert order_row(stack, order.order_id)["merchant_city"] == city
 
 
 def test_reparse_counts_an_invoice_without_snapshot_or_pdf_as_no_source(

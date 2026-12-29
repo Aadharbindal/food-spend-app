@@ -99,6 +99,22 @@ dishes; six months of plates; latest orders; order days.
 
 No step bars; `StepHeader` becomes `BackHeader`. The Home icon is drawn as tall as the others.
 
+### Cities, discounts, an amount of one's own (added 2026-12-29, preview `docs/design/v02/places.src.html`)
+
+- **Insights, Where it went:** Restaurants, Dishes and Cities, the last only with orders from two
+  cities or more. A city opens Orders on that city and month. Orders whose city did not read are
+  one row, "City not known", so the sums add up.
+- **Insights, Discounts:** what they took off, on how many of the month's orders, the bar against
+  what was paid, and the restaurants. Not there in a month without a discount. No coupon names:
+  no invoice prints one.
+- **Orders:** the filters are month, city, amount, "With a discount" and the sorting. The amount is
+  set in a sheet (from ₹50 to ₹10,000, first ₹500), which says how many orders cost more. City and
+  discount show only when there is something to choose. A row with a discount says what it saved
+  in place of its fees.
+- **Order:** the city after the platform, and what was saved beside the share of the fees.
+- The city is the restaurant's, on each order. The rest of its address is dropped before anything
+  is stored; the user's address is never read.
+
 ## 9. Different from the preview
 
 - The budget sheet says "Home tells you at 80% and when it is used up." There are no notifications.
@@ -107,4 +123,4 @@ No step bars; `StepHeader` becomes `BackHeader`. The Home icon is drawn as tall 
 ## 10. Privacy
 
 The notice changes: a password (kept by Supabase as a hash, never seen by us), the budget on the
-phone, and how long the name stays there. The new text needs the owner's word before it is used.
+phone, and how long the name stays there, and the city a restaurant is in. The new text needs the owner's word before it is used.

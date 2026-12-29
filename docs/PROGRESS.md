@@ -321,6 +321,13 @@ Spec: `docs/superpowers/specs/2026-12-28-accounts-and-home-design.md`. Plan: `do
 - The privacy notice is `v2`, approved by the owner on 2026-12-28 (no lawyer has reviewed it): the password's hash, and the budget on the phone. Everybody is asked to accept it.
 - **Not done:** not looked at on a phone. On the hosted project: the hook, the password settings and open sign-ups (`docs/ops/deploy-runbook.md`, 1.5), and Google sign-in.
 
+## 2026-12-29 - Cities, discounts and orders over an amount (0.2)
+- Two testers' wishes. Spending by city: the parser (`zomato-invoice-2.6.0`) keeps the city the restaurant's address ends with and drops the rest, `orders.merchant_city` holds it, Insights and Orders use it. Discounts: how much, on how many orders and where; no invoice names a coupon, so the app does not either.
+- "Over ₹500" on Orders is now any amount from ₹50 to ₹10,000, by slider or typed.
+- Checked on the 75 real invoices: every order has a city, read apart from the parser's code, and nothing else about them changed.
+- A drag over the plates on Home was never heard, as on the budget slider before: the handlers have to be around the press. Fixed for both in `useHorizontalPan`.
+- After the deploy, `fsa-jobs reparse` gives older orders their city only while their PDF is held (30 days).
+
 ## 2026-12-29 - The parser reads the newer Zomato invoices (`zomato-invoice-2.5.0`)
 - A tester said the numbers of their invoices were not read right. Their 73 real PDFs (kept outside git) showed why: `2.4.0` read 10 in full and sent 60 to review, most of them without a total, because page 2 now prints its total with three decimals and its order ID in brackets.
 - `2.5.0` reads all 70 that hold a food order. Checked without the parser's code: paid total, items, quantities, discounts, taxes, fees, dates and order IDs equal the printed ones on 70 of 70; all 70 were uploaded through the local service and read back the same; the app's month, dish and overall sums equal the printed ones to the paisa.
