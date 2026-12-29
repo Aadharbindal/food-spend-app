@@ -326,6 +326,7 @@ Spec: `docs/superpowers/specs/2026-12-28-accounts-and-home-design.md`. Plan: `do
 - "Over ₹500" on Orders is now any amount from ₹50 to ₹10,000, by slider or typed.
 - Checked on the 75 real invoices: every order has a city, read apart from the parser's code, and nothing else about them changed.
 - A drag over the plates on Home was never heard, as on the budget slider before: the handlers have to be around the press. Fixed for both in `useHorizontalPan`.
+- The owner approved the notice's new line (the city a restaurant is in) on 2026-12-29.
 - After the deploy, `fsa-jobs reparse` gives older orders their city only while their PDF is held (30 days).
 
 ## 2026-12-29 - The parser reads the newer Zomato invoices (`zomato-invoice-2.5.0`)
