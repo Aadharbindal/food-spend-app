@@ -10,10 +10,11 @@ import type { FeeCharge, OrderDetail, OrderListRow } from './queries';
 type Dish = [name: string, price: number];
 
 /** Paise. The places are made up. */
-const MENU: { place: string; dishes: Dish[] }[] = [
-  { place: 'Lucknow Handi', dishes: [['Chicken Biryani', 31900]] },
+const MENU: { place: string; city: string; dishes: Dish[] }[] = [
+  { place: 'Lucknow Handi', city: 'Jaipur', dishes: [['Chicken Biryani', 31900]] },
   {
     place: 'Mishra Tiffins',
+    city: 'Jaipur',
     dishes: [
       ['Masala Dosa', 14900],
       ['Filter Coffee', 6900],
@@ -21,6 +22,7 @@ const MENU: { place: string; dishes: Dish[] }[] = [
   },
   {
     place: 'Copper Pot Kitchen',
+    city: 'Jaipur',
     dishes: [
       ['Butter Chicken', 36900],
       ['Butter Naan', 5900],
@@ -28,20 +30,22 @@ const MENU: { place: string; dishes: Dish[] }[] = [
   },
   {
     place: 'Lucknow Handi',
+    city: 'Jaipur',
     dishes: [
       ['Chicken Biryani', 31900],
       ['Gulab Jamun', 8900],
     ],
   },
-  { place: 'Stone Oven Co.', dishes: [['Margherita Pizza', 39900]] },
+  { place: 'Stone Oven Co.', city: 'Udaipur', dishes: [['Margherita Pizza', 39900]] },
   {
     place: 'Brewline',
+    city: 'Jaipur',
     dishes: [
       ['Cold Coffee', 18900],
       ['Veg Sandwich', 16900],
     ],
   },
-  { place: 'Himalaya Momos', dishes: [['Chicken Momos', 17900]] },
+  { place: 'Himalaya Momos', city: 'Udaipur', dishes: [['Chicken Momos', 17900]] },
 ];
 
 const ORDERS = 64;
@@ -71,7 +75,7 @@ function placedAt(now: Date, days: number, hour: number): string {
 }
 
 function sampleOrder(index: number, now: Date): OrderDetail {
-  const { place, dishes } = MENU[index % MENU.length] ?? { place: '', dishes: [] };
+  const { place, city, dishes } = MENU[index % MENU.length] ?? { place: '', city: '', dishes: [] };
   const id = uuid(1, index);
   const source_invoice_id = uuid(2, index);
   const ordered_at = placedAt(now, 1 + Math.floor(index * DAYS_APART), HOURS[index % 3] ?? 20);
@@ -119,6 +123,7 @@ function sampleOrder(index: number, now: Date): OrderDetail {
       platform: 'zomato',
       merchant_name: place,
       merchant_name_raw: place,
+      merchant_city: city,
       ordered_at,
       ordered_at_precision: 'minute',
       item_total,
@@ -151,6 +156,8 @@ export const sampleReads = {
       ordered_at_precision: order.ordered_at_precision,
       grand_total: order.grand_total,
       fee_total: order.fee_total,
+      discount_total: order.discount_total,
+      merchant_city: order.merchant_city,
       corrected_at: null,
       first_item: items[0]?.raw_name ?? null,
       source_invoice: null,

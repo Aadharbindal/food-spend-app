@@ -10,7 +10,7 @@ import { Text } from '@/ui/primitives/Text';
 import { tokens } from '@/ui/tokens';
 
 import { DishThumb } from './DishThumb';
-import { feesText, needsCheck, orderPhoto, restaurantName } from './orderText';
+import { feesText, needsCheck, orderPhoto, restaurantName, savedText } from './orderText';
 import type { OrderListRow } from './queries';
 
 export type OrderRowProps = {
@@ -19,7 +19,7 @@ export type OrderRowProps = {
   dish?: FoundDish | null;
 };
 
-/** One order: photo, restaurant, day and dish, amount and fees. Opens the order. */
+/** One order: photo, restaurant, day and dish, amount and what it saved, or its fees. Opens the order. */
 export const OrderRow = memo(function OrderRow({ order, dish = null }: OrderRowProps) {
   const name = restaurantName(order.merchant_name);
   const named = dish?.name ?? order.first_item;
@@ -28,10 +28,11 @@ export const OrderRow = memo(function OrderRow({ order, dish = null }: OrderRowP
   const check = needsCheck(order.source_invoice, order.corrected_at);
   // Side by side, large text leaves a name no room: the amount goes under it.
   const stacked = useWindowDimensions().fontScale >= tokens.font.stackFrom;
+  const saved = check || dish !== null ? null : savedText(order);
   const note = check
     ? 'Check this bill'
     : dish === null
-      ? feesText(order.fee_total)
+      ? (saved ?? feesText(order.fee_total))
       : `of ${formatMoney(order.grand_total)}`;
   return (
     <PressableRow
@@ -55,7 +56,11 @@ export const OrderRow = memo(function OrderRow({ order, dish = null }: OrderRowP
         <View style={!stacked && styles.amount}>
           <Money paise={amount} size="md" />
           {note !== null && (
-            <Text variant="small" tone={check ? 'red' : 'muted'} tabular>
+            <Text
+              variant="small"
+              tone={check ? 'red' : saved === null ? 'muted' : 'emerald'}
+              tabular
+            >
               {note}
             </Text>
           )}

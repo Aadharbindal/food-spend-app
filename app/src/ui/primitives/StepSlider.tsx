@@ -53,13 +53,9 @@ export function StepSlider({
   const way = Math.max(0, width - thumb);
   // Also for touches that arrive before the next render.
   const current = useRef(value);
-  // Not the callback itself: the drag's own callbacks have to stay the same while its screen renders
-  // again and again under the finger, or the drag is lost.
-  const changed = useRef(onChange);
   useEffect(() => {
     current.current = value;
-    changed.current = onChange;
-  }, [value, onChange]);
+  }, [value]);
 
   const place = useSharedValue(value / max);
   const lift = useSharedValue(0);
@@ -73,9 +69,9 @@ export function StepSlider({
       if (step === before) return;
       current.current = step;
       if (Math.floor(step / stride) !== Math.floor(before / stride)) tick();
-      changed.current(step);
+      onChange(step);
     },
-    [max, stride],
+    [max, stride, onChange],
   );
   const rest = useCallback(
     (step: number) => place.set(reduced ? step / max : withTiming(step / max, timing('fast'))),
@@ -125,8 +121,6 @@ export function StepSlider({
   const filled = useAnimatedStyle(() => ({ width: place.value * way + thumb / 2 }));
 
   return (
-    // Around the press, not in it: once a press has the touch, only what is around it is asked
-    // whether the finger is dragging.
     <View {...handlers}>
       <Pressable
         testID="step-slider"

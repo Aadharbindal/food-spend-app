@@ -2,7 +2,7 @@
  * Sideways dragging that leaves vertical scrolling alone: a gesture is taken over only once it
  * has moved clearly more sideways than up or down.
  */
-import { useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   PanResponder,
   type GestureResponderEvent,
@@ -25,9 +25,24 @@ export type PanCallbacks = {
 export type PanHandlers = GestureResponderHandlers &
   Pick<ViewProps, 'onTouchStart' | 'onTouchEnd' | 'onTouchCancel'>;
 
-/** The touch handlers for a view. Pass callbacks that keep their identity between renders. */
-export function useHorizontalPan({ onMove, onEnd, onTouch }: PanCallbacks) {
+/**
+ * The touch handlers for a view. They stay the same however often the screen renders under the
+ * finger: with new ones the drag would be lost. A view that also takes presses has to be inside the
+ * one with the handlers: once a press has the touch, only what is around it is asked about a drag.
+ */
+export function useHorizontalPan(callbacks: PanCallbacks) {
+  const latest = useRef(callbacks);
+  useEffect(() => {
+    latest.current = callbacks;
+  });
+  const onMove = useCallback<PanCallbacks['onMove']>((x, moved) => {
+    latest.current.onMove(x, moved);
+  }, []);
+  const onEnd = useCallback(() => latest.current.onEnd(), []);
+  const onTouch = useCallback((x: number) => latest.current.onTouch?.(x), []);
+  const watched = callbacks.onTouch !== undefined;
   return useMemo<PanHandlers>(() => {
+    // eslint-disable-next-line react-hooks/refs -- React Native calls these on touches, never while rendering
     const { panHandlers } = PanResponder.create({
       onMoveShouldSetPanResponder: (_, { dx, dy }) =>
         Math.abs(dx) > SLOP && Math.abs(dx) > Math.abs(dy),
@@ -39,7 +54,7 @@ export function useHorizontalPan({ onMove, onEnd, onTouch }: PanCallbacks) {
       onPanResponderRelease: onEnd,
       onPanResponderTerminate: onEnd,
     });
-    if (!onTouch) return panHandlers;
+    if (!watched) return panHandlers;
     // Watched, not claimed: claiming a touch as it lands stops the screen from scrolling.
     return {
       ...panHandlers,
@@ -47,7 +62,7 @@ export function useHorizontalPan({ onMove, onEnd, onTouch }: PanCallbacks) {
       onTouchEnd: onEnd,
       onTouchCancel: onEnd,
     };
-  }, [onMove, onEnd, onTouch]);
+  }, [onMove, onEnd, onTouch, watched]);
 }
 
 export type HorizontalDrag = {

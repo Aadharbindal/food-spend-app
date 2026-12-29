@@ -5,6 +5,8 @@ import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TabScreen, useTabRoom } from '@/features/tabs/TabScreen';
+import { knownCities } from '@/lib/cities';
+import { savedOn } from '@/lib/discounts';
 import { useNow } from '@/lib/foreground';
 import { searchOrders, type OrderSort } from '@/lib/orderSearch';
 import { ALL_MONTHS, allMonths, type Period } from '@/lib/summary';
@@ -13,19 +15,18 @@ import { Text } from '@/ui/primitives/Text';
 import { TextLink } from '@/ui/primitives/TextLink';
 import { tokens } from '@/ui/tokens';
 
+import { CityPicker } from './CityPicker';
+import { FoundCard } from './FoundCard';
 import { listRows, type ListRow } from './homeText';
 import { MonthPicker } from './MonthPicker';
-import { FoundCard } from './FoundCard';
 import { OrderFilters, SORTS } from './OrderFilters';
 import { OrderRow } from './OrderRow';
+import { OverForm } from './OverForm';
 import { useDishItems, type OrderListRow } from './queries';
 import { SearchField } from './SearchField';
 import { SortPicker } from './SortPicker';
 import { usePullToRefresh } from './usePullToRefresh';
 import { OrdersNotices, WithOrders, type OrdersQuery } from './WithOrders';
-
-/** What counts as a large order (paise). */
-const LARGE = 50000;
 
 /** Every order: searched, narrowed down and sorted the way the user wants to see them. */
 export function OrdersScreen() {
@@ -45,28 +46,40 @@ function OrdersPage({ orders, query }: { orders: OrderListRow[]; query: OrdersQu
   const asOf = Math.max(useNow(), query.dataUpdatedAt);
   const months = useMemo(() => allMonths(orders, new Date(asOf)), [orders, asOf]);
 
-  // In the address, so that Home and Insights can open the page on a month and on a name.
-  const { month, find } = useLocalSearchParams<{ month?: string; find?: string }>();
+  const cities = useMemo(() => knownCities(orders), [orders]);
+  const discounts = useMemo(() => orders.some((order) => savedOn(order) > 0), [orders]);
+
+  // In the address, so that Home and Insights can open the page on what they are about.
+  const address = useLocalSearchParams<{
+    month?: string;
+    find?: string;
+    city?: string;
+    discount?: string;
+  }>();
+  const { month, find } = address;
   const period: Period = months.some((known) => known.month === month)
     ? (month as Period)
     : ALL_MONTHS;
   const [typed, setTyped] = useState(find ?? '');
-  const [large, setLarge] = useState(false);
+  const [pickedCity, setCity] = useState<string | null>(address.city ?? null);
+  const city = cities.some(({ name }) => name === pickedCity) ? pickedCity : null;
+  const [discounted, setDiscounted] = useState(address.discount !== undefined);
+  const [over, setOver] = useState(0);
   const [sort, setSort] = useState<OrderSort>('newest');
-  const [sheet, setSheet] = useState<'month' | 'sort' | null>(null);
+  const [sheet, setSheet] = useState<'month' | 'sort' | 'city' | 'over' | null>(null);
 
   const text = useDeferredValue(typed);
   const items = dishItems.data;
   const search = useMemo(
-    () => searchOrders(orders, items ?? [], { text, period, over: large ? LARGE : 0, sort }),
-    [orders, items, text, period, large, sort],
+    () => searchOrders(orders, items ?? [], { text, period, city, discounted, over, sort }),
+    [orders, items, text, period, city, discounted, over, sort],
   );
   const rows = useMemo(
     () => listRows(search.found, { byMonth: sort !== 'costliest' }),
     [search, sort],
   );
   const searching = text.trim() !== '';
-  const narrowed = searching || large || period !== ALL_MONTHS;
+  const narrowed = searching || over > 0 || discounted || city !== null || period !== ALL_MONTHS;
 
   const pickMonth = (next: Period) => {
     router.setParams({ month: next });
@@ -74,7 +87,9 @@ function OrdersPage({ orders, query }: { orders: OrderListRow[]; query: OrdersQu
   };
   const clear = () => {
     setTyped('');
-    setLarge(false);
+    setCity(null);
+    setDiscounted(false);
+    setOver(0);
     pickMonth(ALL_MONTHS);
   };
   return (
@@ -88,6 +103,25 @@ function OrdersPage({ orders, query }: { orders: OrderListRow[]; query: OrdersQu
             selected={sort}
             onPick={(next) => {
               setSort(next);
+              setSheet(null);
+            }}
+          />
+        ) : sheet === 'city' ? (
+          <CityPicker
+            cities={cities}
+            total={orders.reduce((sum, { grand_total }) => sum + grand_total, 0)}
+            selected={city}
+            onPick={(next) => {
+              setCity(next);
+              setSheet(null);
+            }}
+          />
+        ) : sheet === 'over' ? (
+          <OverForm
+            over={over}
+            orders={orders}
+            onPick={(next) => {
+              setOver(next);
               setSheet(null);
             }}
           />
@@ -116,17 +150,23 @@ function OrdersPage({ orders, query }: { orders: OrderListRow[]; query: OrdersQu
               <OrderFilters
                 period={period}
                 sort={SORTS[sort]}
-                large={large}
+                city={cities.length === 0 ? undefined : city}
+                discounted={discounts ? discounted : undefined}
+                over={over}
                 onMonth={() => setSheet('month')}
                 onSort={() => setSheet('sort')}
-                onLarge={() => setLarge(!large)}
+                onCity={() => setSheet('city')}
+                onDiscounted={() => setDiscounted(!discounted)}
+                onOver={() => setSheet('over')}
               />
               {searching && items === undefined && dishItems.isError && (
                 <ProblemText>
                   Your dishes couldn’t be loaded, so only restaurants are searched.
                 </ProblemText>
               )}
-              {narrowed && rows.length > 0 && <FoundCard search={search} text={text} />}
+              {narrowed && rows.length > 0 && (
+                <FoundCard search={search} text={text} city={city} discounted={discounted} />
+              )}
             </View>
           }
           ListEmptyComponent={

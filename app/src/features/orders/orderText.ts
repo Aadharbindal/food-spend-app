@@ -1,4 +1,5 @@
 /** What the order screens call things, in one place. */
+import { savedOn } from '@/lib/discounts';
 import { dishCategory, type DishCategory } from '@/lib/dishes';
 import { formatCount, formatDate, formatMoney, parseInstant } from '@/lib/format';
 
@@ -174,6 +175,12 @@ export function copyStatus(invoice: InvoiceState, now: Date): string {
 /** `₹31 fees`, or nothing without fees. */
 export function feesText(feeTotal: number): string | null {
   return feeTotal > 0 ? `${formatMoney(feeTotal)} fees` : null;
+}
+
+/** `₹120 saved`, or nothing without a discount. */
+export function savedText(order: Pick<OrderListRow, 'discount_total'>): string | null {
+  const saved = savedOn(order);
+  return saved > 0 ? `${formatMoney(saved)} saved` : null;
 }
 
 export function dateOf(iso: string): string {

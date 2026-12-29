@@ -173,6 +173,8 @@ function listRow(overrides: Record<string, unknown> = {}) {
     ordered_at_precision: 'minute',
     grand_total: 48650,
     fee_total: 5400,
+    discount_total: -4000,
+    merchant_city: 'Jaipur',
     corrected_at: '2026-12-21T10:00:00+00:00',
     merchant_name_raw: 'Printed Name',
     merchants: { name_raw: 'Published Name' },
@@ -214,6 +216,8 @@ describe('fetchOrders', () => {
         ordered_at_precision: 'minute',
         grand_total: 48650,
         fee_total: 5400,
+        discount_total: -4000,
+        merchant_city: 'Jaipur',
         corrected_at: '2026-12-21T10:00:00+00:00',
         first_item: 'Masala Dosa',
         source_invoice: {

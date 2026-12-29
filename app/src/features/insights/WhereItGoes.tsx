@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { restaurantName } from '@/features/orders/orderText';
 import type { OrderListRow, useDishItems } from '@/features/orders/queries';
+import { cityTotals } from '@/lib/cities';
 import { placesOf } from '@/lib/dishStats';
 import { formatCount, formatMoney } from '@/lib/format';
 import { dishTotals } from '@/lib/summary';
@@ -17,20 +18,35 @@ import { ShareRow } from './ShareRow';
 
 const SHOWN = 5;
 
-type Row = { key: string; name: string; total: number; times: number; onPress: () => void };
+type Row = { key: string; name: string; total: number; times: number; onPress?: () => void };
 
 export const openDish = (dish: string) => router.navigate({ pathname: '/dish', params: { dish } });
+
+/** The month's orders of one place, or in one city, or with a discount. */
+export const openOrders = (about: {
+  month: string;
+  find?: string;
+  city?: string;
+  discount?: '1';
+}) =>
+  router.navigate({
+    pathname: '/orders',
+    // A new `visit` clears what was searched there before.
+    params: { ...about, visit: String(Date.now()) },
+  });
 
 export type WhereItGoesProps = {
   /** The month's. */
   orders: OrderListRow[];
   month: string;
+  /** Whether there are cities to tell apart. */
+  cities: boolean;
   dishItems: ReturnType<typeof useDishItems>;
 };
 
-/** Which restaurants, or which dishes, a month's money went to. */
-export function WhereItGoes({ orders, month, dishItems }: WhereItGoesProps) {
-  const [by, setBy] = useState<'places' | 'dishes'>('places');
+/** Which restaurants, dishes or cities a month's money went to. */
+export function WhereItGoes({ orders, month, cities, dishItems }: WhereItGoesProps) {
+  const [by, setBy] = useState<'places' | 'dishes' | 'cities'>('places');
   const items = dishItems.data;
   const rows = useMemo<Row[] | null>(() => {
     if (by === 'dishes') {
@@ -45,6 +61,14 @@ export function WhereItGoes({ orders, month, dishItems }: WhereItGoesProps) {
         }),
       );
     }
+    if (by === 'cities') {
+      return cityTotals(orders).map(({ name, ...city }) => ({
+        ...city,
+        key: name ?? '',
+        name: name ?? 'City not known',
+        onPress: name === null ? undefined : () => openOrders({ month, city: name }),
+      }));
+    }
     return placesOf(
       orders.map(({ merchant_name, grand_total }) => ({ merchant_name, spent: grand_total })),
     ).map(({ name, total, times }) => ({
@@ -52,12 +76,7 @@ export function WhereItGoes({ orders, month, dishItems }: WhereItGoesProps) {
       name: restaurantName(name),
       total,
       times,
-      onPress: () =>
-        router.navigate({
-          pathname: '/orders',
-          // A new `visit` clears what was searched there before.
-          params: { month, find: name ?? '', visit: String(Date.now()) },
-        }),
+      onPress: () => openOrders({ month, find: name ?? '' }),
     }));
   }, [by, items, orders, month]);
   const most = Math.max(1, rows?.[0]?.total ?? 0);
@@ -67,6 +86,9 @@ export function WhereItGoes({ orders, month, dishItems }: WhereItGoesProps) {
       <View style={styles.choice}>
         <Pill label="Restaurants" selected={by === 'places'} onPress={() => setBy('places')} />
         <Pill label="Dishes" selected={by === 'dishes'} onPress={() => setBy('dishes')} />
+        {cities && (
+          <Pill label="Cities" selected={by === 'cities'} onPress={() => setBy('cities')} />
+        )}
       </View>
       <View>
         {rows ? (

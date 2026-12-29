@@ -1,4 +1,4 @@
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { formatDate, formatPercent } from '@/lib/format';
 import { Chip } from '@/ui/primitives/Chip';
@@ -7,7 +7,7 @@ import { Skeleton } from '@/ui/primitives/Skeleton';
 import { Text } from '@/ui/primitives/Text';
 import { tokens } from '@/ui/tokens';
 
-import { orderPhoto, platformName, restaurantName } from './orderText';
+import { orderPhoto, platformName, restaurantName, savedText } from './orderText';
 import { PhotoHeader } from './PhotoHeader';
 import type { OrderListRow } from './queries';
 
@@ -20,6 +20,8 @@ export type OrderHeading = Pick<
   | 'ordered_at_precision'
   | 'grand_total'
   | 'fee_total'
+  | 'discount_total'
+  | 'merchant_city'
   | 'first_item'
 >;
 
@@ -34,6 +36,8 @@ export function OrderHeader({ heading }: { heading: OrderHeading | null }) {
 
 function Heading(order: OrderHeading) {
   const when = formatDate(order.ordered_at, order.ordered_at_precision, 'with-year');
+  const where = [when, platformName(order.platform), order.merchant_city].filter(Boolean);
+  const saved = savedText(order);
   const feeShare = order.grand_total > 0 ? order.fee_total / order.grand_total : 0;
   return (
     <>
@@ -41,11 +45,16 @@ function Heading(order: OrderHeading) {
         {restaurantName(order.merchant_name)}
       </Text>
       <Text variant="small" tone="reading">
-        {when} · {platformName(order.platform)}
+        {where.join(' · ')}
       </Text>
       <Money paise={order.grand_total} size="hero" style={styles.total} />
-      {feeShare > 0 && (
-        <Chip label={`${formatPercent(feeShare)} went to fees`} tone="fee" tabular />
+      {(feeShare > 0 || saved !== null) && (
+        <View style={styles.chips}>
+          {feeShare > 0 && (
+            <Chip label={`${formatPercent(feeShare)} went to fees`} tone="fee" tabular />
+          )}
+          {saved !== null && <Chip label={saved} tone="saving" tabular />}
+        </View>
       )}
     </>
   );
@@ -63,4 +72,5 @@ export function HeadingLoading() {
 
 const styles = StyleSheet.create({
   total: { marginTop: tokens.space.sm },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space.xs },
 });

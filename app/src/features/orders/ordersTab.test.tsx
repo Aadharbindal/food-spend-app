@@ -169,8 +169,82 @@ describe('Orders', () => {
     await press('Most expensive', 'radio');
     expect(shown()).toEqual(['Biryani Blues', 'Royal Handi', 'Dosa Corner']);
     expect(screen.queryByRole('header', { name: 'December 2026' })).toBeNull();
-    await press('Over ₹500');
+    // Nothing to choose from: no second city, no discount.
+    expect(screen.queryByRole('button', { name: /All cities|With a discount/ })).toBeNull();
+    await press('Any amount, show only the large orders');
+    await press('Show');
     expect(shown()).toEqual(['Biryani Blues']);
+  });
+
+  it('shows the orders over the amount somebody sets, until they want any again', async () => {
+    await renderScreen(<OrdersScreen />);
+    await press('Any amount, show only the large orders');
+    const typed = () => screen.getByLabelText('Amount in rupees');
+    expect(typed().props.value).toBe('500');
+    await fireEvent.changeText(typed(), '20');
+    expect(screen.getByText('At least ₹50')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Show' })).toBeDisabled();
+    await fireEvent.changeText(typed(), '20000');
+    expect(screen.getByText('From ₹50 to ₹10,000.')).toBeOnTheScreen();
+    await fireEvent.changeText(typed(), '450');
+    expect(screen.getByText('2 of 3 orders cost more')).toBeOnTheScreen();
+    await press('Show');
+    expect(shown()).toEqual(['Royal Handi', 'Biryani Blues']);
+    await press('Over ₹450, show only the large orders');
+    expect(typed().props.value).toBe('450');
+    await press('Any amount');
+    expect(shown()).toHaveLength(3);
+  });
+
+  describe('with cities and discounts', () => {
+    beforeEach(() => {
+      reads.orders.mockResolvedValue([
+        { ...row('a', 'Royal Handi', '2026-12-20', 48600, 'Biryani'), merchant_city: 'Jaipur' },
+        {
+          ...row('b', 'Dosa Corner', '2026-12-10', 20000, 'Dosa'),
+          merchant_city: 'Udaipur',
+          discount_total: -4000,
+        },
+        { ...row('c', 'Biryani Blues', '2026-11-05', 90000, 'Kebab'), merchant_city: 'Jaipur' },
+      ]);
+    });
+    const names = () => screen.getAllByRole('button', { name: /₹.*(fees|saved)$/ });
+
+    it('shows one city, with what went there', async () => {
+      await renderScreen(<OrdersScreen />);
+      await press('All cities, pick a city');
+      await press('Jaipur, ₹1,386', 'radio');
+      expect(names()).toHaveLength(2);
+      expect(screen.getByText('in Jaipur')).toBeOnTheScreen();
+      await press('Jaipur, pick a city');
+      await press('All cities, ₹1,586', 'radio');
+      expect(names()).toHaveLength(3);
+    });
+
+    it('shows the orders with a discount, and what it saved', async () => {
+      await renderScreen(<OrdersScreen />);
+      await press('With a discount');
+      expect(names()).toHaveLength(1);
+      expect(
+        screen.getByRole('button', { name: 'Dosa Corner, 10 Dec · Dosa, ₹200, ₹40 saved' }),
+      ).toBeOnTheScreen();
+      expect(screen.getAllByText('₹40 saved')).toHaveLength(2);
+    });
+
+    it('opens on the city or the discounts in its address, and leaves them again', async () => {
+      navigation.params = { month: 'all', city: 'Udaipur', discount: '1', visit: '4' };
+      await renderScreen(<OrdersScreen />);
+      expect(names()).toHaveLength(1);
+      await search('sushi');
+      await press('Show all orders');
+      expect(names()).toHaveLength(3);
+    });
+
+    it('shows every order for an address with a city nobody ordered from', async () => {
+      navigation.params = { city: 'Atlantis' };
+      await renderScreen(<OrdersScreen />);
+      expect(names()).toHaveLength(3);
+    });
   });
 
   it('says when nothing fits, and shows everything again', async () => {

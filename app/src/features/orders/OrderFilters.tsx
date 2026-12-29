@@ -1,5 +1,6 @@
 import { ScrollView, StyleSheet } from 'react-native';
 
+import { formatMoney } from '@/lib/format';
 import type { OrderSort } from '@/lib/orderSearch';
 import { ALL_MONTHS, type Period } from '@/lib/summary';
 import { Pill } from '@/ui/primitives/Pill';
@@ -13,17 +14,37 @@ export const SORTS: Record<OrderSort, string> = {
   costliest: 'Most expensive',
 };
 
+export const ALL_CITIES = 'All cities';
+
 export type OrderFiltersProps = {
   period: Period;
   sort: string;
-  large: boolean;
+  /** Null for all; undefined while there is only one to choose. */
+  city: string | null | undefined;
+  /** Undefined while no order has a discount. */
+  discounted: boolean | undefined;
+  /** Only orders over this amount; 0 for all. */
+  over: number;
   onMonth: () => void;
   onSort: () => void;
-  onLarge: () => void;
+  onCity: () => void;
+  onDiscounted: () => void;
+  onOver: () => void;
 };
 
 /** Which orders, and in which order; the row runs off the edge of the screen. */
-export function OrderFilters({ period, sort, large, onMonth, onSort, onLarge }: OrderFiltersProps) {
+export function OrderFilters({
+  period,
+  sort,
+  city,
+  discounted,
+  over,
+  onMonth,
+  onSort,
+  onCity,
+  onDiscounted,
+  onOver,
+}: OrderFiltersProps) {
   return (
     <ScrollView
       horizontal
@@ -39,8 +60,26 @@ export function OrderFilters({ period, sort, large, onMonth, onSort, onLarge }: 
         selected={period !== ALL_MONTHS}
         onPress={onMonth}
       />
+      {city !== undefined && (
+        <Pill
+          opens
+          label={city ?? ALL_CITIES}
+          hint="pick a city"
+          selected={city !== null}
+          onPress={onCity}
+        />
+      )}
+      <Pill
+        opens
+        label={over === 0 ? 'Any amount' : `Over ${formatMoney(over)}`}
+        hint="show only the large orders"
+        selected={over !== 0}
+        onPress={onOver}
+      />
+      {discounted !== undefined && (
+        <Pill label="With a discount" selected={discounted} onPress={onDiscounted} />
+      )}
       <Pill opens label={sort} hint="change the order" onPress={onSort} />
-      <Pill label="Over ₹500" selected={large} onPress={onLarge} />
     </ScrollView>
   );
 }

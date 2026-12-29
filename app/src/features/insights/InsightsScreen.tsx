@@ -8,6 +8,7 @@ import { useDishItems, useFeeCharges, type OrderListRow } from '@/features/order
 import { usePullToRefresh } from '@/features/orders/usePullToRefresh';
 import { OrdersNotices, WithOrders, type OrdersQuery } from '@/features/orders/WithOrders';
 import { TabScreen, useTabRoom } from '@/features/tabs/TabScreen';
+import { knownCities } from '@/lib/cities';
 import { useNow } from '@/lib/foreground';
 import { parseInstant } from '@/lib/format';
 import { orderPace } from '@/lib/habits';
@@ -16,6 +17,7 @@ import { Pill } from '@/ui/primitives/Pill';
 import { Text } from '@/ui/primitives/Text';
 import { tokens } from '@/ui/tokens';
 
+import { DiscountsSection } from './DiscountsSection';
 import { DishHabits } from './DishHabits';
 import { FeeBands } from './FeeBands';
 import { FeesSection } from './FeesSection';
@@ -26,7 +28,7 @@ import { Weekdays } from './Weekdays';
 import { WhereItGoes } from './WhereItGoes';
 
 /**
- * What the orders say: first about one month (how it goes, where the money went, the fees), then
+ * What the orders say: first about one month (how it goes, where the money went, the discounts, the fees), then
  * about habits (what less would save, the dishes, small orders, the weekdays, the records).
  */
 export function InsightsScreen() {
@@ -49,6 +51,7 @@ function InsightsPage({ orders, query }: { orders: OrderListRow[]; query: Orders
   const now = useMemo(() => new Date(asOf), [asOf]);
   const pace = useMemo(() => orderPace(orders, now), [orders, now]);
   const months = useMemo(() => allMonths(orders, now), [orders, now]);
+  const cities = useMemo(() => knownCities(orders).length > 0, [orders]);
   const [picked, setPicked] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const month = picked ?? monthOf(asOf);
@@ -97,7 +100,8 @@ function InsightsPage({ orders, query }: { orders: OrderListRow[]; query: Orders
           <RunCard orders={orders} now={now} month={month} />
           {theirs.length > 0 && (
             <>
-              <WhereItGoes orders={theirs} month={month} dishItems={dishItems} />
+              <WhereItGoes orders={theirs} month={month} cities={cities} dishItems={dishItems} />
+              <DiscountsSection orders={theirs} month={month} />
               <FeesSection orders={theirs} />
             </>
           )}

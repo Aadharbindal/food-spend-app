@@ -105,84 +105,86 @@ export function SpendPlates({ months, average, picked, onScrub, onPick }: SpendP
 
   const month = lit === null ? undefined : months[lit];
   return (
-    <Pressable
-      testID="spend-plates"
-      onPress={tap}
-      accessibilityRole="adjustable"
-      accessibilityLabel={describeSpendChart(months, average)}
-      accessibilityValue={{
-        text: month
-          ? `${formatMonthShort(month.month)}, ${formatMoney(month.total)}`
-          : 'All months',
-      }}
-      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-      onAccessibilityAction={step}
-      onLayout={onLayout}
-    >
-      {/* The handlers' positions are those in this view: nothing in it takes a touch. */}
-      <View style={styles.stage} {...handlers}>
-        {width > 0 && (
-          <View style={StyleSheet.absoluteFill} pointerEvents="none">
-            <DensityCanvas style={StyleSheet.absoluteFill}>
-              {plate &&
-                emerald &&
-                counts.map((count, index) => (
-                  <Stack
-                    // Another number of plates is another stack: it falls into place anew.
-                    key={`${months[index]?.month} ${count}`}
-                    images={[plate, emerald]}
-                    count={count}
-                    x={shareX(index, counts.length, { ...size, width })}
-                    index={index}
-                    lit={lit === null || lit === index}
-                  />
+    <View {...handlers}>
+      <Pressable
+        testID="spend-plates"
+        onPress={tap}
+        accessibilityRole="adjustable"
+        accessibilityLabel={describeSpendChart(months, average)}
+        accessibilityValue={{
+          text: month
+            ? `${formatMonthShort(month.month)}, ${formatMoney(month.total)}`
+            : 'All months',
+        }}
+        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+        onAccessibilityAction={step}
+        onLayout={onLayout}
+      >
+        {/* A finger's position is always the one in this view: nothing in it takes a touch. */}
+        <View style={styles.stage}>
+          {width > 0 && (
+            <View style={StyleSheet.absoluteFill} pointerEvents="none">
+              <DensityCanvas style={StyleSheet.absoluteFill}>
+                {plate &&
+                  emerald &&
+                  counts.map((count, index) => (
+                    <Stack
+                      // Another number of plates is another stack: it falls into place anew.
+                      key={`${months[index]?.month} ${count}`}
+                      images={[plate, emerald]}
+                      count={count}
+                      x={shareX(index, counts.length, { ...size, width })}
+                      index={index}
+                      lit={lit === null || lit === index}
+                    />
+                  ))}
+              </DensityCanvas>
+              <Text
+                variant="small"
+                tone="muted"
+                weight="medium"
+                tabular
+                maxFontSizeMultiplier={tokens.font.maxScale.tile}
+                style={styles.worth}
+              >
+                One plate is {formatRupees(worth)}
+              </Text>
+              <View style={[StyleSheet.absoluteFill, styles.labels]}>
+                {months.map(({ month: key, total }, index) => (
+                  <Text
+                    key={key}
+                    variant="caption"
+                    weight="semibold"
+                    tone={lit === index ? 'bone' : 'muted'}
+                    tabular
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={tokens.font.maxScale.cell}
+                    style={[styles.label, { bottom: overStack(counts[index] ?? 0) }]}
+                  >
+                    {total === 0 ? '–' : formatMoneyShort(total)}
+                  </Text>
                 ))}
-            </DensityCanvas>
-            <Text
-              variant="small"
-              tone="muted"
-              weight="medium"
-              tabular
-              maxFontSizeMultiplier={tokens.font.maxScale.tile}
-              style={styles.worth}
-            >
-              One plate is {formatRupees(worth)}
-            </Text>
-            <View style={[StyleSheet.absoluteFill, styles.labels]}>
-              {months.map(({ month: key, total }, index) => (
-                <Text
-                  key={key}
-                  variant="caption"
-                  weight="semibold"
-                  tone={lit === index ? 'bone' : 'muted'}
-                  tabular
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={tokens.font.maxScale.cell}
-                  style={[styles.label, { bottom: overStack(counts[index] ?? 0) }]}
-                >
-                  {total === 0 ? '–' : formatMoneyShort(total)}
-                </Text>
-              ))}
+              </View>
+              <View style={[styles.labels, styles.names]}>
+                {months.map(({ month: key }, index) => (
+                  <Text
+                    key={key}
+                    variant="small"
+                    weight={lit === index ? 'bold' : 'medium'}
+                    tone={lit === index ? 'bone' : 'muted'}
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={tokens.font.maxScale.tile}
+                    style={styles.label}
+                  >
+                    {formatMonthShort(key)}
+                  </Text>
+                ))}
+              </View>
             </View>
-            <View style={[styles.labels, styles.names]}>
-              {months.map(({ month: key }, index) => (
-                <Text
-                  key={key}
-                  variant="small"
-                  weight={lit === index ? 'bold' : 'medium'}
-                  tone={lit === index ? 'bone' : 'muted'}
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={tokens.font.maxScale.tile}
-                  style={styles.label}
-                >
-                  {formatMonthShort(key)}
-                </Text>
-              ))}
-            </View>
-          </View>
-        )}
-      </View>
-    </Pressable>
+          )}
+        </View>
+      </Pressable>
+    </View>
   );
 }
 

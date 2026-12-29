@@ -1,5 +1,5 @@
 /** @jest-environment ./jest.skia-env.js */
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { Gyroscope } from 'expo-sensors';
 import type { ReactElement } from 'react';
 import {
@@ -240,9 +240,13 @@ describe('SpendPlates', () => {
     let finger: PanResponderCallbacks = {};
     const create = jest.spyOn(PanResponder, 'create').mockImplementation((given) => {
       finger = given;
-      return { panHandlers: {} } as ReturnType<typeof PanResponder.create>;
+      return { panHandlers: { testID: 'drag-area' } } as unknown as ReturnType<
+        typeof PanResponder.create
+      >;
     });
     await show(<SpendPlates {...props} />, 'spend-plates');
+    // A drag is heard only around the press that has the touch.
+    expect(within(byTestId('drag-area')).getByTestId('spend-plates')).toBeOnTheScreen();
     type Touch = Parameters<NonNullable<PanResponderCallbacks['onPanResponderMove']>>;
     const at = (locationX: number) =>
       [{ nativeEvent: { locationX } }, { dx: 0, dy: 0 }] as unknown as Touch;

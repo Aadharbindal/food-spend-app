@@ -159,7 +159,7 @@ async function readAllPages<Row>(
 const INVOICES_EMBED =
   'invoices!invoices_order_fk(id, status, review_reasons, uploaded_at, pdf_expires_at, pdf_deleted_at, parse_feedback(status, pinned_at))';
 
-const ORDER_LIST_COLUMNS = `id, platform, ordered_at, ordered_at_precision, grand_total, fee_total, corrected_at, merchant_name_raw, merchants(name_raw), order_items(raw_name, source_invoice_id), order_charges(source_invoice_id), ${INVOICES_EMBED}`;
+const ORDER_LIST_COLUMNS = `id, platform, ordered_at, ordered_at_precision, grand_total, fee_total, discount_total, corrected_at, merchant_name_raw, merchant_city, merchants(name_raw), order_items(raw_name, source_invoice_id), order_charges(source_invoice_id), ${INVOICES_EMBED}`;
 
 export type OrderListRow = Pick<
   Tables<'orders'>,
@@ -169,6 +169,8 @@ export type OrderListRow = Pick<
   | 'ordered_at_precision'
   | 'grand_total'
   | 'fee_total'
+  | 'discount_total'
+  | 'merchant_city'
   | 'corrected_at'
 > & {
   merchant_name: string | null;
@@ -202,6 +204,8 @@ export async function fetchOrders(now: Date): Promise<OrderListRow[]> {
       ordered_at_precision: row.ordered_at_precision,
       grand_total: row.grand_total,
       fee_total: row.fee_total,
+      discount_total: row.discount_total,
+      merchant_city: row.merchant_city,
       corrected_at: row.corrected_at,
       first_item: row.order_items[0]?.raw_name ?? null,
       source_invoice: source === null ? null : invoiceState(source, now),
@@ -209,7 +213,7 @@ export async function fetchOrders(now: Date): Promise<OrderListRow[]> {
   });
 }
 
-const ORDER_DETAIL_COLUMNS = `id, platform, ordered_at, ordered_at_precision, item_total, fee_total, tax_total, discount_total, grand_total, corrected_at, merchant_name_raw, merchants(name_raw), order_items(id, line_no, line_kind, parent_item_id, raw_name, variant_raw, quantity, quantity_unit, unit_price, line_total, source_invoice_id), order_charges(id, kind, label_raw, amount, discount_funder, tax_component, taxed_charge_kind, source_invoice_id), ${INVOICES_EMBED}`;
+const ORDER_DETAIL_COLUMNS = `id, platform, ordered_at, ordered_at_precision, item_total, fee_total, tax_total, discount_total, grand_total, corrected_at, merchant_name_raw, merchant_city, merchants(name_raw), order_items(id, line_no, line_kind, parent_item_id, raw_name, variant_raw, quantity, quantity_unit, unit_price, line_total, source_invoice_id), order_charges(id, kind, label_raw, amount, discount_funder, tax_component, taxed_charge_kind, source_invoice_id), ${INVOICES_EMBED}`;
 
 type DetailQueryRow = NonNullable<Awaited<ReturnType<typeof detailQuery>>['data']>;
 
