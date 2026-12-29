@@ -4,6 +4,10 @@ name: sign-in
 ---
 - launchApp:
     clearState: true
+# A new emulator is slow, and Android may say so of its own home screen, over our app.
+- tapOn:
+    text: Wait
+    optional: true
 - extendedWaitUntil:
     visible: Create account
     timeout: 60000
