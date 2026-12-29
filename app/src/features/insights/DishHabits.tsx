@@ -9,7 +9,7 @@ import { Text } from '@/ui/primitives/Text';
 import { SectionTitle } from '@/ui/SectionTitle';
 import { tokens } from '@/ui/tokens';
 
-import { ShareRow } from '@/ui/ShareRow';
+import { ShareRow } from './ShareRow';
 import { openDish } from './WhereItGoes';
 
 export type DishHabitsProps = { orders: OrderListRow[]; items: ItemRow[] | undefined; now: Date };

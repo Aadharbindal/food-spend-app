@@ -53,7 +53,7 @@ describe('tokens', () => {
         'plateEdge',
         'paper',
         'chart',
-        'shareBar',
+        'slate',
         'knob',
         'heat',
         'google',

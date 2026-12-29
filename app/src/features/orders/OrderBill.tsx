@@ -5,22 +5,26 @@ import { formatCount, formatMoney } from '@/lib/format';
 import { Money } from '@/ui/primitives/Money';
 import { Skeleton } from '@/ui/primitives/Skeleton';
 import { Text, type TextTone } from '@/ui/primitives/Text';
-import { PartRows, type Part } from '@/ui/PartRows';
 import { SectionTitle } from '@/ui/SectionTitle';
+import { SplitBar } from '@/ui/SplitBar';
 import { tokens } from '@/ui/tokens';
 
 import { DishThumb } from './DishThumb';
 import { billLines, itemNote, type BillLine, type BillTone } from './orderText';
 import type { OrderDetail } from './queries';
 
-/** Where the money went: its parts, the dishes and the bill line by line. */
+/** Where the money went: the bar, the dishes and the bill line by line. */
 export function OrderBill({ detail }: { detail: OrderDetail }) {
   const { order, items } = detail;
   return (
     <>
-      <PartRows
-        parts={partsOf(order)}
-        whole={order.item_total + order.fee_total + order.tax_total}
+      <SplitBar
+        parts={[
+          { name: 'Food', total: order.item_total, colour: tokens.color.porcelain },
+          { name: 'Fees', total: order.fee_total, colour: tokens.color.red },
+          { name: 'Tax', total: order.tax_total, colour: tokens.color.slate },
+          { name: 'Discount', total: order.discount_total, colour: tokens.color.emerald },
+        ]}
       />
       {items.length > 0 && (
         <View style={styles.section}>
@@ -44,16 +48,6 @@ export function OrderBill({ detail }: { detail: OrderDetail }) {
       </View>
     </>
   );
-}
-
-function partsOf(order: OrderDetail['order']): Part[] {
-  const parts: Part[] = [
-    { name: 'Food', total: order.item_total, tone: 'food' },
-    { name: 'Fees', total: order.fee_total, tone: 'fee' },
-    { name: 'Tax', total: order.tax_total, tone: 'tax' },
-    { name: 'Discount', total: order.discount_total, tone: 'saving' },
-  ];
-  return parts.filter(({ total }) => total !== 0);
 }
 
 function DishRow({ item }: { item: OrderDetail['items'][number] }) {

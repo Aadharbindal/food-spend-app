@@ -117,9 +117,9 @@ No step bars; `StepHeader` becomes `BackHeader`. The Home icon is drawn as tall 
 
 ## 9. Different from the preview
 
-- The parts of a sum (an order's food, fees, tax and discount; a month's fees and discounts) are rows
-  like the restaurants', each over a thin line as long as its share, not one thick bar. The owner
-  asked for it on 2026-12-29.
+- What a sum is made of (an order's food, fees, tax and discount; a month's fees and discounts) is
+  one flat bar, round only at its two ends, without shading or stripes, as the owner asked on
+  2026-12-29.
 - The budget sheet says "Home tells you at 80% and when it is used up." There are no notifications.
 - "Continue with Google" shows only once the client ID exists, as before.
 

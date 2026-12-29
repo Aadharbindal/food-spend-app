@@ -8,7 +8,7 @@ export const HORIZONTAL = 'to right';
 export const GLASS = '160deg';
 
 export type GradientFillProps = {
-  colors: readonly string[];
+  colors: string[];
   /** Where each colour sits, 0-1; spread evenly when left out. */
   positions?: number[];
   /** A CSS gradient direction. */

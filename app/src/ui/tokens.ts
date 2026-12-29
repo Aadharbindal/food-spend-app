@@ -81,8 +81,8 @@ const color = {
   },
   /** The spend chart: the bright thread inside the curve, and the marker's gloss and edge. */
   chart: { core: '#C9FFE8', marker: '#7BFFCB', markerEdge: '#14A56B' },
-  /** The lines under a sum's parts, left to right; fees and savings are red and emerald. */
-  shareBar: { food: ['#BDB6A6', porcelain], tax: ['#5F6671', '#8A929E'] },
+  /** Tax in the bar of what a sum is made of. */
+  slate: '#7B838F',
   /** A slider's knob, on the side away from the light: its porcelain, its emerald. */
   knob: { shade: '#9C968A', gemEdge: '#0B6B45' },
   /** Calendar days: an empty day, then more and more spent. A heavy day is `red`. */
@@ -242,6 +242,8 @@ const size = {
   laidTable: { most: 336, shape: 0.486, shine: 80 },
   /** The amount bars on Insights: how thick, and the least of one. */
   shareBar: { thick: 6, least: 0.03 },
+  /** What a sum is made of: the bar, the gap between its parts, the swatches under it. */
+  splitBar: { thick: 16, gap: 2, swatch: 10 },
   /** An order's photo on Home and a dish's on its order, and the photo an order opens with. */
   thumb: 50,
   orderPhoto: 270,
@@ -538,7 +540,7 @@ export type Tokens = typeof tokens;
 /** The single colours: the drawings' groups are left out. */
 export type ColorToken = Exclude<
   keyof typeof color,
-  'paper' | 'chart' | 'shareBar' | 'knob' | 'heat' | 'google' | 'opacity'
+  'paper' | 'chart' | 'knob' | 'heat' | 'google' | 'opacity'
 >;
 
 /**

@@ -7,11 +7,13 @@ import { Money } from '@/ui/primitives/Money';
 import { ProblemText } from '@/ui/primitives/ProblemText';
 import { Skeleton } from '@/ui/primitives/Skeleton';
 import { Text } from '@/ui/primitives/Text';
-import { PartRows } from '@/ui/PartRows';
 import { SectionTitle } from '@/ui/SectionTitle';
+import { SplitBar } from '@/ui/SplitBar';
 import { tokens } from '@/ui/tokens';
 
 import { feeParts } from './feeParts';
+
+const COLOURS = [tokens.color.red, tokens.color.porcelain, tokens.color.slate];
 
 /** What a month's orders cost on top of the food, and for what. */
 export function FeesSection({ orders }: { orders: OrderListRow[] }) {
@@ -36,7 +38,12 @@ export function FeesSection({ orders }: { orders: OrderListRow[] }) {
       </View>
       {fees > 0 &&
         (parts ? (
-          <PartRows parts={parts.map((part) => ({ ...part, tone: 'fee' }))} whole={fees} />
+          <SplitBar
+            parts={parts.map((part, index) => ({
+              ...part,
+              colour: COLOURS[index] ?? tokens.color.grabber,
+            }))}
+          />
         ) : charges.isError ? (
           <ProblemText>What the fees were for couldn’t be loaded.</ProblemText>
         ) : (

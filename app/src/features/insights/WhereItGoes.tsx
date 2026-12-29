@@ -14,7 +14,7 @@ import { Skeleton } from '@/ui/primitives/Skeleton';
 import { SectionTitle } from '@/ui/SectionTitle';
 import { tokens } from '@/ui/tokens';
 
-import { ShareRow } from '@/ui/ShareRow';
+import { ShareRow } from './ShareRow';
 
 const SHOWN = 5;
 
