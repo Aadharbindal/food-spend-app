@@ -372,3 +372,15 @@ Same branch. Layout: `docs/parsers/zomato-layout.md`.
 - A file refused before as an unknown kind is read again when it is uploaded again.
 - Checked on the real PDFs (kept outside git): the summary gives the paid total to the paisa, the 75 food invoices and 18 Toing bills read as before, and the 3 invoices with only the platform fee are accepted.
 - **Not done:** only one real summary was seen, without a coupon; one with a coupon or a new charge is counted and marked for review. Not deployed, not seen on a phone.
+
+## 2026-12-30 - Toing and every Zomato bill on the live service
+- PR 40 merged and deployed: the migration `20261229180000_toing_orders.sql`, the API and the jobs. Both services answer with the new release, and the end-to-end flows passed on `main` before the deploy.
+- The app's version is 0.3.0, for the APK that names Toing, filters by app and says when a bill is missing. Version 0.2.0 keeps working with the new service.
+- Not seen yet: a real Toing or summary upload on the live service, and 0.3.0 on a phone. A PDF refused before has to be uploaded again.
+
+## 2026-12-30 - An order's total is what was paid (code)
+- Reported from the app: with an invoice already there, a summary that needed review did not replace it, so what only the summary has (the restaurant's packaging) was missing from the total. The summary is now always the source, flagged or not (`source_rank`).
+- What the readable lines of a summary do not explain of its printed total is a line of its own, "Other amounts" (`zomato-summary-1.1.0`). A label that is nothing but packaging is taken for it, without review.
+- Checked: 75 real food invoices, 18 Toing bills and the one real summary read as before.
+- **After the deploy:** `fsa-jobs reparse` (dry run first) repairs the orders uploaded before; a test covers it. An order the user corrected stays as it is.
+- Not seen yet: a real summary with packaging, so its printed name is a guess.

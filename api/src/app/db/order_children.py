@@ -53,18 +53,23 @@ __all__ = [
     "write_children",
 ]
 
-# (how much of the order the doc kind has, status is parsed, it is the order's summary): tuples
-# compare element by element, so the food with its fees outranks the food alone, and that the fees
-# alone; then a parsed invoice outranks one that needs review; then the summary, which has the
-# total that was paid, outranks an invoice.
-type SourceRank = tuple[int, bool, bool]
+# (how much the doc kind says of the order, status is parsed): tuples compare element by element, so
+# the summary outranks every invoice, also when it needs review: only it has the total that was paid
+# (a restaurant's own packaging, say, is on no invoice of Zomato's). Then the food with its fees
+# outranks the food alone, and that the fees alone; then parsed outranks needs review.
+type SourceRank = tuple[int, bool]
+_EXTENT: Mapping[str, int] = {
+    DocKind.ORDER_SUMMARY: 3,
+    DocKind.COMBINED: 2,
+    DocKind.FEE_INVOICE: 0,
+}
+_FOOD_ALONE = 1
 _WHOLE_ORDER = (DocKind.COMBINED, DocKind.ORDER_SUMMARY)
 
 
 def source_rank(doc_kind: str, status: str) -> SourceRank:
     """How good a source an invoice of this doc kind and status is (higher is better)."""
-    extent = 2 if doc_kind in _WHOLE_ORDER else 0 if doc_kind == DocKind.FEE_INVOICE else 1
-    return (extent, status == "parsed", doc_kind == DocKind.ORDER_SUMMARY)
+    return (_EXTENT.get(doc_kind, _FOOD_ALONE), status == "parsed")
 
 
 class OrderPart(StrEnum):

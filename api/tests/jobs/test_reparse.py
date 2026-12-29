@@ -57,6 +57,7 @@ from app.storage import InvoiceStore
 pytestmark = pytest.mark.db
 
 COMMAND = "reparse"
+FLAGGED_SUMMARY = "zomato_summary_discount"
 # What a re-parse may change on an invoice row.
 PARSE_COLUMNS = ("status", "parser_version", "snapshot_status", "review_reasons", "order_id")
 
@@ -147,6 +148,33 @@ def test_reparse_brings_an_old_order_to_the_current_parser(
     assert parse_state(stack, needs_review)["status"] == "needs_review"
     assert "conflicting_invoice" not in parse_state(stack, needs_review)["review_reasons"]
     assert job_run_count(stack) == events + 1
+
+
+def test_reparse_gives_an_order_the_total_of_its_flagged_summary(
+    stack: Stack, uploader: Uploader, clock: FakeClock, run_cli: RunCli, seeded: Seeded
+) -> None:
+    """Before `zomato-summary-1.1.0` a summary that needs review never replaced the invoice, so
+    what only the summary has was not in the order's total."""
+    frozen_now(clock)
+    user = uploader()
+    order = seeded(user, (COMBINED, FLAGGED_SUMMARY))
+    combined, summary = order.invoice_ids
+    for table in ("order_items", "order_charges"):
+        admin_rows(
+            stack,
+            f"update public.{table} set source_invoice_id = %s where order_id = %s returning id",  # noqa: S608 - constants
+            (combined, order.order_id),
+        )
+    make_old(stack, *order.invoice_ids)
+
+    result = run_for(run_cli, order)
+
+    assert (result.exit_code, result.summary["counts"]) == (0, {"reparsed": 1})
+    assert children_sources(stack, order.order_id) == {str(summary)}
+    paid = fixture_outcome(FLAGGED_SUMMARY).invoice
+    assert paid is not None
+    assert order_row(stack, order.order_id)["grand_total"] == paid.grand_total
+    assert parse_state(stack, summary)["review_reasons"] == ["unknown_charge_label"]
 
 
 def test_reparse_never_touches_a_corrected_order(

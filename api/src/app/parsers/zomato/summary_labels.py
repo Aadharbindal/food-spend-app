@@ -85,4 +85,9 @@ CHARGE_LABELS: Mapping[str, ChargeKind] = {
     **labels.CHARGE_LABELS,
     "delivery charge subtotal": ChargeKind.DELIVERY,
 }
+# The restaurant's packaging, whose name on a summary was not seen: only a label that is nothing
+# but that is taken for it.
+PACKAGING_LABEL = re.compile(
+    r"(restaurant )?pack(ag)?ing( (charges?|fees?))?( subtotal)?", re.IGNORECASE
+)
 DATETIME_FORMATS = (DatetimeFormat("%d %B %Y, %I:%M %p", Precision.MINUTE),)

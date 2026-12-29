@@ -6,7 +6,8 @@ food. It is no tax invoice, so it has no GSTIN and prints all taxes as one amoun
 
 As with the invoices, the parser reads only the REDACTED document, the one stored as the snapshot,
 and nothing is guessed: a field that is missing or does not fit, a table line that cannot be read,
-an unknown charge or a total that does not add up sends the summary to review.
+an unknown charge or a total that does not add up sends the summary to review. What was paid is
+never lost by that: the part of the total its lines do not explain is a line of its own.
 """
 
 from __future__ import annotations
@@ -18,7 +19,13 @@ from datetime import datetime
 from decimal import Decimal
 
 from app.parsers.base import Detection, ParserResult
-from app.parsers.charges import discount_charge, fee_charge, round_off_charge, tax_charge
+from app.parsers.charges import (
+    discount_charge,
+    fee_charge,
+    round_off_charge,
+    tax_charge,
+    unexplained_charge,
+)
 from app.parsers.document import ExtractedDocument, Line
 from app.parsers.fingerprint import layout_fingerprint, present_anchors
 from app.parsers.free_text import reads_as_dish_name, split_variant
@@ -38,7 +45,7 @@ from app.parsers.money import parse_money_or_none
 from app.parsers.redaction import RedactionLabels, redact_document, redaction_verified
 from app.parsers.table_lines import TableLine, group_around_number_lines, read_values
 from app.parsers.timeutil import Precision, parse_ist_datetime
-from app.parsers.validation import compute_confidence, validate_arithmetic
+from app.parsers.validation import compute_confidence, counted_item_total, validate_arithmetic
 from app.parsers.zomato import labels as invoice_labels
 from app.parsers.zomato import summary_labels as labels
 from app.parsers.zomato.checks import summary_slack
@@ -46,7 +53,7 @@ from app.parsers.zomato.summary_fields import arrange
 
 __all__ = ["KNOWN_FINGERPRINTS", "PARSER_VERSION", "ZomatoSummaryParser"]
 
-PARSER_VERSION = "zomato-summary-1.0.0"
+PARSER_VERSION = "zomato-summary-1.1.0"
 
 # Layouts accepted without review (see fingerprint.py): anchors, producer and page size, so no
 # personal data. Add one only after reviewing a summary that carries it.
@@ -109,7 +116,7 @@ class ZomatoSummaryParser:
             ordered_at_precision=ordered_at[1] if ordered_at else None,
             merchant=merchant,
             items=list(table.items),
-            charges=charges,
+            charges=[*charges, *_unexplained(table, charges)],
             grand_total=table.total,
             layout_fingerprint=layout_fingerprint(redacted, labels.FINGERPRINT_ANCHORS),
             confidence=compute_confidence(reasons),
@@ -245,7 +252,13 @@ def _reads_as_name(text: str) -> bool:
 
 
 def _is_known(label: str) -> bool:
-    return label == labels.TAXES_LABEL or label.casefold() in labels.CHARGE_LABELS
+    return label == labels.TAXES_LABEL or _fee_kind(label) is not None
+
+
+def _fee_kind(label: str) -> ChargeKind | None:
+    if labels.PACKAGING_LABEL.fullmatch(label):
+        return ChargeKind.PACKAGING
+    return labels.CHARGE_LABELS.get(label.casefold())
 
 
 def _read_charge(match: re.Match[str] | None) -> ParsedCharge | None:
@@ -258,7 +271,7 @@ def _read_charge(match: re.Match[str] | None) -> ParsedCharge | None:
         return discount_charge(label, -amount)
     if label == labels.TAXES_LABEL:
         return tax_charge(label, amount, component=None, rate_bp=None, taxed_kind=None)
-    return fee_charge(labels.CHARGE_LABELS.get(label.casefold(), ChargeKind.OTHER), label, amount)
+    return fee_charge(_fee_kind(label) or ChargeKind.OTHER, label, amount)
 
 
 # --- Checks ---------------------------------------------------------------------------------------
@@ -267,13 +280,24 @@ def _read_charge(match: re.Match[str] | None) -> ParsedCharge | None:
 def _round_off(table: _Table) -> list[ParsedCharge]:
     """What the printed lines, each rounded on its own, are off from the total: at most as much
     as their number explains. More is left for the exact check to flag."""
-    if table.total is None or not table.readable:
-        return []
-    printed = sum(i.line_total for i in table.items) + sum(c.amount for c in table.charges)
-    residual = table.total - printed
-    if residual == 0 or abs(residual) > summary_slack(len(table.charges)):
+    residual = _residual(table, table.charges)
+    if not table.readable or residual == 0 or abs(residual) > summary_slack(len(table.charges)):
         return []
     return [round_off_charge(residual)]
+
+
+def _unexplained(table: _Table, charges: Sequence[ParsedCharge]) -> list[ParsedCharge]:
+    """What the lines leave open of the printed total, which is what was paid. The checks have
+    already sent such a summary to review."""
+    residual = _residual(table, charges)
+    return [unexplained_charge(residual)] if residual else []
+
+
+def _residual(table: _Table, charges: Sequence[ParsedCharge]) -> int:
+    """What the printed total is above the dishes and ``charges``; 0 without a total."""
+    if table.total is None:
+        return 0
+    return table.total - counted_item_total(table.items) - sum(c.amount for c in charges)
 
 
 def _reasons(

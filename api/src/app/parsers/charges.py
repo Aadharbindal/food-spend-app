@@ -4,10 +4,19 @@ from __future__ import annotations
 
 from app.parsers.models import ChargeKind, DiscountFunder, ParsedCharge, TaxComponent
 
-__all__ = ["ROUND_OFF_LABEL", "discount_charge", "fee_charge", "round_off_charge", "tax_charge"]
+__all__ = [
+    "ROUND_OFF_LABEL",
+    "discount_charge",
+    "fee_charge",
+    "round_off_charge",
+    "tax_charge",
+    "unexplained_charge",
+]
 
 # ``label_raw`` of the derived round-off charge; nothing like it is printed on an invoice.
 ROUND_OFF_LABEL = "rounding (derived)"
+# ``label_raw`` of what the lines leave open. The app shows it, as it does any charge of kind OTHER.
+_UNEXPLAINED_LABEL = "Other amounts"
 
 
 def fee_charge(kind: ChargeKind, label: str, amount: int) -> ParsedCharge:
@@ -25,6 +34,12 @@ def fee_charge(kind: ChargeKind, label: str, amount: int) -> ParsedCharge:
 def round_off_charge(amount: int) -> ParsedCharge:
     """The residual between the printed rows and the printed total."""
     return fee_charge(ChargeKind.ROUND_OFF, ROUND_OFF_LABEL, amount)
+
+
+def unexplained_charge(amount: int) -> ParsedCharge:
+    """What was paid beyond the lines that could be read (negative: less than they say). Only for
+    an invoice that goes to review: it keeps the order's total what was paid."""
+    return fee_charge(ChargeKind.OTHER, _UNEXPLAINED_LABEL, amount)
 
 
 def discount_charge(label: str, amount: int) -> ParsedCharge:

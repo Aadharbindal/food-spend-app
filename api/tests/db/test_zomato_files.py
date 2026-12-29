@@ -31,6 +31,7 @@ from app.config import Settings
 from app.db.corrections import OrderChanges, correct_order
 from app.db.order_children import source_rank
 from app.db.pool import Conn
+from app.parsers.charges import fee_charge
 from app.parsers.models import ChargeKind, Merchant, ParsedInvoice, ReviewReason
 from app.parsers.validation import compute_confidence
 
@@ -95,8 +96,8 @@ def food_charges() -> list[dict[str, Any]]:
 def test_the_summary_is_the_best_source_and_fees_alone_the_last() -> None:
     best_first = [
         source_rank("order_summary", "parsed"),
-        source_rank("combined", "parsed"),
         source_rank("order_summary", "needs_review"),
+        source_rank("combined", "parsed"),
         source_rank("combined", "needs_review"),
         source_rank("merchant_tax_invoice", "parsed"),
         source_rank("merchant_tax_invoice", "needs_review"),
@@ -179,22 +180,40 @@ def test_a_discount_only_the_summary_knows_is_no_conflict(stack: Stack, add_file
 
 
 @pytest.mark.db
-def test_a_summary_with_other_dishes_disagrees_with_the_invoice(
-    stack: Stack, add_file: AddFile
+@pytest.mark.parametrize("names", list(permutations((COMBINED, SUMMARY))), ids=" ".join)
+def test_a_summary_with_other_dishes_is_flagged_and_still_says_what_was_paid(
+    stack: Stack, add_file: AddFile, names: tuple[str, ...]
 ) -> None:
-    order_id, food = add_file(COMBINED)
     dish = FOOD_ITEMS[0] | {"line_total": 100, "unit_price": 100}
-    _, summary = add_file(SUMMARY, items=[dish])
-    assert invoice_state(stack, summary)["review_reasons"] == ["conflicting_invoice"]
-    assert children_sources(stack, order_id) == {str(food)}
+    added = {n: add_file(n, items=[dish]) if n == SUMMARY else add_file(n) for n in names}
+    order_id, summary = added[SUMMARY]
+    assert children_sources(stack, order_id) == {str(summary)}
+    states = {n: invoice_state(stack, i)["review_reasons"] for n, (_, i) in added.items()}
+    assert states == {names[0]: [], names[1]: ["conflicting_invoice"]}
 
 
 @pytest.mark.db
-def test_an_unsure_summary_does_not_replace_a_sure_invoice(stack: Stack, add_file: AddFile) -> None:
-    order_id, food = add_file(COMBINED)
+@pytest.mark.parametrize("names", list(permutations((COMBINED, SUMMARY))), ids=" ".join)
+def test_a_flagged_summary_still_says_what_was_paid(
+    stack: Stack, add_file: AddFile, names: tuple[str, ...]
+) -> None:
+    """The restaurant's own packaging is only on the summary: the invoice's total is too low."""
     reasons = (ReviewReason.UNKNOWN_CHARGE_LABEL,)
-    add_file(SUMMARY, review_reasons=reasons, confidence=compute_confidence(reasons))
-    assert children_sources(stack, order_id) == {str(food)}
+    packaging = fee_charge(ChargeKind.OTHER, "Box", 2000).model_dump()
+    charges = [*(c.model_dump() for c in printed(SUMMARY).charges), packaging]
+    flagged = {
+        "charges": charges,
+        "review_reasons": reasons,
+        "confidence": compute_confidence(reasons),
+    }
+    added = {n: add_file(n, **flagged) if n == SUMMARY else add_file(n) for n in names}
+
+    order_id, summary = added[SUMMARY]
+    paid = printed(SUMMARY).grand_total
+    assert paid is not None
+    assert children_sources(stack, order_id) == {str(summary)}
+    assert order_row(stack, order_id)["grand_total"] == paid + 2000
+    assert invoice_state(stack, summary)["review_reasons"] == ["unknown_charge_label"]
 
 
 @pytest.mark.db
