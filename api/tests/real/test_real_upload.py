@@ -6,11 +6,11 @@ charges, invoice and merchant are then read back through PostgREST with that use
 (which also proves row-level security lets the owner read them), rebuilt as an
 ``ExpectedInvoice`` and compared with the golden field by field, like the parser tests.
 
-Sources of the rebuilt fields: ``orders`` (platform, currency, order id, time, merchant name,
-total), the user's ``invoices`` row (document kind), ``merchants`` (GSTIN, FSSAI, city, state;
+Sources of the rebuilt fields: ``orders`` (platform, currency, order id, time, merchant name
+and city, total), the user's ``invoices`` row (document kind), ``merchants`` (GSTIN, FSSAI, state;
 the merchant table is readable by every signed-in user; a merchant with neither id has no row,
-so its golden is compared by name only), ``order_items`` and ``order_charges``, and the upload
-response (review reasons, minus ``new_fingerprint`` as ``comparable`` does).
+so its golden is compared by name and city only), ``order_items`` and ``order_charges``, and the
+upload response (review reasons, minus ``new_fingerprint`` as ``comparable`` does).
 
 Real user data: nothing is copied, and neither content nor file names are printed. The test
 prints a count line, and a failure names only the sample number and the differing fields (or,
@@ -58,7 +58,7 @@ def _fields_of(model: type[ParsedItem] | type[ParsedCharge], row: dict[str, Any]
 
 def _merchant(stack: Stack, user: TestUser, order: dict[str, Any]) -> Merchant | None:
     """A merchant printed with neither GSTIN nor FSSAI has no shared row (``merchant_id`` is
-    null); only its name, on the order, comes back."""
+    null); only its name and city, on the order, come back."""
     row = None
     if order["merchant_id"] is not None:
         [row] = postgrest(stack, user, "merchants", order["merchant_id"])

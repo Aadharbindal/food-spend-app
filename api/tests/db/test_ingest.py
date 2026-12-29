@@ -157,6 +157,7 @@ def test_parsed_invoice_creates_order_children_snapshot(
     assert order["external_order_id"] == order_id
     assert order["merchant_id"] == str(merchant_id)
     assert order["merchant_name_raw"] == "Test Kitchen"
+    assert order["merchant_city"] == invoice.merchant.city == "Jaipur"
     assert order["completeness"] == "complete"
     assert order["ordered_at_precision"] == "date"
     assert datetime.fromisoformat(order["ordered_at"]) == invoice.ordered_at
@@ -557,11 +558,9 @@ def test_a_better_source_without_a_merchant_keeps_the_known_merchant(
     assert children_sources(stack, first.order_id) == {str(second_id)}
     after = order_row(stack, first.order_id)
     assert after["completeness"] == "complete"
-    assert (after["merchant_id"], after["merchant_name_raw"]) == (
-        before["merchant_id"],
-        before["merchant_name_raw"],
-    )
-    assert before["merchant_id"] is not None
+    known = ("merchant_id", "merchant_name_raw", "merchant_city")
+    assert [after[name] for name in known] == [before[name] for name in known]
+    assert None not in [before[name] for name in known]
 
 
 @pytest.mark.db

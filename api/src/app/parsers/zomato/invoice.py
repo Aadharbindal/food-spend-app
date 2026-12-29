@@ -81,7 +81,7 @@ from app.parsers.zomato.tables import (
 
 __all__ = ["KNOWN_FINGERPRINTS", "PARSER_VERSION", "ROUND_OFF_LABEL", "ZomatoInvoiceParser"]
 
-PARSER_VERSION = "zomato-invoice-2.5.0"
+PARSER_VERSION = "zomato-invoice-2.6.0"
 
 # Layouts accepted without review: anchors + PDF producer + page sizes, so no personal data by
 # construction (see fingerprint.py). The real ones come from 78 real invoices of two users; the
@@ -427,19 +427,21 @@ def _first_token(lines: Sequence[Line], label: str) -> str | None:
 
 def _merchant(lines: Sequence[Line]) -> Merchant | None:
     """The restaurant from its labelled lines. The state comes from the GSTIN's state code
-    (official table, ``None`` without a GSTIN). The city is not printed as a field (the address
-    is free text), so it stays ``None``: never guessed."""
+    (official table, ``None`` without a GSTIN). The city is what the address ends with, all that
+    redaction leaves of it, in one spelling ("JAIPUR" and "Jaipur" are one city); ``None`` when
+    that does not read as a city."""
     name = _field(lines, labels.RESTAURANT_NAME_LABEL)
     if not name:
         return None
     printed_gstin = _first_token(lines, labels.RESTAURANT_GSTIN_LABEL)
     # A missing GSTIN line is not "UNREGISTERED": ``_read`` flags it (``_ids_printed``).
     gstin = None if printed_gstin in (None, labels.UNREGISTERED_GSTIN) else printed_gstin
+    city = _field(lines, labels.RESTAURANT_ADDRESS_LABEL)
     return Merchant(
         name_raw=name,
         gstin=gstin,
         fssai=_first_token(lines, labels.RESTAURANT_FSSAI_LABEL),
-        city=None,
+        city=city.title() if city else None,
         state=state_from_gstin(gstin),
     )
 

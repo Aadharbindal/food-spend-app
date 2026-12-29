@@ -322,7 +322,6 @@ def test_every_real_header_label_ends_the_restaurant_name(below: str) -> None:
         "Restaurant Address: 1 Example Road, deliver to Test Guest",
         "Restaurant FSSAI: 12345678901234 Test Guest",
         "Address: 1 Operator Street",
-        "Restaurant Address: 10 Sample Road, Test Nagar",  # never read by the parser
         "Restaurant Address: 10 Road  Delivery Location: Flat 9 Test Guest",
         "Deliver To: 1 Example Road",
     ],
@@ -331,6 +330,28 @@ def test_header_allow_list_drops_every_other_line(line: str) -> None:
     kept = redact_lines([line, *BELOW_TABLE])
     assert "Test Guest" not in kept
     assert line not in kept
+
+
+@pytest.mark.parametrize(
+    ("lines", "kept_line"),
+    [
+        (["Restaurant Address: 1 Example Road, Jaipur"], "Restaurant Address: Jaipur"),
+        (["Restaurant Address: Jaipur"], "Restaurant Address: Jaipur"),  # redacted again
+        # An address that wraps ends on the next line, so this one does not end in the city.
+        (["Restaurant Address: 1 Example Road, Test Nagar", "Jaipur"], None),
+        (["Restaurant Address: 1 Example Road, deliver to Guest"], None),
+        (["Restaurant Address: 1 Example Road, Guest", "Customer Name: Test Guest"], None),
+        (["Restaurant Address: 1 Example Road, 9876543210"], None),
+        (["Restaurant Address:"], None),
+        (["Restaurant Address"], None),
+    ],
+)
+def test_only_the_city_of_the_restaurant_address_is_kept(
+    lines: list[str], kept_line: str | None
+) -> None:
+    kept = redact_lines([*lines, *BELOW_TABLE]).splitlines()
+    found = [line for line in kept if line.startswith("Restaurant Address")]
+    assert found == ([] if kept_line is None else [kept_line])
 
 
 @pytest.mark.parametrize(

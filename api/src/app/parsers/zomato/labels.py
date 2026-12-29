@@ -48,6 +48,7 @@ __all__ = [
     "PLATFORM_TAX_LABELS",
     "PLATFORM_TOTAL_LABEL",
     "REDACTION_LABELS",
+    "RESTAURANT_ADDRESS_LABEL",
     "RESTAURANT_FSSAI_LABEL",
     "RESTAURANT_GSTIN_LABEL",
     "RESTAURANT_NAME_LABEL",
@@ -91,6 +92,7 @@ ITEM_LINE_PATTERN = re.compile(r"(?P<quantity>\d+(?:\.\d+)?)\s+x\s+(?P<name>\S.*
 
 # --- Header fields (all outside the customer block, ruling R6a) -----------------------------
 RESTAURANT_NAME_LABEL = "Restaurant Name"
+RESTAURANT_ADDRESS_LABEL = "Restaurant Address"
 RESTAURANT_GSTIN_LABEL = "Restaurant GSTIN"
 RESTAURANT_FSSAI_LABEL = "Restaurant FSSAI"
 INVOICE_DATE_LABEL = "Invoice Date"
@@ -168,7 +170,7 @@ CUSTOMER_BLOCK_END: tuple[str, ...] = (
 
 # --- Allow-lists (see ``AllowList``): outside the tables only these lines survive ------------
 # Everything else there is dropped unread: the restaurant owner's "Legal Entity Name" and its
-# wrapped lines, the restaurant address (the parser never reads it), the operator's address and
+# wrapped lines, the restaurant address but for its city, the operator's address and
 # contact lines, and any customer line whose label drifted, above or below a table. Values are
 # constrained as tightly as the samples allow, and a line that reads as two columns (a word gap
 # over 10 pt; the widest real gap above the tables is 3.3 pt) never survives.
@@ -211,11 +213,18 @@ HEADER_FIELDS: tuple[HeaderField, ...] = (
         re.compile(rf"(?:{GSTIN_PATTERN.pattern}|{UNREGISTERED_GSTIN})?"),
     ),
     HeaderField(RESTAURANT_FSSAI_LABEL, re.compile(r"\d{14}")),
+    HeaderField(
+        # All 75 real food orders print it as "..., <city>". Up to three words of letters only: a
+        # PIN code, a plot number or a phone number is not a city.
+        RESTAURANT_ADDRESS_LABEL,
+        re.compile(_NO_CUSTOMER_WORDS + r"[a-z]{2,30}(?: [a-z]{2,30}){0,2}", re.IGNORECASE),
+        last_part=True,
+    ),
     HeaderField(INVOICE_DATE_LABEL, re.compile(r"\d{2}/\d{2}/\d{4}|\d{4}-\d{2}-\d{2}")),
 )
 # Footer (below each table's totals row): the fixed lines of the real layout. Operator
 # identifiers are matched by shape, never by value; the operator's communication address is
-# not kept (free text the parser never reads, like the restaurant address).
+# not kept (free text the parser never reads).
 _AMOUNT_WORDS = (
     r"(?:Zero|One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten|Eleven|Twelve|Thirteen|Fourteen"
     r"|Fifteen|Sixteen|Seventeen|Eighteen|Nineteen|Twenty|Thirty|Forty|Fifty|Sixty|Seventy"
@@ -258,7 +267,6 @@ FOOTER_LINE_PATTERNS: tuple[re.Pattern[str], ...] = (
 # what a line under "Restaurant Name" may start with without being read as the name wrapping
 # (on all 5 real files that line is "Restaurant Address:"). Their lines are dropped.
 KNOWN_HEADER_LABELS: tuple[str, ...] = (
-    "Restaurant Address",
     INVOICE_NO_LABEL,
     "Legal Entity Name",
     "HSN Code",

@@ -45,23 +45,23 @@ def sample_problems(check: SampleCheck, pdf: Path) -> list[str]:
         return [describe_failure(error)]
 
 
-def unkeyed_merchant(name_raw: str) -> Merchant:
+def unkeyed_merchant(name_raw: str, city: str | None) -> Merchant:
     """A merchant printed with neither GSTIN nor FSSAI. It gets no shared merchant row, so only
-    its name is stored, on the order (``orders.merchant_name_raw``)."""
-    return Merchant(name_raw=name_raw, gstin=None, fssai=None, city=None, state=None)
+    its name and city are stored, on the order."""
+    return Merchant(name_raw=name_raw, gstin=None, fssai=None, city=city, state=None)
 
 
 def stored_merchant(order: dict[str, Any], merchant_row: dict[str, Any] | None) -> Merchant | None:
-    """The merchant as the database holds it: the name from the order (``merchants.name_raw``
-    stays empty until two users report it), the identifiers from the shared row if there is
-    one."""
+    """The merchant as the database holds it: the name and the city from the order
+    (``merchants.name_raw`` stays empty until two users report it, ``merchants.city`` always),
+    the identifiers from the shared row if there is one."""
     name_raw = order["merchant_name_raw"]
     if name_raw is None:
         return None
     if merchant_row is None:
-        return unkeyed_merchant(name_raw)
-    identifiers = {name: merchant_row[name] for name in ("gstin", "fssai", "city", "state")}
-    return Merchant(name_raw=name_raw, **identifiers)
+        return unkeyed_merchant(name_raw, order["merchant_city"])
+    identifiers = {name: merchant_row[name] for name in ("gstin", "fssai", "state")}
+    return Merchant(name_raw=name_raw, city=order["merchant_city"], **identifiers)
 
 
 def charge_order(charge: ParsedCharge) -> str:
@@ -71,9 +71,9 @@ def charge_order(charge: ParsedCharge) -> str:
 
 def storable_golden(golden: ExpectedInvoice) -> ExpectedInvoice:
     """The golden in the form the database can return it: charges in ``charge_order``, and an
-    unkeyed merchant reduced to its name."""
+    unkeyed merchant reduced to its name and city."""
     merchant = golden.merchant
     if merchant is not None and merchant.gstin is None and merchant.fssai is None:
-        merchant = unkeyed_merchant(merchant.name_raw)
+        merchant = unkeyed_merchant(merchant.name_raw, merchant.city)
     charges = sorted(golden.charges, key=charge_order)
     return golden.model_copy(update={"charges": charges, "merchant": merchant})

@@ -122,6 +122,7 @@ def order_fields(
         "currency": invoice.currency,
         "merchant_id": merchant_id,
         "merchant_name_raw": None if invoice.merchant is None else invoice.merchant.name_raw,
+        "merchant_city": None if invoice.merchant is None else invoice.merchant.city,
         "ordered_at": facts.ordered_at,
         "ordered_at_precision": facts.ordered_at_precision.value,
         "completeness": completeness,
@@ -139,6 +140,8 @@ update public.orders set
   merchant_name_raw = case when %(keep_known_merchant)s::boolean
     then coalesce(%(merchant_name_raw)s::text, merchant_name_raw)
     else %(merchant_name_raw)s::text end,
+  merchant_city = case when %(keep_known_merchant)s::boolean
+    then coalesce(%(merchant_city)s::text, merchant_city) else %(merchant_city)s::text end,
   currency = %(currency)s,
   ordered_at = %(ordered_at)s,
   ordered_at_precision = %(ordered_at_precision)s,

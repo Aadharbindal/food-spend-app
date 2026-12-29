@@ -51,7 +51,7 @@ Top to bottom (5/5, same positions in every sample):
 | `Tax Invoice on behalf of -` | literally a dash, no name (5/5) | anchor |
 | `Legal Entity Name: <owner's personal name>` | the restaurant proprietor | **dropped** (data minimisation) |
 | `Restaurant Name: <name>` | one line in 5/5 | merchant name (flagged if it wraps or shares a word with the customer name) |
-| `Restaurant Address: <free text, one line>` | ends in the city in 5/5, but free text | **dropped** (never read; city stays `None`) |
+| `Restaurant Address: <free text, one line>` | ends `, <city>` on all 75 real food orders | only the city is kept: up to three words of letters after the last comma. The rest is **dropped**; without a readable city the whole line is, and the city is `None` (never flagged) |
 | `Restaurant GSTIN: <GSTIN>` or `UNREGISTERED` | UNREGISTERED in 3/5; printed 5/5 | GSTIN, `None` when unregistered; state from its 2-digit code; a missing line is `missing_field` |
 | `Restaurant FSSAI: <14 digits>` | printed 5/5 | FSSAI; a missing line is `missing_field` |
 | `Invoice No.: <alphanumeric>` | | not used; line dropped by redaction |
@@ -174,8 +174,8 @@ synthetic fixtures print the 4/5 form by default and the inline form in one fixt
   (no rate printed). `label_raw` is the printed column header (`CGST (INR)`, `CGST`, …).
 - Merchant state: from the GSTIN's 2-digit state code via the exact official table
   (`app.parsers.gst`, codes 01–38 and 97), `None` when unregistered or malformed. City is
-  `None`: the address is free text, and the place of supply is the customer's, so neither is
-  used.
+  what the restaurant's address ends with (since `2.6.0`), in title case; the place of supply is
+  the customer's and is never used.
 - `round_off`: see Arithmetic; derived, never printed.
 
 ## Document variants

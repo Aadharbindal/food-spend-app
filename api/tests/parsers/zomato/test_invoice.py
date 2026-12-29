@@ -131,10 +131,12 @@ def redacted(name: str) -> ExtractedDocument:
 
 
 def test_v1_snapshot_fixture_reparses_to_the_same_invoice() -> None:
-    """The committed v1 file must stay loadable: it is what stored snapshots look like."""
+    """The committed v1 file must stay loadable: it is what stored snapshots look like. It was
+    made before redaction kept the city, so that alone is missing."""
     stored = ExtractedDocument.from_json(V1_SNAPSHOT.read_text(encoding="utf-8"))
-    expected = PARSER.parse(redacted("zomato_single_item")).invoice
-    assert PARSER.parse(stored).invoice.model_dump() == expected.model_dump()
+    expected = PARSER.parse(redacted("zomato_single_item")).invoice.model_dump()
+    expected["merchant"]["city"] = None
+    assert PARSER.parse(stored).invoice.model_dump() == expected
 
 
 @pytest.mark.parametrize("name", FIXTURES)
@@ -270,7 +272,7 @@ def test_merchant_only_document() -> None:
 def test_unregistered_restaurant_has_no_gstin() -> None:
     merchant = invoice_of("zomato_single_item").merchant
     assert merchant is not None
-    assert (merchant.gstin, merchant.city, merchant.state) == (None, None, None)
+    assert (merchant.gstin, merchant.city, merchant.state) == (None, "Jaipur", None)
 
 
 # --- Detection and wiring ---------------------------------------------------------------------
@@ -993,7 +995,44 @@ def test_no_round_off_row_when_the_rows_add_up_exactly() -> None:
 def test_merchant_state_comes_from_the_gstin_state_code() -> None:
     merchant = invoice_of(PACKAGING).merchant
     assert merchant is not None
-    assert (merchant.gstin, merchant.state, merchant.city) == ("08ABCDE1234F1Z5", "Rajasthan", None)
+    assert (merchant.gstin, merchant.state) == ("08ABCDE1234F1Z5", "Rajasthan")
+
+
+PRINTED_ADDRESS = "Restaurant Address: 10 Sample Road, Test Nagar, Jaipur"
+
+
+@pytest.mark.parametrize(
+    ("address", "city"),
+    [
+        ("10 Sample Road, Test Nagar, Jaipur", "Jaipur"),
+        ("10 Sample Road, HANUMANGARH", "Hanumangarh"),
+        ("10 Sample Road,Sri Ganganagar", "Sri Ganganagar"),
+        # What does not read as a city is none, and is no reason for a review.
+        ("10 Sample Road, Test Nagar, Jaipur 302022", None),
+        ("10 Sample Road, near the old bus stand gate", None),
+        ("10 Sample Road", None),
+        ("10 Sample Road, ", None),
+        ("", None),
+    ],
+)
+def test_the_city_is_what_the_restaurant_address_ends_with(address: str, city: str | None) -> None:
+    outcome = outcome_after(
+        SINGLE, relabel(PRINTED_ADDRESS, f"Restaurant Address: {address}", page=1)
+    )
+    assert outcome.invoice is not None
+    assert outcome.invoice.merchant is not None
+    assert outcome.invoice.merchant.city == city
+    assert outcome.status == "parsed"
+    assert outcome.snapshot is not None
+    assert "Sample Road" not in outcome.snapshot.text
+
+
+def test_the_city_survives_a_replay_of_the_snapshot() -> None:
+    """The snapshot keeps the city and nothing else of the address."""
+    snapshot = outcome_of(SINGLE).snapshot
+    assert snapshot is not None
+    [line] = [text for text in snapshot.text.splitlines() if "Restaurant Address" in text]
+    assert line == "Restaurant Address: Jaipur"
 
 
 # --- Fix round 2: same-line columns, rejected fields, drifted headers, footers ----------------

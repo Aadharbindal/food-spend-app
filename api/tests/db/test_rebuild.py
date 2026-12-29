@@ -274,3 +274,4 @@ def test_rebuild_from_a_source_without_merchant_clears_the_merchant(
 
     order = order_row(stack, seeded.order_id)
     assert (order["merchant_id"], order["merchant_name_raw"]) == (None, None)
+    assert order["merchant_city"] is None

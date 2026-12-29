@@ -9,7 +9,7 @@
     "name_raw": "Test Kitchen",
     "gstin": "08ABCDE1234F1Z5",
     "fssai": "12345678901234",
-    "city": null,
+    "city": "Jaipur",
     "state": "Rajasthan"
   },
   "items": [

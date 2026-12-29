@@ -4,7 +4,7 @@
 export const NOTICE = {
   version: 'v2',
   /** SHA-256 of the notice's exact text. */
-  sha256: '882c8678f0151eb348a2e126554b7443f82b6e06114a97fad250a09debc1fa75',
+  sha256: '55135075f30c5d4551dffde036e512b8699be5305b0deace022e8bba0d854e46',
   text: `# Privacy notice
 
 Version: v2
@@ -43,7 +43,7 @@ or phone number printed on an invoice in your order history (section 3).
 | The original invoice PDF you upload, encrypted | To read your order, to let you view it, and to re-read it when the reader improves | 30 days after upload, then deleted. If you report a problem with an invoice and choose to keep its PDF for checking, it is kept until the report is resolved, and never more than 60 days after you made that choice |
 | A redacted copy of the invoice ("snapshot"), encrypted | To re-read the invoice with a better reader after the PDF is gone. The customer's name, address and phone are removed first; if that cannot be checked, no snapshot is stored | For the life of the order; deleted with the order, the invoice or your account |
 | Sign-in records kept by our sign-in provider (Supabase Auth): the IP address and the device or browser (user agent) of each sign-in session, its log of sign-in events (which can hold an IP address), and sign-in times. If you use Sign in with Google, also the profile details Google sends in its sign-in token (such as your name, email, profile picture link and Google account id); the app itself does not use them | To sign you in, keep you signed in, and protect your account | With your account; the provider's log of sign-in events for 1 day |
-| Orders, items, prices, fees, discounts, taxes, restaurant or store name | To show your spending | Until you delete them or your account, or after 3 years with no activity |
+| Orders, items, prices, fees, discounts, taxes, restaurant or store name, and the city the restaurant is in (from the restaurant's address on the invoice; the rest of that address is not kept) | To show your spending | Until you delete them or your account, or after 3 years with no activity |
 | Your corrections to an order | To keep your corrections, and an audit of what changed | As above |
 | Feedback you send about an invoice (the field and an optional note) | To fix reading errors | As above. Deleting the invoice deletes its feedback too, and so does the automatic removal of an invoice that could not be read (next row) |
 | An invoice that could not be read ("failed" upload record: no PDF, no order data) | To tell you the upload failed and why | 90 days, then deleted |

@@ -67,11 +67,15 @@ def test_sample_problems_lets_other_errors_through() -> None:
         sample_problems(check, Path("sample.pdf"))
 
 
-_ORDER: dict[str, Any] = {"merchant_id": "m-1", "merchant_name_raw": "Synthetic Kitchen"}
+_ORDER: dict[str, Any] = {
+    "merchant_id": "m-1",
+    "merchant_name_raw": "Synthetic Kitchen",
+    "merchant_city": "Jaipur",
+}
 _MERCHANT_ROW: dict[str, Any] = {
     "gstin": FAKE_GSTIN,
     "fssai": None,
-    "city": "Jaipur",
+    "city": None,  # always: the city is on the order
     "state": "Rajasthan",
     "name_raw": None,  # published only once two users report it
 }
@@ -109,12 +113,12 @@ def _golden(merchant: Merchant) -> ExpectedInvoice:
     )
 
 
-def test_an_unkeyed_merchant_compares_equal_by_its_name_alone() -> None:
-    """No GSTIN and no FSSAI: no merchant row, so only the order's name can come back."""
+def test_an_unkeyed_merchant_compares_equal_by_its_name_and_city() -> None:
+    """No GSTIN and no FSSAI: no merchant row, so only the order's name and city come back."""
     printed = Merchant(
         name_raw="Synthetic Kitchen", gstin=None, fssai=None, city="Jaipur", state="Rajasthan"
     )
-    stored = stored_merchant({"merchant_id": None, "merchant_name_raw": "Synthetic Kitchen"}, None)
+    stored = stored_merchant({**_ORDER, "merchant_id": None}, None)
     assert storable_golden(_golden(printed)).merchant == stored
 
 

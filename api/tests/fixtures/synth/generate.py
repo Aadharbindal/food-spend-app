@@ -157,6 +157,8 @@ class SynthMerchant:
     address: str = "10 Sample Road, Test Nagar, Jaipur"
     gstin: str | None = "08ABCDE1234F1Z5"  # None prints "UNREGISTERED"
     fssai: str = "12345678901234"
+    # Where the address ends; stated here so the golden never calls the parser's rule.
+    city: str | None = "Jaipur"
     # The state the parser must derive from the GSTIN's state code (08 = Rajasthan); None when
     # the restaurant is unregistered. Stated here so the golden never calls the parser's table.
     state: str | None = "Rajasthan"
@@ -290,7 +292,7 @@ def expected_invoice(spec: SynthInvoice) -> ExpectedInvoice:
             name_raw=spec.merchant.name,
             gstin=spec.merchant.gstin,
             fssai=spec.merchant.fssai,
-            city=None,
+            city=spec.merchant.city,
             state=spec.merchant.state,
         ),
         items=[
