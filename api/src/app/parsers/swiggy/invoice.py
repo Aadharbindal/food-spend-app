@@ -275,8 +275,13 @@ def _read_row(
         net=amounts[-1],
         order_id=order_id,
         charge=charge,
-        suspect_wrapped=charge is None
-        and not all(reads_as_dish_name(name, labels.INSTRUCTION_PATTERNS) for name in names[1:]),
+        # Free text may be an instruction: what follows a dish name's first line, and all of an
+        # unknown charge's label. A known charge's label is exactly the known text.
+        suspect_wrapped=charge in (None, ChargeKind.OTHER)
+        and not all(
+            reads_as_dish_name(text, labels.INSTRUCTION_PATTERNS)
+            for text in (names[1:] if charge is None else [label])
+        ),
     )
 
 

@@ -7,17 +7,23 @@ Steps, in order, each followed by its fault point (``FAULT_POINTS``, for fault-i
    transaction.
 2. ``merchant``: upsert the merchant and the user's name report (``app.db.merchants``).
 3. ``order``: find or create the order, decide whether this invoice becomes the order's *source*
-   (the one invoice its items and charges come from) or is flagged as conflicting, and write the
-   invoice row and the profile's ``last_active_at``.
-4. ``children``: when this invoice becomes the source, replace the order's items and charges and
-   take the order's date and merchant from it.
-5. ``totals``: when the children changed, recompute the order totals from them in SQL
-   (``app.db.order_children``, shared with the user's corrections).
+   (the one invoice the lines of its part of the order come from) or is flagged as conflicting,
+   and write the invoice row and the profile's ``last_active_at``.
+4. ``children``: when this invoice becomes the source, replace its part's items and charges and,
+   for the main part, take the order's date and merchant from it.
+5. ``totals``: when the children changed, recompute the order totals from them, and its
+   completeness and brand from its source invoices (``app.db.order_children``).
 6. ``snapshot``: store the encrypted redacted snapshot, only if the outcome has one.
 
 The invoice row is written before the children and the snapshot because the database demands
 it: a child's source foreign key needs the invoice's ``order_id``, and the
 ``snapshot_requires_stored_status`` trigger needs its ``snapshot_status``.
+
+Parts: Swiggy Limited bills one order in up to three PDFs (the food, the delivery, its own fee).
+Each is its own part of the order (``app.db.order_children.OrderPart``) with its own source, so they
+can arrive in any order and add up, and a second copy of one never counts twice. Everything
+below is about the invoices of one part. An order whose food bill is missing has the date of its
+first fee bill and no merchant.
 
 Source ranking: ``combined`` over any other doc kind, then ``parsed`` over ``needs_review``;
 between equals the first stays. When this invoice and the source are both ``parsed`` but
@@ -25,8 +31,10 @@ disagree on a field both print, this one is ``needs_review`` with ``conflicting_
 replaces nothing, whatever its rank.
 
 A corrected order (``orders.corrected_at`` set, M2c-1 spec 7.11) keeps its children as the user
-left them: a new invoice of it attaches to the order with its own status, but never becomes its
-source and is not checked for conflicts (the user, not the source invoice, is the authority).
+left them: a new invoice of a part it has attaches to the order with its own status, but never
+becomes its source and is not checked for conflicts (the user, not the source invoice, is the
+authority). The first invoice of a part it does not have adds that part's lines and changes no
+line and no field the user could have corrected.
 
 Concurrency: the profile lock (``FOR NO KEY UPDATE``, see ``app.db.profiles``) makes two
 ingests by one user run one after the other. It and the merchant row lock (taken only when a
@@ -45,18 +53,28 @@ from typing import Final, LiteralString
 
 from app.crypto.envelope import InvoiceBlob, invoice_aad, seal
 from app.crypto.keys import UserKey
-from app.db.conflicts import InvoiceStatus, SourceFields, conflict_checked, review_status
+from app.db.conflicts import (
+    InvoiceStatus,
+    SourceFields,
+    conflict_checked,
+    read_source_fields,
+    review_status,
+)
 from app.db.invoice_fields import PARSE_FIELD_ASSIGNMENTS, parse_field_params
 from app.db.merchants import upsert_invoice_merchant
 from app.db.order_children import (
+    OrderPart,
     SourceRank,
-    current_source,
+    current_sources,
     delete_children,
     enum_value,
+    fill_merchant,
+    kinds_of,
     order_facts,
     order_fields,
-    recompute_order_totals,
+    part_of,
     source_rank,
+    summarise_order,
     take_source_fields,
     write_children,
 )
@@ -65,7 +83,6 @@ from app.db.profiles import Tombstoned, lock_live_profile, touch_profile
 from app.parsers.document import SNAPSHOT_SCHEMA_VERSION, ExtractedDocument
 from app.parsers.models import ParsedInvoice, ReviewReason
 from app.parsers.pipeline import ParseOutcome
-from app.parsers.timeutil import Precision
 
 __all__ = [
     "FAULT_POINTS",
@@ -103,8 +120,8 @@ class IngestResult:
 
 @dataclass(frozen=True)
 class _Source:
-    """An existing order as its current source invoice left it: the source's rank, and the
-    order fields the conflict check compares."""
+    """The current source invoice of the invoice's part of an existing order: its rank, and what
+    the conflict check compares."""
 
     rank: SourceRank
     fields: SourceFields
@@ -112,21 +129,24 @@ class _Source:
 
 @dataclass(frozen=True)
 class _FoundOrder:
-    """The invoice's order, locked until commit: its current source (None for a new order, or
-    one without children), and whether the user corrected it."""
+    """The invoice's order, locked until commit: the current source of the invoice's part (None
+    when the order has no lines of it), whether the user corrected the order, and whether another
+    invoice of that part is attached to it."""
 
     order_id: uuid.UUID
-    source: _Source | None
-    corrected: bool
+    source: _Source | None = None
+    corrected: bool = False
+    has_part: bool = False
 
 
 @dataclass(frozen=True)
 class _Adoption:
-    """The invoice becomes its order's source: the order, and what ``take_source_fields``
-    sets on it (``order_fields`` with the ``order_id``)."""
+    """The invoice becomes the source of its part: the order, what ``take_source_fields`` sets on
+    it (``order_fields`` with the ``order_id``), and whether the user corrected the order."""
 
     order_id: uuid.UUID
     fields: dict[str, object]
+    corrected: bool
 
 
 @dataclass(frozen=True)
@@ -182,7 +202,7 @@ def ingest(
     fault("children")
 
     if adopt is not None:
-        recompute_order_totals(conn, adopt.order_id, user_id)
+        summarise_order(conn, adopt.order_id, user_id)
     fault("totals")
 
     if outcome.snapshot is not None:
@@ -217,24 +237,30 @@ def _with_reason(reasons: list[ReviewReason], reason: ReviewReason) -> list[Revi
 _CREATE_ORDER: LiteralString = """
 insert into public.orders (
   user_id, platform, external_order_id, currency, merchant_id, merchant_name_raw, merchant_city,
-  ordered_at, ordered_at_precision, completeness, item_total, discount_total, fee_total, tax_total,
-  grand_total
+  ordered_at, ordered_at_precision, completeness, brand, item_total, discount_total, fee_total,
+  tax_total, grand_total
 )
 values (
   %(user_id)s, %(platform)s, %(external_order_id)s, %(currency)s, %(merchant_id)s,
   %(merchant_name_raw)s, %(merchant_city)s, %(ordered_at)s, %(ordered_at_precision)s,
-  %(completeness)s, 0, 0, 0, 0, 0
+  %(completeness)s, %(brand)s, 0, 0, 0, 0, 0
 )
 on conflict (user_id, platform, external_order_id) do nothing
 returning id
 """
 _LOCK_ORDER: LiteralString = """
-select id, ordered_at, ordered_at_precision, merchant_id, item_total, discount_total,
-  corrected_at is not null
+select id, corrected_at is not null
 from public.orders
 where user_id = %(user_id)s and platform = %(platform)s
   and external_order_id = %(external_order_id)s
 for no key update
+"""
+_HAS_PART: LiteralString = """
+select exists (
+  select from public.invoices
+  where order_id = %(order_id)s and user_id = %(user_id)s
+    and doc_kind = any(%(kinds)s::public.doc_kind[])
+)
 """
 
 
@@ -247,11 +273,11 @@ def _place(
     if facts is None:
         return _Placement(None, _with_reason(reasons, ReviewReason.MISSING_FIELD))
     params = order_fields(user_id, invoice, facts, merchant_id)
-    order = _find_or_create_order(conn, user_id, params)
+    order = _find_or_create_order(conn, user_id, params, part_of(invoice.doc_kind))
     order_id, source = order.order_id, order.source
-    if order.corrected:  # the user's corrections stand: attach only (spec 7.11)
+    if order.corrected and order.has_part:  # the user's corrections stand: attach only (7.11)
         return _Placement(order_id, reasons)
-    adopt = _Adoption(order_id, params | {"order_id": order_id})
+    adopt = _Adoption(order_id, params | {"order_id": order_id}, order.corrected)
     if source is None:
         return _Placement(order_id, reasons, adopt)
     parsed_source = source.fields if source.rank[1] else None
@@ -262,22 +288,24 @@ def _place(
     return _Placement(order_id, reasons, adopt if rank > source.rank else None)
 
 
-def _find_or_create_order(conn: Conn, user_id: uuid.UUID, params: dict[str, object]) -> _FoundOrder:
+def _find_or_create_order(
+    conn: Conn, user_id: uuid.UUID, params: dict[str, object], part: OrderPart
+) -> _FoundOrder:
     """The order, locked until commit. Under READ COMMITTED a concurrent creator's insert makes
     ours wait and then do nothing, and the select (a new statement, so a new snapshot) reads
     its row."""
     created = conn.execute(_CREATE_ORDER, params).fetchall()
     if created:
         [(order_id,)] = created
-        return _FoundOrder(order_id, None, corrected=False)
-    [(order_id, ordered_at, precision, merchant_id, item_total, discount_total, corrected)] = (
-        conn.execute(_LOCK_ORDER, params)
-    )
-    current = current_source(conn, user_id, order_id)
-    if current is None:  # only an invoice with no items and no charges leaves an order like this
-        return _FoundOrder(order_id, None, corrected)
-    fields = SourceFields(ordered_at, Precision(precision), merchant_id, item_total, discount_total)
-    return _FoundOrder(order_id, _Source(current.rank, fields), corrected)
+        return _FoundOrder(order_id)
+    [(order_id, corrected)] = conn.execute(_LOCK_ORDER, params)
+    ids = {"order_id": order_id, "user_id": user_id}
+    [(has_part,)] = conn.execute(_HAS_PART, ids | {"kinds": kinds_of(part)})
+    current = current_sources(conn, user_id, order_id).get(part)
+    if current is None:  # no invoice of this part, or only one with no items and no charges
+        return _FoundOrder(order_id, None, corrected, has_part)
+    fields = read_source_fields(conn, order_id, user_id, current)
+    return _FoundOrder(order_id, _Source(current.rank, fields), corrected, has_part)
 
 
 # Whether the claim is still fresh by the database's wall clock. ``clock_timestamp()``, not
@@ -361,13 +389,20 @@ def _adopt_children(
     invoice_id: uuid.UUID,
     invoice: ParsedInvoice,
 ) -> None:
-    """Makes the invoice the order's source: its items and charges replace the old ones, and
-    the order takes its date, merchant and completeness (``adopt``)."""
-    delete_children(conn, adopt.order_id, user_id)
+    """Makes the invoice the source of its part: its items and charges replace that part's old
+    ones. The food's bill also gives the order its date and merchant, or, once the user corrected
+    the order, only the merchant it did not know."""
+    part = part_of(invoice.doc_kind)
+    delete_children(conn, adopt.order_id, user_id, part)
     write_children(
         conn, order_id=adopt.order_id, user_id=user_id, invoice_id=invoice_id, invoice=invoice
     )
-    take_source_fields(conn, adopt.fields, keep_known_merchant=True)
+    if part is not OrderPart.MAIN:
+        return
+    if adopt.corrected:
+        fill_merchant(conn, adopt.fields)
+    else:
+        take_source_fields(conn, adopt.fields, keep_known_merchant=True)
 
 
 # --- 6. snapshot ---------------------------------------------------------------------------

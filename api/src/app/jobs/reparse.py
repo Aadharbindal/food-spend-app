@@ -51,6 +51,7 @@ from datetime import datetime
 from typing import Final
 
 from app.crypto.keys import UserKey, UserKeyMissing, get_user_key
+from app.db.order_children import OrderPart
 from app.db.pool import read_committed_transaction
 from app.db.profiles import Tombstoned
 from app.db.rebuild import (
@@ -236,8 +237,9 @@ def _parse(
         with context.pool.connection() as conn:
             invoice = replay_snapshot(conn, user_id, candidate.invoice_id, key)
         if invoice is not None:
-            replayed = Reparsed(candidate.invoice_id, invoice)
-            if invoice.merchant is not None and invoice.merchant.city is not None:
+            replayed = Reparsed(candidate.invoice_id, candidate.part, invoice)
+            knows_city = invoice.merchant is not None and invoice.merchant.city is not None
+            if knows_city or candidate.part is not OrderPart.MAIN:  # a fee bill has no city
                 return replayed
     if candidate.pdf_path is None:
         return replayed
@@ -247,7 +249,7 @@ def _parse(
     limits = SandboxLimits(timeout_s=context.settings.parse_timeout_seconds)
     outcome = parse_pdf_sandboxed(pdf, limits)
     if outcome.invoice is not None:
-        return Reparsed(candidate.invoice_id, outcome.invoice, outcome)
+        return Reparsed(candidate.invoice_id, candidate.part, outcome.invoice, outcome)
     if replayed is None:
         raise PdfParseFailed
     return replayed

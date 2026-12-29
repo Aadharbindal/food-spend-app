@@ -114,10 +114,11 @@ def _with_city(fields: Sequence[Line]) -> list[Line]:
 
 def _city(address: str) -> str | None:
     """The part before the closing state, if the address ends in one."""
-    parts = [part for part in (" ".join(p.split()) for p in address.split(",")) if part]
+    parts = [part for part in (p.strip() for p in address.split(",")) if part]
     if len(parts) < 2 or _STATE_AND_PIN.fullmatch(parts[-1]) is None:
         return None
-    return parts[-2]
+    # A gap in it (two spaces, see ``_field_line``) may be another value: never closed up here.
+    return None if "  " in parts[-2] else parts[-2]
 
 
 def _table(lines: Sequence[Line]) -> list[Line]:

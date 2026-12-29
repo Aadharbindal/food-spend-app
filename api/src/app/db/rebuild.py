@@ -1,12 +1,16 @@
 """Rebuilding an order's children from another of its invoices (M2c-1 spec 7.8 and 7.11).
 
-When the order's source invoice is deleted, the next source is chosen among the order's other
-invoices by the ingest ranking (``source_rank``: combined over other kinds, parsed over
-needs_review, ties keep the earliest), and the children are written again from it:
+When the source invoice of a part of the order (``OrderPart``) is deleted, the next source is
+chosen among the part's other invoices by the ingest ranking (``source_rank``: combined over
+other kinds, parsed over needs_review, ties keep the earliest), and the part's children are
+written again from it:
 
 - from its snapshot, replayed through the parser (M2 design 7.2), read here; or
 - from its PDF while it is held, which the API decrypts and parses in the sandbox outside any
   transaction (``app.api.invoice_deletion``).
+
+With no other invoice of the part, its lines go and the order keeps its other parts
+(``remove_part``).
 
 The caller then applies the rebuild in one transaction (``rebuild_order``) after re-checking,
 under the profile and order locks, that the order is as it was when the source was chosen
@@ -29,11 +33,16 @@ from app.db.conflicts import conflict_checked, read_source_fields, review_confid
 from app.db.merchants import find_invoice_merchant, upsert_invoice_merchant
 from app.db.order_children import (
     OrderFacts,
+    OrderPart,
+    clear_corrected,
+    clear_merchant,
+    current_sources,
     delete_children,
     order_facts,
     order_fields,
-    recompute_order_totals,
+    part_of,
     source_rank,
+    summarise_order,
     take_source_fields,
     write_children,
 )
@@ -51,6 +60,7 @@ __all__ = [
     "fits_order",
     "read_order_state",
     "rebuild_candidates",
+    "remove_part",
     "recheck_against_source",
     "rebuild_order",
     "replay_snapshot",
@@ -69,7 +79,7 @@ class OrderState:
 
 @dataclass(frozen=True)
 class Candidate:
-    """An invoice the order can be rebuilt from: it has a snapshot, or a held PDF
+    """An invoice its ``part`` of the order can be rebuilt from: it has a snapshot, or a held PDF
     (``pdf_path``, set only while the PDF is held). ``comparable`` says whether its own parse
     was ``parsed`` (it is, or only the conflict check flagged it), so the conflict check
     applies to it when another invoice becomes the source."""
@@ -78,12 +88,13 @@ class Candidate:
     has_snapshot: bool
     pdf_path: str | None
     comparable: bool
+    part: OrderPart
 
 
 @dataclass(frozen=True)
 class NextSource:
-    """A rebuild: the new source invoice and what it parses to today, and the order's other
-    comparable invoices (``Candidate.comparable``) with what they parse to, to check against
+    """A rebuild of one part: the new source invoice and what it parses to today, and the part's
+    other comparable invoices (``Candidate.comparable``) with what they parse to, to check against
     the new source. Every invoice here fits the order (``fits_order``)."""
 
     source_id: uuid.UUID
@@ -139,10 +150,11 @@ def rebuild_candidates(
     state: OrderState,
     excluding: uuid.UUID | None,
     now: datetime,
+    part: OrderPart | None = None,
 ) -> list[Candidate]:
     """The order's parsed and needs-review invoices (other than ``excluding``, if given) that
     have a snapshot or a PDF held at ``now``, best source first (``source_rank``, then the
-    earliest created, then by id)."""
+    earliest created, then by id); only those of ``part``, if given."""
     params = {
         "order_id": state.order_id,
         "user_id": user_id,
@@ -154,7 +166,10 @@ def rebuild_candidates(
     usable = [row for row in rows if row[3] or row[4] is not None]
     # sorted is stable with reverse=True too: equals keep their oldest-first order.
     best_first = sorted(usable, key=lambda row: source_rank(row[1], row[2]), reverse=True)
-    return [Candidate(row[0], bool(row[3]), row[4], bool(row[5])) for row in best_first]
+    candidates = [
+        Candidate(row[0], bool(row[3]), row[4], bool(row[5]), part_of(row[1])) for row in best_first
+    ]
+    return [c for c in candidates if part is None or c.part is part]
 
 
 _SNAPSHOT: LiteralString = """
@@ -190,9 +205,10 @@ def _source_facts(invoice: ParsedInvoice, state: OrderState) -> OrderFacts | Non
     return facts
 
 
-def fits_order(invoice: ParsedInvoice, state: OrderState) -> bool:
-    """True if the invoice can be the order's source (see ``_source_facts``)."""
-    return _source_facts(invoice, state) is not None
+def fits_order(invoice: ParsedInvoice, state: OrderState, part: OrderPart) -> bool:
+    """True if the invoice can be the source of the order's ``part``: it bills that part (see also
+    ``_source_facts``)."""
+    return part_of(invoice.doc_kind) is part and _source_facts(invoice, state) is not None
 
 
 def rebuild_order(
@@ -202,11 +218,12 @@ def rebuild_order(
     state: OrderState,
     source: NextSource,
 ) -> None:
-    """Makes ``source.source_id`` the order's source, in the caller's READ COMMITTED
-    transaction, which must hold the profile and order locks:
+    """Makes ``source.source_id`` the source of its part of the order, in the caller's READ
+    COMMITTED transaction, which must hold the profile and order locks:
 
-    - the old children go, the source's children are written, the order takes every field
-      from it (``corrected_at`` is cleared) and its totals are recomputed;
+    - the part's old children go and the source's are written; for the main part the order takes
+      every field from it. ``corrected_at`` is cleared unless another part's lines, which the user
+      may have corrected, stay. The order is summarised again (``summarise_order``);
     - the source's row takes its fresh parse's status, review reasons and confidence (never
       ``conflicting_invoice``: it is the order's source now);
     - each peer is checked against the new source as ingest would check it: it is flagged
@@ -220,13 +237,27 @@ def rebuild_order(
     merchant_id = upsert_invoice_merchant(conn, invoice, user_id)
     fields = order_fields(user_id, invoice, facts, merchant_id)
     order_id = state.order_id
-    delete_children(conn, order_id, user_id)
+    part = part_of(invoice.doc_kind)
+    delete_children(conn, order_id, user_id, part)
+    if not current_sources(conn, user_id, order_id):
+        clear_corrected(conn, order_id, user_id)
     write_children(
         conn, order_id=order_id, user_id=user_id, invoice_id=source.source_id, invoice=invoice
     )
-    take_source_fields(conn, fields | {"order_id": order_id}, keep_known_merchant=False)
-    recompute_order_totals(conn, order_id, user_id)
+    if part is OrderPart.MAIN:
+        take_source_fields(conn, fields | {"order_id": order_id}, keep_known_merchant=False)
+    summarise_order(conn, order_id, user_id)
     _recheck_reviews(conn, user_id, order_id, source, peers)
+
+
+def remove_part(conn: Conn, user_id: uuid.UUID, order_id: uuid.UUID, part: OrderPart) -> None:
+    """Takes a part whose last usable invoice is being deleted out of the order, which keeps its
+    other parts (it must have one), in the caller's transaction, under the order's lock. Without
+    the food's bill the order has no restaurant; it keeps its date."""
+    delete_children(conn, order_id, user_id, part)
+    if part is OrderPart.MAIN:
+        clear_merchant(conn, order_id, user_id)
+    summarise_order(conn, order_id, user_id)
 
 
 _SET_REVIEW: LiteralString = """
@@ -256,7 +287,7 @@ def _recheck_reviews(
     against the new source (M2b conflict rule, ``app.db.conflicts``)."""
     own = [r for r in source.invoice.review_reasons if r is not ReviewReason.CONFLICTING_INVOICE]
     _set_review(conn, user_id, source.source_id, source.invoice, own)
-    _recheck_peers(conn, user_id, order_id, peers, source_parsed=review_status(own) == "parsed")
+    _recheck_peers(conn, user_id, order_id, peers, part_of(source.invoice.doc_kind))
 
 
 def recheck_against_source(
@@ -265,17 +296,16 @@ def recheck_against_source(
     user_id: uuid.UUID,
     state: OrderState,
     peers: tuple[tuple[uuid.UUID, ParsedInvoice], ...],
-    source_parsed: bool,
+    part: OrderPart,
 ) -> None:
-    """Checks each peer's new parse against the order's source as it stands (its children and
-    order fields are not changed), as ingest would check it: flagged ``conflicting_invoice``
-    or cleared to match. ``source_parsed`` says whether the source is ``parsed`` (a source
-    that needs review is checked against nothing). Every peer must fit the order
-    (``fits_order``); otherwise ``ValueError``. Runs in the caller's READ COMMITTED
-    transaction, which must hold the profile and order locks."""
+    """Checks each new parse of ``part``'s peers against that part's source as it stands (its
+    children and order fields are not changed), as ingest would check it: flagged
+    ``conflicting_invoice`` or cleared to match (a source that needs review is checked against
+    nothing). Every peer must fit the order (``fits_order``); otherwise ``ValueError``. Runs in
+    the caller's READ COMMITTED transaction, which must hold the profile and order locks."""
     require_read_committed_transaction(conn, "recheck_against_source")
     fitting = [(peer_id, peer, _fitting_facts(peer, state)) for peer_id, peer in peers]
-    _recheck_peers(conn, user_id, state.order_id, fitting, source_parsed=source_parsed)
+    _recheck_peers(conn, user_id, state.order_id, fitting, part)
 
 
 def _recheck_peers(
@@ -283,11 +313,13 @@ def _recheck_peers(
     user_id: uuid.UUID,
     order_id: uuid.UUID,
     peers: list[tuple[uuid.UUID, ParsedInvoice, OrderFacts]],
-    *,
-    source_parsed: bool,
+    part: OrderPart,
 ) -> None:
-    """The peers' review fields after the conflict check against the order's source fields."""
-    parsed_source = read_source_fields(conn, order_id, user_id) if source_parsed else None
+    """The peers' review fields after the conflict check against the source of their part."""
+    source = current_sources(conn, user_id, order_id).get(part)
+    parsed_source = None
+    if source is not None and source.status == "parsed":
+        parsed_source = read_source_fields(conn, order_id, user_id, source)
     for peer_id, peer, facts in peers:
         merchant_id = find_invoice_merchant(conn, peer)
         own_reasons = list(peer.review_reasons)

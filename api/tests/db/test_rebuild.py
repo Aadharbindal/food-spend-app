@@ -32,6 +32,7 @@ from app.config import Settings
 from app.db.corrections import OrderChanges, correct_order
 from app.db.errors import InvoiceProcessing, NotFound
 from app.db.item_deletion import delete_locked_order, plan_invoice_deletion
+from app.db.order_children import OrderPart
 from app.db.pool import Conn, read_committed_transaction
 from app.db.profiles import lock_live_profile
 from app.db.rebuild import (
@@ -109,7 +110,11 @@ def test_candidates_skip_invoices_with_neither_snapshot_nor_held_pdf(
     )
     [pdf_only] = rebuild_candidates(api_conn, user.id, state, combined, now())
     assert pdf_only == Candidate(
-        merchant_only, has_snapshot=False, pdf_path=pdf_only.pdf_path, comparable=True
+        merchant_only,
+        has_snapshot=False,
+        pdf_path=pdf_only.pdf_path,
+        comparable=True,
+        part=OrderPart.MAIN,
     )
     assert pdf_only.pdf_path is not None
 
@@ -140,7 +145,7 @@ def test_replay_snapshot_gives_the_ingested_invoice(
     assert replayed.model_dump(exclude=without_confidence) == ingested.model_dump(
         exclude=without_confidence
     )
-    assert fits_order(replayed, state_of(api_conn, user, seeded.order_id))
+    assert fits_order(replayed, state_of(api_conn, user, seeded.order_id), OrderPart.MAIN)
     # A snapshot that is gone replays to nothing.
     assert replay_snapshot(api_conn, user.id, uuid.uuid4(), seeded.key) is None
 
@@ -199,7 +204,7 @@ def test_rebuild_order_refuses_an_invoice_of_another_order(
     other = outcome_of(MERCHANT_ONLY, seed_merchant(), "1234567890").invoice
     assert other is not None
     state = state_of(api_conn, user, seeded.order_id)
-    assert not fits_order(other, state)
+    assert not fits_order(other, state, OrderPart.MAIN)
 
     with pytest.raises(ValueError), read_committed_transaction(api_conn):
         rebuild_order(

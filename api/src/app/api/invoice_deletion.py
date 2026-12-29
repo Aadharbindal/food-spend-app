@@ -4,20 +4,21 @@ Each attempt (at most ``MAX_ATTEMPTS``):
 
 1. Plan without locks (``plan_invoice_deletion``): 404 ``not_found`` for a missing or foreign
    invoice, 409 ``invoice_processing`` while an upload processes it.
-2. If the invoice is its order's source, choose the next source: the first rebuild candidate
-   (``rebuild_candidates``, best first) that parses to an invoice of the order. A snapshot is
-   replayed through the parser; when it has none, or it parses to another order, a held PDF
-   is decrypted and parsed in the sandbox, under the upload admission gate (full: 429
-   ``rate_limited``) and parse limiter. No pooled connection is held while it parses. The
-   order's other comparable invoices are parsed the same way, to be checked for conflicts
-   against the new source (``rebuild_order``); one that cannot be read keeps its flag.
+2. If the invoice is the source of a part of its order, choose the part's next source: the first
+   rebuild candidate (``rebuild_candidates``, best first) that parses to an invoice of it. A
+   snapshot is replayed through the parser; when it has none, or it parses to another order, a
+   held PDF is decrypted and parsed in the sandbox, under the upload admission gate (full: 429
+   ``rate_limited``) and parse limiter. No pooled connection is held while it parses. The part's
+   other comparable invoices are parsed the same way, to be checked for conflicts against the
+   new source (``rebuild_order``); one that cannot be read keeps its flag.
 3. Apply in one transaction (``delete_invoice``), which re-checks under the locks that nothing
    changed since step 1. If an upload changed the order meanwhile (``OrderChanged``), the
    attempt is repeated once, and then the answer is 409 ``invoice_processing``.
 4. After the commit, the removed blobs are deleted, best effort (the orphan sweep keeps any).
 
 A candidate that cannot rebuild the order (its PDF's parse fails, it names another order, its
-blob is gone from Storage) is skipped; with none left the order is deleted with the invoice. A
+blob is gone from Storage) is skipped; with none left the part goes with the invoice, and the order
+when it has no other part. A
 fault that may pass or that points at a bug (a parse timeout, a Storage or database error, a key
 or blob that does not open, a stored snapshot that no longer replays) is a 500 and changes
 nothing: an order is never deleted because a rebuild failed by chance.
@@ -133,11 +134,11 @@ def _apply(
 async def _next_source(
     context: RequestContext, user_id: uuid.UUID, plan: InvoiceDeletionPlan
 ) -> NextSource | None:
-    """The rebuild when the planned invoice is its order's source: the first candidate that
-    parses to an invoice of the order, and the order's other comparable invoices that do, to
-    check against it. None when the invoice is not the source, or nothing can rebuild it."""
+    """The rebuild when the planned invoice is the source of a part of its order: the part's first
+    candidate that parses to an invoice of it, and its other comparable invoices that do, to
+    check against it. None when the invoice is no source, or nothing can rebuild the part."""
     state = plan.state
-    if not plan.is_source or state is None:
+    if plan.part is None or state is None:
         return None
     found = await run_in_threadpool(_candidates_and_key, context, user_id, state, plan)
     if found is None:
@@ -172,7 +173,9 @@ def _candidates_and_key(
     when there is no candidate. A candidate exists only for a user with a key (ingest sealed
     it), so a missing key is a 500."""
     with context.pool.connection() as conn:
-        candidates = rebuild_candidates(conn, user_id, state, plan.invoice_id, context.clock())
+        candidates = rebuild_candidates(
+            conn, user_id, state, plan.invoice_id, context.clock(), plan.part
+        )
         if not candidates:
             return None
         with sealed_data_must_open():  # a key that does not unwrap, or none
@@ -193,7 +196,7 @@ async def _fitting(
     its held PDF; None when neither gives one that fits the order (``fits_order``)."""
     if candidate.has_snapshot:
         invoice = await run_in_threadpool(_replayed, context, user_id, candidate, key)
-        if invoice is not None and fits_order(invoice, state):
+        if invoice is not None and fits_order(invoice, state, candidate.part):
             return invoice
     if candidate.pdf_path is None:
         return None
@@ -201,7 +204,8 @@ async def _fitting(
         open_held_pdf, context.store, key, user_id, candidate.invoice_id, candidate.pdf_path
     )
     invoice = None if pdf is None else await _parse_pdf(context, pdf)
-    return invoice if invoice is not None and fits_order(invoice, state) else None
+    fits = invoice is not None and fits_order(invoice, state, candidate.part)
+    return invoice if fits else None
 
 
 def _replayed(

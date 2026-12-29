@@ -24,6 +24,7 @@ from tests.order_support import (
 from tests.upload_support import Uploader
 
 from app.config import Settings
+from app.db.order_children import OrderPart
 from app.db.pool import read_committed_transaction
 from app.db.rebuild import read_order_state
 from app.db.reparse import Reparsed, ReparseResult, apply_reparse
@@ -62,7 +63,10 @@ def apply(stack: Stack, order: SeededOrder, user_id: uuid.UUID, other: ParsedInv
                 conn,
                 user_id=user_id,
                 state=state,
-                parses=[Reparsed(combined, source), Reparsed(merchant_only, other)],
+                parses=[
+                    Reparsed(combined, OrderPart.MAIN, source),
+                    Reparsed(merchant_only, OrderPart.MAIN, other),
+                ],
                 key=order.key,
             )
     return result.value

@@ -173,6 +173,16 @@ def test_a_value_with_a_gap_in_it_is_not_kept() -> None:
     assert outcome.status == "needs_review"
 
 
+def test_a_city_with_a_gap_in_it_is_not_kept() -> None:
+    """Something printed beside the city could be anyone's, as for the restaurant's name."""
+    spaced = replace(FOOD, misprints={"Jaipur, RAJASTHAN 302001": "Jai            pur, RAJASTHAN"})
+    outcome = outcome_of(spaced)
+    assert outcome.invoice is not None
+    assert outcome.invoice.merchant is not None
+    assert outcome.invoice.merchant.city is None
+    assert "Restaurant City" not in outcome.model_dump_json()
+
+
 # --- The table --------------------------------------------------------------------------------
 
 
@@ -233,6 +243,25 @@ def test_a_food_bill_with_no_dish_goes_to_review() -> None:
 def test_an_instruction_in_a_wrapped_name_keeps_the_snapshot_out() -> None:
     row = SynthBillRow(("Masala Dosa", "please ring the bell"), 1, 12000)
     assert outcome_of(replace(FOOD, rows=(row,))).snapshot is None
+
+
+@pytest.mark.parametrize(
+    ("bill", "names"),
+    [
+        (DELIVERY, ("Delivery fee", "please ring the bell")),
+        (FOOD, ("please ring the bell", "and pay the charges")),
+    ],
+)
+def test_an_instruction_in_an_unknown_charge_keeps_the_snapshot_out(
+    bill: SynthBill, names: tuple[str, ...]
+) -> None:
+    row = SynthBillRow(names, 1, 1000, ChargeKind.OTHER)
+    assert outcome_of(replace(bill, rows=(*bill.rows, row))).snapshot is None
+
+
+def test_an_instruction_in_the_fee_bills_label_keeps_the_snapshot_out() -> None:
+    row = SynthBillRow(("please ring the bell",), 1, 1180, ChargeKind.OTHER)
+    assert outcome_of(replace(QUICK_MODE, rows=(row,))).snapshot is None
 
 
 # --- Recognising the bill ---------------------------------------------------------------------

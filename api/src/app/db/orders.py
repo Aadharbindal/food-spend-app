@@ -65,6 +65,7 @@ class ChargeView:
 class OrderView:
     id: uuid.UUID
     platform: str
+    brand: str | None
     external_order_id: str
     merchant_name_raw: str | None
     ordered_at: datetime

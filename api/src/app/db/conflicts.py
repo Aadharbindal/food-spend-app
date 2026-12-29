@@ -1,8 +1,9 @@
 """The conflict rule between an invoice and its order's source, and the review fields it sets
-(M2 design 7.3): one rule for ingest and for the rebuild after a source invoice is deleted.
+(M2 design 7.3): one rule for ingest and for the rebuild after a source invoice is deleted. An
+invoice is compared only with the source of its own part of the order (``OrderPart``).
 
 When an invoice and the order's source are both ``parsed`` but disagree on a field both print
-(the order date, the merchant, the merchant-table totals), the invoice is ``needs_review`` with
+(the order date, the merchant, the amounts), the invoice is ``needs_review`` with
 only ``conflicting_invoice``, and its confidence drops accordingly.
 """
 
@@ -13,11 +14,15 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, LiteralString
 
-from app.db.order_children import OrderFacts
+from app.db.order_children import CurrentSource, OrderFacts, OrderPart, part_of
 from app.db.pool import Conn
 from app.parsers.models import ChargeKind, ParsedInvoice, ReviewReason
 from app.parsers.timeutil import IST, Precision
-from app.parsers.validation import compute_confidence, counted_item_total
+from app.parsers.validation import (
+    UNCOUNTED_LINE_KINDS,
+    compute_confidence,
+    counted_item_total,
+)
 
 __all__ = [
     "InvoiceStatus",
@@ -42,29 +47,54 @@ def review_confidence(invoice: ParsedInvoice, reasons: list[ReviewReason]) -> fl
 
 @dataclass(frozen=True)
 class SourceFields:
-    """The order fields its source invoice set that the conflict check compares."""
+    """What the source invoice of one part of an order set, as far as the conflict check compares
+    it. ``amounts`` are the source's own (``_amounts``), not the order's totals."""
 
+    part: OrderPart
     ordered_at: datetime
     ordered_at_precision: Precision
     merchant_id: uuid.UUID | None
-    item_total: int
-    discount_total: int
+    amounts: tuple[int, ...]
 
 
 _SOURCE_FIELDS: LiteralString = """
-select ordered_at, ordered_at_precision::text, merchant_id, item_total, discount_total
+select ordered_at, ordered_at_precision::text, merchant_id,
+  (select coalesce(sum(line_total), 0)::bigint from public.order_items
+   where source_invoice_id = %(source_id)s and user_id = %(user_id)s
+     and line_kind <> all(%(uncounted)s::public.line_kind[])),
+  (select coalesce(sum(amount) filter (where kind = %(discount)s::public.charge_kind), 0)::bigint
+   from public.order_charges where source_invoice_id = %(source_id)s and user_id = %(user_id)s),
+  (select coalesce(sum(amount), 0)::bigint
+   from public.order_charges where source_invoice_id = %(source_id)s and user_id = %(user_id)s)
 from public.orders
 where id = %(order_id)s and user_id = %(user_id)s
 """
 
 
-def read_source_fields(conn: Conn, order_id: uuid.UUID, user_id: uuid.UUID) -> SourceFields:
-    """The order's ``SourceFields`` as stored (the caller holds the order's lock)."""
-    params = {"order_id": order_id, "user_id": user_id}
-    [(ordered_at, precision, merchant_id, item_total, discount_total)] = conn.execute(
+def read_source_fields(
+    conn: Conn, order_id: uuid.UUID, user_id: uuid.UUID, source: CurrentSource
+) -> SourceFields:
+    """The ``SourceFields`` of one of the order's sources (the caller holds the order's lock)."""
+    params = {
+        "order_id": order_id,
+        "user_id": user_id,
+        "source_id": source.invoice_id,
+        "uncounted": sorted(kind.value for kind in UNCOUNTED_LINE_KINDS),
+        "discount": ChargeKind.DISCOUNT.value,
+    }
+    [(ordered_at, precision, merchant_id, items, discount, charges)] = conn.execute(
         _SOURCE_FIELDS, params
     )
-    return SourceFields(ordered_at, Precision(precision), merchant_id, item_total, discount_total)
+    part = part_of(source.doc_kind)
+    amounts = _amounts(part, items, discount, charges)
+    return SourceFields(part, ordered_at, Precision(precision), merchant_id, amounts)
+
+
+def _amounts(part: OrderPart, items: int, discount: int, charges: int) -> tuple[int, ...]:
+    """The amounts two invoices of one part must agree on. Main: the item and discount totals,
+    which the parser takes from the merchant table alone (a fee or its tax may be on either of
+    Zomato's tables). A fee bill: its whole total."""
+    return (items, discount) if part is OrderPart.MAIN else (charges,)
 
 
 def conflict_checked(
@@ -88,20 +118,21 @@ def conflict_checked(
 def _disagrees(
     source: SourceFields, invoice: ParsedInvoice, facts: OrderFacts, merchant_id: uuid.UUID | None
 ) -> bool:
-    """True if the invoice and the order's source differ on a field both print: the order
-    date, the merchant (its GSTIN, or FSSAI when unregistered, through its id) or the
-    merchant-table totals. A merchant with neither key has no id and cannot be compared, so it
-    never disagrees on its own (as ``take_source_fields`` keeps the known merchant)."""
+    """True if the invoice and the source of its part differ on a field both print: the amounts,
+    and for the main part the order date and the merchant (its GSTIN, or FSSAI when
+    unregistered, through its id). A merchant with neither key has no id and cannot be compared,
+    so it never disagrees on its own (as ``take_source_fields`` keeps the known merchant). The
+    order's date is the main part's, so a fee bill is not held against it."""
+    if source.amounts != _invoice_amounts(invoice, source.part):
+        return True
+    if source.part is not OrderPart.MAIN:
+        return False
     both_keyed = source.merchant_id is not None and merchant_id is not None
-    return (
-        not _same_moment(
-            source.ordered_at,
-            source.ordered_at_precision,
-            facts.ordered_at,
-            facts.ordered_at_precision,
-        )
-        or (both_keyed and source.merchant_id != merchant_id)
-        or (source.item_total, source.discount_total) != _merchant_table_totals(invoice)
+    return (both_keyed and source.merchant_id != merchant_id) or not _same_moment(
+        source.ordered_at,
+        source.ordered_at_precision,
+        facts.ordered_at,
+        facts.ordered_at_precision,
     )
 
 
@@ -113,8 +144,8 @@ def _same_moment(a: datetime, a_precision: Precision, b: datetime, b_precision: 
     return a.astimezone(IST).date() == b.astimezone(IST).date()
 
 
-def _merchant_table_totals(invoice: ParsedInvoice) -> tuple[int, int]:
-    """(item total, discount total): the amounts the parser takes from the merchant table alone
-    (a fee or its tax may come from either table), as the totals step stores them."""
+def _invoice_amounts(invoice: ParsedInvoice, part: OrderPart) -> tuple[int, ...]:
+    """The invoice's ``_amounts``, as ``read_source_fields`` reads them once it is stored."""
     discount = sum(c.amount for c in invoice.charges if c.kind is ChargeKind.DISCOUNT)
-    return counted_item_total(invoice.items), discount
+    charges = sum(c.amount for c in invoice.charges)
+    return _amounts(part, counted_item_total(invoice.items), discount, charges)

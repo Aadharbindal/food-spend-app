@@ -13,9 +13,10 @@ blob left behind is the orphan sweep's.
 Deletion is not a block list: the same invoice uploaded again later makes a new order.
 
 ``DELETE /v1/invoices/{id}`` (``plan_invoice_deletion``, then ``delete_invoice``): an invoice
-that is not its order's source (or has no order) is deleted with its snapshot. Deleting the
-source rebuilds the order from the next source (``app.db.rebuild.rebuild_order``), which the
-caller chose and parsed beforehand, outside any transaction; with none, the order goes too. The
+that is no source of its order (or has no order) is deleted with its snapshot. Deleting the
+source of a part (``OrderPart``) rebuilds that part from its next source
+(``app.db.rebuild.rebuild_order``), which the caller chose and parsed beforehand, outside any
+transaction; with none, that part goes, and the order too if it has no other part. The
 plan is read without locks, so ``delete_invoice`` re-checks it under the locks and raises
 ``OrderChanged`` if an upload changed the order or the invoice meanwhile.
 """
@@ -28,9 +29,16 @@ from datetime import datetime
 from typing import Final, LiteralString
 
 from app.db.errors import InvoiceProcessing, NotFound
+from app.db.order_children import OrderPart, current_sources
 from app.db.pool import Conn, read_committed_transaction, require_read_committed_transaction
 from app.db.profiles import lock_live_profile
-from app.db.rebuild import NextSource, OrderState, read_order_state, rebuild_order
+from app.db.rebuild import (
+    NextSource,
+    OrderState,
+    read_order_state,
+    rebuild_order,
+    remove_part,
+)
 from app.db.security_events import record_security_event
 
 __all__ = [
@@ -131,13 +139,14 @@ class OrderChanged(Exception):
 class InvoiceDeletionPlan:
     """What deleting the invoice will do, read without locks. ``uploaded_at`` is the claim the
     invoice was last uploaded under (pre-flight F6: a re-claim moves it); ``state`` is its
-    order's (None without an order); ``is_source`` says whether its order's children come
-    from it."""
+    order's (None without an order); ``part`` is the part of the order whose children come from it
+    (None: no children do), and ``other_parts`` says whether the order has children besides."""
 
     invoice_id: uuid.UUID
     uploaded_at: datetime
     state: OrderState | None
-    is_source: bool
+    part: OrderPart | None
+    other_parts: bool
 
 
 @dataclass(frozen=True)
@@ -156,24 +165,20 @@ where id = %(invoice_id)s and user_id = %(user_id)s
 # Ingest takes the profile lock before it writes the row, so under that lock this only waits
 # for a mark_failed of an attempt that is already past its ingest.
 _LOCK_INVOICE: LiteralString = _INVOICE + "for update"
-_IS_SOURCE: LiteralString = """
-select exists (
-  select from public.order_items
-  where source_invoice_id = %(invoice_id)s and user_id = %(user_id)s
-) or exists (
-  select from public.order_charges
-  where source_invoice_id = %(invoice_id)s and user_id = %(user_id)s
-)
-"""
 _DELETE_INVOICE: LiteralString = """
 delete from public.invoices where id = %(invoice_id)s and user_id = %(user_id)s
 returning storage_path
 """
 
 
-def _is_source(conn: Conn, user_id: uuid.UUID, invoice_id: uuid.UUID) -> bool:
-    [(is_source,)] = conn.execute(_IS_SOURCE, {"invoice_id": invoice_id, "user_id": user_id})
-    return bool(is_source)
+def _role(
+    conn: Conn, user_id: uuid.UUID, invoice_id: uuid.UUID, state: OrderState | None
+) -> tuple[OrderPart | None, bool]:
+    """The part of its order the invoice is the source of (or None), and whether the order has
+    other parts."""
+    sources = {} if state is None else current_sources(conn, user_id, state.order_id)
+    part = next((p for p, source in sources.items() if source.invoice_id == invoice_id), None)
+    return part, any(other is not part for other in sources)
 
 
 def plan_invoice_deletion(
@@ -190,8 +195,8 @@ def plan_invoice_deletion(
     if status == "processing":
         raise InvoiceProcessing
     state = None if order_id is None else read_order_state(conn, user_id, order_id)
-    is_source = _is_source(conn, user_id, invoice_id)
-    return InvoiceDeletionPlan(invoice_id, uploaded_at, state, is_source)
+    part, other_parts = _role(conn, user_id, invoice_id, state)
+    return InvoiceDeletionPlan(invoice_id, uploaded_at, state, part, other_parts)
 
 
 def delete_invoice(
@@ -207,9 +212,9 @@ def delete_invoice(
 
     1. the profile lock, then the order's lock;
     2. the invoice and its order must be as planned (``OrderChanged`` otherwise);
-    3. the source invoice: the order is rebuilt from ``source`` (the next source and the
-       peers it is checked against, see ``rebuild_order``), then the invoice is deleted; with
-       no ``source``, the order is deleted with all of it;
+    3. a source invoice: its part is rebuilt from ``source`` (the next source and the peers it
+       is checked against, see ``rebuild_order``), then the invoice is deleted; with no
+       ``source``, the part goes with it, or the whole order when it has no other part;
     4. any other invoice is deleted, and its order too if it was the order's last invoice;
     5. ``invoice_deleted`` is recorded (and ``order_deleted`` when the order went).
 
@@ -230,17 +235,21 @@ def delete_invoice(
                 request_id=request_id,
             )
         else:
-            if state is not None and plan.is_source and source is not None:
-                rebuild_order(conn, user_id=user_id, state=state, source=source)
+            if state is not None and plan.part is not None:
+                if source is not None:
+                    rebuild_order(conn, user_id=user_id, state=state, source=source)
+                else:
+                    remove_part(conn, user_id, state.order_id, plan.part)
             paths = _delete_one(conn, user_id, plan.invoice_id)
         record_security_event(conn, INVOICE_DELETED_EVENT, request_id, subject)
     return InvoiceDeletionResult(paths, order_deleted)
 
 
 def _order_goes(plan: InvoiceDeletionPlan, state: OrderState, *, rebuilt: bool) -> bool:
-    """True if the order goes with the invoice: it is the source and nothing can rebuild the
-    order, or it is the order's last invoice."""
-    return (plan.is_source and not rebuilt) or len(state.invoices) == 1
+    """True if the order goes with the invoice: it is the source of the order's only part and
+    nothing can rebuild it, or it is the order's last invoice."""
+    last_part = plan.part is not None and not plan.other_parts
+    return (last_part and not rebuilt) or len(state.invoices) == 1
 
 
 def _recheck(conn: Conn, plan: InvoiceDeletionPlan, user_id: uuid.UUID) -> None:
@@ -254,7 +263,8 @@ def _recheck(conn: Conn, plan: InvoiceDeletionPlan, user_id: uuid.UUID) -> None:
     if status == "processing" or uploaded_at != plan.uploaded_at:
         raise OrderChanged
     state = None if plan.state is None else read_order_state(conn, user_id, plan.state.order_id)
-    if state != plan.state or _is_source(conn, user_id, plan.invoice_id) != plan.is_source:
+    role = _role(conn, user_id, plan.invoice_id, state)
+    if state != plan.state or role != (plan.part, plan.other_parts):
         raise OrderChanged
 
 

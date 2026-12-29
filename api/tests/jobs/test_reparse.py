@@ -24,11 +24,14 @@ from tests.order_support import (
     COMBINED_OTHER_TOTALS,
     MERCHANT_ONLY,
     OLD_PARSER_VERSION,
+    TOING_BILLS,
+    TOING_DELIVERY,
     SeededOrder,
     charges_of,
     child_sums,
     children_sources,
     drop_snapshot,
+    fixture_outcome,
     invoice_state,
     items_of,
     make_old,
@@ -584,3 +587,55 @@ def test_reparse_dry_run_reports_what_it_can_tell_without_parsing(
     assert second.exit_code == 0
     assert second.summary["counts"] == {"no_source": 1, "skipped_no_source": 1}
     assert (order_snapshot(stack, corrected), order_snapshot(stack, sourceless)) == before
+
+
+def test_reparse_rebuilds_every_part_of_an_order(
+    stack: Stack,
+    stack_settings: Settings,
+    store: InvoiceStore,
+    uploader: Uploader,
+    clock: FakeClock,
+    run_cli: RunCli,
+) -> None:
+    frozen_now(clock)
+    user = uploader()
+    order = seed_order(stack, stack_settings, store, user, TOING_BILLS)
+    make_old(stack, *order.invoice_ids)
+    before = order_row(stack, order.order_id)
+    # The old parse left the order without its charges: the rebuild writes them again.
+    admin_rows(
+        stack,
+        "delete from public.order_charges where order_id = %s returning id",
+        (order.order_id,),
+    )
+
+    result = run_for(run_cli, order)
+
+    assert (result.exit_code, result.summary["counts"]) == (0, {"reparsed": 1})
+    assert order_row(stack, order.order_id) == before
+    assert order_totals(stack, order.order_id) == child_sums(stack, order.order_id)
+    assert children_sources(stack, order.order_id) == {str(i) for i in order.invoice_ids}
+
+
+def test_reparse_never_turns_a_bill_into_another_part(
+    stack: Stack,
+    stack_settings: Settings,
+    store: InvoiceStore,
+    uploader: Uploader,
+    clock: FakeClock,
+    run_cli: RunCli,
+) -> None:
+    """The "new parser" reads the fee bill as a second delivery bill: nothing is written."""
+    frozen_now(clock)
+    user = uploader()
+    order = seed_order(stack, stack_settings, store, user, TOING_BILLS)
+    snapshot = fixture_outcome(TOING_DELIVERY).snapshot
+    assert snapshot is not None
+    reseal_snapshot(stack, user, order.invoice_ids[2], order.key, snapshot.to_json().encode())
+    make_old(stack, *order.invoice_ids)
+    before = order_snapshot(stack, order)
+
+    result = run_for(run_cli, order)
+
+    assert (result.exit_code, result.summary["counts"]) == (0, {"no_fit": 1})
+    assert order_snapshot(stack, order) == before

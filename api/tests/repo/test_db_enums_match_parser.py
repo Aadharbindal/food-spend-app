@@ -12,7 +12,9 @@ from pathlib import Path
 
 import pytest
 
+from app.db.order_children import Completeness
 from app.parsers.models import (
+    Brand,
     ChargeKind,
     DiscountFunder,
     DocKind,
@@ -73,11 +75,12 @@ def _read_migrations() -> dict[str, str]:
     return {path.name: path.read_text(encoding="utf-8") for path in MIGRATIONS.glob("*.sql")}
 
 
-# DB enum name -> the values it must hold, in order. Deliberate difference from the parser:
-# doc_kind has no platform_fee_invoice: a standalone platform page is refused (M2 design 7.4).
+# DB enum name -> the values it must hold, in order.
 EXPECTED = {
     "platform": _values(Platform),
-    "doc_kind": [v for v in _values(DocKind) if v != DocKind.PLATFORM_FEE_INVOICE],
+    "doc_kind": _values(DocKind),
+    "order_brand": _values(Brand),
+    "order_completeness": _values(Completeness),
     "error_code": _values(ErrorCode),
     "review_reason": _values(ReviewReason),
     "snapshot_status": _values(SnapshotStatus),

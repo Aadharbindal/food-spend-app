@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import LiteralString
 
 from app.db.conflicts import review_confidence, review_status
+from app.db.order_children import enum_value
 from app.parsers.models import ParsedInvoice, ReviewReason
 
 __all__ = ["PARSE_FIELD_ASSIGNMENTS", "parse_field_params"]
@@ -19,6 +20,7 @@ PARSE_FIELD_ASSIGNMENTS: LiteralString = """
   status = %(status)s,
   platform = %(platform)s,
   doc_kind = %(doc_kind)s,
+  brand = %(brand)s,
   external_order_id = %(external_order_id)s,
   parser_version = %(parser_version)s,
   layout_fingerprint = %(layout_fingerprint)s,
@@ -34,6 +36,7 @@ def parse_field_params(invoice: ParsedInvoice, reasons: list[ReviewReason]) -> d
         "status": review_status(reasons),
         "platform": invoice.platform.value,
         "doc_kind": invoice.doc_kind.value,
+        "brand": enum_value(invoice.brand),
         "external_order_id": invoice.external_order_id or None,
         "parser_version": invoice.parser_version,
         "layout_fingerprint": invoice.layout_fingerprint,
