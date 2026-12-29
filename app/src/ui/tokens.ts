@@ -341,8 +341,8 @@ const size = {
     brand: { fontSize: 46, top: 1230, logo: 84 },
     side: 60,
   },
-  /** The way to it on Account: its height, the plate on it and how far that reaches past its corner. */
-  offer: { height: 112, plate: 168, past: 28, text: 180 },
+  /** The way to it on Account: its height, and the plate on it, whole, with the rest around it. */
+  offer: { height: 112, plate: 96 },
   /** A switch, its knob and the gap around that. */
   switch: { width: 54, height: 32, knob: 26, gap: 3 },
   /** The logo on the locked app. */

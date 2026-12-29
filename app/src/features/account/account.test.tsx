@@ -3,7 +3,7 @@ import { act, fireEvent, screen } from '@testing-library/react-native';
 import { authenticateAsync, getEnrolledLevelAsync } from 'expo-local-authentication';
 import { requestPermissionsAsync } from 'expo-notifications';
 import { setItemAsync } from 'expo-secure-store';
-import { Linking } from 'react-native';
+import { Linking, StyleSheet } from 'react-native';
 
 import type { OrderListRow } from '@/features/orders/queries';
 import { listRow } from '@/features/orders/testing/orderRows';
@@ -22,6 +22,7 @@ import { ApiError } from '@/lib/errors';
 import { forgetSettings, readSettings } from '@/lib/phoneSettings';
 import { sampleMode } from '@/lib/sampleMode';
 import type { ItemRow } from '@/lib/summary';
+import { tokens } from '@/ui/tokens';
 
 import { AccountScreen } from './AccountScreen';
 import { NameScreen } from './NameScreen';
@@ -202,6 +203,15 @@ describe('Account', () => {
     await renderScreen(<AccountScreen />);
     await press('December on a plate. A picture to send to friends');
     expect(navigation.router.navigate).toHaveBeenLastCalledWith('/share-month');
+  });
+
+  it('shows the whole plate on that offer, with the same space on three sides', async () => {
+    await renderScreen(<AccountScreen />);
+    const { height, plate } = tokens.size.offer;
+    // Without a size of its own an image has that of its file, far larger than the card.
+    const drawn = StyleSheet.flatten(screen.getByTestId('offer-plate').props.style);
+    expect(drawn).toMatchObject({ width: plate, height: plate });
+    expect(plate).toBeLessThan(height);
   });
 
   it('offers nothing it has no orders for', async () => {

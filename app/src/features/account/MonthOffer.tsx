@@ -30,7 +30,7 @@ export function MonthOffer({ month, dish }: { month: string; dish: string | null
           </Text>
         </View>
         <View style={styles.plate}>
-          <Image source={PLATE} style={StyleSheet.absoluteFill} fadeDuration={0} />
+          <Image testID="offer-plate" source={PLATE} style={styles.china} fadeDuration={0} />
           {category !== null && (
             <Image source={dishImage(category)} style={styles.dish} fadeDuration={0} />
           )}
@@ -40,26 +40,21 @@ export function MonthOffer({ month, dish }: { month: string; dish: string | null
   );
 }
 
-const { height, plate, past } = tokens.size.offer;
+const { height, plate } = tokens.size.offer;
 const DISH = plate * tokens.size.poster.plate.dish;
 
 const styles = StyleSheet.create({
-  card: { minHeight: height, justifyContent: 'center' },
-  text: {
-    gap: tokens.space.xxs,
-    paddingLeft: tokens.space.md,
-    paddingVertical: tokens.space.md,
-    // The plate reaches in from the other side.
-    marginRight: plate - past + tokens.space.xs,
-  },
-  plate: {
-    position: 'absolute',
-    right: -past,
-    top: (height - plate) / 2,
-    width: plate,
-    height: plate,
+  card: {
+    minHeight: height,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: tokens.space.sm,
+    paddingLeft: tokens.space.md,
+    // As much as there is above and below the plate.
+    paddingRight: (height - plate) / 2,
   },
+  text: { flex: 1, gap: tokens.space.xxs, paddingVertical: tokens.space.md },
+  plate: { width: plate, height: plate, alignItems: 'center', justifyContent: 'center' },
+  china: { position: 'absolute', width: plate, height: plate },
   dish: { width: DISH, height: DISH, borderRadius: DISH / 2 },
 });
