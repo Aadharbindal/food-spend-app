@@ -57,7 +57,7 @@ from app.storage import InvoiceStore
 pytestmark = pytest.mark.db
 
 COMMAND = "reparse"
-FLAGGED_SUMMARY = "zomato_summary_discount"
+FLAGGED_SUMMARY = "zomato_summary_unknown_charge"
 # What a re-parse may change on an invoice row.
 PARSE_COLUMNS = ("status", "parser_version", "snapshot_status", "review_reasons", "order_id")
 

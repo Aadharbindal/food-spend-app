@@ -221,9 +221,12 @@ was paid, so it is the best source an order can have.
   their number explains becomes `round_off`; more is `arithmetic_mismatch`.
 - What was paid is never lost: what the lines that could be read do not explain of `Total` becomes a
   charge of its own, "Other amounts" (`other`), and the summary goes to review.
-- Not seen yet: a discount or coupon, a tip, and how packaging is named. A label that is nothing but
-  packaging (`PACKAGING_LABEL`) is taken for it. A discount is read by its minus sign; any new label
-  is counted and sent to review.
+- A discount is read by its minus sign. Three are known (`DISCOUNT_LABEL`), as printed on real
+  summaries: `Free Delivery with Gold`, `Restaurant Promo` and `Coupon - (<code>)`.
+- Packaging is printed on three lines: `Restaurant Packaging Charges`, the amount alone below it, and
+  `This is decided and charged by the restaurant` below that. They are joined before the table is read,
+  only with this note. Any label that is nothing but packaging (`PACKAGING_LABEL`) is taken for it.
+- Not seen yet: a tip. Any new label is counted and sent to review.
 
 An order's files are never added together: the best one is the source (`source_rank` in
 `app.db.order_children`). The summary always is, also when it needs review or its dishes differ from

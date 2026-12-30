@@ -85,9 +85,16 @@ CHARGE_LABELS: Mapping[str, ChargeKind] = {
     **labels.CHARGE_LABELS,
     "delivery charge subtotal": ChargeKind.DELIVERY,
 }
-# The restaurant's packaging, whose name on a summary was not seen: only a label that is nothing
-# but that is taken for it.
+# The restaurant's packaging: "Restaurant Packaging Charges" on the one real summary that has it.
+# Any label that is nothing but packaging is taken for it.
 PACKAGING_LABEL = re.compile(
     r"(restaurant )?pack(ag)?ing( (charges?|fees?))?( subtotal)?", re.IGNORECASE
+)
+# Printed under the packaging's label and amount, on a line of its own.
+PACKAGING_NOTE = "This is decided and charged by the restaurant"
+# The discounts seen on real summaries: Zomato Gold's delivery, the restaurant's own offer, and a
+# coupon with its code. One of these with an amount that is added is no discount.
+DISCOUNT_LABEL = re.compile(
+    r"free delivery with gold|restaurant promo|coupon - \([A-Z0-9]+\)", re.IGNORECASE
 )
 DATETIME_FORMATS = (DatetimeFormat("%d %B %Y, %I:%M %p", Precision.MINUTE),)
