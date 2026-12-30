@@ -102,11 +102,22 @@ SUMMARY_SPECS: dict[str, SynthSummary] = {
         rounding=1,
         terms_on_next_page=True,
     ),
-    # No real summary with a discount was seen yet: it is counted, and sent to review.
+    # The three discounts seen on real summaries, all on one order; the coupon's code is made up.
     "zomato_summary_discount": replace(
         _PLAIN,
         order_id="8000000022",
-        lines=(*_PLAIN.lines, SynthLine("Restaurant Promo", -5000, ChargeKind.DISCOUNT)),
+        lines=(
+            *_PLAIN.lines,
+            SynthLine("Free Delivery with Gold", -3570, ChargeKind.DISCOUNT),
+            SynthLine("Restaurant Promo", -5000, ChargeKind.DISCOUNT),
+            SynthLine("Coupon - (TEST50)", -2500, ChargeKind.DISCOUNT),
+        ),
+    ),
+    # A charge the parser does not know: it is counted, and sent to review.
+    "zomato_summary_unknown_charge": replace(
+        _PLAIN,
+        order_id="8000000023",
+        lines=(*_PLAIN.lines, SynthLine("Rain fee", 1500, ChargeKind.OTHER)),
         review_reasons=(ReviewReason.UNKNOWN_CHARGE_LABEL,),
     ),
 }

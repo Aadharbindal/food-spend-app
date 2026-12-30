@@ -57,17 +57,33 @@
     },
     {
       "kind": "discount",
+      "label_raw": "Free Delivery with Gold",
+      "amount": -3570,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": "unknown"
+    },
+    {
+      "kind": "discount",
       "label_raw": "Restaurant Promo",
       "amount": -5000,
       "tax_component": null,
       "tax_rate_bp": null,
       "taxed_charge_kind": null,
       "discount_funder": "unknown"
+    },
+    {
+      "kind": "discount",
+      "label_raw": "Coupon - (TEST50)",
+      "amount": -2500,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": "unknown"
     }
   ],
-  "grand_total": 26172,
+  "grand_total": 20102,
   "currency": "INR",
-  "review_reasons": [
-    "unknown_charge_label"
-  ]
+  "review_reasons": []
 }

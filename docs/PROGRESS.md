@@ -384,3 +384,9 @@ Same branch. Layout: `docs/parsers/zomato-layout.md`.
 - Checked: 75 real food invoices, 18 Toing bills and the one real summary read as before.
 - **After the deploy:** `fsa-jobs reparse` (dry run first) repairs the orders uploaded before; a test covers it. An order the user corrected stays as it is.
 - Not seen yet: a real summary with packaging, so its printed name is a guess.
+
+## 2026-12-30 - The paid total is live; known discounts need no review (code)
+- PR 41 merged and deployed. `fsa-jobs reparse` read all 13 live orders again: every one has its city now, and no total changed. The report of a summary whose packaging is missing from the total was not found in the live data, so that order's PDF is still needed.
+- APK 0.3.0 is built, signed and installed on the owner's phone over 0.2.0. Its screens were not checked there yet.
+- The two summaries on the live service were flagged only for their discounts. "Free Delivery with Gold", "Restaurant Promo" and "Coupon - (code)" are known now and need no review (`zomato-summary-1.2.0`); an unknown discount still does.
+- **After the next deploy:** `fsa-jobs reparse` takes the flag off those two.

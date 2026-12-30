@@ -92,6 +92,35 @@ def test_an_unknown_charge_is_counted_and_sent_to_review() -> None:
     assert comparable(invoice) == replace_reasons(summary, ReviewReason.UNKNOWN_CHARGE_LABEL)
 
 
+@pytest.mark.parametrize(
+    "label", ["Free Delivery with Gold", "Restaurant Promo", "Coupon - (TEST70ON129)"]
+)
+def test_a_known_discount_needs_no_review(label: str) -> None:
+    summary = replace(PLAIN, lines=(*PLAIN.lines, SynthLine(label, -5000, ChargeKind.DISCOUNT)))
+    invoice = invoice_of(summary)
+    assert comparable(invoice) == expected_summary(summary)
+    assert invoice.review_reasons == []
+
+
+@pytest.mark.parametrize(
+    "label", ["Loyalty credit", "Coupon - (call me later)", "Restaurant Promo reversed"]
+)
+def test_an_unknown_discount_is_counted_and_sent_to_review(label: str) -> None:
+    summary = replace(PLAIN, lines=(*PLAIN.lines, SynthLine(label, -5000, ChargeKind.DISCOUNT)))
+    assert comparable(invoice_of(summary)) == replace_reasons(
+        summary, ReviewReason.UNKNOWN_CHARGE_LABEL
+    )
+
+
+def test_a_discount_that_adds_to_the_total_is_sent_to_review() -> None:
+    summary = replace(
+        PLAIN, lines=(*PLAIN.lines, SynthLine("Restaurant Promo", 5000, ChargeKind.OTHER))
+    )
+    assert comparable(invoice_of(summary)) == replace_reasons(
+        summary, ReviewReason.UNKNOWN_CHARGE_LABEL
+    )
+
+
 def replace_reasons(summary: SynthSummary, *reasons: ReviewReason) -> object:
     return expected_summary(replace(summary, review_reasons=reasons))
 

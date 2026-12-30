@@ -90,4 +90,9 @@ CHARGE_LABELS: Mapping[str, ChargeKind] = {
 PACKAGING_LABEL = re.compile(
     r"(restaurant )?pack(ag)?ing( (charges?|fees?))?( subtotal)?", re.IGNORECASE
 )
+# The discounts seen on real summaries: Zomato Gold's delivery, the restaurant's own offer, and a
+# coupon with its code. One of these with an amount that is added is no discount.
+DISCOUNT_LABEL = re.compile(
+    r"free delivery with gold|restaurant promo|coupon - \([A-Z0-9]+\)", re.IGNORECASE
+)
 DATETIME_FORMATS = (DatetimeFormat("%d %B %Y, %I:%M %p", Precision.MINUTE),)

@@ -53,7 +53,7 @@ from app.parsers.zomato.summary_fields import arrange
 
 __all__ = ["KNOWN_FINGERPRINTS", "PARSER_VERSION", "ZomatoSummaryParser"]
 
-PARSER_VERSION = "zomato-summary-1.1.0"
+PARSER_VERSION = "zomato-summary-1.2.0"
 
 # Layouts accepted without review (see fingerprint.py): anchors, producer and page size, so no
 # personal data. Add one only after reviewing a summary that carries it.
@@ -201,7 +201,7 @@ def _read_table(lines: Sequence[Line]) -> _Table:
     if total_match is not None and total_match["label"] == labels.TOTAL_LABEL:
         total = parse_money_or_none(total_match["amount"])
     read = [charge for charge in charges if charge is not None]
-    unknown = [charge.label_raw for charge in read if not _is_known(charge.label_raw)]
+    unknown = [charge.label_raw for charge in read if not _is_known(charge)]
     return _Table(
         items=tuple(items),
         charges=tuple(read),
@@ -251,7 +251,10 @@ def _reads_as_name(text: str) -> bool:
     return reads_as_dish_name(text, labels.INSTRUCTION_PATTERNS)
 
 
-def _is_known(label: str) -> bool:
+def _is_known(charge: ParsedCharge) -> bool:
+    label = charge.label_raw
+    if charge.kind is ChargeKind.DISCOUNT and labels.DISCOUNT_LABEL.fullmatch(label):
+        return True
     return label == labels.TAXES_LABEL or _fee_kind(label) is not None
 
 

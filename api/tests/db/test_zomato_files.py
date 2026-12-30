@@ -176,7 +176,7 @@ def test_a_discount_only_the_summary_knows_is_no_conflict(stack: Stack, add_file
     _, summary = add_file(SUMMARY, charges=[c.model_dump() for c in coupon])
     assert invoice_state(stack, summary)["status"] == "parsed"
     assert children_sources(stack, order_id) == {str(summary)}
-    assert order_row(stack, order_id)["discount_total"] == -5000
+    assert order_row(stack, order_id)["discount_total"] == -(3570 + 5000 + 2500)
 
 
 @pytest.mark.db
