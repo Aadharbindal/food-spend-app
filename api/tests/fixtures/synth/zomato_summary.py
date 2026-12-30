@@ -50,14 +50,27 @@ _LABEL_X, _VALUE_X = 49, 216
 _WRAP, _ROW_PITCH, _TABLE_PITCH = 12.0, 20.25, 28.5
 _QUANTITY_RIGHT, _UNIT_RIGHT, _AMOUNT_RIGHT, _CHARGE_LABEL_RIGHT = 373, 482, 562, 475
 
+# How far a label with a note is above its amount, and the note below it.
+_NOTED_LABEL_RISE, _NOTE_DROP = 5.0, 7.0
+
 
 @dataclass(frozen=True)
 class SynthLine:
-    """One line under the dishes. A discount's amount is negative."""
+    """One line under the dishes. A discount's amount is negative. With a ``note`` the label is
+    printed above the amount and the note below it."""
 
     label: str
     amount: int
     kind: ChargeKind
+    note: str = ""
+
+
+PACKAGING = SynthLine(
+    "Restaurant Packaging Charges",
+    2000,
+    ChargeKind.PACKAGING,
+    note="This is decided and charged by the restaurant",
+)
 
 
 @dataclass(frozen=True)
@@ -112,6 +125,12 @@ SUMMARY_SPECS: dict[str, SynthSummary] = {
             SynthLine("Restaurant Promo", -5000, ChargeKind.DISCOUNT),
             SynthLine("Coupon - (TEST50)", -2500, ChargeKind.DISCOUNT),
         ),
+    ),
+    # As on the real summary with packaging: its name, amount and note are three lines.
+    "zomato_summary_packaging": replace(
+        _PLAIN,
+        order_id="8000000024",
+        lines=(*_PLAIN.lines[:2], PACKAGING, *_PLAIN.lines[2:]),
     ),
     # A charge the parser does not know: it is counted, and sent to review.
     "zomato_summary_unknown_charge": replace(
@@ -216,9 +235,11 @@ def _draw_table(page: PageDrawing, summary: SynthSummary, top: float) -> float:
         page.right(_UNIT_RIGHT, middle, rupees(item.gross // item.quantity))
         page.right(_AMOUNT_RIGHT, middle, rupees(item.gross))
         top += (len(lines) - 1) * _WRAP + _TABLE_PITCH
-    charges = [(line.label, line.amount) for line in summary.lines]
-    for label, amount in [*charges, ("Total", summary_total(summary))]:
-        page.right(_CHARGE_LABEL_RIGHT, top, label)
-        page.right(_AMOUNT_RIGHT, top, rupees(amount))
+    total = SynthLine("Total", summary_total(summary), ChargeKind.OTHER)
+    for line in (*summary.lines, total):
+        page.right(_CHARGE_LABEL_RIGHT, top - (_NOTED_LABEL_RISE if line.note else 0), line.label)
+        page.right(_AMOUNT_RIGHT, top, rupees(line.amount))
+        if line.note:
+            page.right(_CHARGE_LABEL_RIGHT, top + _NOTE_DROP, line.note)
         top += _TABLE_PITCH
     return top

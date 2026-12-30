@@ -9,6 +9,7 @@ import pytest
 from tests.fixtures.synth.build_all import FIXTURE_DIR
 from tests.fixtures.synth.generate import SynthItem, SynthMerchant
 from tests.fixtures.synth.zomato_summary import (
+    PACKAGING,
     SUMMARY_PII_MARKERS,
     SUMMARY_SPECS,
     SynthLine,
@@ -140,6 +141,23 @@ def test_the_restaurants_packaging_is_part_of_what_was_paid(label: str) -> None:
     invoice = invoice_of(summary)
     assert comparable(invoice) == expected_summary(summary)
     assert invoice.review_reasons == []
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        replace(PACKAGING, label="Rain fee"),
+        replace(PACKAGING, note="Ring the bell please"),
+    ],
+    ids=["another charge", "another note"],
+)
+def test_only_the_known_three_lines_are_read_as_packaging(changed: SynthLine) -> None:
+    """Any other text around an amount is not glued to it; what was paid stays the total."""
+    summary = replace(PLAIN, lines=(*PLAIN.lines, changed))
+    invoice = invoice_of(summary)
+    assert ReviewReason.MISSING_FIELD in invoice.review_reasons
+    assert ChargeKind.PACKAGING not in {charge.kind for charge in invoice.charges}
+    assert lines_total(invoice) == invoice.grand_total == summary_total(summary)
 
 
 @pytest.mark.parametrize("label", ["GST on packaging", "Packaging charge waived later"])

@@ -27,6 +27,7 @@ from app.parsers.charges import (
     unexplained_charge,
 )
 from app.parsers.document import ExtractedDocument, Line
+from app.parsers.field_lines import line_with_text
 from app.parsers.fingerprint import layout_fingerprint, present_anchors
 from app.parsers.free_text import reads_as_dish_name, split_variant
 from app.parsers.labelled import labelled_value
@@ -77,7 +78,9 @@ REDACTION_LABELS = RedactionLabels(
 
 _QUANTITY = re.compile(r"\d{1,4}")
 # "Delivery charge subtotal ₹357", "Restaurant Promo -₹50": a label, then one amount.
-_CHARGE_LINE = re.compile(r"(?P<label>\D.*?) (?P<amount>[-(]?\s?₹\s?\S+)")
+_AMOUNT = r"[-(]?\s?₹\s?\S+"
+_CHARGE_LINE = re.compile(rf"(?P<label>\D.*?) (?P<amount>{_AMOUNT})")
+_AMOUNT_ALONE = re.compile(_AMOUNT)
 
 
 class ZomatoSummaryParser:
@@ -182,7 +185,7 @@ def _read_table(lines: Sequence[Line]) -> _Table:
     header_at = next((i for i, ln in enumerate(lines) if ln.text == labels.TABLE_HEADER), None)
     if header_at is None:
         return _Table()
-    header, below = lines[header_at], lines[header_at + 1 :]
+    header, below = lines[header_at], _join_packaging(lines[header_at + 1 :])
     numbers_from_x = next(word.x0 for word in header.words if word.text == "Quantity")
     dishes: list[TableLine] = []
     charge_lines: list[re.Match[str] | None] = []
@@ -210,6 +213,25 @@ def _read_table(lines: Sequence[Line]) -> _Table:
         suspect_names=suspect_items or not all(map(_reads_as_name, unknown)),
         unknown_charge=bool(unknown),
     )
+
+
+def _join_packaging(lines: Sequence[Line]) -> list[Line]:
+    """The lines, with packaging as one "label amount" line like every other charge. It is printed
+    as three: its label, the amount alone, and a note, which is left out. Only the known label and
+    note are joined; anything else around an amount stays as it is, and cannot be read."""
+    joined: list[Line] = []
+    rest = list(lines)
+    while rest:
+        line, *rest = rest
+        if (
+            labels.PACKAGING_LABEL.fullmatch(line.text)
+            and [below.text for below in rest[1:2]] == [labels.PACKAGING_NOTE]
+            and _AMOUNT_ALONE.fullmatch(rest[0].text)
+        ):
+            amount, _note, *rest = rest
+            line = line_with_text(f"{line.text} {amount.text}", (*line.words, *amount.words))
+        joined.append(line)
+    return joined
 
 
 def _is_charge(split: TableLine) -> bool:
