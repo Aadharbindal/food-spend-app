@@ -3,9 +3,9 @@
 Status: approved by the owner on 2027-01-02 and in `privacy-notice.md`. It is in force once it is
 deployed; everybody is asked for consent again then.
 
-Still open: whether CloudMailin lets OpenAI look at received emails, and whether it keeps any of
-their contents. Orders by email stay switched off (`INBOUND_EMAIL` unset) until it answers. If the
-answer changes the row in section 5 below, the notice changes again, with the owner's word.
+CloudMailin answered on 2027-01-02: at present the contents of received emails are neither stored nor
+shared with OpenAI. It records the metadata and may share that to watch for abuse. The row in section
+5 below says the same (what is kept for 60 days, and OpenAI by name), so the notice stays as approved.
 
 ## Section 1, first sentence
 

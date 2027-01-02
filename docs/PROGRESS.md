@@ -423,7 +423,7 @@ Design (draft): `docs/superpowers/specs/2027-01-02-orders-by-email-design.md`. S
 - Server: `POST /v1/inbound-email` takes an order email from the receiving service (secret header, the account's secret word, consent, a daily limit, the delivery app's DKIM signature), then the email and its bills go the way of an upload. `GET/POST/DELETE /v1/inbound-address` for the app. Job `purge-confirm-links` (hourly). `invoices.file_kind` tells an email from a PDF.
 - App: "Orders by email" on Account (shown only where the server has it), the set-up page, the address kept encrypted on the phone.
 - The signatures of one real Swiggy and one real Toing email were checked against the DNS, and a changed copy of each was refused.
-- Not seen yet: a real email through CloudMailin, whether it keeps the `+word`, and Gmail's confirmation email. The owner approved the notice v3. Still needed: CloudMailin's answer about OpenAI.
+- Not seen yet: a real email through CloudMailin, whether it keeps the `+word`, and Gmail's confirmation email. The owner approved the notice v3.
 - Security review of PR 43 and PR 44 (2027-01-02): one finding, fixed. A lone carriage return in the unsigned Content-Transfer-Encoding header carried a page of its own past the signature check. Such an email is refused now, and the two real emails are still accepted.
 
 ## 2027-01-02 - The new pages on the phone
@@ -432,3 +432,11 @@ Debug build on the owner's phone against the local server, with made-up orders a
 - Fixed: the budget warning was cut off by the button (the picture gives up height now, and the warning is known before the list of orders is read again); the numbers of the set-up steps stretched and the address touched the edge of its box.
 - Fixed: a test of the weekly notification failed on GitHub, which runs on UTC: Sunday evening there is Monday in India. The app was right.
 - Not seen: the weekly notification arriving (it needs the phone's own permission), and everything that needs the real receiving service.
+
+## 2027-01-02 - Ready for version 0.4.0
+Branch `feat/ready-for-0.4`. PR 43 and PR 44 are merged.
+- The guide has two ways: Zomato (the order summary first, the invoice if there is none) and Swiggy and Toing (the order email, saved as a PDF).
+- An order's other files are called by what they are ("Food bill · Added 2 Jan 2027"), no longer all "copies": the bills of an emailed order are parts of it.
+- CloudMailin answered: the contents of received emails are not stored or shared with OpenAI at present. Notice v3 stays as approved.
+- The app's version is 0.4.0.
+- **Not done:** not deployed; no APK yet. Not seen: where Zomato's app keeps the order summary (the guide names no button for it), and an order email printed from the Gmail app on a phone.

@@ -124,6 +124,21 @@ what is still open, is in `docs/PROGRESS.md`.
       database with the backup's login, `set role fsa_backup` first: without it every table looks empty.
 - [ ] Render's page of usage and Supabase's show the free plan and no payment method.
 
+### 1.7 Orders by email
+
+Off until `INBOUND_EMAIL` is set. First: notice v3 is deployed (section 2, step 3) and the app that
+shows it is out. Neither our address at CloudMailin nor the header goes into the repository.
+
+1. Make a header value of at least 32 random characters and keep it with the other secrets.
+2. Render, the API only: add `INBOUND_EMAIL` as `api/.env.example` shows, "Save only", then run
+   `deploy-staging`.
+3. CloudMailin: format "Raw", target `https://<the API>/v1/inbound-email`, and the same value as its
+   `Authorization` header.
+4. Check, in this order: without the header the route answers 401, not 404; in the app "Orders
+   by email" shows and makes an address; Gmail's question arrives there (so the `+word` is kept); a
+   real order email becomes an order with the amount paid; CloudMailin's list shows it as taken.
+5. To switch it off: remove the setting, "Save only", `deploy-staging`. Emails are then refused.
+
 ## 2. A release
 
 1. The change is merged to `main` and CI is green.
