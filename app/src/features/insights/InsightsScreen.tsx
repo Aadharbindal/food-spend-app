@@ -24,6 +24,7 @@ import { FeesSection } from './FeesSection';
 import { Records } from './Records';
 import { RunCard } from './RunCard';
 import { SavingsCard } from './SavingsCard';
+import { WeekRow } from './WeekRow';
 import { Weekdays } from './Weekdays';
 import { WhereItGoes } from './WhereItGoes';
 
@@ -108,7 +109,8 @@ function InsightsPage({ orders, query }: { orders: OrderListRow[]; query: Orders
           <Text variant="h1" weight="bold" accessibilityRole="header">
             Your habits
           </Text>
-          <SavingsCard pace={pace} />
+          <SavingsCard pace={pace} orders={orders} now={now} />
+          <WeekRow />
           <DishHabits orders={orders} items={dishItems.data} now={now} />
           <FeeBands orders={orders} />
           <Weekdays orders={orders} />

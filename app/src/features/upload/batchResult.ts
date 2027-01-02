@@ -12,6 +12,8 @@ import type { QueueItem } from '@/lib/uploadQueue';
 
 export type BatchResult = {
   orders: number;
+  /** Which ones they are. */
+  orderIds: string[];
   /** Integer paise. */
   spent: number;
   fees: number;
@@ -80,6 +82,7 @@ export async function fetchBatchResult(done: readonly QueueItem[]): Promise<Batc
   const ordered = new Set(dishes.map(({ raw_name }) => dishCategory(raw_name)));
   return {
     orders: added.length,
+    orderIds: added.map(({ id }) => id),
     spent: added.reduce((sum, { grand_total }) => sum + grand_total, 0),
     fees: added.reduce((sum, { fee_total }) => sum + fee_total, 0),
     dishes: dishes.length,

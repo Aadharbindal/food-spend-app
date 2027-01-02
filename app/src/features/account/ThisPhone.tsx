@@ -53,7 +53,7 @@ export function ThisPhone({ settings, change, mayNotify, onReminder }: ThisPhone
         onChange={(on) => void save({ amountsHidden: on })}
       />
       <ActionRow
-        label="Weekly reminder"
+        label="Your week"
         notes={[
           reminder === null
             ? 'Off'

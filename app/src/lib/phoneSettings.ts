@@ -22,15 +22,23 @@ export type PhoneSettings = {
   amountsHidden: boolean;
   /** Null: no reminder. */
   reminder: ReminderTime | null;
+  /** It may name amounts, also on a locked screen. */
+  reminderAmounts: boolean;
 };
 
-export const NO_SETTINGS: PhoneSettings = { locked: false, amountsHidden: false, reminder: null };
+export const NO_SETTINGS: PhoneSettings = {
+  locked: false,
+  amountsHidden: false,
+  reminder: null,
+  reminderAmounts: false,
+};
 
 // Each part falls back by itself: one that makes no sense must not turn the lock off.
 const settingsSchema: z.ZodType<PhoneSettings> = z.object({
   locked: z.boolean().catch(false),
   amountsHidden: z.boolean().catch(false),
   reminder: reminderSchema.nullable().catch(null),
+  reminderAmounts: z.boolean().catch(false),
 });
 
 const store = phoneStore('spendish-settings', 'settings', settingsSchema);

@@ -404,3 +404,11 @@ Spec: `docs/superpowers/specs/2027-01-02-swiggy-order-email-design.md`. Layout: 
 - The app names Swiggy, and asks for the email while an order has only bills.
 - Checked: one real Swiggy order (email and three bills, in every order of adding) and one real Toing email give the amount paid; the 96 real PDFs read before are unchanged.
 - **Not done:** not deployed, not seen on a phone; needs the API, the jobs and a new APK for the texts. Only one email of each app was seen. Toing orders added before keep the bills' sum until their email is added.
+
+## 2027-01-02 - Your week, a saving goal and a budget warning (code)
+Spec: `docs/superpowers/specs/2027-01-02-your-week-design.md`. Branch `feat/your-week`, on top of `feat/swiggy-orders`. App only.
+- "Your week" shows a plate for each day and how the week went against the goal, the week before and the budget. The weekly reminder became its notification; it names amounts only when the user turns that on.
+- The slider on Insights can become a goal. A week nothing was added to counts only once the user says they did not order.
+- Adding invoices warns once when the month passes 80% of its budget, and once when it is used up.
+- All of it stays on the phone and goes away with the account.
+- **Not done:** not seen on a phone; not pushed. The privacy notice does not name the goal and the quiet weeks yet: it changes once, together with orders by email (`docs/superpowers/specs/2027-01-02-orders-by-email-design.md`, a draft), and must before this is released.

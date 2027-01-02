@@ -14,41 +14,51 @@ import {
 
 jest.mock('expo-notifications', () => ({
   AndroidImportance: { DEFAULT: 5 },
-  SchedulableTriggerInputTypes: { WEEKLY: 'weekly' },
+  SchedulableTriggerInputTypes: { DATE: 'date' },
   setNotificationChannelAsync: jest.fn(() => Promise.resolve(null)),
   getPermissionsAsync: jest.fn(),
   requestPermissionsAsync: jest.fn(),
   scheduleNotificationAsync: jest.fn(() => Promise.resolve('weekly-reminder')),
   cancelScheduledNotificationAsync: jest.fn(() => Promise.resolve()),
 }));
-const { getPermissionsAsync, requestPermissionsAsync, scheduleNotificationAsync } =
-  jest.mocked(Notifications);
+const { getPermissionsAsync, requestPermissionsAsync } = jest.mocked(Notifications);
+const schedule = jest.mocked(Notifications.scheduleNotificationAsync);
 const cancel = jest.mocked(Notifications.cancelScheduledNotificationAsync);
 const SUNDAY = { weekday: 0, hour: 19, minute: 0 };
 
 beforeEach(() => jest.clearAllMocks());
 
-it('comes every week at the time picked, and says nothing about orders', async () => {
-  await keepReminder({ weekday: 6, hour: 9, minute: 30 });
-  expect(scheduleNotificationAsync).toHaveBeenCalledTimes(1);
-  const [{ identifier, content, trigger }] = scheduleNotificationAsync.mock.calls[0] ?? [
-    {} as never,
-  ];
-  // Android counts the days from 1, Sunday first.
-  expect(trigger).toMatchObject({ type: 'weekly', weekday: 7, hour: 9, minute: 30 });
-  expect(content).toEqual({ title: 'Add this week’s invoices', body: expect.any(String) });
+const notice = (title: string) => ({ at: new Date(2026, 11, 20, 19), title, body: 'B' });
+
+it('sets each notification at its time, in place of the ones before', async () => {
+  await keepReminder([notice('first'), notice('second')]);
+  expect(cancel).toHaveBeenCalledWith('weekly-reminder');
+  expect(schedule.mock.calls.map(([{ content }]) => content.title)).toEqual(['first', 'second']);
+  const [{ identifier, trigger }] = schedule.mock.calls[0] ?? [{} as never];
+  expect(trigger).toMatchObject({ type: 'date', date: new Date(2026, 11, 20, 19) });
+  cancel.mockClear();
   await stopReminder();
   expect(cancel).toHaveBeenCalledWith(identifier);
 });
 
-it('stops when there is none, and leaves the app alone if it cannot', async () => {
-  await keepReminder(null);
-  expect(scheduleNotificationAsync).not.toHaveBeenCalled();
-  expect(cancel).toHaveBeenCalledTimes(1);
+it('sets nothing when there is none, and leaves the app alone if it cannot', async () => {
   cancel.mockRejectedValueOnce(new Error('no'));
   await expect(stopReminder()).resolves.toBeUndefined();
-  scheduleNotificationAsync.mockRejectedValueOnce(new Error('no'));
-  await expect(keepReminder(SUNDAY)).resolves.toBeUndefined();
+  expect(schedule).not.toHaveBeenCalled();
+  schedule.mockRejectedValueOnce(new Error('no'));
+  await expect(keepReminder([notice('first')])).resolves.toBeUndefined();
+});
+
+it('leaves none behind when it is stopped while they are being set', async () => {
+  const standing = new Set<string>();
+  schedule.mockImplementation(async ({ identifier = '' }) => {
+    standing.add(identifier);
+    return identifier;
+  });
+  cancel.mockImplementation(async (identifier) => void standing.delete(identifier));
+  void keepReminder([notice('first'), notice('second')]);
+  await stopReminder();
+  expect(standing.size).toBe(0);
 });
 
 it('asks Android whether it may notify', async () => {
@@ -61,6 +71,7 @@ it('asks Android whether it may notify', async () => {
 it('knows its own notification from any other', () => {
   const of = (identifier: string) => ({ notification: { request: { identifier } } }) as never;
   expect(isReminder(of('weekly-reminder'))).toBe(true);
+  expect(isReminder(of('weekly-reminder-3'))).toBe(true);
   expect(isReminder(of('other'))).toBe(false);
   expect(isReminder(null)).toBe(false);
   expect(isReminder(undefined)).toBe(false);

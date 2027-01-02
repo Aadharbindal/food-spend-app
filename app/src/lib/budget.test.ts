@@ -1,6 +1,14 @@
 import { secureItems } from '@/features/auth/testing/fakeSecureStore';
 
-import { BUDGET, budgetRecord, budgetState, readBudget, saveBudget, usualMonth } from './budget';
+import {
+  BUDGET,
+  budgetCrossed,
+  budgetRecord,
+  budgetState,
+  readBudget,
+  saveBudget,
+  usualMonth,
+} from './budget';
 
 jest.mock(
   'expo-secure-store',
@@ -22,6 +30,17 @@ describe('the budget on the phone', () => {
   it('is none when what is kept makes no sense', async () => {
     await saveBudget('user-a', BUDGET.least - 1);
     await expect(readBudget('user-a')).resolves.toBeUndefined();
+  });
+});
+
+describe('budgetCrossed', () => {
+  it('names the limit that was passed, once', () => {
+    expect(budgetCrossed(300000, 399999, 500000)).toBeNull();
+    expect(budgetCrossed(300000, 400000, 500000)).toBe('nearly');
+    expect(budgetCrossed(400000, 499900, 500000)).toBeNull();
+    expect(budgetCrossed(400000, 500000, 500000)).toBe('usedUp');
+    expect(budgetCrossed(100000, 600000, 500000)).toBe('usedUp');
+    expect(budgetCrossed(500000, 600000, 500000)).toBeNull();
   });
 });
 

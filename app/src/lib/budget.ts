@@ -5,7 +5,7 @@
 import { z } from 'zod';
 
 import type { AmountRange } from './amountRange';
-import type { MonthRun } from './insights';
+import { monthRun, type MonthRun } from './insights';
 import { phoneStore } from './phoneStore';
 import { allMonths, monthOf, type OrderRow, type Summary } from './summary';
 
@@ -52,6 +52,17 @@ export function budgetRecord(
   return { under: over.filter(({ total }) => total <= budget).length, of: over.length };
 }
 
+/** The limit (80%, or all of it) that spending from `before` to `after` went past; null if none. */
+export function budgetCrossed(
+  before: number,
+  after: number,
+  budget: number,
+): 'nearly' | 'usedUp' | null {
+  const passed = (limit: number) => before < limit && after >= limit;
+  if (passed(budget)) return 'usedUp';
+  return passed(budget * NEARLY) ? 'nearly' : null;
+}
+
 export type BudgetState = {
   /** Spent as a share of the budget; over 1 when it is overspent. */
   share: number;
@@ -81,5 +92,19 @@ export function budgetState(
     nearly: share >= NEARLY,
     usedUpOn: usedUp === -1 ? null : usedUp + 1,
     perDay: running && left > 0 ? Math.floor(left / daysToCome) : null,
+  };
+}
+
+/** How the running month stands, and how many days it still has after today. */
+export function budgetToday(
+  orders: readonly OrderRow[],
+  now: Date,
+  budget: number,
+): BudgetState & { spent: number; daysToGo: number } {
+  const run = monthRun(orders, now, monthOf(now.getTime()));
+  return {
+    ...budgetState(run, budget, true),
+    spent: run.spent.at(-1) ?? 0,
+    daysToGo: run.days - run.spent.length,
   };
 }

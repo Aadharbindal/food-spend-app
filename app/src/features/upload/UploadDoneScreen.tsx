@@ -12,6 +12,7 @@ import { StateScreen } from '@/ui/StateScreen';
 import { tokens } from '@/ui/tokens';
 
 import { Added } from './Added';
+import { BudgetWarning } from './BudgetWarning';
 import { useBatchResult } from './batchResult';
 import { NotAdded } from './NotAdded';
 import { ShareNotice } from './ShareNotice';
@@ -47,6 +48,7 @@ function BatchSummary({ batch }: { batch: Batch }) {
   const someFailed = batch.failed.length > 0;
   const leftOut = (
     <>
+      <BudgetWarning added={result.orderIds} />
       <ShareNotice news={news} />
       {someFailed && <NotAdded items={batch.failed} short={celebrates} />}
     </>

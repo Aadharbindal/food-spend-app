@@ -75,8 +75,9 @@ export function AccountScreen() {
         ) : sheet === 'reminder' ? (
           <ReminderForm
             reminder={settings?.reminder ?? null}
+            amounts={settings?.reminderAmounts ?? false}
             ask={ask}
-            onSave={(reminder) => change({ reminder })}
+            onSave={(reminder, reminderAmounts) => change({ reminder, reminderAmounts })}
             onClose={close}
           />
         ) : null

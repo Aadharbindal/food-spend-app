@@ -325,13 +325,15 @@ describe('this phone', () => {
 
   it('sets the weekly reminder, changes it and turns it off', async () => {
     await renderScreen(<AccountScreen />);
-    await press('Weekly reminder, Off');
+    await press('Your week, Off');
     await press('Wednesday', 'radio');
+    await flip(/^Show amounts/);
     await press('Save');
-    await press('Weekly reminder, Wednesday at 7 PM');
+    expect((await readSettings(ID)).reminderAmounts).toBe(true);
+    await press('Your week, Wednesday at 7 PM');
     expect(screen.getByRole('radio', { name: 'Wednesday' })).toBeChecked();
     await press('Turn off');
-    expect(row(/^Weekly reminder, Off$/)).toBeOnTheScreen();
+    expect(row(/^Your week, Off$/)).toBeOnTheScreen();
     expect((await readSettings(ID)).reminder).toBeNull();
   });
 
@@ -339,7 +341,7 @@ describe('this phone', () => {
     const settings = jest.spyOn(Linking, 'openSettings').mockResolvedValue();
     jest.mocked(requestPermissionsAsync).mockResolvedValueOnce({ granted: false } as never);
     await renderScreen(<AccountScreen />);
-    await press('Weekly reminder, Off');
+    await press('Your week, Off');
     await press('Save');
     expect(screen.getByText(/Android doesn’t let Spendish/)).toBeOnTheScreen();
     await press('Open the phone’s settings');

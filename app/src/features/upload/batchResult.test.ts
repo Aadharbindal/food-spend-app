@@ -51,6 +51,7 @@ it('adds up the new orders in whole paise', async () => {
   });
   expect(await fetchBatchResult([doneItem(1), doneItem(2)])).toEqual({
     orders: 2,
+    orderIds: ['order-1', 'order-2'],
     spent: 69850,
     fees: 5360,
     dishes: 2,
@@ -68,7 +69,7 @@ it('does not count what was there before', async () => {
     ],
   });
   const result = await fetchBatchResult([doneItem(1, { duplicate: true }), doneItem(2)]);
-  expect(result).toEqual({ orders: 0, spent: 0, fees: 0, dishes: 0, photos: [] });
+  expect(result).toEqual({ orders: 0, orderIds: [], spent: 0, fees: 0, dishes: 0, photos: [] });
 });
 
 it('counts an order whose first answer was lost, by when it was saved', async () => {
