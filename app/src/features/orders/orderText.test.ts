@@ -65,7 +65,7 @@ describe('a value the server learned after this version of the app', () => {
     // Zomato's food invoice has the total. Without the food, its summary does.
     expect(missing('zomato', 'complete')).toBeNull();
     expect(missing('zomato', 'merchant_only')).toBeNull();
-    expect(missing('zomato', 'fees_only')?.body).toContain('order summary');
+    expect(missing('zomato', 'fees_only')?.body).toContain('“Bill Summary”');
   });
 
   it('gets a plain name', () => {

@@ -610,7 +610,7 @@ describe('the guide', () => {
     await renderApp('/account');
     await press('How to get invoices');
     expect(screen).toHavePathname('/guide');
-    const second = /^Step 2\. Open an order and download its order summary/;
+    const second = /^Step 2\. Open an order and tap the download icon next to “Bill Summary”/;
     expect(button(second).props.accessibilityState.selected).toBe(false);
     await row(second);
     expect(button(second).props.accessibilityState.selected).toBe(true);
@@ -625,7 +625,7 @@ describe('the guide', () => {
     expect(button('Swiggy and Toing').props.accessibilityState.selected).toBe(true);
     const second = /^Step 2\. Print it and choose “Save as PDF”/;
     expect(button(second).props.accessibilityState.selected).toBe(false);
-    expect(screen.queryByText(/order summary/)).toBeNull();
+    expect(screen.queryByText(/Bill Summary/)).toBeNull();
     await press('Zomato');
     expect(button(/^Step 2\. Open an order/)).toBeOnTheScreen();
   });

@@ -435,8 +435,8 @@ Debug build on the owner's phone against the local server, with made-up orders a
 
 ## 2027-01-02 - Ready for version 0.4.0
 Branch `feat/ready-for-0.4`. PR 43 and PR 44 are merged.
-- The guide has two ways: Zomato (the order summary first, the invoice if there is none) and Swiggy and Toing (the order email, saved as a PDF).
+- The guide has two ways: Zomato (the order summary: the download icon next to "Bill Summary", seen on the owner's screenshot) and Swiggy and Toing (the order email, saved as a PDF).
 - An order's other files are called by what they are ("Food bill · Added 2 Jan 2027"), no longer all "copies": the bills of an emailed order are parts of it.
 - CloudMailin answered: the contents of received emails are not stored or shared with OpenAI at present. Notice v3 stays as approved.
 - The app's version is 0.4.0.
-- **Not done:** not deployed; no APK yet. Not seen: where Zomato's app keeps the order summary (the guide names no button for it), and an order email printed from the Gmail app on a phone.
+- **Not done:** not deployed; no APK yet. Not seen: an order email printed from the Gmail app on a phone.

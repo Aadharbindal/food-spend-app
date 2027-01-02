@@ -188,7 +188,7 @@ export function missingBill(
     if (!feesOnly) return null;
     return {
       title: 'The food bill is missing',
-      body: 'This invoice has only the fees. Add the order summary PDF of this order to see the dishes and the full total.',
+      body: 'This invoice has only the fees. In the Zomato app, open the order, tap the download icon next to “Bill Summary” and add that PDF to see the dishes and the full total.',
     };
   }
   if (invoices.some(isSummary) || corrected_at !== null) return null;

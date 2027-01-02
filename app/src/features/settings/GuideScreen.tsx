@@ -18,18 +18,18 @@ import { InvoicePaper } from '@/ui/visuals/InvoicePaper';
 const SHARE = 'Share the PDF to Spendish, or choose it here';
 
 /**
- * For each app, the PDF that has what was really paid. Only “Invoice” is a name from Zomato's app
- * (seen on 26 December 2026): such names change.
+ * For each app, the PDF that has what was really paid. “Bill Summary” and “Invoice” are names from
+ * Zomato's app (seen on 2 January 2027): such names change.
  */
 const GUIDES = [
   {
     app: 'Zomato',
     steps: [
       'Open your past orders in the Zomato app',
-      'Open an order and download its order summary. If there is none, tap “Invoice”',
+      'Open an order and tap the download icon next to “Bill Summary”',
       SHARE,
     ],
-    why: 'The order summary has everything you paid. An invoice can leave out fees.',
+    why: 'This PDF has everything you paid. The one from “Invoice” can leave out fees.',
   },
   {
     app: 'Swiggy and Toing',
