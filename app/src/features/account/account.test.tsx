@@ -5,6 +5,7 @@ import { requestPermissionsAsync } from 'expo-notifications';
 import { setItemAsync } from 'expo-secure-store';
 import { Linking, StyleSheet } from 'react-native';
 
+import { fetchAddressState, type AddressState } from '@/features/byEmail/inboundAddressApi';
 import { invoice, listRow } from '@/features/orders/testing/orderRows';
 import {
   leaveScreen,
@@ -67,10 +68,18 @@ jest.mock('expo-local-authentication', () => ({
   getEnrolledLevelAsync: jest.fn(() => Promise.resolve(1)),
   authenticateAsync: jest.fn(() => Promise.resolve({ success: true })),
 }));
+jest.mock('@/features/byEmail/inboundAddressApi', () => ({ fetchAddressState: jest.fn() }));
 jest.mock('./ordersFile', () => ({ shareOrdersFile: jest.fn(() => Promise.resolve()) }));
 jest.mock('@/lib/sharedFile', () => ({ cancelSharing: jest.fn() }));
 const shareOrders = jest.mocked(shareOrdersFile);
 const unlock = jest.mocked(authenticateAsync);
+const addressState = jest.mocked(fetchAddressState);
+const BY_EMAIL: AddressState = {
+  available: true,
+  created_at: null,
+  last_order_at: null,
+  confirm_url: null,
+};
 jest.mock('@/features/upload/UploadsLine', () => ({ UploadsLine: () => null }));
 jest.mock('@/features/orders/queries', () =>
   jest
@@ -98,6 +107,7 @@ beforeEach(async () => {
   resetScreen();
   reads.dishItems.mockResolvedValue([]);
   shareOrders.mockClear();
+  addressState.mockResolvedValue({ ...BY_EMAIL, available: false });
   amountsHidden.set(false);
   await forgetSettings();
 });
@@ -347,6 +357,26 @@ describe('this phone', () => {
     await press('Open the phone’s settings');
     expect(settings).toHaveBeenCalled();
     expect((await readSettings(ID)).reminder).toBeNull();
+  });
+});
+
+describe('orders by email', () => {
+  const MADE = { ...BY_EMAIL, created_at: '2027-01-02T10:00:00Z' };
+
+  it.each([
+    [BY_EMAIL, 'Orders by email, New Swiggy and Toing orders add themselves'],
+    [MADE, 'Orders by email, Finish setting it up in Gmail'],
+    [{ ...MADE, last_order_at: '2027-01-03T10:00:00Z' }, 'Orders by email, On'],
+  ])('says how far it is', async (state, label) => {
+    addressState.mockResolvedValue(state);
+    await renderScreen(<AccountScreen />);
+    await press(label);
+    expect(navigation.router.navigate).toHaveBeenCalledWith('/by-email');
+  });
+
+  it('is not offered where the server has none', async () => {
+    await renderScreen(<AccountScreen />);
+    expect(screen.queryByRole('button', { name: /^Orders by email/ })).toBeNull();
   });
 });
 

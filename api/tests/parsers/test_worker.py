@@ -67,7 +67,7 @@ def test_main_applies_every_limit_before_it_reads_the_pdf(monkeypatch: pytest.Mo
     monkeypatch.setattr(sys, "stdin", stdin)
     monkeypatch.setattr(sys, "stdout", stdout)
 
-    assert worker.main(["--max-pages", "10", "--max-memory-mb", "512"]) == 0
+    assert worker.main(["--kind", "pdf", "--max-pages", "10", "--max-memory-mb", "512"]) == 0
 
     assert events == [f"limit {512 * 1024 * 1024}", "hide", "isolate", "read"]
     printed = stdout.buffer.getvalue()  # type: ignore[attr-defined]

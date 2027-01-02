@@ -150,7 +150,8 @@ const COPY_STATUS: Names<InvoiceState['status']> = {
 
 /** One of the order's other invoices: `Needs review · 26 days left`. */
 export function copyStatus(invoice: InvoiceState, now: Date): string {
-  return `${COPY_STATUS[invoice.status] ?? 'Saved'} · ${pdfText(invoice, now)}`;
+  const file = invoice.file_kind === 'email' ? 'Order email' : pdfText(invoice, now);
+  return `${COPY_STATUS[invoice.status] ?? 'Saved'} · ${file}`;
 }
 
 const BILL_NAMES: Names<NonNullable<InvoiceState['doc_kind']>> = {

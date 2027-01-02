@@ -13,7 +13,7 @@ from tests.fixtures.synth.swiggy_email import (
 )
 from tests.golden import comparable
 
-from app.parsers.mail import MAX_ATTACHMENTS, MailFormatError, read_mail
+from app.parsers.mail import MAX_ATTACHMENTS, MailFormatError, attached_pdfs, read_mail
 from app.parsers.models import ReviewReason
 from app.parsers.pipeline import ParseOutcome, SnapshotStatus, parse_document
 from app.parsers.registry import default_registry
@@ -23,7 +23,7 @@ PDF = b"%PDF-1.4 made up"
 
 
 def parsed(raw: bytes) -> ParseOutcome:
-    return parse_document(read_mail(raw).document, default_registry())
+    return parse_document(read_mail(raw), default_registry())
 
 
 @pytest.mark.parametrize("name", sorted(SWIGGY_EMAIL_SPECS))
@@ -55,17 +55,17 @@ def test_the_day_it_was_sent_is_the_one_in_india() -> None:
 
 def test_only_pdfs_are_taken_from_what_is_attached() -> None:
     raw = build_swiggy_message(SWIGGY, attachments=(PDF, b"GIF89a", PDF + b"2"))
-    assert read_mail(raw).pdfs == (PDF, PDF + b"2")
+    assert attached_pdfs(raw) == (PDF, PDF + b"2")
 
 
 def test_no_more_bills_are_taken_than_an_order_can_have() -> None:
     raw = build_swiggy_message(SWIGGY, attachments=[PDF] * (MAX_ATTACHMENTS + 1))
     with pytest.raises(MailFormatError):
-        read_mail(raw)
+        attached_pdfs(raw)
 
 
 def test_what_is_hidden_in_the_page_is_not_text() -> None:
-    text = read_mail(build_swiggy_message(SWIGGY)).document.text
+    text = read_mail(build_swiggy_message(SWIGGY)).text
     assert "color: red" not in text
     assert text.splitlines()[0] == "Your Swiggy order was delivered on time"
 

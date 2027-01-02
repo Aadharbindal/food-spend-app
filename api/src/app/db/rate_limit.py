@@ -41,6 +41,11 @@ BUCKETS: MappingProxyType[str, RateLimit] = MappingProxyType(
         "item_delete": RateLimit(60, timedelta(hours=1)),
         "export": RateLimit(5, timedelta(days=1)),
         "delete": RateLimit(3, timedelta(hours=1)),
+        "inbound_address": RateLimit(10, timedelta(hours=1)),
+        # The app asks every 10 seconds while its page waits for Gmail's link.
+        "inbound_state": RateLimit(600, timedelta(hours=1)),
+        # Order emails that came in by themselves, each try counted.
+        "inbound_email": RateLimit(100, timedelta(days=1)),
     }
 )
 

@@ -152,6 +152,11 @@ const COPY: Record<ErrorCode, CopyFor> = {
     body: 'This file is already being uploaded. It will show up in a moment.',
     action: 'wait',
   },
+  try_later: {
+    title: 'Not possible right now',
+    body: 'Try again in a few minutes.',
+    action: 'retry',
+  },
   invoice_processing: {
     title: 'Still being processed',
     body: 'This invoice is still being processed. Try again in a moment.',

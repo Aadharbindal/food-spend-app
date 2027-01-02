@@ -36,7 +36,8 @@
           "internal_error",
           "pdf_not_available",
           "reauth_required",
-          "invoice_processing"
+          "invoice_processing",
+          "try_later"
         ],
         "title": "ApiErrorCode",
         "type": "string"
@@ -417,6 +418,62 @@
         "title": "HealthOut",
         "type": "object"
       },
+      "InboundAddressOut": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "description": "Whether orders by email are set up on this server.",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "confirm_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Gmail's link that lets it forward to the address, while it is new.",
+            "title": "Confirm Url"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the address was made; null: none.",
+            "title": "Created At"
+          },
+          "last_order_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When an order email last came in.",
+            "title": "Last Order At"
+          }
+        },
+        "required": [
+          "available",
+          "created_at",
+          "last_order_at",
+          "confirm_url"
+        ],
+        "title": "InboundAddressOut",
+        "type": "object"
+      },
       "InvoiceOut": {
         "additionalProperties": false,
         "description": "The result of an upload: a new one, or the stored one when ``duplicate``.",
@@ -657,6 +714,28 @@
         ],
         "title": "LineKind",
         "type": "string"
+      },
+      "NewInboundAddressOut": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The new address. It is not stored and never shown again.",
+            "title": "Address",
+            "type": "string"
+          },
+          "created_at": {
+            "description": "When it was made. A phone compares it to see if its address still counts.",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "created_at"
+        ],
+        "title": "NewInboundAddressOut",
+        "type": "object"
       },
       "OrderOut": {
         "additionalProperties": false,
@@ -1217,6 +1296,326 @@
         "summary": "Health",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/v1/inbound-address": {
+      "delete": {
+        "description": "Removes the caller's address. Repeating it is fine.",
+        "operationId": "delete_inbound_address_v1_inbound_address_delete",
+        "parameters": [
+          {
+            "description": "The app's version, MAJOR.MINOR.PATCH.",
+            "in": "header",
+            "name": "x-app-version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The app's version, MAJOR.MINOR.PATCH.",
+              "title": "X-App-Version"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid access token (`unauthorized`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The current privacy notice has not been accepted (`consent_required`)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid (`validation_error`)."
+          },
+          "426": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The app is too old or sent no version (`app_update_required`)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests; see `Retry-After` (`rate_limited`)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unexpected error (`internal_error`)."
+          }
+        },
+        "security": [
+          {
+            "SupabaseAccessToken": []
+          }
+        ],
+        "summary": "Delete Inbound Address",
+        "tags": [
+          "inbound"
+        ]
+      },
+      "get": {
+        "description": "How the caller's address for order emails is doing.",
+        "operationId": "get_inbound_address_v1_inbound_address_get",
+        "parameters": [
+          {
+            "description": "The app's version, MAJOR.MINOR.PATCH.",
+            "in": "header",
+            "name": "x-app-version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The app's version, MAJOR.MINOR.PATCH.",
+              "title": "X-App-Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboundAddressOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid access token (`unauthorized`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The current privacy notice has not been accepted (`consent_required`)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid (`validation_error`)."
+          },
+          "426": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The app is too old or sent no version (`app_update_required`)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests; see `Retry-After` (`rate_limited`)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unexpected error (`internal_error`)."
+          }
+        },
+        "security": [
+          {
+            "SupabaseAccessToken": []
+          }
+        ],
+        "summary": "Get Inbound Address",
+        "tags": [
+          "inbound"
+        ]
+      },
+      "post": {
+        "description": "Makes a new address for the caller's order emails. The one before stops working.",
+        "operationId": "make_inbound_address_v1_inbound_address_post",
+        "parameters": [
+          {
+            "description": "The app's version, MAJOR.MINOR.PATCH.",
+            "in": "header",
+            "name": "x-app-version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The app's version, MAJOR.MINOR.PATCH.",
+              "title": "X-App-Version"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewInboundAddressOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid access token (`unauthorized`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The current privacy notice has not been accepted (`consent_required`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such resource for this user (`not_found`)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid (`validation_error`)."
+          },
+          "426": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The app is too old or sent no version (`app_update_required`)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests; see `Retry-After` (`rate_limited`)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unexpected error (`internal_error`)."
+          }
+        },
+        "security": [
+          {
+            "SupabaseAccessToken": []
+          }
+        ],
+        "summary": "Make Inbound Address",
+        "tags": [
+          "inbound"
         ]
       }
     },

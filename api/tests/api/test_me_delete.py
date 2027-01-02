@@ -320,7 +320,7 @@ def test_a_deleted_accounts_token_is_401_on_every_guarded_route(
     user = uploader()
     assert delete_me(api_client, user).status_code == 204
     operations = guarded_operations(cast(FastAPI, api_client.app))
-    assert len(operations) == 8  # a new guarded route joins this test by itself
+    assert len(operations) == 11  # a new guarded route joins this test by itself
 
     for method, path in operations:
         response = api_client.request(method, path, headers=auth_headers(user))

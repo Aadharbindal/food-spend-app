@@ -255,12 +255,13 @@ def build_swiggy_message(
     email: SynthEmail,
     attachments: Sequence[bytes] = (),
     sent: str = "Sat, 07 Nov 2026 06:48:00 +0000",
+    sender: str = "noreply@example.com",
 ) -> bytes:
     """``email`` as it is sent: one HTML part built like the real one (a journey in a table beside
     its icons, one table row for each line of the bill), and the bills as attachments."""
     message = EmailMessage()
     message["Subject"] = f"Your {email.app} order was delivered on time"
-    message["From"] = f"{email.app} <noreply@example.com>"
+    message["From"] = f"{email.app} <{sender}>"
     message["To"] = CUSTOMER_EMAIL
     message["Date"] = sent
     message.set_content(_html(email), subtype="html")

@@ -1,4 +1,4 @@
-"""Parses untrusted PDFs in a limited child process (``app.parsers.worker``).
+"""Parses untrusted PDFs and order emails in a limited child process (``app.parsers.worker``).
 
 The parent never opens a PDF itself. It does two cheap checks (size, magic bytes), then
 hands the bytes to a fresh worker process that:
@@ -32,6 +32,7 @@ from pydantic import ValidationError
 
 from app.parsers.isolation import hide_process_memory
 from app.parsers.limits import MAX_PDF_BYTES, PARSE_TIMEOUT_SECONDS
+from app.parsers.models import FileKind
 from app.parsers.pipeline import ErrorCode, ParseOutcome
 
 __all__ = [
@@ -40,6 +41,7 @@ __all__ = [
     "SandboxLimits",
     "SandboxResult",
     "build_child_env",
+    "parse_mail_sandboxed",
     "parse_pdf_sandboxed",
 ]
 
@@ -76,10 +78,20 @@ DEFAULT_LIMITS = SandboxLimits()
 
 def parse_pdf_sandboxed(pdf_bytes: bytes, limits: SandboxLimits = DEFAULT_LIMITS) -> ParseOutcome:
     """Parse one untrusted PDF without ever opening it in this process."""
-    rejection = _reject_before_spawn(pdf_bytes, limits)
-    if rejection is not None:
-        return ParseOutcome.failed(rejection)
-    stdout = _run_worker(pdf_bytes, limits)
+    if len(pdf_bytes) <= limits.max_bytes and not pdf_bytes.startswith(PDF_MAGIC):
+        return ParseOutcome.failed(ErrorCode.NOT_SUPPORTED_INVOICE)
+    return _parse(pdf_bytes, limits, FileKind.PDF)
+
+
+def parse_mail_sandboxed(mail: bytes, limits: SandboxLimits = DEFAULT_LIMITS) -> ParseOutcome:
+    """Parse the page of one order email (not the bills attached to it) the same way."""
+    return _parse(mail, limits, FileKind.EMAIL)
+
+
+def _parse(content: bytes, limits: SandboxLimits, kind: FileKind) -> ParseOutcome:
+    if len(content) > limits.max_bytes:
+        return ParseOutcome.failed(ErrorCode.FILE_TOO_LARGE)
+    stdout = _run_worker(content, limits, kind)
     if stdout is None:
         return ParseOutcome.failed(ErrorCode.PDF_UNPROCESSABLE)
     try:
@@ -99,15 +111,7 @@ def build_child_env(parent_env: Mapping[str, str], platform: str = sys.platform)
     }
 
 
-def _reject_before_spawn(pdf_bytes: bytes, limits: SandboxLimits) -> ErrorCode | None:
-    if len(pdf_bytes) > limits.max_bytes:
-        return ErrorCode.FILE_TOO_LARGE
-    if not pdf_bytes.startswith(PDF_MAGIC):
-        return ErrorCode.NOT_SUPPORTED_INVOICE
-    return None
-
-
-def _worker_command(limits: SandboxLimits) -> list[str]:
+def _worker_command(limits: SandboxLimits, kind: FileKind) -> list[str]:
     # -I (isolated mode) implies -E (ignore PYTHON* variables such as PYTHONPATH), -s (no user
     # site-packages) and -P (no working directory on sys.path), so nothing planted outside the
     # installed packages can be imported. The app is found because it is installed in the venv.
@@ -116,6 +120,8 @@ def _worker_command(limits: SandboxLimits) -> list[str]:
         "-I",
         "-m",
         "app.parsers.worker",
+        "--kind",
+        kind.value,
         "--max-pages",
         str(limits.max_pages),
         "--max-memory-mb",
@@ -123,7 +129,7 @@ def _worker_command(limits: SandboxLimits) -> list[str]:
     ]
 
 
-def _run_worker(pdf_bytes: bytes, limits: SandboxLimits) -> bytes | None:
+def _run_worker(content: bytes, limits: SandboxLimits, kind: FileKind) -> bytes | None:
     """The worker's stdout, or ``None`` if it did not start, timed out, exited non-zero or said
     too much.
 
@@ -137,15 +143,15 @@ def _run_worker(pdf_bytes: bytes, limits: SandboxLimits) -> bytes | None:
     # directory locked while any process still has it as its cwd) must not turn a finished
     # parse into an exception, so it is ignored and the OS temp cleaner removes the leftover.
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as empty_cwd:
-        return _run_worker_in(empty_cwd, pdf_bytes, limits)
+        return _run_worker_in(empty_cwd, content, limits, kind)
 
 
-def _run_worker_in(cwd: str, pdf_bytes: bytes, limits: SandboxLimits) -> bytes | None:
+def _run_worker_in(cwd: str, content: bytes, limits: SandboxLimits, kind: FileKind) -> bytes | None:
     timed_out = threading.Event()
     try:
         hide_process_memory()
-        process = subprocess.Popen(  # noqa: S603 - fixed argv, no shell, PDF goes via stdin
-            _worker_command(limits),
+        process = subprocess.Popen(  # noqa: S603 - fixed argv, no shell, the file goes via stdin
+            _worker_command(limits, kind),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -166,7 +172,7 @@ def _run_worker_in(cwd: str, pdf_bytes: bytes, limits: SandboxLimits) -> bytes |
         watchdog = threading.Timer(limits.timeout_s, kill_on_timeout)
         watchdog.start()
         try:
-            stdout = _exchange(process, pdf_bytes, limits.max_output_bytes)
+            stdout = _exchange(process, content, limits.max_output_bytes)
             returncode = process.wait()
         finally:
             watchdog.cancel()
@@ -192,12 +198,12 @@ else:  # pragma: skip-on-Windows_NT
 
 
 def _exchange(
-    process: subprocess.Popen[bytes], pdf_bytes: bytes, max_output_bytes: int
+    process: subprocess.Popen[bytes], content: bytes, max_output_bytes: int
 ) -> bytes | None:
-    """Send the PDF, then read the reply; ``None`` if the child hung up or overflowed."""
+    """Send the file, then read the reply; ``None`` if the child hung up or overflowed."""
     assert process.stdin is not None and process.stdout is not None  # noqa: S101 - PIPEs
     try:
-        process.stdin.write(pdf_bytes)
+        process.stdin.write(content)
         process.stdin.close()
     except OSError:  # the child died early (BrokenPipeError; EINVAL on Windows)
         return None

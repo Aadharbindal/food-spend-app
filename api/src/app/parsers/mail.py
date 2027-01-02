@@ -2,16 +2,16 @@
 
 A printed email and the email itself say the same, so one parser reads both: this gives the lines
 of the page, under the subject and the line with the sender and the day, as a mail program prints
-them. Places are made up, one line under the other, because HTML has none. The bills attached to
-the email come with it, as they are.
+them. Places are made up, one line under the other, because HTML has none.
 
-Parses untrusted input, so call it only inside the sandbox worker.
+The page is untrusted input, so ``read_mail`` runs only inside the sandbox worker. ``attached_pdfs``
+only takes the email apart, and only after its sender was checked (``app.identity.mail_sender``);
+what it finds goes to the sandbox like any other PDF.
 """
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
 from email import message_from_bytes, policy
 from email.headerregistry import AddressHeader, DateHeader
 from email.message import EmailMessage, MIMEPart
@@ -21,7 +21,7 @@ from app.parsers.document import ExtractedDocument, Line, Page, Word
 from app.parsers.field_lines import line_with_text
 from app.parsers.timeutil import IST
 
-__all__ = ["MAIL_PRODUCER", "MAX_ATTACHMENTS", "MailFormatError", "OrderMail", "read_mail"]
+__all__ = ["MAIL_PRODUCER", "MAX_ATTACHMENTS", "MailFormatError", "attached_pdfs", "read_mail"]
 
 # What made the document, where a PDF names its program.
 MAIL_PRODUCER = "email"
@@ -42,14 +42,8 @@ class MailFormatError(ValueError):
     """Not an email this can read. Carries nothing of the email."""
 
 
-@dataclass(frozen=True)
-class OrderMail:
-    document: ExtractedDocument
-    pdfs: tuple[bytes, ...]
-
-
-def read_mail(raw: bytes) -> OrderMail:
-    """The page and the attached PDFs of ``raw``; ``MailFormatError`` if it has no page."""
+def read_mail(raw: bytes) -> ExtractedDocument:
+    """The page of ``raw``; ``MailFormatError`` if it has none."""
     message = message_from_bytes(raw, policy=policy.default)
     body = message.get_body(("html",))
     if body is None:
@@ -58,7 +52,17 @@ def read_mail(raw: bytes) -> OrderMail:
     page.feed(_text_of(body))
     page.close()
     lines = [*_head(message), *page.lines()]
-    return OrderMail(_document(lines), _pdfs(message))
+    return _document(lines)
+
+
+def attached_pdfs(raw: bytes) -> tuple[bytes, ...]:
+    """What is attached and is a PDF by its content: its type and name are only what it claims."""
+    message = message_from_bytes(raw, policy=policy.default)
+    contents = (part.get_payload(decode=True) for part in message.iter_attachments())
+    pdfs = tuple(c for c in contents if isinstance(c, bytes) and c.startswith(_PDF_MAGIC))
+    if len(pdfs) > MAX_ATTACHMENTS:
+        raise MailFormatError("the email has too many bills")
+    return pdfs
 
 
 def _text_of(part: MIMEPart) -> str:
@@ -81,15 +85,6 @@ def _head(message: EmailMessage) -> list[str]:
         first = sender.addresses[0]
         lines.append(_one_line(f"{first.display_name} <{first.addr_spec}>{day}"))
     return [line for line in lines if line]
-
-
-def _pdfs(message: EmailMessage) -> tuple[bytes, ...]:
-    """What is attached and is a PDF by its content: its type and name are only what it claims."""
-    contents = (part.get_payload(decode=True) for part in message.iter_attachments())
-    pdfs = tuple(c for c in contents if isinstance(c, bytes) and c.startswith(_PDF_MAGIC))
-    if len(pdfs) > MAX_ATTACHMENTS:
-        raise MailFormatError("the email has too many bills")
-    return pdfs
 
 
 def _one_line(text: str) -> str:

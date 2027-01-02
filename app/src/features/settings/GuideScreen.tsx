@@ -8,9 +8,10 @@ import { leave } from '@/lib/leave';
 import { Button } from '@/ui/primitives/Button';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { PressableRow } from '@/ui/primitives/PressableRow';
+import { StepNumber } from '@/ui/primitives/StepNumber';
 import { Text } from '@/ui/primitives/Text';
 import { StageScreen } from '@/ui/StageScreen';
-import { alpha, tokens } from '@/ui/tokens';
+import { tokens } from '@/ui/tokens';
 import { InvoicePaper } from '@/ui/visuals/InvoicePaper';
 
 /** Only “Invoice” is a name from Zomato's app (seen on 26 December 2026): such names change. */
@@ -45,16 +46,7 @@ export function GuideScreen() {
               accessibilityState={{ selected: step === index }}
               style={styles.step}
             >
-              <View style={[styles.number, step === index && styles.playing]}>
-                <Text
-                  variant="small"
-                  weight="bold"
-                  tabular
-                  tone={step === index ? 'onEmerald' : 'bone'}
-                >
-                  {index + 1}
-                </Text>
-              </View>
+              <StepNumber number={index + 1} current={step === index} />
               <Text style={styles.words}>{words}</Text>
             </PressableRow>
           ))}
@@ -81,15 +73,5 @@ const styles = StyleSheet.create({
     minHeight: tokens.size.touchTarget,
     paddingVertical: tokens.space.xs,
   },
-  /** Grows with large text. */
-  number: {
-    minWidth: tokens.space.xxl,
-    minHeight: tokens.space.xxl,
-    borderRadius: tokens.radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: alpha(tokens.color.white, 0.1),
-  },
-  playing: { backgroundColor: tokens.color.emerald },
   words: { flex: 1 },
 });

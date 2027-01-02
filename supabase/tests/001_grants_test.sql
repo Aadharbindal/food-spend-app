@@ -14,7 +14,7 @@ begin;
 set local client_min_messages = warning;
 create extension if not exists pgtap with schema extensions;
 
-select plan(88);
+select plan(92);
 
 -- The table list is pinned first, so the per-table checks below cover every table.
 create temporary table expected_tables (
@@ -40,7 +40,8 @@ insert into expected_tables (name, client_read) values
   ('security_events', false),
   ('rate_limits', false),
   ('invoice_snapshots', false),
-  ('account_subject_hashes', false);
+  ('account_subject_hashes', false),
+  ('inbound_addresses', false);
 update expected_tables
 set fsa_api_privileges = array['SELECT', 'INSERT']
 where name in ('security_events', 'account_subject_hashes');
@@ -51,7 +52,7 @@ select tables_are(
   'public holds exactly the M2 tables'
 );
 
--- 17 tests each: anon, service_role, authenticated, fsa_api.
+-- 18 tests each: anon, service_role, authenticated, fsa_api.
 select table_privs_are('public', name, 'anon', array[]::text[], format('anon: nothing on %s', name))
 from expected_tables order by name;
 

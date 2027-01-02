@@ -1,6 +1,7 @@
 # Orders by email
 
-Status: draft. Asked for by the owner on 2027-01-02. Open points are at the end.
+Status: server and app built on 2027-01-02, switched off (`INBOUND_EMAIL` unset). The owner chose CloudMailin
+on 2027-01-02. Open points are at the end.
 
 ## Why
 
@@ -15,8 +16,9 @@ should appear by itself.
 3. A Gmail filter forwards only the order emails of Zomato, Swiggy and Toing. The app gives the text
    to paste into it.
 
-Google describes this only for a computer, not for the Gmail phone app. Somebody without one can
-forward a single order email by hand from the phone to the same address.
+Google describes this only for a computer, not for the Gmail phone app. Forwarding a single email by
+hand is not read yet: its page is rebuilt by the mail program and the signature is lost, and no
+sample of one was seen.
 
 ## Receiving, for free
 
@@ -34,8 +36,7 @@ sleeping server loses nothing.
 
 - **The address is a secret.** 128 random bits, kept as a hash, replaceable and removable in the app.
 - **A forged email must not become an order.** The webhook asks for a secret header over HTTPS. An
-  email forwarded by a filter must carry a valid DKIM signature of the delivery app; one forwarded by
-  hand must be signed by the mail provider and come from the account's own address. Others are dropped.
+  email forwarded by a filter must carry a valid DKIM signature of the delivery app; others are dropped.
 - **Only order emails are read.** Any other email is dropped unread and uncounted, except Google's
   confirmation, of which only the link is kept, for a day, and only if it leads to Google.
 - **Nothing personal is kept**: the same rule as for PDFs. The email itself is sealed like a PDF and
@@ -71,9 +72,10 @@ Swiggy and Toing come first. Zomato follows once an original of its email was se
 
 ## Open points
 
-1. An original Zomato order email (Gmail: "Show original", "Download original").
-2. Whether CloudMailin is acceptable, given what its policy says (below): the owner's decision.
-3. The wording of the notice needs the owner's word.
+1. An original Zomato order email: none exists in the owner's mailboxes. Zomato stays with PDFs.
+2. CloudMailin's answer about OpenAI and the contents of received emails.
+3. The wording of the notice (`docs/legal/privacy-notice-v3-changes.md`) needs the owner's word.
+4. To be seen live: whether `envelope[to]` keeps the `+word`, and Google's confirmation email.
 
 ## What CloudMailin says about itself
 

@@ -65,6 +65,7 @@ from app.crypto.envelope import InvoiceBlob, invoice_aad, open_sealed
 from app.crypto.keys import get_or_create_user_key
 from app.db.ingest import FAULT_POINTS, PDF_RETENTION
 from app.identity import Caller
+from app.parsers.models import FileKind
 from app.parsers.pipeline import ErrorCode, ParseOutcome
 from app.parsers.sandbox import PDF_MAGIC, SandboxLimits, parse_pdf_sandboxed
 from app.storage import (
@@ -1062,7 +1063,7 @@ def test_a_parse_gets_the_time_the_settings_give(monkeypatch: pytest.MonkeyPatch
 
     async def run() -> None:
         context = SimpleNamespace(settings=settings, parse_limiter=anyio.CapacityLimiter(1))
-        await flow.parse_in_a_slot(cast(RequestContext, context), b"%PDF-")
+        await flow.parse_in_a_slot(cast(RequestContext, context), b"%PDF-", FileKind.PDF)
 
     anyio.run(run)
     assert given == [SandboxLimits(timeout_s=45)]

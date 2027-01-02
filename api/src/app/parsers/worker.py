@@ -1,7 +1,8 @@
-"""Sandbox child process: opens one untrusted PDF and prints a JSON ``ParseOutcome``.
+"""Sandbox child process: opens one untrusted PDF or order email and prints a JSON ``ParseOutcome``.
 
 Only ``app.parsers.sandbox`` starts this, as
-``python -m app.parsers.worker --max-pages N --max-memory-mb M`` with the PDF on stdin.
+``python -m app.parsers.worker --kind pdf|email --max-pages N --max-memory-mb M``
+with the file on stdin.
 
 Security intent:
 - The memory cap is applied to this process *before* the PDF is read (``RLIMIT_AS`` on
@@ -30,12 +31,14 @@ import pdfplumber
 from pdfminer.pdfdocument import PDFPasswordIncorrect
 from pdfplumber.utils.exceptions import PdfminerException
 
-from app.parsers.document import load_document
+from app.parsers.document import ExtractedDocument, load_document
 from app.parsers.isolation import block_network_and_programs, hide_process_memory
+from app.parsers.mail import MailFormatError, read_mail
+from app.parsers.models import FileKind
 from app.parsers.pipeline import ErrorCode, ParseOutcome, parse_document
 from app.parsers.registry import default_registry
 
-__all__ = ["MAX_EXTRACTED_CHARS", "limit_memory", "main", "outcome_for_pdf"]
+__all__ = ["MAX_EXTRACTED_CHARS", "limit_memory", "main", "outcome_for_mail", "outcome_for_pdf"]
 
 # Bounds the characters of text extracted across all pages of one PDF. 2,000,000 is about 400
 # dense pages, far above a 10-page invoice, while keeping the JSON on stdout (words carry
@@ -50,7 +53,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     limit_memory(args.max_memory_mb * _BYTES_PER_MB)
     hide_process_memory()
     block_network_and_programs()
-    outcome = outcome_for_pdf(sys.stdin.buffer.read(), args.max_pages)
+    content = sys.stdin.buffer.read()
+    if args.kind is FileKind.EMAIL:
+        outcome = outcome_for_mail(content)
+    else:
+        outcome = outcome_for_pdf(content, args.max_pages)
     # Bytes, not text: the output must not depend on the child's console encoding.
     sys.stdout.buffer.write(outcome.model_dump_json().encode("utf-8"))
     sys.stdout.flush()
@@ -64,7 +71,19 @@ def outcome_for_pdf(
     rejection = _check_structure(pdf_bytes, max_pages)
     if rejection is not None:
         return ParseOutcome.failed(rejection)
-    doc = load_document(pdf_bytes)
+    return _outcome_for(load_document(pdf_bytes), max_chars)
+
+
+def outcome_for_mail(mail: bytes, max_chars: int = MAX_EXTRACTED_CHARS) -> ParseOutcome:
+    """Parse the page of an order email; one that has no page is no invoice."""
+    try:
+        doc = read_mail(mail)
+    except MailFormatError:
+        return ParseOutcome.failed(ErrorCode.NOT_SUPPORTED_INVOICE)
+    return _outcome_for(doc, max_chars)
+
+
+def _outcome_for(doc: ExtractedDocument, max_chars: int) -> ParseOutcome:
     text = doc.text
     if not text:
         return ParseOutcome.failed(ErrorCode.IMAGE_PDF_UNSUPPORTED)
@@ -92,6 +111,7 @@ def _check_structure(pdf_bytes: bytes, max_pages: int) -> ErrorCode | None:
 
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="app.parsers.worker")
+    parser.add_argument("--kind", type=FileKind, required=True)
     parser.add_argument("--max-pages", type=int, required=True)
     parser.add_argument("--max-memory-mb", type=int, required=True)
     return parser.parse_args(argv)

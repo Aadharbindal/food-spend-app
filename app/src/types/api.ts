@@ -66,6 +66,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/inbound-address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Inbound Address
+         * @description How the caller's address for order emails is doing.
+         */
+        get: operations["get_inbound_address_v1_inbound_address_get"];
+        put?: never;
+        /**
+         * Make Inbound Address
+         * @description Makes a new address for the caller's order emails. The one before stops working.
+         */
+        post: operations["make_inbound_address_v1_inbound_address_post"];
+        /**
+         * Delete Inbound Address
+         * @description Removes the caller's address. Repeating it is fine.
+         */
+        delete: operations["delete_inbound_address_v1_inbound_address_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/invoices": {
         parameters: {
             query?: never;
@@ -226,7 +254,7 @@ export interface components {
          * @description Every code the API returns. The strings are part of the public contract.
          * @enum {string}
          */
-        ApiErrorCode: "not_supported_invoice" | "unsupported_invoice_type" | "image_pdf_unsupported" | "pdf_unprocessable" | "password_protected_pdf" | "file_too_large" | "too_many_pages" | "unauthorized" | "consent_required" | "app_update_required" | "rate_limited" | "not_a_pdf" | "upload_in_progress" | "validation_error" | "not_found" | "internal_error" | "pdf_not_available" | "reauth_required" | "invoice_processing";
+        ApiErrorCode: "not_supported_invoice" | "unsupported_invoice_type" | "image_pdf_unsupported" | "pdf_unprocessable" | "password_protected_pdf" | "file_too_large" | "too_many_pages" | "unauthorized" | "consent_required" | "app_update_required" | "rate_limited" | "not_a_pdf" | "upload_in_progress" | "validation_error" | "not_found" | "internal_error" | "pdf_not_available" | "reauth_required" | "invoice_processing" | "try_later";
         /**
          * ChargeKind
          * @enum {string}
@@ -377,6 +405,29 @@ export interface components {
              */
             status: "ok";
         };
+        /** InboundAddressOut */
+        InboundAddressOut: {
+            /**
+             * Available
+             * @description Whether orders by email are set up on this server.
+             */
+            available: boolean;
+            /**
+             * Confirm Url
+             * @description Gmail's link that lets it forward to the address, while it is new.
+             */
+            confirm_url: string | null;
+            /**
+             * Created At
+             * @description When the address was made; null: none.
+             */
+            created_at: string | null;
+            /**
+             * Last Order At
+             * @description When an order email last came in.
+             */
+            last_order_at: string | null;
+        };
         /**
          * InvoiceOut
          * @description The result of an upload: a new one, or the stored one when ``duplicate``.
@@ -465,6 +516,20 @@ export interface components {
          * @enum {string}
          */
         LineKind: "item" | "addon" | "combo_component";
+        /** NewInboundAddressOut */
+        NewInboundAddressOut: {
+            /**
+             * Address
+             * @description The new address. It is not stored and never shown again.
+             */
+            address: string;
+            /**
+             * Created At
+             * Format: date-time
+             * @description When it was made. A phone compares it to see if its address still counts.
+             */
+            created_at: string;
+        };
         /** OrderOut */
         OrderOut: {
             /** Brand */
@@ -757,6 +822,244 @@ export interface operations {
             };
             /** @description The app is too old or sent no version (`app_update_required`). */
             426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unexpected error (`internal_error`). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_inbound_address_v1_inbound_address_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The app's version, MAJOR.MINOR.PATCH. */
+                "x-app-version"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboundAddressOut"];
+                };
+            };
+            /** @description No valid access token (`unauthorized`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The current privacy notice has not been accepted (`consent_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The request is not valid (`validation_error`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The app is too old or sent no version (`app_update_required`). */
+            426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests; see `Retry-After` (`rate_limited`). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unexpected error (`internal_error`). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    make_inbound_address_v1_inbound_address_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The app's version, MAJOR.MINOR.PATCH. */
+                "x-app-version"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewInboundAddressOut"];
+                };
+            };
+            /** @description No valid access token (`unauthorized`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The current privacy notice has not been accepted (`consent_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such resource for this user (`not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The request is not valid (`validation_error`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The app is too old or sent no version (`app_update_required`). */
+            426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests; see `Retry-After` (`rate_limited`). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unexpected error (`internal_error`). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_inbound_address_v1_inbound_address_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The app's version, MAJOR.MINOR.PATCH. */
+                "x-app-version"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid access token (`unauthorized`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The current privacy notice has not been accepted (`consent_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The request is not valid (`validation_error`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The app is too old or sent no version (`app_update_required`). */
+            426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests; see `Retry-After` (`rate_limited`). */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

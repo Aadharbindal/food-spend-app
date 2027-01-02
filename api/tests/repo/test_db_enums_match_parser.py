@@ -18,6 +18,7 @@ from app.parsers.models import (
     ChargeKind,
     DiscountFunder,
     DocKind,
+    FileKind,
     LineKind,
     Platform,
     ReviewReason,
@@ -77,6 +78,7 @@ def _read_migrations() -> dict[str, str]:
 
 # DB enum name -> the values it must hold, in order.
 EXPECTED = {
+    "file_kind": _values(FileKind),
     "platform": _values(Platform),
     "doc_kind": _values(DocKind),
     "order_brand": _values(Brand),

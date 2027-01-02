@@ -48,6 +48,7 @@ const charge = (
 export const invoice = (more: Partial<Invoice> = {}): Invoice => ({
   id: SOURCE,
   doc_kind: 'combined',
+  file_kind: 'pdf',
   status: 'parsed',
   review_reasons: [],
   uploaded_at: '2026-12-18T16:00:00+00:00',

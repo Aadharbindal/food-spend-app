@@ -67,6 +67,26 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"inbound_addresses": {
+                  Row: {
+                    "confirm_until": string | null,"confirm_url": string | null,"created_at": string,"last_order_at": string | null,"user_id": string,"word_hash": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "confirm_until"?: string | null,"confirm_url"?: string | null,"created_at"?: string,"last_order_at"?: string | null,"user_id": string,"word_hash": string
+                  }
+                  Update: {
+                    "confirm_until"?: string | null,"confirm_url"?: string | null,"created_at"?: string,"last_order_at"?: string | null,"user_id"?: string,"word_hash"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "inbound_addresses_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: true
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"invoice_snapshots": {
                   Row: {
                     "ciphertext": string,"created_at": string,"invoice_id": string,"schema_version": number,"user_id": string
@@ -89,14 +109,14 @@ isOneToOne: false
                   ]
                 },"invoices": {
                   Row: {
-                    "brand": Database["public"]['Enums']["order_brand"] | null,"confidence": number | null,"created_at": string,"doc_kind": Database["public"]['Enums']["doc_kind"] | null,"error_code": Database["public"]['Enums']["error_code"] | null,"external_order_id": string | null,"id": string,"layout_fingerprint": string | null,"order_id": string | null,"parser_version": string | null,"pdf_deleted_at": string | null,"pdf_expires_at": string | null,"platform": Database["public"]['Enums']["platform"] | null,"review_reasons": (Database["public"]['Enums']["review_reason"])[],"sha256": string,"snapshot_status": Database["public"]['Enums']["snapshot_status"] | null,"status": Database["public"]['Enums']["invoice_status"],"storage_path": string | null,"uploaded_at": string,"user_id": string
+                    "brand": Database["public"]['Enums']["order_brand"] | null,"confidence": number | null,"created_at": string,"doc_kind": Database["public"]['Enums']["doc_kind"] | null,"error_code": Database["public"]['Enums']["error_code"] | null,"external_order_id": string | null,"file_kind": Database["public"]['Enums']["file_kind"],"id": string,"layout_fingerprint": string | null,"order_id": string | null,"parser_version": string | null,"pdf_deleted_at": string | null,"pdf_expires_at": string | null,"platform": Database["public"]['Enums']["platform"] | null,"review_reasons": (Database["public"]['Enums']["review_reason"])[],"sha256": string,"snapshot_status": Database["public"]['Enums']["snapshot_status"] | null,"status": Database["public"]['Enums']["invoice_status"],"storage_path": string | null,"uploaded_at": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "brand"?: Database["public"]['Enums']["order_brand"] | null,"confidence"?: number | null,"created_at"?: string,"doc_kind"?: Database["public"]['Enums']["doc_kind"] | null,"error_code"?: Database["public"]['Enums']["error_code"] | null,"external_order_id"?: string | null,"id"?: string,"layout_fingerprint"?: string | null,"order_id"?: string | null,"parser_version"?: string | null,"pdf_deleted_at"?: string | null,"pdf_expires_at"?: string | null,"platform"?: Database["public"]['Enums']["platform"] | null,"review_reasons"?: (Database["public"]['Enums']["review_reason"])[],"sha256": string,"snapshot_status"?: Database["public"]['Enums']["snapshot_status"] | null,"status"?: Database["public"]['Enums']["invoice_status"],"storage_path"?: string | null,"uploaded_at"?: string,"user_id": string
+                    "brand"?: Database["public"]['Enums']["order_brand"] | null,"confidence"?: number | null,"created_at"?: string,"doc_kind"?: Database["public"]['Enums']["doc_kind"] | null,"error_code"?: Database["public"]['Enums']["error_code"] | null,"external_order_id"?: string | null,"file_kind"?: Database["public"]['Enums']["file_kind"],"id"?: string,"layout_fingerprint"?: string | null,"order_id"?: string | null,"parser_version"?: string | null,"pdf_deleted_at"?: string | null,"pdf_expires_at"?: string | null,"platform"?: Database["public"]['Enums']["platform"] | null,"review_reasons"?: (Database["public"]['Enums']["review_reason"])[],"sha256": string,"snapshot_status"?: Database["public"]['Enums']["snapshot_status"] | null,"status"?: Database["public"]['Enums']["invoice_status"],"storage_path"?: string | null,"uploaded_at"?: string,"user_id": string
                   }
                   Update: {
-                    "brand"?: Database["public"]['Enums']["order_brand"] | null,"confidence"?: number | null,"created_at"?: string,"doc_kind"?: Database["public"]['Enums']["doc_kind"] | null,"error_code"?: Database["public"]['Enums']["error_code"] | null,"external_order_id"?: string | null,"id"?: string,"layout_fingerprint"?: string | null,"order_id"?: string | null,"parser_version"?: string | null,"pdf_deleted_at"?: string | null,"pdf_expires_at"?: string | null,"platform"?: Database["public"]['Enums']["platform"] | null,"review_reasons"?: (Database["public"]['Enums']["review_reason"])[],"sha256"?: string,"snapshot_status"?: Database["public"]['Enums']["snapshot_status"] | null,"status"?: Database["public"]['Enums']["invoice_status"],"storage_path"?: string | null,"uploaded_at"?: string,"user_id"?: string
+                    "brand"?: Database["public"]['Enums']["order_brand"] | null,"confidence"?: number | null,"created_at"?: string,"doc_kind"?: Database["public"]['Enums']["doc_kind"] | null,"error_code"?: Database["public"]['Enums']["error_code"] | null,"external_order_id"?: string | null,"file_kind"?: Database["public"]['Enums']["file_kind"],"id"?: string,"layout_fingerprint"?: string | null,"order_id"?: string | null,"parser_version"?: string | null,"pdf_deleted_at"?: string | null,"pdf_expires_at"?: string | null,"platform"?: Database["public"]['Enums']["platform"] | null,"review_reasons"?: (Database["public"]['Enums']["review_reason"])[],"sha256"?: string,"snapshot_status"?: Database["public"]['Enums']["snapshot_status"] | null,"status"?: Database["public"]['Enums']["invoice_status"],"storage_path"?: string | null,"uploaded_at"?: string,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -347,7 +367,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "charge_kind": "delivery"|"platform"|"payment_fee"|"packaging"|"small_cart"|"surge"|"tip"|"donation"|"discount"|"tax"|"round_off"|"other"|"quick_mode","consent_action": "granted"|"withdrawn","consent_purpose": "parse_and_show_invoices","discount_funder": "merchant"|"platform"|"unknown","doc_kind": "merchant_tax_invoice"|"platform_fee_invoice"|"combined"|"unknown"|"delivery_fee_invoice"|"fee_invoice"|"order_summary","error_code": "not_supported_invoice"|"unsupported_invoice_type"|"image_pdf_unsupported"|"pdf_unprocessable"|"password_protected_pdf"|"file_too_large"|"too_many_pages","feedback_status": "open"|"resolved","invoice_status": "processing"|"parsed"|"needs_review"|"failed","line_kind": "item"|"addon"|"combo_component","order_brand": "toing","order_completeness": "complete"|"merchant_only"|"fees_only","platform": "zomato"|"swiggy","review_reason": "arithmetic_mismatch"|"unknown_charge_label"|"new_fingerprint"|"missing_field"|"conflicting_invoice","snapshot_status": "stored"|"skipped_unverified_redaction"|"skipped_unplaced_line"|"skipped_wrapped_name","tax_component": "cgst"|"sgst"|"igst"|"cess","time_precision": "date"|"minute"
+            "charge_kind": "delivery"|"platform"|"payment_fee"|"packaging"|"small_cart"|"surge"|"tip"|"donation"|"discount"|"tax"|"round_off"|"other"|"quick_mode","consent_action": "granted"|"withdrawn","consent_purpose": "parse_and_show_invoices","discount_funder": "merchant"|"platform"|"unknown","doc_kind": "merchant_tax_invoice"|"platform_fee_invoice"|"combined"|"unknown"|"delivery_fee_invoice"|"fee_invoice"|"order_summary","error_code": "not_supported_invoice"|"unsupported_invoice_type"|"image_pdf_unsupported"|"pdf_unprocessable"|"password_protected_pdf"|"file_too_large"|"too_many_pages","feedback_status": "open"|"resolved","file_kind": "pdf"|"email","invoice_status": "processing"|"parsed"|"needs_review"|"failed","line_kind": "item"|"addon"|"combo_component","order_brand": "toing","order_completeness": "complete"|"merchant_only"|"fees_only","platform": "zomato"|"swiggy","review_reason": "arithmetic_mismatch"|"unknown_charge_label"|"new_fingerprint"|"missing_field"|"conflicting_invoice","snapshot_status": "stored"|"skipped_unverified_redaction"|"skipped_unplaced_line"|"skipped_wrapped_name","tax_component": "cgst"|"sgst"|"igst"|"cess","time_precision": "date"|"minute"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -463,7 +483,7 @@ export type CompositeTypes<
 export const Constants = {
   "public": {
           Enums: {
-            "charge_kind": ["delivery", "platform", "payment_fee", "packaging", "small_cart", "surge", "tip", "donation", "discount", "tax", "round_off", "other", "quick_mode"],"consent_action": ["granted", "withdrawn"],"consent_purpose": ["parse_and_show_invoices"],"discount_funder": ["merchant", "platform", "unknown"],"doc_kind": ["merchant_tax_invoice", "platform_fee_invoice", "combined", "unknown", "delivery_fee_invoice", "fee_invoice", "order_summary"],"error_code": ["not_supported_invoice", "unsupported_invoice_type", "image_pdf_unsupported", "pdf_unprocessable", "password_protected_pdf", "file_too_large", "too_many_pages"],"feedback_status": ["open", "resolved"],"invoice_status": ["processing", "parsed", "needs_review", "failed"],"line_kind": ["item", "addon", "combo_component"],"order_brand": ["toing"],"order_completeness": ["complete", "merchant_only", "fees_only"],"platform": ["zomato", "swiggy"],"review_reason": ["arithmetic_mismatch", "unknown_charge_label", "new_fingerprint", "missing_field", "conflicting_invoice"],"snapshot_status": ["stored", "skipped_unverified_redaction", "skipped_unplaced_line", "skipped_wrapped_name"],"tax_component": ["cgst", "sgst", "igst", "cess"],"time_precision": ["date", "minute"]
+            "charge_kind": ["delivery", "platform", "payment_fee", "packaging", "small_cart", "surge", "tip", "donation", "discount", "tax", "round_off", "other", "quick_mode"],"consent_action": ["granted", "withdrawn"],"consent_purpose": ["parse_and_show_invoices"],"discount_funder": ["merchant", "platform", "unknown"],"doc_kind": ["merchant_tax_invoice", "platform_fee_invoice", "combined", "unknown", "delivery_fee_invoice", "fee_invoice", "order_summary"],"error_code": ["not_supported_invoice", "unsupported_invoice_type", "image_pdf_unsupported", "pdf_unprocessable", "password_protected_pdf", "file_too_large", "too_many_pages"],"feedback_status": ["open", "resolved"],"file_kind": ["pdf", "email"],"invoice_status": ["processing", "parsed", "needs_review", "failed"],"line_kind": ["item", "addon", "combo_component"],"order_brand": ["toing"],"order_completeness": ["complete", "merchant_only", "fees_only"],"platform": ["zomato", "swiggy"],"review_reason": ["arithmetic_mismatch", "unknown_charge_label", "new_fingerprint", "missing_field", "conflicting_invoice"],"snapshot_status": ["stored", "skipped_unverified_redaction", "skipped_unplaced_line", "skipped_wrapped_name"],"tax_component": ["cgst", "sgst", "igst", "cess"],"time_precision": ["date", "minute"]
           }
         }
 } as const

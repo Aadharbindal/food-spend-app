@@ -26,6 +26,7 @@ export type OrderActionsProps = {
 /** What can be done about the order, as plain rows; deleting it comes last. */
 export function OrderActions({ detail, asOf, done, onOpen }: OrderActionsProps) {
   const sources = sourceInvoicesOf(detail);
+  const pdfs = sources.filter(({ file_kind }) => file_kind === 'pdf');
   const copies = detail.invoices.filter((invoice) => !sources.includes(invoice));
   return (
     <>
@@ -48,11 +49,11 @@ export function OrderActions({ detail, asOf, done, onOpen }: OrderActionsProps) 
             {done}
           </Text>
         )}
-        {sources.map((source) => (
+        {pdfs.map((source) => (
           <OriginalPdfRow
             key={source.id}
             invoice={source}
-            label={sources.length === 1 ? 'Original PDF' : `${billName(source)} PDF`}
+            label={pdfs.length === 1 ? 'Original PDF' : `${billName(source)} PDF`}
             asOf={asOf}
           />
         ))}

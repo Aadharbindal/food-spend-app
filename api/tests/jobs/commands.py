@@ -423,8 +423,26 @@ def key_rows(stack: Stack, user: TestUser) -> object:
     )
 
 
+def seed_confirm_link(stack: Stack, settings: Settings, user: TestUser, now: datetime) -> list[str]:
+    """An address whose link to confirm ended a minute ago: `purge-confirm-links` removes it."""
+    admin_rows(
+        stack,
+        "insert into public.inbound_addresses (user_id, word_hash, confirm_url, confirm_until)"
+        " values (%s, %s, 'https://mail.google.com/mail/vf-made-up', %s) returning user_id",
+        (user.id, hashlib.sha256(user.id.bytes).hexdigest(), now - timedelta(minutes=1)),
+    )
+    return []
+
+
+def confirm_links(stack: Stack, user: TestUser) -> object:
+    return admin_rows(
+        stack, "select confirm_url from public.inbound_addresses where user_id = %s", (user.id,)
+    )
+
+
 CLI_COMMANDS: list[CommandCase] = [
     CommandCase("reset-stuck", seed_stuck_upload, upload_rows),
+    CommandCase("purge-confirm-links", seed_confirm_link, confirm_links),
     CommandCase("purge-failed", no_arguments(old_failed_upload), upload_rows),
     CommandCase("purge-security-events", no_arguments(old_security_event), security_events_of),
     CommandCase("purge-consent-audit", no_arguments(old_consent_audit_row), consent_audit_of),
