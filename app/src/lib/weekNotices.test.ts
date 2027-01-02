@@ -1,6 +1,7 @@
 import { WEEKS_AHEAD, weekNotices, type NoticeFacts } from './weekNotices';
 
-const SUNDAY = { weekday: 0, hour: 19, minute: 0 };
+/** At noon: on a computer that runs on UTC, the evening is already Monday in India. */
+const SUNDAY = { weekday: 0, hour: 12, minute: 0 };
 /** Wednesday, 16 December 2026, at noon on the phone. */
 const NOW = new Date(2026, 11, 16, 12);
 const ORDERS = [
@@ -20,9 +21,9 @@ const first = (more?: Partial<NoticeFacts>, time = SUNDAY, now = NOW) =>
 it('comes on that day each week, for eight weeks', () => {
   const notices = weekNotices(SUNDAY, facts(), NOW);
   expect(notices).toHaveLength(WEEKS_AHEAD);
-  expect(notices[0]?.at).toEqual(new Date(2026, 11, 20, 19));
-  expect(notices[1]?.at).toEqual(new Date(2026, 11, 27, 19));
-  expect(notices.at(-1)?.at).toEqual(new Date(2027, 1, 7, 19));
+  expect(notices[0]?.at).toEqual(new Date(2026, 11, 20, 12));
+  expect(notices[1]?.at).toEqual(new Date(2026, 11, 27, 12));
+  expect(notices.at(-1)?.at).toEqual(new Date(2027, 1, 7, 12));
 });
 
 it('waits for next week when today’s time is over', () => {
