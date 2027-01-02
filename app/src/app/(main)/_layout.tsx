@@ -10,7 +10,7 @@ import { SCREEN_OPTIONS } from '@/ui/screenOptions';
 export default function MainLayout() {
   useUploads();
   const { settings, unreadable } = usePhoneSettings();
-  useReminder(settings?.reminder);
+  useReminder(settings);
   return (
     <LockedApp enabled={unreadable || settings?.locked}>
       <Stack screenOptions={SCREEN_OPTIONS} screenLayout={screenLayout} />

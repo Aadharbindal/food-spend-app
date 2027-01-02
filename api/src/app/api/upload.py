@@ -62,21 +62,19 @@ from __future__ import annotations
 import hashlib
 import logging
 import uuid
-from contextlib import aclosing
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Final, Literal, LiteralString, NoReturn, cast
+from typing import Final, Literal, LiteralString, NoReturn
 
 import anyio
 import anyio.to_thread
 from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
-from python_multipart.exceptions import FormParserError
-from python_multipart.multipart import MultipartParser, parse_options_header
 
 from app.api.admission import AdmissionGate
 from app.api.errors import ApiError, ApiErrorCode, error_for, rate_limited
+from app.api.multipart import MULTIPART_OVERHEAD_BYTES, read_parts
 from app.api.state import RequestContext
 from app.config import Settings
 from app.config.logging import error_fields
@@ -84,17 +82,19 @@ from app.crypto.envelope import InvoiceBlob, invoice_aad, seal
 from app.crypto.keys import get_or_create_user_key
 from app.db.claims import STALE_CLAIM
 from app.db.ingest import FAULT_POINTS, ClaimLost, IngestResult, ingest
-from app.db.pool import Conn, as_user, read_committed_transaction
+from app.db.pool import Conn, read_committed_transaction
 from app.db.profiles import Tombstoned, lock_live_profile
 from app.db.security_events import record_security_event
 from app.identity import Caller, subject_hash
-from app.parsers.models import ReviewReason
+from app.parsers.models import FileKind, ReviewReason
 from app.parsers.pipeline import ErrorCode, ParseOutcome
-from app.parsers.sandbox import PDF_MAGIC, SandboxLimits, parse_pdf_sandboxed
+from app.parsers.sandbox import (
+    PDF_MAGIC,
+    SandboxLimits,
+    parse_mail_sandboxed,
+    parse_pdf_sandboxed,
+)
 from app.storage import MAX_PDF_BYTES, delete_blobs_best_effort, storage_path
-
-if TYPE_CHECKING:
-    from python_multipart.multipart import MultipartCallbacks
 
 __all__ = [
     "MAX_REQUEST_BYTES",
@@ -106,14 +106,13 @@ __all__ = [
     "new_upload_gate",
     "parse_in_a_slot",
     "read_pdf_upload",
+    "take_file",
     "upload_pdf",
 ]
 
 logger = logging.getLogger(__name__)
 
 UPLOAD_FIELD = b"file"
-# Room for the multipart framing around the PDF (boundary lines and part headers).
-MULTIPART_OVERHEAD_BYTES = 64 * 1024
 MAX_REQUEST_BYTES = MAX_PDF_BYTES + MULTIPART_OVERHEAD_BYTES
 PDF_REJECTED_EVENT = "pdf_rejected"
 # Uploads of one user that may be processing at once, so one account cannot fill the shared
@@ -150,112 +149,10 @@ def inject_fault(point: str) -> None:
 # --- 2. reading the body -------------------------------------------------------------------
 
 
-def _too_large() -> ApiError:
-    return error_for(ApiErrorCode.FILE_TOO_LARGE)
-
-
-def _not_one_file_part() -> ApiError:
-    return error_for(ApiErrorCode.VALIDATION_ERROR)
-
-
-class _FilePart:
-    """Multipart parser callbacks that keep the content of the one ``file`` part.
-
-    Any other part, a second ``file`` part or a part without a name is a 422 as soon as its
-    headers end. Of the headers only ``Content-Disposition``'s ``name`` is looked at."""
-
-    def __init__(self) -> None:
-        self._header_name = bytearray()
-        self._header_value = bytearray()
-        self._part_name: bytes | None = None
-        self._content: bytearray | None = None
-        self._ended = False
-
-    def callbacks(self) -> MultipartCallbacks:
-        return {
-            "on_part_begin": self._on_part_begin,
-            "on_header_field": self._on_header_field,
-            "on_header_value": self._on_header_value,
-            "on_header_end": self._on_header_end,
-            "on_headers_finished": self._on_headers_finished,
-            "on_part_data": self._on_part_data,
-            "on_end": self._on_end,
-        }
-
-    def content(self) -> bytes:
-        """The file's bytes, once the body ended properly with exactly one file part."""
-        if not self._ended or self._content is None:
-            raise _not_one_file_part()
-        return bytes(self._content)
-
-    def _on_part_begin(self) -> None:
-        self._part_name = None
-
-    def _on_header_field(self, data: bytes, start: int, end: int) -> None:
-        self._header_name += data[start:end]
-
-    def _on_header_value(self, data: bytes, start: int, end: int) -> None:
-        self._header_value += data[start:end]
-
-    def _on_header_end(self) -> None:
-        if bytes(self._header_name).strip().lower() == b"content-disposition":
-            _, options = parse_options_header(bytes(self._header_value))
-            self._part_name = options.get(b"name")
-        self._header_name.clear()
-        self._header_value.clear()
-
-    def _on_headers_finished(self) -> None:
-        if self._part_name != UPLOAD_FIELD or self._content is not None:
-            raise _not_one_file_part()
-        self._content = bytearray()
-
-    def _on_part_data(self, data: bytes, start: int, end: int) -> None:
-        # Data only flows inside the file part: any other part was refused at its headers.
-        content = cast(bytearray, self._content)
-        content += data[start:end]
-        if len(content) > MAX_PDF_BYTES:
-            raise _too_large()
-
-    def _on_end(self) -> None:
-        self._ended = True
-
-
-def _declared_length(request: Request) -> int:
-    """``Content-Length`` as sent, or 0 when absent (a chunked body) or not a number."""
-    declared = request.headers.get("content-length", "")
-    return int(declared) if declared.isascii() and declared.isdigit() else 0
-
-
-def _multipart_parser(content_type: str | None, file_part: _FilePart) -> MultipartParser:
-    """A streaming parser for a ``multipart/form-data`` body with a boundary; else 422."""
-    media_type, options = parse_options_header(content_type)
-    boundary = options.get(b"boundary")
-    if media_type != b"multipart/form-data" or not boundary:
-        raise _not_one_file_part()
-    try:
-        return MultipartParser(boundary, file_part.callbacks())
-    except FormParserError:  # a boundary longer than the parser allows
-        raise _not_one_file_part() from None
-
-
 async def read_pdf_upload(request: Request) -> bytes:
     """The ``file`` part's bytes, read chunk by chunk so an oversized upload is refused (413)
     before it is buffered; a body that is not one ``file`` part is a 422."""
-    if _declared_length(request) > MAX_REQUEST_BYTES:
-        raise _too_large()
-    file_part = _FilePart()
-    parser = _multipart_parser(request.headers.get("content-type"), file_part)
-    received = 0
-    async with aclosing(request.stream()) as chunks:
-        async for chunk in chunks:
-            received += len(chunk)
-            if received > MAX_REQUEST_BYTES:
-                raise _too_large()
-            try:
-                parser.write(chunk)
-            except FormParserError:
-                raise _not_one_file_part() from None
-    return file_part.content()
+    return (await read_parts(request, {UPLOAD_FIELD: MAX_PDF_BYTES}))[UPLOAD_FIELD]
 
 
 # --- 3 to 7. processing the PDF ------------------------------------------------------------
@@ -291,8 +188,8 @@ where user_id = %s and status = 'processing' and uploaded_at > %s
 # A new row is the claim. uploaded_at comes from the app's clock, like every time the upload
 # compares or stores.
 _CLAIM_NEW: LiteralString = """
-insert into public.invoices (user_id, sha256, status, uploaded_at)
-values (%(user_id)s, %(sha256)s, 'processing', %(now)s)
+insert into public.invoices (user_id, sha256, file_kind, status, uploaded_at)
+values (%(user_id)s, %(sha256)s, %(file_kind)s, 'processing', %(now)s)
 on conflict (user_id, sha256) do nothing
 returning id
 """
@@ -350,27 +247,37 @@ async def upload_pdf(context: RequestContext, caller: Caller, pdf: bytes) -> Inv
     holding any thread, then runs in a thread of the parse limiter's own."""
     if not pdf.startswith(PDF_MAGIC):
         await run_in_threadpool(_reject_not_a_pdf, context, caller)
+    return await take_file(context, caller.user_id, pdf, FileKind.PDF)
+
+
+async def take_file(
+    context: RequestContext, user_id: uuid.UUID, content: bytes, kind: FileKind
+) -> InvoiceOut:
+    """Steps 4 to 7 for a file of the user's, which the caller of this has let in: an upload, or
+    what an order email brought (``app.api.inbound_mail``)."""
     # No await between the check and the take: on the event loop that makes them one step.
     if not context.admission.try_enter():
         raise busy(context.settings)
     try:
-        return await _claim_and_process(context, caller, pdf)
+        return await _claim_and_process(context, user_id, content, kind)
     finally:
         context.admission.leave()
 
 
-async def _claim_and_process(context: RequestContext, caller: Caller, pdf: bytes) -> InvoiceOut:
-    """Steps 4 to 7 for an admitted upload; any failure after the claim releases the claim.
+async def _claim_and_process(
+    context: RequestContext, user_id: uuid.UUID, content: bytes, kind: FileKind
+) -> InvoiceOut:
+    """Steps 4 to 7 for an admitted file; any failure after the claim releases the claim.
 
     A cancellation while the claim runs needs no shield: once its thread has started, AnyIO
     waits for it and returns its result, and delivers the cancellation at the next await, which
     is inside the ``try`` below. So a claimed row is released at once, not after going stale."""
-    claim = await run_in_threadpool(_claim_or_stored, context, caller, pdf)
+    claim = await run_in_threadpool(_claim_or_stored, context, user_id, content, kind)
     if isinstance(claim, InvoiceOut):
         return claim
     try:
-        outcome = await parse_in_a_slot(context, pdf)
-        return await run_in_threadpool(_record_outcome, context, claim, pdf, outcome)
+        outcome = await parse_in_a_slot(context, content, kind)
+        return await run_in_threadpool(_record_outcome, context, claim, content, outcome)
     except BaseException as error:  # cancellation too: the client went away mid-upload
         failure = error
     # Shielded: a cancelled request must still release its claim.
@@ -387,12 +294,11 @@ def new_upload_gate(settings: Settings) -> AdmissionGate:
     return AdmissionGate(settings.max_concurrent_parses + settings.max_waiting_parses)
 
 
-async def parse_in_a_slot(context: RequestContext, pdf: bytes) -> ParseOutcome:
-    """The PDF parsed in the sandbox, once one of the parse slots is free."""
+async def parse_in_a_slot(context: RequestContext, content: bytes, kind: FileKind) -> ParseOutcome:
+    """The file parsed in the sandbox, once one of the parse slots is free."""
     limits = SandboxLimits(timeout_s=context.settings.parse_timeout_seconds)
-    return await anyio.to_thread.run_sync(
-        parse_pdf_sandboxed, pdf, limits, limiter=context.parse_limiter
-    )
+    parse = parse_pdf_sandboxed if kind is FileKind.PDF else parse_mail_sandboxed
+    return await anyio.to_thread.run_sync(parse, content, limits, limiter=context.parse_limiter)
 
 
 def busy(settings: Settings) -> ApiError:
@@ -408,21 +314,23 @@ def _reject_not_a_pdf(context: RequestContext, caller: Caller) -> NoReturn:
     raise error_for(ApiErrorCode.NOT_A_PDF)
 
 
-def _claim_or_stored(context: RequestContext, caller: Caller, pdf: bytes) -> _Claim | InvoiceOut:
+def _claim_or_stored(
+    context: RequestContext, user_id: uuid.UUID, content: bytes, kind: FileKind
+) -> _Claim | InvoiceOut:
     """A claim on the row to parse, or the stored result of an earlier upload of these bytes.
     409 while another attempt has the row; 429 when the user has too many in flight; 401 (as
     ``current_caller`` answers a tombstoned caller) when the account deletion began after the
     request was let in (``Tombstoned``, answered by the app's handler)."""
     now = context.clock()
-    sha256 = hashlib.sha256(pdf).hexdigest()
+    sha256 = hashlib.sha256(content).hexdigest()
     stale_before = now - timedelta(seconds=context.settings.stale_processing_seconds)
     with context.pool.connection() as conn:
-        claim, at_cap = _claim(conn, caller.user_id, sha256, now, stale_before)
+        claim, at_cap = _claim(conn, user_id, sha256, kind, now, stale_before)
         if claim is not None:
             return claim
         # An invoice deletion may remove the row between the claim and this read (spec 7.8).
         inject_fault("stored_result")
-        stored = _stored_result(conn, caller, sha256)
+        stored = _stored_result(conn, user_id, sha256)
     retryable = stored is None or stored.error_code in _RETRYABLE
     if at_cap and retryable:
         raise busy(context.settings)  # parsing it (again) would be one more upload in flight
@@ -432,7 +340,12 @@ def _claim_or_stored(context: RequestContext, caller: Caller, pdf: bytes) -> _Cl
 
 
 def _claim(
-    conn: Conn, user_id: uuid.UUID, sha256: str, now: datetime, stale_before: datetime
+    conn: Conn,
+    user_id: uuid.UUID,
+    sha256: str,
+    kind: FileKind,
+    now: datetime,
+    stale_before: datetime,
 ) -> tuple[_Claim | None, bool]:
     """``(claim, at_cap)``: the row this upload may parse (None when the existing row's result
     stands), and whether the user already had ``MAX_UPLOADS_IN_FLIGHT`` attempts running (then
@@ -443,6 +356,7 @@ def _claim(
     params = {
         "user_id": user_id,
         "sha256": sha256,
+        "file_kind": kind.value,
         "now": now,
         "retryable": [code.value for code in _RETRYABLE],
         "stale_before": stale_before,
@@ -459,11 +373,10 @@ def _claim(
     return None, False
 
 
-def _stored_result(conn: Conn, caller: Caller, sha256: str) -> InvoiceOut | None:
-    """The caller's finished row for these bytes, read as the caller (RLS applies). None while
-    another attempt is processing it, or if it is gone."""
-    with as_user(conn, caller):
-        row = conn.execute(_STORED, (caller.user_id, sha256)).fetchone()
+def _stored_result(conn: Conn, user_id: uuid.UUID, sha256: str) -> InvoiceOut | None:
+    """The user's finished row for these bytes. None while another attempt is processing it, or if
+    it is gone. Read as the API's role, by ``user_id``: an email comes without a token."""
+    row = conn.execute(_STORED, (user_id, sha256)).fetchone()
     if row is None or row[1] == "processing":
         return None
     invoice_id, status, error_code, reasons, order_id = row
@@ -480,7 +393,7 @@ def _stored_result(conn: Conn, caller: Caller, sha256: str) -> InvoiceOut | None
 
 
 def _record_outcome(
-    context: RequestContext, claim: _Claim, pdf: bytes, outcome: ParseOutcome
+    context: RequestContext, claim: _Claim, content: bytes, outcome: ParseOutcome
 ) -> InvoiceOut:
     """Step 6 or 7 for a parse outcome, on this attempt's claim. ``Tombstoned`` if the
     account deletion began meanwhile: the failure mark takes the profile lock like every write
@@ -498,7 +411,7 @@ def _record_outcome(
             order_id=None,
             duplicate=False,
         )
-    result = _store_and_ingest(context, claim, pdf, outcome)
+    result = _store_and_ingest(context, claim, content, outcome)
     return InvoiceOut(
         invoice_id=claim.invoice_id,
         status=result.status,
@@ -517,15 +430,17 @@ def mark_failed(conn: Conn, claim: _Claim, code: ErrorCode) -> bool:
 
 
 def _store_and_ingest(
-    context: RequestContext, claim: _Claim, pdf: bytes, outcome: ParseOutcome
+    context: RequestContext, claim: _Claim, content: bytes, outcome: ParseOutcome
 ) -> IngestResult:
-    """Seals and stores the PDF, then writes the outcome in one READ COMMITTED transaction."""
+    """Seals and stores the file, then writes the outcome in one READ COMMITTED transaction."""
     user_id = claim.user_id
     # Outside the ingest transaction, on an idle autocommit connection: the key commits on
     # its own, and the ingest transaction takes the profile lock first.
     with context.pool.connection() as conn:
         key = get_or_create_user_key(conn, context.settings, user_id)
-    sealed = seal(key.dek, pdf, invoice_aad(InvoiceBlob.PDF, claim.invoice_id, user_id, key.dek_id))
+    sealed = seal(
+        key.dek, content, invoice_aad(InvoiceBlob.PDF, claim.invoice_id, user_id, key.dek_id)
+    )
     # Set before the put: a put that fails after Storage stored the object still leaves one.
     claim.blob.put_started = True
     context.store.put(claim.path, sealed)

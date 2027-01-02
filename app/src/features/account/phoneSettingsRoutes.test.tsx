@@ -111,7 +111,7 @@ it('keeps the reminder going while they are signed in, and their settings for th
   const mine = { ...NO_SETTINGS, amountsHidden: true, reminder: SUNDAY };
   await saveSettings('user-a', mine);
   await renderApp();
-  expect(schedule).toHaveBeenCalledTimes(1);
+  expect(schedule).toHaveBeenCalledTimes(8);
   cancel.mockClear();
   await signOutFromHome();
   expect(cancel).toHaveBeenCalled();
@@ -119,11 +119,11 @@ it('keeps the reminder going while they are signed in, and their settings for th
   expect(await readSettings('user-a')).toEqual(mine);
 });
 
-it('opens the upload from the reminder, also when that opened the app', async () => {
+it('opens the week from the reminder, also when that opened the app', async () => {
   lastResponse.mockReturnValue({
     notification: { request: { identifier: 'weekly-reminder' } },
   } as never);
   await renderApp();
-  expect(screen).toHavePathname('/upload');
+  expect(screen).toHavePathname('/week');
   expect(Notifications.clearLastNotificationResponse).toHaveBeenCalled();
 });

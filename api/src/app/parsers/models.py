@@ -18,6 +18,7 @@ __all__ = [
     "ChargeKind",
     "DiscountFunder",
     "DocKind",
+    "FileKind",
     "InvoiceFacts",
     "LineKind",
     "Merchant",
@@ -29,6 +30,13 @@ __all__ = [
     "TaxComponent",
     "check_missing_values_flagged",
 ]
+
+
+class FileKind(StrEnum):
+    """What was sent in: a PDF, or an order email as it was sent."""
+
+    PDF = "pdf"
+    EMAIL = "email"
 
 
 class Platform(StrEnum):

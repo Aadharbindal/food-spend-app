@@ -60,7 +60,7 @@ from app.db.rebuild import (
 )
 from app.identity import Caller, subject_hash
 from app.parsers.document import SnapshotFormatError
-from app.parsers.models import ParsedInvoice
+from app.parsers.models import FileKind, ParsedInvoice
 from app.parsers.pipeline import ErrorCode
 from app.storage import delete_blobs_best_effort
 
@@ -225,7 +225,7 @@ async def _fitting(
     pdf = await run_in_threadpool(
         open_held_pdf, context.store, key, user_id, candidate.invoice_id, candidate.pdf_path
     )
-    invoice = None if pdf is None else await _parse_pdf(context, pdf)
+    invoice = None if pdf is None else await _parse_held(context, pdf, candidate.file_kind)
     fits = invoice is not None and fits_order(invoice, state, candidate.part)
     return invoice if fits else None
 
@@ -245,14 +245,16 @@ def _replayed(
         raise error_for(ApiErrorCode.INTERNAL_ERROR) from None
 
 
-async def _parse_pdf(context: RequestContext, pdf: bytes) -> ParsedInvoice | None:
-    """The PDF parsed in the sandbox, admitted and limited like an upload's parse. A parse that
-    timed out or crashed may pass: it is a 500, never a reason to delete the order."""
+async def _parse_held(
+    context: RequestContext, content: bytes, kind: FileKind
+) -> ParsedInvoice | None:
+    """The held file parsed in the sandbox, admitted and limited like an upload's parse. One
+    that timed out or crashed may pass: it is a 500, never a reason to delete the order."""
     # No await between the check and the take: on the event loop that makes them one step.
     if not context.admission.try_enter():
         raise busy(context.settings)
     try:
-        outcome = await parse_in_a_slot(context, pdf)
+        outcome = await parse_in_a_slot(context, content, kind)
     finally:
         context.admission.leave()
     if outcome.error_code is ErrorCode.PDF_UNPROCESSABLE:

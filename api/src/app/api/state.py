@@ -21,7 +21,7 @@ from app.config import Settings
 from app.config.clock import Clock
 from app.config.logging import request_id_var
 from app.db.pool import Pool
-from app.identity import AuthAdminClient
+from app.identity import AuthAdminClient, TxtLookup
 from app.storage import DeletionLedger, InvoiceStore
 
 __all__ = [
@@ -33,6 +33,7 @@ __all__ = [
     "invoice_store_of",
     "pool_of",
     "settings_of",
+    "txt_lookup_of",
 ]
 
 
@@ -69,6 +70,11 @@ def deletion_ledger_of(request: Request) -> DeletionLedger:
 def auth_admin_of(request: Request) -> AuthAdminClient:
     """The running app's Auth admin client (the lifespan in ``create_app`` opens it)."""
     return cast(AuthAdminClient, request.app.state.auth_admin)
+
+
+def txt_lookup_of(request: Request) -> TxtLookup:
+    """How the running app asks the DNS for a sender's key (``create_app`` stores it)."""
+    return cast(TxtLookup, request.app.state.txt_lookup)
 
 
 @dataclass(frozen=True)

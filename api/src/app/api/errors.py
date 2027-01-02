@@ -66,6 +66,7 @@ class ApiErrorCode(StrEnum):
     PDF_NOT_AVAILABLE = "pdf_not_available"
     REAUTH_REQUIRED = "reauth_required"
     INVOICE_PROCESSING = "invoice_processing"
+    TRY_LATER = "try_later"
 
 
 SAFE_MESSAGES: dict[ApiErrorCode, str] = {
@@ -88,6 +89,7 @@ SAFE_MESSAGES: dict[ApiErrorCode, str] = {
     ApiErrorCode.PDF_NOT_AVAILABLE: "The PDF of this invoice is no longer kept.",
     ApiErrorCode.REAUTH_REQUIRED: "Sign in again to confirm it is you.",
     ApiErrorCode.INVOICE_PROCESSING: "This invoice is still being processed. Try again shortly.",
+    ApiErrorCode.TRY_LATER: "Not possible right now. Try again later.",
 }
 
 
@@ -116,6 +118,10 @@ _HTTP_ERRORS: dict[ApiErrorCode, tuple[HTTPStatus, str]] = {
     ApiErrorCode.REAUTH_REQUIRED: (
         HTTPStatus.FORBIDDEN,
         "The last sign-in is not recent enough for this action",
+    ),
+    ApiErrorCode.TRY_LATER: (
+        HTTPStatus.SERVICE_UNAVAILABLE,
+        "An email cannot be taken now; the sender may try again",
     ),
     ApiErrorCode.NOT_FOUND: (HTTPStatus.NOT_FOUND, "No such resource for this user"),
     ApiErrorCode.UPLOAD_IN_PROGRESS: (

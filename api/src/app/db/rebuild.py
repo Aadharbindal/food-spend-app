@@ -51,7 +51,7 @@ from app.db.order_children import (
 )
 from app.db.pool import Conn, require_read_committed_transaction
 from app.parsers.document import ExtractedDocument
-from app.parsers.models import ParsedInvoice, ReviewReason
+from app.parsers.models import FileKind, ParsedInvoice, ReviewReason
 from app.parsers.pipeline import parse_document
 from app.parsers.registry import default_registry
 
@@ -82,16 +82,17 @@ class OrderState:
 
 @dataclass(frozen=True)
 class Candidate:
-    """An invoice its ``part`` of the order can be rebuilt from: it has a snapshot, or a held PDF
-    (``pdf_path``, set only while the PDF is held). ``comparable`` says whether its own parse
-    was ``parsed`` (it is, or only the conflict check flagged it), so the conflict check
-    applies to it when another invoice becomes the source."""
+    """An invoice its ``part`` of the order can be rebuilt from: it has a snapshot, or a held file
+    (``pdf_path``, set only while it is held; ``file_kind`` says how to read it).
+    ``comparable`` says whether its own parse was ``parsed`` (it is, or only the conflict check
+    flagged it), so the conflict check applies to it when another invoice becomes the source."""
 
     invoice_id: uuid.UUID
     has_snapshot: bool
     pdf_path: str | None
     comparable: bool
     part: OrderPart
+    file_kind: FileKind
 
 
 @dataclass(frozen=True)
@@ -137,7 +138,8 @@ def read_order_state(conn: Conn, user_id: uuid.UUID, order_id: uuid.UUID) -> Ord
 _CANDIDATES: LiteralString = """
 select i.id, i.doc_kind::text, i.status::text, s.invoice_id is not null,
   case when public.pdf_held_until(i.id, i.user_id, %(now)s) is not null then i.storage_path end,
-  i.status = 'parsed' or i.review_reasons = %(conflict_only)s::public.review_reason[]
+  i.status = 'parsed' or i.review_reasons = %(conflict_only)s::public.review_reason[],
+  i.file_kind::text
 from public.invoices i
 left join public.invoice_snapshots s on s.invoice_id = i.id and s.user_id = i.user_id
 where i.order_id = %(order_id)s and i.user_id = %(user_id)s
@@ -170,7 +172,8 @@ def rebuild_candidates(
     # sorted is stable with reverse=True too: equals keep their oldest-first order.
     best_first = sorted(usable, key=lambda row: source_rank(row[1], row[2]), reverse=True)
     candidates = [
-        Candidate(row[0], bool(row[3]), row[4], bool(row[5]), part_of(row[1])) for row in best_first
+        Candidate(row[0], bool(row[3]), row[4], bool(row[5]), part_of(row[1]), FileKind(row[6]))
+        for row in best_first
     ]
     return [c for c in candidates if part is None or c.part is part]
 

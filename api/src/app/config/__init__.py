@@ -1,7 +1,7 @@
 """Runtime configuration, with no dependency on the HTTP layer (spec 7.9).
 
-- ``settings``: ``Settings`` read from the environment and ``api/.env``, ``VaultSettings``, and the
-  key-map helpers.
+- ``settings``: ``Settings`` read from the environment and ``api/.env``, ``VaultSettings``,
+  ``InboundEmailSettings``, and the key-map helpers.
 - ``version``: ``parse_version`` for ``MAJOR.MINOR.PATCH`` app versions.
 - ``http``: ``RELEASE_HEADER``, and ``SERVICE_HTTP_TIMEOUT``, ``secret_key_headers`` and
   ``body_string`` for calls to Supabase services.
@@ -16,6 +16,7 @@ from app.config.settings import (
     KEY_BYTES,
     SETTINGS_ERRORS,
     SHA256_HEX,
+    InboundEmailSettings,
     Settings,
     VaultSettings,
     check_key_map,
@@ -32,6 +33,7 @@ __all__ = [
     "SERVICE_HTTP_TIMEOUT",
     "SETTINGS_ERRORS",
     "SHA256_HEX",
+    "InboundEmailSettings",
     "Settings",
     "VaultSettings",
     "body_string",

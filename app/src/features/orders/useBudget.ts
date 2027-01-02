@@ -1,6 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-
-import { useAccount } from '@/features/settings/queries';
+import { usePhoneValue } from '@/features/account/usePhoneValue';
 import { forgetBudget, readBudget, saveBudget } from '@/lib/budget';
 import { useSampleMode } from '@/lib/sampleMode';
 
@@ -15,24 +13,19 @@ export type Budget = {
 
 /** The user's monthly budget, as this phone knows it. */
 export function useBudget(): Budget {
-  const queryClient = useQueryClient();
   const sampled = useSampleMode();
-  const id = useAccount().data?.id;
-  const queryKey = ['budget', id];
-  const kept = useQuery({
-    queryKey,
-    // A phone whose storage cannot be read has none.
-    queryFn: async () => (id && (await readBudget(id).catch(() => undefined))) || null,
-    enabled: id !== undefined,
-    staleTime: Infinity,
-  });
+  const { value, write } = usePhoneValue<number | null>(
+    'budget',
+    async (id) => (await readBudget(id)) ?? null,
+    null,
+  );
   if (sampled) return { budget: SAMPLE_BUDGET, change: undefined };
   return {
-    budget: kept.data,
-    change: async (next) => {
-      if (id === undefined) return;
-      await (next === null ? forgetBudget() : saveBudget(id, next));
-      queryClient.setQueryData(queryKey, next);
-    },
+    budget: value,
+    change: (next) =>
+      write(async (id) => {
+        await (next === null ? forgetBudget() : saveBudget(id, next));
+        return next;
+      }),
   };
 }

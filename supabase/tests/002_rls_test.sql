@@ -13,7 +13,7 @@ create extension if not exists pgtap with schema extensions;
 -- dblink opens a real second session (as the seed's login role); rolled back with the rest.
 create extension if not exists dblink with schema extensions;
 
-select plan(161);
+select plan(168);
 
 -- Allows this (rolled-back) transaction to act as fsa_api. The migrations do not make the
 -- migration role a member, because nothing outside tests needs that.
@@ -47,7 +47,8 @@ insert into rls_tables (name, owner_col, client_read) values
   ('invoice_snapshots', 'user_id', false),
   ('consent_audit', null, false),
   ('security_events', null, false),
-  ('account_subject_hashes', 'user_id', false);
+  ('account_subject_hashes', 'user_id', false),
+  ('inbound_addresses', 'user_id', false);
 update rls_tables set update_col = 'first_seen_at' where name = 'account_subject_hashes';
 -- The test steps below run as client roles and still need to read this list.
 grant select on rls_tables to authenticated, anon;
@@ -160,7 +161,10 @@ select repeat(p, 64), 'export', 'req-' || p from users_under_test;
 insert into public.account_subject_hashes (user_id, subject_hash, hmac_key_id, first_seen_at)
 select uid, repeat(p, 64), 'test-hmac-kid', now() from users_under_test;
 
--- fsa_api's policies let it read every row it wrote (17 tests).
+insert into public.inbound_addresses (user_id, word_hash)
+select uid, repeat(p, 64) from users_under_test;
+
+-- fsa_api's policies let it read every row it wrote (18 tests).
 select results_eq(
   case
     when owner_col is null then format('select count(*) from public.%I', name)
@@ -316,7 +320,7 @@ $$;
 select * from pg_temp.fsa_api_local_login_tests();
 
 -- ---------------------------------------------------------------------------------------
--- anon: no access to anything in public (17 tests).
+-- anon: no access to anything in public (18 tests).
 set local role anon;
 select throws_ok(
   format('select * from public.%I', name), '42501', null, format('anon cannot read %s', name)

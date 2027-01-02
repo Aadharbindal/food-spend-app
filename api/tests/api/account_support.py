@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from datetime import datetime
 from typing import Any, cast
@@ -97,8 +98,9 @@ def populate_every_table(client: TestClient, stack: Stack, user: TestUser) -> No
     a consent through the API (`profiles`, `consent_events`, and a `consent_audit` row), an
     upload (the invoice and its snapshot, the key, the order with its items and charges, the
     merchant name report, the rate-limit counts), a feedback report that pins the PDF, a
-    correction of the order, and an `events` row inserted as the superuser (no endpoint writes
-    them yet). The upload must parse: the test stubs the parse or uses the sandbox."""
+    correction of the order, and, inserted as the superuser, an address for order emails and an
+    `events` row (no endpoint writes those yet). The upload must parse: the test stubs the
+    parse or uses the sandbox."""
     settings = cast(Settings, cast(FastAPI, client.app).state.settings)
     consent(client, settings, user)
     response = upload(client, user)
@@ -113,6 +115,12 @@ def populate_every_table(client: TestClient, stack: Stack, user: TestUser) -> No
         stack,
         "insert into public.events (user_id, name) values (%s, 'app_opened') returning id",
         (user.id,),
+    )
+    admin_rows(
+        stack,
+        "insert into public.inbound_addresses (user_id, word_hash) values (%s, %s)"
+        " returning user_id",
+        (user.id, hashlib.sha256(user.id.bytes).hexdigest()),
     )
     empty = [table for table, rows in registry_rows(stack, user).items() if not rows]
     assert not empty, empty

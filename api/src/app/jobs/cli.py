@@ -43,7 +43,12 @@ from app.jobs.owner import (
 )
 from app.jobs.purge_backups import PURGE_BACKUPS
 from app.jobs.purge_pdfs import PURGE_PDFS
-from app.jobs.purges import PURGE_CONSENT_AUDIT, PURGE_FAILED, PURGE_SECURITY_EVENTS
+from app.jobs.purges import (
+    PURGE_CONFIRM_LINKS,
+    PURGE_CONSENT_AUDIT,
+    PURGE_FAILED,
+    PURGE_SECURITY_EVENTS,
+)
 from app.jobs.reparse import reparse_job
 from app.jobs.reset_stuck import RESET_STUCK
 from app.jobs.rewrap_keys import REWRAP_KEYS
@@ -176,6 +181,11 @@ _COMMANDS: Final[tuple[tuple[Job, str], ...]] = (
         "Fail upload rows left processing past the stale window (STALE_PROCESSING_SECONDS)."
         "\n\nOne UPDATE, so --batch-size does not apply.",
     ),
+    (
+        PURGE_CONFIRM_LINKS,
+        "Remove Gmail's links to confirm an address for order emails, a day after they came."
+        "\n\nOne UPDATE, so --batch-size does not apply.",
+    ),
     (PURGE_FAILED, "Delete failed upload rows uploaded more than 90 days ago, in batches."),
     (
         PURGE_SECURITY_EVENTS,
@@ -239,7 +249,7 @@ class _Cadence(StrEnum):
 
 # What each schedule runs, in this order. The runbook's table says the same (a test compares them).
 SCHEDULES: Final[Mapping[str, tuple[Job, ...]]] = {
-    _Cadence.HOURLY: (RESET_STUCK, SWEEP_ORPHANS),
+    _Cadence.HOURLY: (RESET_STUCK, SWEEP_ORPHANS, PURGE_CONFIRM_LINKS),
     _Cadence.DAILY: (
         FINISH_DELETIONS,
         PURGE_PDFS,

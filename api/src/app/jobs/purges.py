@@ -1,7 +1,7 @@
-"""``fsa-jobs purge-failed``, ``purge-security-events`` and ``purge-consent-audit``: the
-retention purges of failed upload rows (90 days, spec 6.2), security events (1 year, spec 6.3)
-and consent_audit rows (3 years after their last event, spec 6.4). The rules and SQL are in
-``app.db.retention``.
+"""``fsa-jobs purge-confirm-links``, ``purge-failed``, ``purge-security-events`` and
+``purge-consent-audit``: the retention purges of failed upload rows (90 days, spec 6.2),
+security events (1 year, spec 6.3) and consent_audit rows (3 years after their last event, spec
+6.4). Their rules and SQL are in ``app.db.retention``.
 
 - ``purge-failed`` deletes in batches of ``--batch-size``, each its own short transaction, until
   a batch comes back short. A dry run counts the rows on the delete's own predicate.
@@ -15,6 +15,9 @@ A purge is one statement per batch, not one per item, so it has no per-item outc
 (``for_each_item`` does not apply): a statement that fails ends the run (exit 1, or 2 for a
 missing grant), and a later run picks up what is left.
 
+``purge-confirm-links`` removes the links that Gmail sent to confirm an address for order emails, a
+day after they came (``app.db.inbound_addresses``), in one statement.
+
 Counts: ``purged``, or ``would_purge`` on a dry run.
 """
 
@@ -26,13 +29,19 @@ from datetime import datetime
 from typing import Final
 
 from app.db import retention
+from app.db.inbound_addresses import (
+    clear_expired_confirm_links,
+    count_expired_confirm_links,
+)
 from app.db.pool import Conn
 from app.jobs.runner import PURGED, WOULD_PURGE, Job, JobContext, in_transaction
 
 __all__ = [
+    "PURGE_CONFIRM_LINKS",
     "PURGE_CONSENT_AUDIT",
     "PURGE_FAILED",
     "PURGE_SECURITY_EVENTS",
+    "purge_confirm_links",
     "purge_consent_audit",
     "purge_failed",
     "purge_security_events",
@@ -72,6 +81,18 @@ def purge_consent_audit(context: JobContext, counts: Counter[str]) -> None:
     _call_purge_function(context, counts, retention.purge_consent_audit)
 
 
+def purge_confirm_links(context: JobContext, counts: Counter[str]) -> None:
+    """Removes Gmail's links to confirm an address for order emails whose day has passed
+    (``purged``); on a dry run counts them (``would_purge``)."""
+    now = context.clock()
+    if context.dry_run:
+        count = in_transaction(context, lambda conn: count_expired_confirm_links(conn, now))
+        counts[WOULD_PURGE] += count
+    else:
+        count = in_transaction(context, lambda conn: clear_expired_confirm_links(conn, now))
+        counts[PURGED] += count
+
+
 def _call_purge_function(context: JobContext, counts: Counter[str], purge: PurgeFunction) -> None:
     """Calls ``purge`` once as of the run's clock. On a dry run the call is rolled back and its
     count reported as ``would_purge``."""
@@ -80,6 +101,9 @@ def _call_purge_function(context: JobContext, counts: Counter[str], purge: Purge
     counts[WOULD_PURGE if context.dry_run else PURGED] += purged
 
 
+PURGE_CONFIRM_LINKS: Final = Job(
+    "purge-confirm-links", purge_confirm_links, changes=frozenset({PURGED})
+)
 PURGE_FAILED: Final = Job("purge-failed", purge_failed, changes=frozenset({PURGED}))
 PURGE_SECURITY_EVENTS: Final = Job(
     "purge-security-events", purge_security_events, changes=frozenset({PURGED})

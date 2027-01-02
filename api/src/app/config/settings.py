@@ -36,6 +36,7 @@ __all__ = [
     "KEY_BYTES",
     "SETTINGS_ERRORS",
     "SHA256_HEX",
+    "InboundEmailSettings",
     "Settings",
     "VaultSettings",
     "check_key_map",
@@ -106,6 +107,17 @@ class VaultSettings(BaseModel):
     password: SecretStr
 
 
+class InboundEmailSettings(BaseModel):
+    """The service that receives order emails for us (``app.api.inbound_mail``)."""
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    # Our address there. Each account gets a word of its own in it, after a "+".
+    address: str = Field(pattern=r"^[a-z0-9.]{1,37}@[a-z0-9.-]+$", repr=False)
+    # What the service sends as its Authorization header, in full.
+    authorization: SecretStr = Field(min_length=32)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=ENV_FILE,
@@ -142,6 +154,8 @@ class Settings(BaseSettings):
     # Where the deletion ledger is kept: another Supabase project, so that a restore of this one
     # cannot rewind it. None: the local stack's own `deletion-ledger` bucket.
     vault: VaultSettings | None = None
+    # None: orders by email are switched off here.
+    inbound_email: InboundEmailSettings | None = None
     # The commit the image was built from, which the image sets. Empty: not a deployed build.
     release: str = ""
     # Serve /docs, /redoc and /openapi.json. Local development only: anywhere else they would

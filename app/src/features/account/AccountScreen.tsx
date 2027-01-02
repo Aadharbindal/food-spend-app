@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useAddressState } from '@/features/byEmail/useOrdersByEmail';
 import { useDishItems, useOrders } from '@/features/orders/queries';
 import { useAccount } from '@/features/settings/queries';
 import { exportProblem, signedInWith } from '@/features/settings/settingsText';
@@ -75,8 +76,9 @@ export function AccountScreen() {
         ) : sheet === 'reminder' ? (
           <ReminderForm
             reminder={settings?.reminder ?? null}
+            amounts={settings?.reminderAmounts ?? false}
             ask={ask}
-            onSave={(reminder) => change({ reminder })}
+            onSave={(reminder, reminderAmounts) => change({ reminder, reminderAmounts })}
             onClose={close}
           />
         ) : null
@@ -171,6 +173,7 @@ const SAMPLE = 'Not for the sample orders';
 function YourOrders({ orders, pdfs, sample, visit }: YourOrdersProps) {
   const online = useOnline();
   const { busy, error, start } = useSharing(shareOrdersFile);
+  const byEmail = useAddressState().data;
   const none = orders === 0;
   return (
     <RowGroup title="Your orders">
@@ -208,6 +211,19 @@ function YourOrders({ orders, pdfs, sample, visit }: YourOrdersProps) {
         onPress={() => void start()}
       />
       {error !== null && <ProblemText>{exportProblem(error)}</ProblemText>}
+      {byEmail?.available === true && (
+        <ActionRow
+          label="Orders by email"
+          notes={[
+            byEmail.created_at === null
+              ? 'New Swiggy and Toing orders add themselves'
+              : byEmail.last_order_at === null
+                ? 'Finish setting it up in Gmail'
+                : 'On',
+          ]}
+          onPress={() => router.navigate('/by-email')}
+        />
+      )}
       <ActionRow label="How to get invoices" onPress={() => router.navigate('/guide')} />
     </RowGroup>
   );

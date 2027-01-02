@@ -3,6 +3,7 @@ import { act, fireEvent, screen } from '@testing-library/react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Haptics from 'expo-haptics';
 
+import { secureItems } from '@/features/auth/testing/fakeSecureStore';
 import { listRow } from '@/features/orders/testing/orderRows';
 import {
   leaveScreen,
@@ -14,6 +15,7 @@ import {
   settle,
 } from '@/features/orders/testing/renderScreen';
 import { ApiError } from '@/lib/errors';
+import { saveBudget } from '@/lib/budget';
 import type { ShareNews } from '@/lib/shareNews';
 import { news } from '@/lib/testing/news';
 import type { Batch, QueueState } from '@/lib/uploadQueue';
@@ -44,7 +46,17 @@ const mockTile = jest.fn((_: { height: number }) => null);
 jest.mock('@/ui/visuals/SuccessTile', () => ({
   SuccessTile: (props: { height: number }) => mockTile(props),
 }));
-jest.mock('@/lib/supabase', () => ({ supabase: {} }));
+jest.mock('@/lib/supabase', () => ({
+  supabase: {},
+  storedAccount: () => Promise.resolve({ id: 'user-a', email: null }),
+}));
+jest.mock(
+  'expo-secure-store',
+  () =>
+    jest.requireActual<typeof import('@/features/auth/testing/fakeSecureStore')>(
+      '@/features/auth/testing/fakeSecureStore',
+    ).secureStoreModule,
+);
 const mockServer = { starting: false, wake: jest.fn() };
 jest.mock('@/lib/serverWake', () => ({
   wakeServer: () => mockServer.wake() as unknown,
@@ -137,6 +149,7 @@ const failedItem = (code: 'network' | 'password_protected_pdf' | 'internal_error
   queueItem({ state: 'failed', error: new ApiError(code, 500, { requestId: 'req-9' }) });
 
 beforeEach(() => {
+  secureItems.clear();
   resetScreen();
   jest.clearAllMocks();
   navigation.router.canGoBack.mockReturnValue(true);
@@ -346,6 +359,7 @@ describe('UploadScreen', () => {
 describe('UploadDoneScreen', () => {
   const RESULT: BatchResult = {
     orders: 12,
+    added: [],
     spent: 391250,
     fees: 40200,
     dishes: 31,
@@ -386,6 +400,68 @@ describe('UploadDoneScreen', () => {
     mockStore.news = told;
     await open({ done: [doneItem(1)], ...batch });
     expect(mockTile.mock.lastCall?.[0].height).toBeLessThan(alone);
+  });
+
+  describe('with a budget', () => {
+    const today = new Date().toISOString();
+    const rows = [
+      listRow({ id: 'old', ordered_at: today, grand_total: 300000 }),
+      listRow({ id: 'new', ordered_at: today, grand_total: 131000 }),
+      listRow({ id: 'small', ordered_at: today, grand_total: 1000 }),
+    ];
+    const withoutSmall = rows.slice(0, 2);
+    const added = (...ids: string[]) =>
+      mockResult.mockResolvedValue({
+        ...RESULT,
+        orders: ids.length,
+        added: rows.filter(({ id }) => ids.includes(id)),
+      });
+
+    it('warns when the added orders take the month past 80% of it', async () => {
+      await saveBudget('user-a', 500000);
+      reads.orders.mockResolvedValue(withoutSmall);
+      added('new');
+      await open({ done: [doneItem(1)] });
+      expect(screen.getByText(/^86% of .*’s budget is used$/)).toBeTruthy();
+      expect(screen.getByText('₹4,310 of ₹5,000')).toBeTruthy();
+      expect(screen.getByText('₹690 left')).toBeTruthy();
+    });
+
+    it('warns when they use it up', async () => {
+      await saveBudget('user-a', 400000);
+      reads.orders.mockResolvedValue(withoutSmall);
+      added('new');
+      await open({ done: [doneItem(1)] });
+      expect(screen.getByText(/’s budget is used up$/)).toBeTruthy();
+      expect(screen.getByText('₹310 over')).toBeTruthy();
+    });
+
+    it('does not warn twice: the limit was passed before', async () => {
+      await saveBudget('user-a', 500000);
+      reads.orders.mockResolvedValue(rows);
+      added('small');
+      await open({ done: [doneItem(1)] });
+      expect(screen.queryByText(/budget is used/)).toBeNull();
+    });
+
+    it('knows before the list of orders is read again, and counts none twice', async () => {
+      await saveBudget('user-a', 500000);
+      reads.orders.mockResolvedValue(rows.slice(0, 1));
+      added('new');
+      await open({ done: [doneItem(1)] });
+      expect(screen.getByText('₹4,310 of ₹5,000')).toBeTruthy();
+    });
+
+    it('makes the picture smaller, so the warning is seen without scrolling', async () => {
+      reads.orders.mockResolvedValue(withoutSmall);
+      added('new');
+      await open({ done: [doneItem(1)] });
+      const alone = mockTile.mock.lastCall?.[0].height ?? 0;
+      await screen.unmount();
+      await saveBudget('user-a', 500000);
+      await open({ done: [doneItem(1)] });
+      expect(mockTile.mock.lastCall?.[0].height).toBeLessThan(alone);
+    });
   });
 
   it('counts the files that were not added, and leads to them', async () => {
@@ -446,7 +522,14 @@ describe('UploadDoneScreen', () => {
     ],
     [[doneItem(1, { orderId: undefined })], 'No order found', /1 invoice was saved/],
   ])('says calmly when nothing is new (%#)', async (done, title, body) => {
-    mockResult.mockResolvedValue({ orders: 0, spent: 0, fees: 0, dishes: 0, photos: [] });
+    mockResult.mockResolvedValue({
+      orders: 0,
+      added: [],
+      spent: 0,
+      fees: 0,
+      dishes: 0,
+      photos: [],
+    });
     await open({ done });
     expect(screen.getByRole('header', { name: title })).toBeTruthy();
     expect(screen.getByText(body)).toBeTruthy();

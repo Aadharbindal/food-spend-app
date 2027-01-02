@@ -39,6 +39,7 @@ type InvoiceColumns = Pick<
   Tables<'invoices'>,
   | 'id'
   | 'doc_kind'
+  | 'file_kind'
   | 'status'
   | 'review_reasons'
   | 'uploaded_at'
@@ -47,7 +48,7 @@ type InvoiceColumns = Pick<
 >;
 export type InvoiceState = Omit<InvoiceColumns, 'pdf_expires_at' | 'pdf_deleted_at'> & {
   pinned_for_feedback: boolean;
-  /** Until when the original PDF can be opened; null when it is no longer (or was never) kept. */
+  /** Until when the original PDF can be opened; null when it is no longer kept or never was one. */
   held_until: string | null;
 };
 
@@ -70,14 +71,15 @@ function activePins(feedback: readonly Feedback[], now: Date): number[] {
 
 /**
  * Until when the invoice's PDF is held: the later of its 30 days and its earliest active pin's
- * end; null when it is not held. Mirrors `public.pdf_held_until` (the migration above), whose
+ * end; null when it is not held, and for an order email, which cannot be opened. Mirrors `public.pdf_held_until` (the migration above), whose
  * answer the API does not send with the PDF. An invoice without an expiry never had a PDF stored.
  */
 export function pdfHeldUntil(
-  invoice: Pick<InvoiceColumns, 'pdf_expires_at' | 'pdf_deleted_at'>,
+  invoice: Pick<InvoiceColumns, 'file_kind' | 'pdf_expires_at' | 'pdf_deleted_at'>,
   feedback: readonly Feedback[],
   now: Date,
 ): string | null {
+  if (invoice.file_kind === 'email') return null;
   if (invoice.pdf_expires_at === null || invoice.pdf_deleted_at !== null) return null;
   const pins = activePins(feedback, now);
   const pinEnd = pins.length === 0 ? -Infinity : Math.min(...pins) + FEEDBACK_PIN_CAP_MS;
@@ -125,6 +127,7 @@ function invoiceState(
   return {
     id: invoice.id,
     doc_kind: invoice.doc_kind,
+    file_kind: invoice.file_kind,
     status: invoice.status,
     review_reasons: invoice.review_reasons,
     uploaded_at: invoice.uploaded_at,
@@ -176,7 +179,7 @@ async function readAllPages<Row>(
 
 /** The invoices embed shared by the list and the detail: state plus feedback for the pin. */
 const INVOICES_EMBED =
-  'invoices!invoices_order_fk(id, doc_kind, status, review_reasons, uploaded_at, pdf_expires_at, pdf_deleted_at, parse_feedback(status, pinned_at))';
+  'invoices!invoices_order_fk(id, doc_kind, file_kind, status, review_reasons, uploaded_at, pdf_expires_at, pdf_deleted_at, parse_feedback(status, pinned_at))';
 
 const ORDER_LIST_COLUMNS = `id, platform, brand, completeness, ordered_at, ordered_at_precision, grand_total, fee_total, discount_total, corrected_at, merchant_name_raw, merchant_city, merchants(name_raw), order_items(raw_name, source_invoice_id), order_charges(source_invoice_id), ${INVOICES_EMBED}`;
 

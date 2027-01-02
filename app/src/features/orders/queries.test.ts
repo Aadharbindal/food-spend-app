@@ -162,11 +162,17 @@ describe('isPinnedForFeedback', () => {
 });
 
 describe('pdfHeldUntil mirrors public.pdf_held_until', () => {
-  const kept = { pdf_expires_at: '2026-12-31T10:00:00+00:00', pdf_deleted_at: null };
+  const kept = {
+    file_kind: 'pdf' as const,
+    pdf_expires_at: '2026-12-31T10:00:00+00:00',
+    pdf_deleted_at: null,
+  };
   const at = (iso: string) => new Date(iso).toISOString();
 
   it('is the end of the 30 days, or of the earliest active pin when that is later', () => {
     expect(pdfHeldUntil(kept, [], NOW)).toBe(at(kept.pdf_expires_at));
+    // An order email is kept as long, but it cannot be opened.
+    expect(pdfHeldUntil({ ...kept, file_kind: 'email' }, [], NOW)).toBeNull();
     const pins = [
       { status: 'open' as const, pinned_at: daysBefore(2) },
       { status: 'open' as const, pinned_at: daysBefore(5) },
@@ -179,7 +185,9 @@ describe('pdfHeldUntil mirrors public.pdf_held_until', () => {
     expect(pdfHeldUntil({ ...kept, pdf_deleted_at: daysBefore(1) }, [], NOW)).toBeNull();
     expect(pdfHeldUntil({ ...kept, pdf_expires_at: daysBefore(1) }, [], NOW)).toBeNull();
     const pin = [{ status: 'open' as const, pinned_at: daysBefore(1) }];
-    expect(pdfHeldUntil({ pdf_expires_at: null, pdf_deleted_at: null }, pin, NOW)).toBeNull();
+    expect(
+      pdfHeldUntil({ ...kept, pdf_expires_at: null, pdf_deleted_at: null }, pin, NOW),
+    ).toBeNull();
   });
 });
 
@@ -365,6 +373,7 @@ describe('fetchOrders', () => {
 /** An invoice row without a stored PDF. */
 const INVOICE = {
   doc_kind: 'combined',
+  file_kind: 'pdf',
   status: 'parsed',
   review_reasons: [],
   uploaded_at: '2026-12-19T10:00:00+00:00',
@@ -425,6 +434,7 @@ describe('fetchOrder', () => {
       {
         id: 'inv-old',
         doc_kind: 'combined',
+        file_kind: 'pdf',
         status: 'parsed',
         review_reasons: [],
         uploaded_at: INVOICE.uploaded_at,
@@ -434,6 +444,7 @@ describe('fetchOrder', () => {
       {
         id: 'inv-new',
         doc_kind: 'combined',
+        file_kind: 'pdf',
         status: 'needs_review',
         review_reasons: ['new_fingerprint'],
         uploaded_at: INVOICE.uploaded_at,

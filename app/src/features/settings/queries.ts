@@ -34,7 +34,12 @@ export async function fetchCounts(): Promise<AccountCounts> {
     countOf(supabase.from('orders').select('id', COUNT_ONLY)),
     countOf(invoices()),
     // An invoice without an expiry never had a PDF stored.
-    countOf(invoices().not('pdf_expires_at', 'is', null).is('pdf_deleted_at', null)),
+    countOf(
+      invoices()
+        .eq('file_kind', 'pdf')
+        .not('pdf_expires_at', 'is', null)
+        .is('pdf_deleted_at', null),
+    ),
   ]);
   return { orders, invoices: all, pdfs };
 }

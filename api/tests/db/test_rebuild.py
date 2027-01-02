@@ -45,6 +45,7 @@ from app.db.rebuild import (
     rebuild_order,
     replay_snapshot,
 )
+from app.parsers.models import FileKind
 from app.storage import InvoiceStore
 
 pytestmark = pytest.mark.db
@@ -115,6 +116,7 @@ def test_candidates_skip_invoices_with_neither_snapshot_nor_held_pdf(
         pdf_path=pdf_only.pdf_path,
         comparable=True,
         part=OrderPart.MAIN,
+        file_kind=FileKind.PDF,
     )
     assert pdf_only.pdf_path is not None
 

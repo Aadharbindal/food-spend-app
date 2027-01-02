@@ -1,4 +1,5 @@
-"""Parser for the email Swiggy and Toing send when an order is delivered, printed as a PDF.
+"""Parser for the email Swiggy and Toing send when an order is delivered, printed as a PDF or
+as it was sent (``app.parsers.mail``).
 
 The one document that says what was paid: the coupon and the other discounts are on none of the
 order's bills (``app.parsers.swiggy.invoice``). So it is the order's summary, as Zomato's receipt
@@ -57,6 +58,8 @@ KNOWN_FINGERPRINTS: frozenset[str] = frozenset(
     {
         # Printed from a browser: Swiggy's and Toing's are the same (1 of each).
         "642081f31908509e99adee1c8c945f10b4107c8ad3c32689857a089fe997410e",
+        # The email itself (app.parsers.mail): again the same for both (1 of each).
+        "20e827fd1c4b1500e9645173fc7ea05b8870866570979f917ca68bbcf6b7f380",
         # Synthetic fixtures.
         "6a06545ed9088923d465c0ec0025f5a0c0f3e65e97570bb931080c2dcc68e350",
     }

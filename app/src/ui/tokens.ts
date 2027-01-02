@@ -117,7 +117,7 @@ const color = {
    * How much of a thing shows: under a finger, while it cannot be pressed or is waiting, and one
    * that is not picked (its muted label still over 4.5:1).
    */
-  opacity: { pressed: 0.6, paused: 0.5, waiting: 0.7, notPicked: 0.86 },
+  opacity: { pressed: 0.6, paused: 0.5, waiting: 0.7, notPicked: 0.86, faintPlate: 0.42 },
   /** Pure black and white: only ever used through `alpha()`, for scrims, shades and sheens. */
   black: '#000000',
   white: '#FFFFFF',
@@ -296,6 +296,8 @@ const size = {
   shareBar: { thick: 6, least: 0.03 },
   /** What a sum is made of: the bar, the gap between its parts, the swatches under it. */
   splitBar: { thick: 16, gap: 2, swatch: 10 },
+  /** The plates of a week and of a goal: the dish on one, as a share of it. */
+  smallPlate: { dish: 0.62 },
   /** An order's photo on Home and a dish's on its order, and the photo an order opens with. */
   thumb: 50,
   orderPhoto: 270,

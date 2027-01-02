@@ -1,6 +1,7 @@
 /** @jest-environment ./jest.skia-env.js */
 import { act, fireEvent, screen } from '@testing-library/react-native';
 
+import { secureItems } from '@/features/auth/testing/fakeSecureStore';
 import { listRow } from '@/features/orders/testing/orderRows';
 import {
   leaveScreen,
@@ -12,6 +13,8 @@ import {
   settle,
 } from '@/features/orders/testing/renderScreen';
 import { ApiError } from '@/lib/errors';
+import { indiaDayNumber } from '@/lib/format';
+import { readGoal, saveGoal } from '@/lib/goal';
 
 import { feeParts } from './feeParts';
 import { InsightsScreen } from './InsightsScreen';
@@ -27,7 +30,17 @@ jest.mock('react-native-reanimated', () => ({
 jest.mock('@/ui/motion/useMotionPolicy', () => ({
   useMotionPolicy: () => ({ reduced: true, lowRam: true, gyro: false }),
 }));
-jest.mock('@/lib/supabase', () => ({ supabase: {} }));
+jest.mock('@/lib/supabase', () => ({
+  supabase: {},
+  storedAccount: () => Promise.resolve({ id: 'user-a', email: null }),
+}));
+jest.mock(
+  'expo-secure-store',
+  () =>
+    jest.requireActual<typeof import('@/features/auth/testing/fakeSecureStore')>(
+      '@/features/auth/testing/fakeSecureStore',
+    ).secureStoreModule,
+);
 jest.mock('@/features/upload/UploadsLine', () => ({ UploadsLine: () => null }));
 jest.mock('@/features/orders/queries', () =>
   jest
@@ -81,6 +94,7 @@ const ITEMS = ORDERS.slice(0, 5).map(({ id }) => ({
 beforeEach(() => {
   jest.spyOn(Date, 'now').mockReturnValue(NOW);
   resetScreen();
+  secureItems.clear();
   reads.orders.mockResolvedValue(ORDERS);
   reads.dishItems.mockResolvedValue(ITEMS);
   reads.fees.mockResolvedValue([fee('order-0', 'delivery', 3000), fee('order-1', 'platform', 900)]);
@@ -108,6 +122,55 @@ describe('Insights', () => {
     expect(screen.getByText('Stop ordering in')).toBeOnTheScreen();
     for (let step = 0; step < 4; step += 1) await slide('increment');
     expect(screen.getByText('Order as often as now')).toBeOnTheScreen();
+  });
+
+  it('makes what the slider says the goal, and takes it away again', async () => {
+    await renderScreen(<InsightsScreen />);
+    await press('Make it my goal');
+    expect(screen.getByText(/^Your goal: 3 orders a week$/)).toBeOnTheScreen();
+    expect(screen.getByText(/The first week that counts is the one from 28 Dec/)).toBeOnTheScreen();
+    expect(screen.getByText('2 orders so far, 1 left')).toBeOnTheScreen();
+    expect(await readGoal('user-a')).toMatchObject({ target: 3, times: 4, perOrder: 50000 });
+    await press('Change goal');
+    await press('Keep my goal');
+    expect(screen.queryByRole('adjustable')).toBeNull();
+    await press('Change goal');
+    await press('Remove my goal');
+    expect(screen.getByRole('button', { name: 'Make it my goal' })).toBeOnTheScreen();
+    expect(await readGoal('user-a')).toBeUndefined();
+  });
+
+  it('cannot make ordering as often as now a goal', async () => {
+    await renderScreen(<InsightsScreen />);
+    await slide('increment');
+    expect(screen.getByRole('button', { name: 'Make it my goal' })).toBeDisabled();
+  });
+
+  it('shows what the goal has saved in the weeks that are over', async () => {
+    const from = indiaDayNumber(Date.parse('2026-12-07T12:00:00+05:30'));
+    await saveGoal('user-a', { unit: 'week', times: 5, perOrder: 50000, target: 3, from });
+    await renderScreen(<InsightsScreen />);
+    // 4 orders, then 3.
+    expect(screen.getByText('₹1,500')).toBeOnTheScreen();
+    expect(screen.getByText('saved in 2 weeks')).toBeOnTheScreen();
+    expect(screen.getByText('4 orders')).toBeOnTheScreen();
+    expect(screen.getByText('14 Dec')).toBeOnTheScreen();
+  });
+
+  it('says so when the phone cannot keep the goal', async () => {
+    await renderScreen(<InsightsScreen />);
+    jest.spyOn(secureItems, 'set').mockImplementationOnce(() => {
+      throw new Error('full');
+    });
+    await press('Make it my goal');
+    expect(screen.getByText(/couldn’t be saved on this phone/)).toBeOnTheScreen();
+    expect(screen.getByRole('adjustable')).toBeOnTheScreen();
+  });
+
+  it('leads to the week', async () => {
+    await renderScreen(<InsightsScreen />);
+    await press(/^Your week/);
+    expect(navigation.router.navigate).toHaveBeenCalledWith('/week');
   });
 
   it('has nothing to say about somebody who hardly orders', async () => {

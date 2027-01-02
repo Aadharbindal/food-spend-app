@@ -159,6 +159,7 @@ function emptyRead(table: string) {
 function countRead(table: string) {
   let counted = table;
   const builder = {
+    eq: () => builder,
     not: () => {
       counted = 'pdfs';
       return builder;

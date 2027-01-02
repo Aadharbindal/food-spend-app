@@ -9,6 +9,7 @@ import { dimmed } from '@/ui/primitives/pressed';
 import { StepSlider } from '@/ui/primitives/StepSlider';
 import { Text } from '@/ui/primitives/Text';
 import { TextLink } from '@/ui/primitives/TextLink';
+import { SwitchRow } from '@/ui/primitives/SwitchRow';
 import { SheetActions } from '@/ui/SheetActions';
 import { SectionTitle } from '@/ui/SectionTitle';
 import { tokens } from '@/ui/tokens';
@@ -20,28 +21,31 @@ const WEEK = [1, 2, 3, 4, 5, 6, 0];
 
 export type ReminderFormProps = {
   reminder: ReminderTime | null;
+  /** Whether it may name amounts. */
+  amounts: boolean;
   /** Asks Android whether the app may notify. */
   ask: () => Promise<boolean>;
   /** Null: no reminder. */
-  onSave: (reminder: ReminderTime | null) => Promise<void>;
+  onSave: (reminder: ReminderTime | null, amounts: boolean) => Promise<void>;
   onClose: () => void;
 };
 
-/** In a sheet: on which day and at what time the reminder comes. */
-export function ReminderForm({ reminder, ask, onSave, onClose }: ReminderFormProps) {
+/** In a sheet: on which day and at what time the word about the week comes, and what it tells. */
+export function ReminderForm({ reminder, amounts, ask, onSave, onClose }: ReminderFormProps) {
+  const [shown, setShown] = useState(amounts);
   const [time, setTime] = useState(reminder ?? FIRST);
   const [problem, setProblem] = useState<'blocked' | 'failed' | null>(null);
   const save = async (next: ReminderTime | null) => {
     setProblem(null);
     if (next !== null && !(await ask())) return setProblem('blocked');
-    await onSave(next).then(onClose, () => setProblem('failed'));
+    await onSave(next, shown).then(onClose, () => setProblem('failed'));
   };
   return (
     <View style={styles.form}>
       <View>
-        <SectionTitle>Weekly reminder</SectionTitle>
+        <SectionTitle>Your week</SectionTitle>
         <Text variant="small" tone="muted">
-          “Add this week’s invoices.” This phone makes it; nothing is sent to us.
+          How the week went, once a week. This phone makes it; nothing is sent to us.
         </Text>
       </View>
       <View style={styles.week} accessibilityRole="radiogroup">
@@ -83,6 +87,12 @@ export function ReminderForm({ reminder, ask, onSave, onClose }: ReminderFormPro
           onChange={(index) => setTime((now) => ({ ...now, ...timeAt(index) }))}
         />
       </View>
+      <SwitchRow
+        label="Show amounts"
+        note="Anybody who sees your phone can read them"
+        on={shown}
+        onChange={setShown}
+      />
       {problem === 'blocked' && (
         <View>
           <ProblemText>Android doesn’t let Spendish show notifications.</ProblemText>

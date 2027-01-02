@@ -7,11 +7,14 @@ import { useQuery } from '@tanstack/react-query';
 import { readFailed } from '@/features/orders/queries';
 import { DISH_CATEGORIES, dishCategory, type DishCategory } from '@/lib/dishes';
 import { parseInstant } from '@/lib/format';
+import type { OrderRow } from '@/lib/summary';
 import { supabase } from '@/lib/supabase';
 import type { QueueItem } from '@/lib/uploadQueue';
 
 export type BatchResult = {
   orders: number;
+  /** The orders themselves. */
+  added: OrderRow[];
   /** Integer paise. */
   spent: number;
   fees: number;
@@ -27,7 +30,7 @@ const CHUNK = 50;
 const CLOCK_SLACK_MS = 5 * 60 * 1000;
 
 const COLUMNS =
-  'id, grand_total, fee_total, order_items(raw_name, line_kind), invoices!invoices_order_fk(id, uploaded_at)';
+  'id, ordered_at, grand_total, fee_total, order_items(raw_name, line_kind), invoices!invoices_order_fk(id, uploaded_at)';
 
 async function readOrders(ids: string[]) {
   const { data, error, status } = await supabase.from('orders').select(COLUMNS).in('id', ids);
@@ -80,6 +83,12 @@ export async function fetchBatchResult(done: readonly QueueItem[]): Promise<Batc
   const ordered = new Set(dishes.map(({ raw_name }) => dishCategory(raw_name)));
   return {
     orders: added.length,
+    added: added.map(({ id, ordered_at, grand_total, fee_total }) => ({
+      id,
+      ordered_at,
+      grand_total,
+      fee_total,
+    })),
     spent: added.reduce((sum, { grand_total }) => sum + grand_total, 0),
     fees: added.reduce((sum, { fee_total }) => sum + fee_total, 0),
     dishes: dishes.length,

@@ -19,6 +19,7 @@ from tests.fixtures.hostile import build
 from tests.fixtures.synth.generate import build_simple_pdf
 
 from app.parsers import sandbox
+from app.parsers.models import FileKind
 from app.parsers.pipeline import ErrorCode, ParseOutcome
 from app.parsers.sandbox import (
     DEFAULT_LIMITS,
@@ -195,7 +196,7 @@ def test_grandchild_does_not_stretch_wall_time(
     monkeypatch.setattr(
         sandbox,
         "_worker_command",
-        lambda limits: [sys.executable, "-c", ROGUE_WORKER, str(pid_file)],
+        lambda limits, kind: [sys.executable, "-c", ROGUE_WORKER, str(pid_file)],
     )
     limits = SandboxLimits(timeout_s=3)
     started = time.monotonic()
@@ -292,7 +293,7 @@ sys.stdout.write(sys.argv[2])
 
 
 def test_worker_runs_isolated() -> None:
-    command = sandbox._worker_command(DEFAULT_LIMITS)
+    command = sandbox._worker_command(DEFAULT_LIMITS, FileKind.PDF)
     assert command[:4] == [sys.executable, "-I", "-m", "app.parsers.worker"]
     assert "-P" not in command
     assert "-s" not in command
@@ -304,7 +305,7 @@ def test_worker_cwd_is_an_empty_temp_dir(monkeypatch: pytest.MonkeyPatch, tmp_pa
     monkeypatch.setattr(
         sandbox,
         "_worker_command",
-        lambda limits: [sys.executable, "-c", CWD_RECORDING_WORKER, str(report_file), reply],
+        lambda limits, kind: [sys.executable, "-c", CWD_RECORDING_WORKER, str(report_file), reply],
     )
     assert error_code_of(build.pages(1)) == ErrorCode.TOO_MANY_PAGES
     report = json.loads(report_file.read_text())

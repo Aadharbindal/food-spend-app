@@ -5,6 +5,8 @@ description = "Food spending intelligence: invoice parsers and API"
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "cryptography>=51.0.1",
+    "dkimpy>=1.1.8",
+    "dnspython>=2.9.2",
     "fastapi>=0.165.2",
     "httpx>=0.29.0",
     "pdfplumber>=0.11.11",

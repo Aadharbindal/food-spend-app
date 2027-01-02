@@ -90,6 +90,10 @@ EXPORT_REGISTRY: Mapping[str, Rows | Excluded] = MappingProxyType(
         # Every subject hash the account consented under (M2c-2 spec 5.5): the record of which
         # addresses' consent rows are the account's.
         "account_subject_hashes": Rows(order_by=("first_seen_at", "subject_hash"), as_api=True),
+        # The hash of the secret word is of no use to the user.
+        "inbound_addresses": Rows(
+            omit=frozenset({"word_hash"}), order_by=("created_at", "user_id"), as_api=True
+        ),
         "user_keys": Excluded("wrapped key material"),
         "rate_limits": Excluded("operational counters, no personal data"),
         "invoice_snapshots": Excluded(

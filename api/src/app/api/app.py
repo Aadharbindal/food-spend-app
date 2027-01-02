@@ -24,7 +24,7 @@ from app.config import Settings, get_settings
 from app.config.clock import Clock, utc_now
 from app.config.logging import configure_logging
 from app.db.pool import open_pool
-from app.identity import open_auth_admin
+from app.identity import lookup_txt, open_auth_admin
 from app.storage import open_deletion_ledger, open_invoice_store
 
 __all__ = ["create_app"]
@@ -69,6 +69,7 @@ def create_app(settings: Settings | None = None, *, clock: Clock = utc_now) -> F
     )
     app.state.settings = settings
     app.state.clock = clock
+    app.state.txt_lookup = lookup_txt
     app.state.auth_failures = AuthFailures(clock)
     # Fetches the JWKS lazily, on the first authenticated request.
     app.state.jwks_verifier = JwksVerifier(

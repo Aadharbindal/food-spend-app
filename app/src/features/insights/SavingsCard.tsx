@@ -1,18 +1,53 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { formatRupees } from '@/lib/format';
+import { formatRupees, indiaDayNumber } from '@/lib/format';
+import { goalState, makeGoal, type Goal } from '@/lib/goal';
 import { yearlySaving, type Pace } from '@/lib/habits';
+import type { OrderRow } from '@/lib/summary';
+import { Button } from '@/ui/primitives/Button';
 import { GlassCard } from '@/ui/primitives/GlassCard';
+import { ProblemText } from '@/ui/primitives/ProblemText';
 import { StepSlider } from '@/ui/primitives/StepSlider';
 import { Text } from '@/ui/primitives/Text';
+import { TextLink } from '@/ui/primitives/TextLink';
 import { tokens } from '@/ui/tokens';
 
-/** What ordering less often would save; `pace` is null for somebody who hardly orders. */
-export function SavingsCard({ pace }: { pace: Pace | null }) {
+import { GoalCard } from './GoalCard';
+import { useGoal, useQuietWeeks } from './useGoal';
+
+export type SavingsCardProps = {
+  /** Null for somebody who hardly orders. */
+  pace: Pace | null;
+  orders: readonly Pick<OrderRow, 'ordered_at'>[];
+  now: Date;
+};
+
+/** What ordering less often would save, and once the user made that their goal, how it goes. */
+export function SavingsCard({ pace, orders, now }: SavingsCardProps) {
+  const { goal, change } = useGoal();
+  const { weeks } = useQuietWeeks();
+  const [changing, setChanging] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const today = indiaDayNumber(now.getTime());
+  const save =
+    change &&
+    ((next: Goal | null) => {
+      setFailed(false);
+      change(next).then(
+        () => setChanging(false),
+        () => setFailed(true),
+      );
+    });
   return (
     <GlassCard style={styles.card}>
-      {pace === null ? (
+      {goal && !changing ? (
+        <GoalCard
+          goal={goal}
+          state={goalState(goal, orders, weeks, today)}
+          onChange={() => setChanging(true)}
+        />
+      ) : pace === null ? (
         <>
           <Text variant="h3">What ordering less would save</Text>
           <Text tone="muted">
@@ -21,13 +56,30 @@ export function SavingsCard({ pace }: { pace: Pace | null }) {
         </>
       ) : (
         // A new pace starts the slider again.
-        <Simulator key={`${pace.unit}-${pace.times}`} pace={pace} />
+        <Simulator
+          key={`${pace.unit}-${pace.times}`}
+          pace={pace}
+          onGoal={save && ((target) => save(makeGoal(pace, target, today)))}
+        />
       )}
+      {goal && changing && (
+        <View style={styles.links}>
+          <TextLink label="Keep my goal" onPress={() => setChanging(false)} />
+          <TextLink label="Remove my goal" onPress={() => save?.(null)} />
+        </View>
+      )}
+      {failed && <ProblemText>It couldn’t be saved on this phone. Try again.</ProblemText>}
     </GlassCard>
   );
 }
 
-function Simulator({ pace }: { pace: Pace }) {
+type SimulatorProps = {
+  pace: Pace;
+  /** Makes this many orders the goal; undefined where there can be none. */
+  onGoal: ((target: number) => void) | undefined;
+};
+
+function Simulator({ pace, onGoal }: SimulatorProps) {
   const { unit, times } = pace;
   const [target, setTarget] = useState(times - 1);
   const less = times - target;
@@ -66,11 +118,20 @@ function Simulator({ pace }: { pace: Pace }) {
           onChange={setTarget}
         />
       </View>
+      {onGoal && (
+        <Button
+          kind="primary"
+          label="Make it my goal"
+          disabled={less === 0}
+          onPress={() => onGoal(target)}
+        />
+      )}
     </>
   );
 }
 
 const styles = StyleSheet.create({
   card: { gap: tokens.space.sm, padding: tokens.space.md },
+  links: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
   ends: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
 });
