@@ -17,6 +17,7 @@ from app.parsers.free_text import (
     NO_CUSTOMER_WORDS,
     ONE_CELL,
 )
+from app.parsers.mail import MAIL_PRODUCER
 from app.parsers.models import Brand, ChargeKind
 from app.parsers.money import PRINTED_AMOUNT
 from app.parsers.redaction import AllowList, HeaderField, TableEnd
@@ -70,7 +71,7 @@ FINGERPRINT_ANCHORS = (
     TABLE_HEADER,
     f"{TOTAL_LABEL} ₹",
 )
-KNOWN_PRODUCERS = frozenset({BROWSER_PRODUCER, "synthetic-generator"})
+KNOWN_PRODUCERS = frozenset({BROWSER_PRODUCER, MAIL_PRODUCER, "synthetic-generator"})
 PERSON_BLOCK_START = (CUSTOMER_NAME_LABEL, DELIVERY_ADDRESS_LABEL)
 PERSON_BLOCK_END = (RESTAURANT_NAME_LABEL,)
 ALLOW_LIST = AllowList(

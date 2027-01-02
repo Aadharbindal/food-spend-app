@@ -6,9 +6,12 @@ the two steps of the order journey, then the bill with its amounts at the right,
 on the next page. Each belongs to the order of the bills in ``swiggy.py`` with the same order ID.
 """
 
+import html
 import io
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from email.message import EmailMessage
 
 from tests.fixtures.synth.generate import (
     CUSTOMER_ADDRESS,
@@ -246,3 +249,54 @@ def _printed_rows(email: SynthEmail) -> list[tuple[tuple[str, ...], str]]:
         *dishes,
         *((names, rupees(amount).replace("-", "- ")) for names, amount in [*charges, *paid]),
     ]
+
+
+def build_swiggy_message(
+    email: SynthEmail,
+    attachments: Sequence[bytes] = (),
+    sent: str = "Sat, 07 Nov 2026 06:48:00 +0000",
+) -> bytes:
+    """``email`` as it is sent: one HTML part built like the real one (a journey in a table beside
+    its icons, one table row for each line of the bill), and the bills as attachments."""
+    message = EmailMessage()
+    message["Subject"] = f"Your {email.app} order was delivered on time"
+    message["From"] = f"{email.app} <noreply@example.com>"
+    message["To"] = CUSTOMER_EMAIL
+    message["Date"] = sent
+    message.set_content(_html(email), subtype="html")
+    for number, content in enumerate(attachments):
+        name = f"{number}.pdf"
+        message.add_attachment(
+            content, maintype="application", subtype="octet-stream", filename=name
+        )
+    return message.as_bytes()
+
+
+def _html(email: SynthEmail) -> str:
+    def step(name: str, address: str) -> str:
+        when = f"{email.ordered_at:%b} {_time(email.ordered_at)}"
+        lines = "".join(f"<p>{html.escape(text)}</p>" for text in (name, address, when))
+        return f"<td><div>{lines}</div></td></tr>"
+
+    icons = "<td rowspan='2'><table><tr><td><img></td></tr></table></td>"
+    address = f"{CUSTOMER_ADDRESS}, {CUSTOMER_INSTRUCTION}, {CUSTOMER_PHONE}, {email.address_end}"
+    savings = "".join(
+        f"<tr><td><img></td><td><span>{rupees(saved)}</span> saved with\n {name}</td></tr>"
+        for name, saved in email.savings
+    )
+    bill = "".join(
+        f"<tr><td>{html.escape(' '.join(names))}</td><td></td>"
+        f"<td><span>{amount.replace('₹', '&#8377;')}</span></td></tr>"
+        for names, amount in _printed_rows(email)
+    )
+    return (
+        "<html><head><title>Order</title><style>p { color: red }</style></head><body>"
+        f"<h1>Delivery in 28 mins!</h1><table>{savings}</table>"
+        f"<p>ORDER JOURNEY</p><table><tr>{icons}"
+        f"{step(email.merchant.name, email.merchant.address)}"
+        f"<tr>{step(CUSTOMER_NAME, address)}</table>"
+        f"<div><span>Order ID: <span>{email.order_id}</span></span></div><br>"
+        f"<table><tr><td colspan='3'><div>BILL DETAILS</div></td></tr>{bill}</table>"
+        "<p><b>Disclaimer</b>: Attached is the invoice for the restaurant services.</p>"
+        "</body></html>"
+    )

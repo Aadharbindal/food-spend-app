@@ -412,3 +412,9 @@ Spec: `docs/superpowers/specs/2027-01-02-your-week-design.md`. Branch `feat/your
 - Adding invoices warns once when the month passes 80% of its budget, and once when it is used up.
 - All of it stays on the phone and goes away with the account.
 - **Not done:** not seen on a phone; not pushed. The privacy notice does not name the goal and the quiet weeks yet: it changes once, together with orders by email (`docs/superpowers/specs/2027-01-02-orders-by-email-design.md`, a draft), and must before this is released.
+
+## 2027-01-02 - Orders by email: the emails can be read (code)
+Design (draft): `docs/superpowers/specs/2027-01-02-orders-by-email-design.md`. Same branch.
+- `app.parsers.mail` turns an email as it was sent into the lines its printed PDF has, so the same parser reads both, and takes out the attached bills.
+- Checked on one original email each of Swiggy and Toing: the amount paid is right, nothing needs review, and all five attached bills are read.
+- **Not done:** nothing receives emails yet. Open: the free receiving account, the address of each user, the check of the sender's signature, the set-up page, and the privacy notice.
