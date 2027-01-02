@@ -359,7 +359,7 @@ describe('UploadScreen', () => {
 describe('UploadDoneScreen', () => {
   const RESULT: BatchResult = {
     orders: 12,
-    orderIds: [],
+    added: [],
     spent: 391250,
     fees: 40200,
     dishes: 31,
@@ -407,13 +407,19 @@ describe('UploadDoneScreen', () => {
     const rows = [
       listRow({ id: 'old', ordered_at: today, grand_total: 300000 }),
       listRow({ id: 'new', ordered_at: today, grand_total: 131000 }),
+      listRow({ id: 'small', ordered_at: today, grand_total: 1000 }),
     ];
-    const added = (...orderIds: string[]) =>
-      mockResult.mockResolvedValue({ ...RESULT, orders: orderIds.length, orderIds });
+    const withoutSmall = rows.slice(0, 2);
+    const added = (...ids: string[]) =>
+      mockResult.mockResolvedValue({
+        ...RESULT,
+        orders: ids.length,
+        added: rows.filter(({ id }) => ids.includes(id)),
+      });
 
     it('warns when the added orders take the month past 80% of it', async () => {
       await saveBudget('user-a', 500000);
-      reads.orders.mockResolvedValue(rows);
+      reads.orders.mockResolvedValue(withoutSmall);
       added('new');
       await open({ done: [doneItem(1)] });
       expect(screen.getByText(/^86% of .*’s budget is used$/)).toBeTruthy();
@@ -423,7 +429,7 @@ describe('UploadDoneScreen', () => {
 
     it('warns when they use it up', async () => {
       await saveBudget('user-a', 400000);
-      reads.orders.mockResolvedValue(rows);
+      reads.orders.mockResolvedValue(withoutSmall);
       added('new');
       await open({ done: [doneItem(1)] });
       expect(screen.getByText(/’s budget is used up$/)).toBeTruthy();
@@ -432,11 +438,29 @@ describe('UploadDoneScreen', () => {
 
     it('does not warn twice: the limit was passed before', async () => {
       await saveBudget('user-a', 500000);
-      const small = listRow({ id: 'small', ordered_at: today, grand_total: 1000 });
-      reads.orders.mockResolvedValue([...rows, small]);
+      reads.orders.mockResolvedValue(rows);
       added('small');
       await open({ done: [doneItem(1)] });
       expect(screen.queryByText(/budget is used/)).toBeNull();
+    });
+
+    it('knows before the list of orders is read again, and counts none twice', async () => {
+      await saveBudget('user-a', 500000);
+      reads.orders.mockResolvedValue(rows.slice(0, 1));
+      added('new');
+      await open({ done: [doneItem(1)] });
+      expect(screen.getByText('₹4,310 of ₹5,000')).toBeTruthy();
+    });
+
+    it('makes the picture smaller, so the warning is seen without scrolling', async () => {
+      reads.orders.mockResolvedValue(withoutSmall);
+      added('new');
+      await open({ done: [doneItem(1)] });
+      const alone = mockTile.mock.lastCall?.[0].height ?? 0;
+      await screen.unmount();
+      await saveBudget('user-a', 500000);
+      await open({ done: [doneItem(1)] });
+      expect(mockTile.mock.lastCall?.[0].height).toBeLessThan(alone);
     });
   });
 
@@ -500,7 +524,7 @@ describe('UploadDoneScreen', () => {
   ])('says calmly when nothing is new (%#)', async (done, title, body) => {
     mockResult.mockResolvedValue({
       orders: 0,
-      orderIds: [],
+      added: [],
       spent: 0,
       fees: 0,
       dishes: 0,

@@ -80,7 +80,7 @@ function Step({ number, title, body, current = false, children }: StepProps) {
 /** Held down, it can be copied. */
 function ToCopy({ children }: { children: string }) {
   return (
-    <GlassCard>
+    <GlassCard style={styles.toCopy}>
       <Text selectable weight="medium">
         {children}
       </Text>
@@ -91,6 +91,8 @@ function ToCopy({ children }: { children: string }) {
 const styles = StyleSheet.create({
   steps: { gap: tokens.space.xl },
   send: { flexDirection: 'row' },
-  step: { flexDirection: 'row', gap: tokens.space.md },
+  /** From the top, or the number's disc grows as tall as the words. */
+  step: { flexDirection: 'row', alignItems: 'flex-start', gap: tokens.space.md },
   words: { flex: 1, gap: tokens.space.sm },
+  toCopy: { padding: tokens.space.md },
 });

@@ -10,31 +10,38 @@ import {
   formatMonthLong,
   formatPercent,
   formatRupees,
-  parseInstant,
 } from '@/lib/format';
-import { monthOf } from '@/lib/summary';
+import { monthOf, type OrderRow } from '@/lib/summary';
 import { GlassCard } from '@/ui/primitives/GlassCard';
 import { Text } from '@/ui/primitives/Text';
 import { tokens } from '@/ui/tokens';
 
+export type Warning = {
+  crossed: 'nearly' | 'usedUp';
+  month: string;
+  budget: number;
+} & Pick<ReturnType<typeof budgetToday>, 'spent' | 'share' | 'left' | 'daysToGo'>;
+
 /**
- * Says so when the orders just added took the running month past 80% of its budget, or past all
- * of it. Only the orders that take it there do, so it comes once.
- * @param added the IDs of the new orders
+ * What to warn of when the orders just added took the running month past 80% of its budget, or
+ * past all of it. Only the orders that take it there do, so it comes once. Null: nothing.
+ * @param added the new orders; the list of orders may not have them yet
  */
-export function BudgetWarning({ added }: { added: readonly string[] }) {
+export function useBudgetWarning(added: readonly OrderRow[]): Warning | null {
   const orders = useOrders().data;
   const { budget } = useBudget();
   const now = new Date(useNow());
   if (orders === undefined || budget == null) return null;
-  const month = monthOf(now.getTime());
-  const fresh = new Set(added);
-  const addedNow = orders
-    .filter(({ id, ordered_at }) => fresh.has(id) && monthOf(parseInstant(ordered_at)) === month)
-    .reduce((sum, { grand_total }) => sum + grand_total, 0);
-  const { spent, share, left, daysToGo } = budgetToday(orders, now, budget);
-  const crossed = budgetCrossed(spent - addedNow, spent, budget);
+  const fresh = new Set(added.map(({ id }) => id));
+  const before = orders.filter(({ id }) => !fresh.has(id));
+  const { spent, share, left, daysToGo } = budgetToday([...before, ...added], now, budget);
+  const crossed = budgetCrossed(budgetToday(before, now, budget).spent, spent, budget);
   if (crossed === null) return null;
+  return { crossed, month: monthOf(now.getTime()), budget, spent, share, left, daysToGo };
+}
+
+export function BudgetWarning(warning: Warning) {
+  const { crossed, month, budget, spent, share, left, daysToGo } = warning;
   const name = formatMonthLong(month);
   return (
     <GlassCard tone="fee" style={styles.card}>

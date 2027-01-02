@@ -411,7 +411,7 @@ Spec: `docs/superpowers/specs/2027-01-02-your-week-design.md`. Branch `feat/your
 - The slider on Insights can become a goal. A week nothing was added to counts only once the user says they did not order.
 - Adding invoices warns once when the month passes 80% of its budget, and once when it is used up.
 - All of it stays on the phone and goes away with the account.
-- **Not done:** not seen on a phone; not pushed. The privacy notice does not name the goal and the quiet weeks yet: it changes once, together with orders by email (`docs/superpowers/specs/2027-01-02-orders-by-email-design.md`, a draft), and must before this is released.
+- **Not done then:** the privacy notice does not name the goal and the quiet weeks yet: it changes once, together with orders by email (`docs/superpowers/specs/2027-01-02-orders-by-email-design.md`, a draft), and must before this is released.
 
 ## 2027-01-02 - Orders by email: the emails can be read (code)
 Design (draft): `docs/superpowers/specs/2027-01-02-orders-by-email-design.md`. Same branch.
@@ -423,5 +423,12 @@ Design (draft): `docs/superpowers/specs/2027-01-02-orders-by-email-design.md`. S
 - Server: `POST /v1/inbound-email` takes an order email from the receiving service (secret header, the account's secret word, consent, a daily limit, the delivery app's DKIM signature), then the email and its bills go the way of an upload. `GET/POST/DELETE /v1/inbound-address` for the app. Job `purge-confirm-links` (hourly). `invoices.file_kind` tells an email from a PDF.
 - App: "Orders by email" on Account (shown only where the server has it), the set-up page, the address kept encrypted on the phone.
 - The signatures of one real Swiggy and one real Toing email were checked against the DNS, and a changed copy of each was refused.
-- Not seen yet: the page on a phone, a real email through CloudMailin, whether it keeps the `+word`, and Gmail's confirmation email. The owner approved the notice v3. Still needed: CloudMailin's answer about OpenAI.
+- Not seen yet: a real email through CloudMailin, whether it keeps the `+word`, and Gmail's confirmation email. The owner approved the notice v3. Still needed: CloudMailin's answer about OpenAI.
 - Security review of PR 43 and PR 44 (2027-01-02): one finding, fixed. A lone carriage return in the unsigned Content-Transfer-Encoding header carried a page of its own past the signature check. Such an email is refused now, and the two real emails are still accepted.
+
+## 2027-01-02 - The new pages on the phone
+Debug build on the owner's phone against the local server, with made-up orders and emails signed with a test key.
+- Seen: Your week, a goal made and missed, the budget warning at 80% and when it is used up, the reminder's sheet, and orders by email from "Make my address" over Gmail's question to "It works", with the order listed by itself.
+- Fixed: the budget warning was cut off by the button (the picture gives up height now, and the warning is known before the list of orders is read again); the numbers of the set-up steps stretched and the address touched the edge of its box.
+- Fixed: a test of the weekly notification failed on GitHub, which runs on UTC: Sunday evening there is Monday in India. The app was right.
+- Not seen: the weekly notification arriving (it needs the phone's own permission), and everything that needs the real receiving service.
