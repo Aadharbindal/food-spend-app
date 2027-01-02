@@ -86,7 +86,7 @@ describe('Order', () => {
     expect(screen.getByText('Packaging')).toBeOnTheScreen();
     expect(screen.getAllByText('−₹40').length).toBeGreaterThan(0);
     expect(screen.getByText('Total paid')).toBeOnTheScreen();
-    expect(screen.queryByText('Other copies')).toBeNull();
+    expect(screen.queryByText('Other files')).toBeNull();
     expect(screen.queryByText('Check this bill')).toBeNull();
   });
 
@@ -211,25 +211,26 @@ describe('the original PDF', () => {
     expect(screen.getByRole('button', { name: /^Original PDF/ })).toBeDisabled();
   });
 
-  it("Order lists other invoices under 'Other copies'", async () => {
+  it("Order lists the files its lines do not come from under 'Other files'", async () => {
     const other = invoice({
       id: 'inv-2',
+      doc_kind: 'delivery_fee_invoice',
       status: 'needs_review',
       uploaded_at: '2026-12-16T10:00:00Z',
     });
     reads.order.mockResolvedValue(orderDetail({}, [other, invoice()]));
     await renderScreen(ORDER);
-    expect(header('Other copies')).toBeOnTheScreen();
-    expect(screen.getByText('Uploaded 16 Dec 2026')).toBeOnTheScreen();
-    expect(screen.getByText('Needs review · 26 days left')).toBeOnTheScreen();
+    expect(header('Other files')).toBeOnTheScreen();
+    expect(screen.getByText('Delivery bill')).toBeOnTheScreen();
+    expect(screen.getByText('Added 16 Dec 2026 · Needs review · 26 days left')).toBeOnTheScreen();
     // Its own state, not the order's.
     expect(screen.queryByText('Check this bill')).toBeNull();
 
-    await press('Delete the copy uploaded 16 Dec 2026');
+    await press('Delete the delivery bill added 16 Dec 2026');
     expect(api).not.toHaveBeenCalled();
-    await press('Delete copy');
+    await press('Delete file');
     expect(sent().path).toBe('/v1/invoices/inv-2');
-    expect(screen.queryByText('Delete this copy?')).toBeNull();
+    expect(screen.queryByText('Delete this file?')).toBeNull();
     expect(navigation.router.back).not.toHaveBeenCalled();
   });
 });
@@ -252,7 +253,7 @@ describe('an order billed in several PDFs', () => {
     expect(screen.getByText('18 Dec 2026 · 9:12 PM · Toing · Jaipur')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: /^Food bill PDF/ })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: /^Delivery bill PDF/ })).toBeOnTheScreen();
-    expect(screen.queryByText('Other copies')).toBeNull();
+    expect(screen.queryByText('Other files')).toBeNull();
   });
 
   it('asks for the email that has the coupons', async () => {

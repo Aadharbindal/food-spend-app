@@ -7,6 +7,7 @@ import { useOpenUpload } from '@/features/upload/useOpenUpload';
 import { leave } from '@/lib/leave';
 import { Button } from '@/ui/primitives/Button';
 import { IconButton } from '@/ui/primitives/IconButton';
+import { Pill } from '@/ui/primitives/Pill';
 import { PressableRow } from '@/ui/primitives/PressableRow';
 import { StepNumber } from '@/ui/primitives/StepNumber';
 import { Text } from '@/ui/primitives/Text';
@@ -14,18 +15,44 @@ import { StageScreen } from '@/ui/StageScreen';
 import { tokens } from '@/ui/tokens';
 import { InvoicePaper } from '@/ui/visuals/InvoicePaper';
 
-/** Only “Invoice” is a name from Zomato's app (seen on 26 December 2026): such names change. */
-const STEPS = [
-  'Open your past orders in the Zomato app',
-  'Open an order and tap “Invoice”, next to the download icon',
-  'Share the PDF to Spendish, or choose it here',
-];
+const SHARE = 'Share the PDF to Spendish, or choose it here';
 
-/** How to get invoices: by hand, from the user's own Zomato app. A step plays when it is tapped. */
+/**
+ * For each app, the PDF that has what was really paid. Only “Invoice” is a name from Zomato's app
+ * (seen on 26 December 2026): such names change.
+ */
+const GUIDES = [
+  {
+    app: 'Zomato',
+    steps: [
+      'Open your past orders in the Zomato app',
+      'Open an order and download its order summary. If there is none, tap “Invoice”',
+      SHARE,
+    ],
+    why: 'The order summary has everything you paid. An invoice can leave out fees.',
+  },
+  {
+    app: 'Swiggy and Toing',
+    steps: [
+      'Open the “order delivered” email of an order',
+      'Print it and choose “Save as PDF”',
+      SHARE,
+    ],
+    why: 'The email has what you paid, with coupons. The bills in the app leave coupons out.',
+  },
+] as const;
+type Guide = (typeof GUIDES)[number];
+
+/** How to get invoices by hand, app by app. A step plays when it is tapped. */
 export function GuideScreen() {
   const insets = useSafeAreaInsets();
   const openUpload = useOpenUpload();
+  const [guide, setGuide] = useState<Guide>(GUIDES[0]);
   const [step, setStep] = useState<number>();
+  const choose = (next: Guide) => {
+    setGuide(next);
+    setStep(undefined);
+  };
   return (
     <View style={styles.screen}>
       <StageScreen
@@ -34,10 +61,20 @@ export function GuideScreen() {
         footer={<Button kind="primary" label="Choose invoices" onPress={openUpload} />}
       >
         <Text variant="h1" weight="bold" accessibilityRole="header">
-          Get your Zomato invoices
+          Get your invoices
         </Text>
+        <View style={styles.apps}>
+          {GUIDES.map((each) => (
+            <Pill
+              key={each.app}
+              label={each.app}
+              selected={each === guide}
+              onPress={() => choose(each)}
+            />
+          ))}
+        </View>
         <View style={styles.steps}>
-          {STEPS.map((words, index) => (
+          {guide.steps.map((words, index) => (
             <PressableRow
               key={words}
               onPress={() => setStep(index)}
@@ -52,7 +89,7 @@ export function GuideScreen() {
           ))}
         </View>
         <Text variant="small" tone="muted">
-          Food delivery invoices only, for now.
+          {guide.why}
         </Text>
       </StageScreen>
       <View style={[styles.back, { top: insets.top + tokens.space.xs }]}>
@@ -65,6 +102,12 @@ export function GuideScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: tokens.color.ink },
   back: { position: 'absolute', left: tokens.space.corner },
+  apps: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: tokens.space.xs,
+    marginTop: tokens.space.xs,
+  },
   steps: { marginVertical: tokens.space.xs },
   step: {
     flexDirection: 'row',

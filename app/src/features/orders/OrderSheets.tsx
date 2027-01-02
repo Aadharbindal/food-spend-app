@@ -76,12 +76,12 @@ export function OrderSheets({ detail, open, onClose, onDone }: OrderSheetsProps)
       )}
       {shown?.kind === 'deleteCopy' && (
         <DeleteForm
-          title="Delete this copy?"
-          body="This copy and its PDF are deleted for good. The order stays."
-          label="Delete copy"
+          title="Delete this file?"
+          body="This file is deleted for good. The order stays."
+          label="Delete file"
           write={deleteCopy}
           onKeep={close}
-          onConfirm={() => deleteCopy.run(shown.invoiceId, () => onDone('Copy deleted.'))}
+          onConfirm={() => deleteCopy.run(shown.invoiceId, () => onDone('File deleted.'))}
         />
       )}
     </Sheet>
