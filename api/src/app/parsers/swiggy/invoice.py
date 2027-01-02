@@ -2,7 +2,7 @@
 
 - food: the restaurant's bill, with the dishes and ``Order Packing Charges``;
 - delivery: the delivery fee, billed for the delivery partner;
-- fee: Swiggy's own fee, ``Quick Mode Fee``.
+- fee: Swiggy's own fee, ``Quick Mode Fee`` or ``Platform fee``.
 
 Each becomes one ``ParsedInvoice`` naming the same order ID; the database joins them into one
 order (``app.db.order_children``). They share one layout, so one reader does all three.
@@ -12,8 +12,8 @@ nothing is guessed: a field that is missing or does not fit, a table line that c
 an unknown charge or a number that does not add up sends the bill to review.
 
 The order was made in Toing when the bill carries Toing's logo (``app.parsers.logos``). The
-delivery bill carries Swiggy's own, so it does not say. The logo is part of the layout
-fingerprint: a food bill of plain Swiggy, which nobody has seen yet, goes to review.
+delivery bill carries Swiggy's own, so it does not say, and Swiggy's food and fee bills carry none.
+What was paid is in the order's email only (``app.parsers.swiggy.email``).
 """
 
 from __future__ import annotations
@@ -49,11 +49,11 @@ from app.parsers.swiggy import labels
 from app.parsers.swiggy.columns import arrange
 from app.parsers.table_lines import TableLine, group_around_number_lines, rate_bp, read_values
 from app.parsers.timeutil import Precision, parse_ist_datetime
-from app.parsers.validation import compute_confidence, validate_arithmetic
+from app.parsers.validation import compute_confidence, price_fits, validate_arithmetic
 
 __all__ = ["KNOWN_FINGERPRINTS", "PARSER_VERSION", "SwiggyInvoiceParser"]
 
-PARSER_VERSION = "swiggy-invoice-1.0.0"
+PARSER_VERSION = "swiggy-invoice-1.1.0"
 
 # Layouts accepted without review (see fingerprint.py): anchors, producer and page size, so no
 # personal data. Add one only after reviewing a bill that carries it.
@@ -63,10 +63,14 @@ KNOWN_FINGERPRINTS: frozenset[str] = frozenset(
         "8846b5b02179f999b3f0ce93f39afdbfed19e4fffea03b3d7a87498a4ce21d88",  # food, Toing logo
         "01a135fdeefcce742991e311e06b5a18517ea382f944834d0d88c9c7de652b80",  # delivery
         "8539d26b68e9b7301de88cb0c696c8cb66ea0c85e0818c773fedc04efd739ae2",  # quick mode fee
+        "fd95f516cf5951f54e78f15bbd810246faae3b99b7347518ea6841d64b5472e1",  # food, Swiggy
+        "45b07d4167c1fb3da75830750a2ca946e0ec9c2ace9927160ee63ae4c1f213d2",  # platform fee, Swiggy
         # The synthetic test bills, whose producer differs.
         "a02ac910f56dd413497f94134d6eeddc09070d21ff49bf91bdab2736a5aaf7d1",
         "8a8d2c56ff52f79cd8f1fd1488d8684c7aa55faf940d570ebc1d8983c500ca52",
         "39a78d5b26956743d7c1e8bb6c7f8b5670509fb45a5847088c8b4edf7a8fbca9",
+        "66541cb9831dde875418299ff23c9cb0fb2df8ca618b71530e0770ed116147df",
+        "d0ad2fc038c411d2f9e90496b05ac214fbb099aba2f0b225f0b0574bbb8aa9a4",
     }
 )
 
@@ -119,7 +123,7 @@ class SwiggyInvoiceParser:
             or not redaction_verified(redacted, REDACTION_LABELS),
             charges=charges,
             mismatch=not arithmetic_ok
-            or (table.total is not None and bool(validate_arithmetic(items, charges, table.total))),
+            or (table.total is not None and not _total_adds_up(items, charges, table.total)),
         )
         invoice = ParsedInvoice(
             platform=Platform.SWIGGY,
@@ -340,9 +344,9 @@ def _adds_up(table: _Table) -> bool:
 
 
 def _row_adds_up(row: _Row, table: _Table) -> bool:
-    """The amount is exact. A fee row's discounted amount has GST in it, so with one row it is the
-    whole bill."""
-    if row.quantity * row.unit_price != row.amount:
+    """The amount is exact but for the unit price's own rounding. A fee row's discounted amount has
+    GST in it, so with one row it is the whole bill."""
+    if not price_fits(row.quantity, row.unit_price, row.amount):
         return False
     paid = row.amount - row.discount
     if row.order_id is None:
@@ -408,6 +412,12 @@ def _charges(table: _Table, kind: DocKind) -> list[ParsedCharge]:
         if tax.amount
     ]
     return charges
+
+
+def _total_adds_up(
+    items: Sequence[ParsedItem], charges: Sequence[ParsedCharge], total: int
+) -> bool:
+    return not validate_arithmetic(items, charges, total, rounded_prices=True)
 
 
 def _round_off(

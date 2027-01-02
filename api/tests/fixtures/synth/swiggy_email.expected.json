@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "platform": "swiggy",
+  "brand": null,
+  "doc_kind": "order_summary",
+  "external_order_id": "800000000000003",
+  "ordered_at": "2026-11-05T23:35:00+05:30",
+  "ordered_at_precision": "minute",
+  "merchant": {
+    "name_raw": "Test Kitchen",
+    "gstin": null,
+    "fssai": null,
+    "city": "Jaipur",
+    "state": null
+  },
+  "items": [
+    {
+      "line_no": 1,
+      "line_kind": "item",
+      "parent_line_no": null,
+      "raw_name": "Veg Thali",
+      "variant_raw": null,
+      "is_veg": null,
+      "quantity": "1",
+      "quantity_unit": null,
+      "unit_price": 16000,
+      "line_total": 16000
+    },
+    {
+      "line_no": 2,
+      "line_kind": "item",
+      "parent_line_no": null,
+      "raw_name": "Butter Roti",
+      "variant_raw": null,
+      "is_veg": null,
+      "quantity": "3",
+      "quantity_unit": null,
+      "unit_price": 1667,
+      "line_total": 5000
+    }
+  ],
+  "charges": [
+    {
+      "kind": "platform",
+      "label_raw": "Platform fee with GST",
+      "amount": 1499,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "discount",
+      "label_raw": "Discount Applied (TEST50)",
+      "amount": -9999,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": "unknown"
+    },
+    {
+      "kind": "delivery",
+      "label_raw": "Delivery Fee with GST",
+      "amount": 2151,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "discount",
+      "label_raw": "Extra discount for you",
+      "amount": -3000,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": "unknown"
+    },
+    {
+      "kind": "round_off",
+      "label_raw": "rounding (derived)",
+      "amount": 49,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    }
+  ],
+  "grand_total": 11700,
+  "currency": "INR",
+  "review_reasons": []
+}

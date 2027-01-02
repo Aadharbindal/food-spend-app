@@ -33,6 +33,9 @@ __all__ = [
     "review_status",
 ]
 
+# The email's prices are rounded to the rupee or to the paisa, each line on its own.
+_RUPEE = 100
+
 type InvoiceStatus = Literal["parsed", "needs_review"]
 
 
@@ -47,9 +50,11 @@ def review_confidence(invoice: ParsedInvoice, reasons: list[ReviewReason]) -> fl
 
 @dataclass(frozen=True)
 class _Amounts:
-    """What an invoice adds up to: its items, its discounts, and all its charges."""
+    """What an invoice adds up to: its items, all of the food (the items, packaging and the tax on
+    them), its discounts, and all its charges."""
 
     items: int
+    food: int
     discount: int
     charges: int
 
@@ -71,6 +76,9 @@ select ordered_at, ordered_at_precision::text, merchant_id,
   (select coalesce(sum(line_total), 0)::bigint from public.order_items
    where source_invoice_id = %(source_id)s and user_id = %(user_id)s
      and line_kind <> all(%(uncounted)s::public.line_kind[])),
+  (select coalesce(sum(amount) filter (where kind = %(packaging)s::public.charge_kind
+      or (kind = %(tax)s::public.charge_kind and taxed_charge_kind is null)), 0)::bigint
+   from public.order_charges where source_invoice_id = %(source_id)s and user_id = %(user_id)s),
   (select coalesce(sum(amount) filter (where kind = %(discount)s::public.charge_kind), 0)::bigint
    from public.order_charges where source_invoice_id = %(source_id)s and user_id = %(user_id)s),
   (select coalesce(sum(amount), 0)::bigint
@@ -89,26 +97,29 @@ def read_source_fields(
         "user_id": user_id,
         "source_id": source.invoice_id,
         "uncounted": sorted(kind.value for kind in UNCOUNTED_LINE_KINDS),
+        "packaging": ChargeKind.PACKAGING.value,
+        "tax": ChargeKind.TAX.value,
         "discount": ChargeKind.DISCOUNT.value,
     }
-    [(ordered_at, precision, merchant_id, items, discount, charges)] = conn.execute(
+    [(ordered_at, precision, merchant_id, items, with_food, discount, charges)] = conn.execute(
         _SOURCE_FIELDS, params
     )
-    amounts = _Amounts(items, discount, charges)
+    amounts = _Amounts(items, items + with_food, discount, charges)
     return SourceFields(source.doc_kind, ordered_at, Precision(precision), merchant_id, amounts)
 
 
 def _amounts_agree(kind: str, amounts: _Amounts, other_kind: str, other: _Amounts) -> bool:
     """Whether two invoices of one part agree on the amounts both print. Two fee bills: their
     whole total. An order's summary and an invoice: the items, as only the summary has a discount
-    the restaurant did not give. Two invoices with the food: also the discount, which the parser
+    the restaurant did not give, or all of the food to the rupee, as the prices in Swiggy's email
+    have the tax in them. Two invoices with the food: also the discount, which the parser
     takes from the merchant table (a fee or its tax may be on either of Zomato's tables)."""
     if _bills_only_fees(kind):
         return amounts.charges == other.charges
-    if amounts.items != other.items:
-        return False
-    one_is_the_summary = (kind == DocKind.ORDER_SUMMARY) != (other_kind == DocKind.ORDER_SUMMARY)
-    return one_is_the_summary or amounts.discount == other.discount
+    same_items = amounts.items == other.items
+    if (kind == DocKind.ORDER_SUMMARY) != (other_kind == DocKind.ORDER_SUMMARY):
+        return same_items or abs(amounts.food - other.food) < _RUPEE
+    return same_items and amounts.discount == other.discount
 
 
 def _bills_only_fees(doc_kind: str) -> bool:
@@ -168,6 +179,13 @@ def _same_moment(a: datetime, a_precision: Precision, b: datetime, b_precision: 
 
 def _invoice_amounts(invoice: ParsedInvoice) -> _Amounts:
     """The invoice's amounts, as ``read_source_fields`` reads them once it is stored."""
+    items = counted_item_total(invoice.items)
+    with_food = sum(
+        c.amount
+        for c in invoice.charges
+        if c.kind is ChargeKind.PACKAGING
+        or (c.kind is ChargeKind.TAX and c.taxed_charge_kind is None)
+    )
     discount = sum(c.amount for c in invoice.charges if c.kind is ChargeKind.DISCOUNT)
     charges = sum(c.amount for c in invoice.charges)
-    return _Amounts(counted_item_total(invoice.items), discount, charges)
+    return _Amounts(items, items + with_food, discount, charges)

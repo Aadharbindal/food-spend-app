@@ -1,7 +1,8 @@
 """Regenerate the committed synthetic fixtures: ``uv run python -m tests.fixtures.synth.build_all``.
 
 Writes ``<name>.pdf`` and ``<name>.expected.json`` next to this file. The golden JSON is
-derived from each description (``SynthInvoice``, ``SynthBill``, ``SynthSummary``), never from
+derived from each description (``SynthInvoice``, ``SynthBill``, ``SynthEmail``,
+``SynthSummary``), never from
 parser output.
 """
 
@@ -17,6 +18,11 @@ from tests.fixtures.synth.swiggy import (
     SWIGGY_SPECS,
     build_swiggy_bill,
     expected_swiggy_invoice,
+)
+from tests.fixtures.synth.swiggy_email import (
+    SWIGGY_EMAIL_SPECS,
+    build_swiggy_email,
+    expected_swiggy_email,
 )
 from tests.fixtures.synth.zomato_summary import (
     SUMMARY_SPECS,
@@ -44,6 +50,8 @@ def build_all() -> None:
         _write(name, build_zomato_invoice(spec), expected_invoice(spec))
     for name, bill in SWIGGY_SPECS.items():
         _write(name, build_swiggy_bill(bill), expected_swiggy_invoice(bill))
+    for name, email in SWIGGY_EMAIL_SPECS.items():
+        _write(name, build_swiggy_email(email), expected_swiggy_email(email))
     for name, summary in SUMMARY_SPECS.items():
         _write(name, build_zomato_summary(summary), expected_summary(summary))
 

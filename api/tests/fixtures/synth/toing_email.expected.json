@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "platform": "swiggy",
+  "brand": "toing",
+  "doc_kind": "order_summary",
+  "external_order_id": "800000000000001",
+  "ordered_at": "2026-11-05T23:35:00+05:30",
+  "ordered_at_precision": "minute",
+  "merchant": {
+    "name_raw": "Test Kitchen",
+    "gstin": null,
+    "fssai": null,
+    "city": "Jaipur",
+    "state": null
+  },
+  "items": [
+    {
+      "line_no": 1,
+      "line_kind": "item",
+      "parent_line_no": null,
+      "raw_name": "Masala Dosa",
+      "variant_raw": null,
+      "is_veg": null,
+      "quantity": "2",
+      "quantity_unit": null,
+      "unit_price": 12000,
+      "line_total": 24000
+    }
+  ],
+  "charges": [
+    {
+      "kind": "packaging",
+      "label_raw": "Order Packing Charges",
+      "amount": 1500,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "delivery",
+      "label_raw": "Delivery Fee",
+      "amount": 2050,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "quick_mode",
+      "label_raw": "Quick Mode",
+      "amount": 1000,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "tax",
+      "label_raw": "Taxes",
+      "amount": 1556,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    },
+    {
+      "kind": "discount",
+      "label_raw": "Promotional Savings",
+      "amount": -5000,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": "unknown"
+    },
+    {
+      "kind": "round_off",
+      "label_raw": "rounding (derived)",
+      "amount": -6,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    }
+  ],
+  "grand_total": 25100,
+  "currency": "INR",
+  "review_reasons": []
+}

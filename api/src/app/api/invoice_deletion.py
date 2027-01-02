@@ -4,7 +4,8 @@ Each attempt (at most ``MAX_ATTEMPTS``):
 
 1. Plan without locks (``plan_invoice_deletion``): 404 ``not_found`` for a missing or foreign
    invoice, 409 ``invoice_processing`` while an upload processes it.
-2. If the invoice is the source of a part of its order, choose the part's next source: the first
+2. For each part of its order the invoice is the source of (all of them for one about the whole
+   order, until such a one is found again), choose the part's next source: the first
    rebuild candidate (``rebuild_candidates``, best first) that parses to an invoice of it. A
    snapshot is replayed through the parser; when it has none, or it parses to another order, a
    held PDF is decrypted and parsed in the sandbox, under the upload admission gate (full: 429
@@ -47,6 +48,7 @@ from app.db.item_deletion import (
     delete_invoice,
     plan_invoice_deletion,
 )
+from app.db.order_children import OrderPart, covers_order
 from app.db.rebuild import (
     Candidate,
     NextSource,
@@ -84,9 +86,11 @@ async def delete_invoice_flow(
     _, subject = subject_hash(context.settings, caller.email)
     for _ in range(MAX_ATTEMPTS):
         plan = await run_in_threadpool(_plan, context, caller.user_id, invoice_id)
-        source = await _next_source(context, caller.user_id, plan)
+        sources = await _next_sources(context, caller.user_id, plan)
         try:
-            result = await run_in_threadpool(_apply, context, plan, source, caller.user_id, subject)
+            result = await run_in_threadpool(
+                _apply, context, plan, sources, caller.user_id, subject
+            )
         except OrderChanged:
             continue
         await run_in_threadpool(delete_blobs_best_effort, context.store, result.blob_paths)
@@ -109,7 +113,7 @@ def _plan(
 def _apply(
     context: RequestContext,
     plan: InvoiceDeletionPlan,
-    source: NextSource | None,
+    sources: list[NextSource],
     user_id: uuid.UUID,
     subject: str,
 ) -> InvoiceDeletionResult:
@@ -119,7 +123,7 @@ def _apply(
             return delete_invoice(
                 conn,
                 plan=plan,
-                source=source,
+                sources=sources,
                 user_id=user_id,
                 subject=subject,
                 request_id=context.request_id,
@@ -131,16 +135,30 @@ def _apply(
 # --- choosing the next source --------------------------------------------------------------
 
 
-async def _next_source(
+async def _next_sources(
     context: RequestContext, user_id: uuid.UUID, plan: InvoiceDeletionPlan
+) -> list[NextSource]:
+    """The next source of each part the planned invoice is the source of, for those that have
+    one."""
+    sources: list[NextSource] = []
+    for part in plan.parts:
+        source = await _next_source(context, user_id, plan, part)
+        if source is not None:
+            sources.append(source)
+            if covers_order(source.invoice.doc_kind):  # so the other parts have no lines
+                break
+    return sources
+
+
+async def _next_source(
+    context: RequestContext, user_id: uuid.UUID, plan: InvoiceDeletionPlan, part: OrderPart
 ) -> NextSource | None:
-    """The rebuild when the planned invoice is the source of a part of its order: the part's first
-    candidate that parses to an invoice of it, and its other comparable invoices that do, to
-    check against it. None when the invoice is no source, or nothing can rebuild the part."""
+    """The rebuild of one part: its first candidate that parses to an invoice of it, and its other
+    comparable invoices that do, to check against it. None when nothing can rebuild the part."""
     state = plan.state
-    if plan.part is None or state is None:
+    if state is None:
         return None
-    found = await run_in_threadpool(_candidates_and_key, context, user_id, state, plan)
+    found = await run_in_threadpool(_candidates_and_key, context, user_id, state, plan, part)
     if found is None:
         return None
     candidates, key = found
@@ -167,14 +185,18 @@ async def _next_source(
 
 
 def _candidates_and_key(
-    context: RequestContext, user_id: uuid.UUID, state: OrderState, plan: InvoiceDeletionPlan
+    context: RequestContext,
+    user_id: uuid.UUID,
+    state: OrderState,
+    plan: InvoiceDeletionPlan,
+    part: OrderPart,
 ) -> tuple[list[Candidate], UserKey] | None:
     """The rebuild candidates, and the user's key that opens their snapshots and PDFs; None
     when there is no candidate. A candidate exists only for a user with a key (ingest sealed
     it), so a missing key is a 500."""
     with context.pool.connection() as conn:
         candidates = rebuild_candidates(
-            conn, user_id, state, plan.invoice_id, context.clock(), plan.part
+            conn, user_id, state, plan.invoice_id, context.clock(), part
         )
         if not candidates:
             return None

@@ -1,4 +1,5 @@
-"""Synthetic bills in the layout Swiggy Limited uses for a Toing order; everything is made up.
+"""Synthetic bills in the layout Swiggy Limited uses for a Toing or a Swiggy order; everything
+is made up.
 
 ``build_swiggy_bill`` mirrors ``docs/parsers/swiggy-layout.md``: two columns of fields above the
 table, names wrapped around their numbers, the totals on the right. The logo is a two-pixel
@@ -63,6 +64,8 @@ class SynthBillRow:
     unit_price: int
     kind: ChargeKind | None = None  # None: a dish
     discount: int = 0
+    # Paise the amount is above the unit price times the quantity: the price itself is rounded.
+    price_rounding: int = 0
 
     @property
     def label(self) -> str:
@@ -70,11 +73,13 @@ class SynthBillRow:
 
     @property
     def amount(self) -> int:
-        return self.quantity * self.unit_price
+        return self.quantity * self.unit_price + self.price_rounding
 
 
 FOOD_TAXES = (("IGST", 0), ("CGST", 250), ("SGST/UTGST", 250))
 FEE_TAXES = (("CGST", 900), ("SGST/UTGST", 900), ("State CESS", 0))
+# The order of plain Swiggy, whose food and fee bills have no logo.
+SWIGGY_ORDER_ID = "800000000000003"
 _COMPONENTS = {"CGST": TaxComponent.CGST, "SGST/UTGST": TaxComponent.SGST}
 PACKING = SynthBillRow(("Order Packing Charges",), 1, 1500, ChargeKind.PACKAGING)
 
@@ -128,6 +133,23 @@ SWIGGY_SPECS: dict[str, SynthBill] = {
             SynthBillRow(("Paneer Butter Masala", "With Naan And Raita", "(Large)"), 3, 29900),
             SynthBillRow(("Order Packing Charges",), 1, 0, ChargeKind.PACKAGING),
         ),
+    ),
+    # Plain Swiggy's: a unit price that is rounded, and a platform fee that is waived.
+    "swiggy_food": replace(
+        _FOOD,
+        logo=None,
+        order_id=SWIGGY_ORDER_ID,
+        rows=(
+            SynthBillRow(("Veg Thali",), 1, 15238),
+            SynthBillRow(("Butter Roti",), 3, 1587, price_rounding=1),
+        ),
+    ),
+    "swiggy_platform_fee": SynthBill(
+        DocKind.PLATFORM_FEE_INVOICE,
+        rows=(SynthBillRow(("Platform fee",), 1, 1499, ChargeKind.PLATFORM, 1499),),
+        logo=None,
+        order_id=SWIGGY_ORDER_ID,
+        taxes=FEE_TAXES,
     ),
 }
 
@@ -207,7 +229,7 @@ def _expected_charges(bill: SynthBill) -> list[ParsedCharge]:
         if row.kind and row.amount
     ]
     discount = sum(row.discount for row in bill.rows)
-    if discount:
+    if discount and not bill.is_fee:
         charges.append(
             expected_charge(
                 ChargeKind.DISCOUNT, "Discount", -discount, discount_funder=DiscountFunder.UNKNOWN

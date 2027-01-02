@@ -22,6 +22,7 @@ from tests.order_support import (
     MERCHANT_ONLY,
     TOING_BILLS,
     TOING_DELIVERY,
+    TOING_EMAIL,
     TOING_FEE,
     TOING_FOOD,
     SeededOrder,
@@ -594,3 +595,63 @@ def test_a_deleted_bill_is_replaced_by_another_copy_of_it(
 
     assert order_row(stack, order.order_id) == before
     assert children_sources(stack, order.order_id) == {str(food), str(copy)}
+
+
+@pytest.mark.parametrize("email_at", [0, 3])
+def test_deleting_the_email_brings_every_bill_back(
+    stack: Stack,
+    api_client: TestClient,
+    uploader: Uploader,
+    seeded: Callable[..., SeededOrder],
+    email_at: int,
+) -> None:
+    bills_only = uploader()
+    expected = order_row(stack, seeded(bills_only, TOING_BILLS).order_id)
+    user = uploader()
+    names = [*TOING_BILLS]
+    names.insert(email_at, TOING_EMAIL)
+    order = seeded(user, tuple(names))
+    bills = list(order.invoice_ids)
+    email = bills.pop(email_at)
+    assert children_sources(stack, order.order_id) == {str(email)}
+
+    assert delete_invoice(api_client, user, email).status_code == 204
+
+    row = order_row(stack, order.order_id)
+    assert children_sources(stack, order.order_id) == {str(bill) for bill in bills}
+    assert order_totals(stack, order.order_id) == child_sums(stack, order.order_id)
+    for field in ("grand_total", "completeness", "brand", "merchant_id", "merchant_city"):
+        assert row[field] == expected[field], field
+
+
+def test_without_the_food_bill_the_fees_are_left(
+    stack: Stack, api_client: TestClient, uploader: Uploader, seeded: Callable[..., SeededOrder]
+) -> None:
+    user = uploader()
+    order = seeded(user, (TOING_EMAIL, TOING_DELIVERY))
+    email, delivery = order.invoice_ids
+    assert delete_invoice(api_client, user, email).status_code == 204
+    assert children_sources(stack, order.order_id) == {str(delivery)}
+    assert order_row(stack, order.order_id)["completeness"] == "fees_only"
+
+
+def test_deleting_one_of_two_emails_or_a_bill_changes_nothing(
+    stack: Stack, api_client: TestClient, uploader: Uploader, seeded: Callable[..., SeededOrder]
+) -> None:
+    user = uploader()
+    order = seeded(user, (TOING_EMAIL, TOING_EMAIL, *TOING_BILLS))
+    first, second, food, *_ = order.invoice_ids
+    total = order_row(stack, order.order_id)["grand_total"]
+    for deleted in (food, first):
+        assert delete_invoice(api_client, user, deleted).status_code == 204
+        assert order_row(stack, order.order_id)["grand_total"] == total
+    assert children_sources(stack, order.order_id) == {str(second)}
+
+
+def test_an_order_with_only_its_email_goes_with_it(
+    stack: Stack, api_client: TestClient, uploader: Uploader, seeded: Callable[..., SeededOrder]
+) -> None:
+    user = uploader()
+    order = seeded(user, (TOING_EMAIL,))
+    assert delete_invoice(api_client, user, order.invoice_ids[0]).status_code == 204
+    assert count_for_user(stack, "orders", user) == 0

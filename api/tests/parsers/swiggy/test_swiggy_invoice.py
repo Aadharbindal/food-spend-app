@@ -112,9 +112,15 @@ def test_arranging_twice_changes_nothing(name: str) -> None:
 # --- The logo ---------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("logo", [None, SWIGGY])
-def test_a_food_bill_without_toings_logo_goes_to_review(logo: str | None) -> None:
-    invoice = parsed(replace(FOOD, logo=logo))
+@pytest.mark.parametrize("bill", [FOOD, QUICK_MODE])
+def test_a_bill_without_a_logo_is_plain_swiggys(bill: SynthBill) -> None:
+    invoice = parsed(replace(bill, logo=None))
+    assert invoice.brand is None
+    assert invoice.review_reasons == []
+
+
+def test_a_food_bill_with_an_unseen_logo_goes_to_review() -> None:
+    invoice = parsed(replace(FOOD, logo=SWIGGY))
     assert invoice.brand is None
     assert invoice.review_reasons == [ReviewReason.NEW_FINGERPRINT]
 
@@ -226,6 +232,14 @@ def test_a_line_that_cannot_be_read_goes_to_review_without_a_snapshot(
     assert outcome.invoice is not None
     assert ReviewReason.MISSING_FIELD in outcome.invoice.review_reasons
     assert outcome.snapshot is None
+
+
+@pytest.mark.parametrize(("quantity", "off"), [(1, 1), (2, 2), (3, -2), (4, 3)])
+def test_an_amount_is_off_by_no_more_than_the_rounded_price_explains(
+    quantity: int, off: int
+) -> None:
+    row = SynthBillRow(("Butter Roti",), quantity, 2000, price_rounding=off)
+    assert parsed(replace(FOOD, rows=(row,))).review_reasons == MISMATCH
 
 
 def test_an_unknown_charge_is_kept_and_flagged() -> None:

@@ -1,6 +1,6 @@
 """Printed labels of Swiggy's bills, in one place so a layout change touches one file.
 
-From 18 real bills of one user (9 food, 6 delivery, 3 quick-mode fee); see
+From 21 real bills (18 of Toing orders, 3 of a Swiggy one); see
 ``docs/parsers/swiggy-layout.md``. Labels are as they read once the page is arranged
 (``columns.arrange``).
 """
@@ -65,6 +65,7 @@ CHARGE_LABELS: Mapping[str, ChargeKind] = {
     "order packing charges": ChargeKind.PACKAGING,
     "delivery fee": ChargeKind.DELIVERY,
     "quick mode fee": ChargeKind.QUICK_MODE,
+    "platform fee": ChargeKind.PLATFORM,
 }
 LOOKS_LIKE_A_CHARGE = re.compile(r"\b(?:charges?|fees?)$", re.IGNORECASE)
 # The fee bill prints the order ID only in its row: "Quick Mode Fee for Order (<id>)".
@@ -75,7 +76,7 @@ SWIGGY_LOGO = logo_line(SWIGGY)
 # One of them is on every bill; the snapshot keeps them, so it is recognised too.
 ISSUED_BY = "Invoice issued by Swiggy Limited"
 INVOICE_FROM = "Invoice From: Swiggy Limited"
-# The logo is part of the layout: a food bill with another one goes to review.
+# The logo is part of the layout: a food or fee bill has Toing's or none.
 FINGERPRINT_ANCHORS = (
     TOING_LOGO,
     SWIGGY_LOGO,

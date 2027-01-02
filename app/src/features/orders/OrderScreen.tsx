@@ -72,7 +72,7 @@ export function OrderScreen({ id }: { id: string }) {
                   invoices={sourceInvoicesOf(detail)}
                   correctedAt={detail.order.corrected_at}
                 />
-                <MissingBill order={detail.order} />
+                {!sampled && <MissingBill order={detail.order} invoices={detail.invoices} />}
                 <OrderBill detail={detail} />
                 {/* Nothing can be done about an order that never was. */}
                 {!sampled && (
