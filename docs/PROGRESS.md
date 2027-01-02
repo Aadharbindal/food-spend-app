@@ -424,3 +424,4 @@ Design (draft): `docs/superpowers/specs/2027-01-02-orders-by-email-design.md`. S
 - App: "Orders by email" on Account (shown only where the server has it), the set-up page, the address kept encrypted on the phone.
 - The signatures of one real Swiggy and one real Toing email were checked against the DNS, and a changed copy of each was refused.
 - Not seen yet: the page on a phone, a real email through CloudMailin, whether it keeps the `+word`, and Gmail's confirmation email. The owner approved the notice v3. Still needed: CloudMailin's answer about OpenAI.
+- Security review of PR 43 and PR 44 (2027-01-02): one finding, fixed. A lone carriage return in the unsigned Content-Transfer-Encoding header carried a page of its own past the signature check. Such an email is refused now, and the two real emails are still accepted.

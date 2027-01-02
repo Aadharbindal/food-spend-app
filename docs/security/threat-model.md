@@ -892,7 +892,7 @@ Anybody can send an email to anybody, so nothing in one is believed before its s
 | Threat | Control | Test |
 |---|---|---|
 | Somebody else calls the webhook | The service's secret `Authorization` header, compared in constant time; without the setting the route answers 404 | `test_only_the_service_may_send`, `test_without_the_service_nothing_is_offered` |
-| A forged order email | DKIM of `swiggy.in` or `toingit.com` over the whole body, `From`, `Subject`, `Date` and `Content-Type`; RSA with SHA-256; no `l=`; every header read later occurs once; "From" belongs to the signing domain (`app.identity.mail_sender`) | `tests/identity/test_mail_sender.py`, `test_any_other_email_leaves_nothing` |
+| A forged order email | DKIM of `swiggy.in` or `toingit.com` over the whole body, `From`, `Subject`, `Date` and `Content-Type`; RSA with SHA-256; no `l=`; every header read later occurs once and is one line (a lone carriage return hid a page of its own in an unsigned header: found in the review of 2027-01-02); "From" belongs to the signing domain (`app.identity.mail_sender`) | `tests/identity/test_mail_sender.py`, `test_any_other_email_leaves_nothing` |
 | Guessing an account's address | 128 random bits, stored only as SHA-256; a wrong one is a 404 | `test_an_address_that_is_nobodys_is_refused_for_good` |
 | A leaked address | It can only bring emails the delivery apps signed; the user replaces or removes it, and at most 100 emails a day count | `test_an_old_address_and_a_removed_one_are_nobodys`, `test_over_the_days_limit_the_sender_tries_later` |
 | A real order email of somebody else, sent on to a leaked address | **Accepted**: it is signed, so it becomes an order the user did not make. They can delete it and replace the address | none |
@@ -900,6 +900,9 @@ Anybody can send an email to anybody, so nothing in one is believed before its s
 | A crafted email | Read only in the sandbox worker, like a PDF; at most 1 MiB and 8 attached bills, each parsed as an upload | `tests/parsers/test_mail.py`, `test_an_email_over_the_limit_is_refused` |
 | Personal data in logs, in the stored email or at the service | The log says only why an email was dropped; answers are empty; what is stored has no `To` and no header of the way here, and is sealed | `test_logs_and_answers_say_nothing_about_the_user`, `test_what_was_added_on_the_way_is_not_handed_on` |
 | The same email sent again | The stored content is the same bytes, so it is the same file | `test_the_same_email_again_adds_nothing` |
+
+**Accepted:** after a change of the sign-in email, orders by email keep coming to the same account
+before the notice is accepted again under the new address; the app shows nothing until then.
 
 The receiving service sees whole emails and could invent none that pass the signature check, but it
 could read them: that is the owner's decision of 2027-01-02, and notice v3 says it.

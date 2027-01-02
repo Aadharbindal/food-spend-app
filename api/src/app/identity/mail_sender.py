@@ -6,7 +6,9 @@ breaks when a byte of the page or of a signed header changes, so it is the only 
 
 Stricter than the RFC where that closes a hole: the signature must cover the whole body (no ``l=``),
 be RSA with SHA-256, and belong to the domain in "From"; every header read later must occur once,
-because a second one in front of the signed one would be read instead of it.
+because a second one in front of the signed one would be read instead of it. None of them may hold
+a line break of its own: the signature check reads a lone carriage return as a part of the header,
+Python's email parser as the end of it, and so as the start of a page nobody signed.
 
 What is handed on holds only those headers and the body. The headers of the email's way here
 name the user's address, and differ each time the same email is sent again.
@@ -15,6 +17,7 @@ name the user's address, and differ each time the same email is sent again.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from email import message_from_bytes, policy
@@ -38,7 +41,11 @@ DNS_TIMEOUT_SECONDS: Final = 5.0
 # The signatures looked at: an email has one or two, and each may cost a DNS lookup.
 MAX_SIGNATURES: Final = 5
 _MUST_BE_SIGNED: Final = frozenset({b"from", b"subject", b"date"})
-_READ_LATER: Final = (*sorted(_MUST_BE_SIGNED), b"content-type", b"content-transfer-encoding")
+_ENCODING: Final = b"content-transfer-encoding"
+_READ_LATER: Final = (*sorted(_MUST_BE_SIGNED), b"content-type", _ENCODING)
+_ENCODINGS: Final = frozenset({b"7bit", b"8bit", b"binary", b"quoted-printable", b"base64"})
+_FOLD: Final = re.compile(rb"\r\n(?=[ \t])")
+_CONTROL: Final = re.compile(rb"[\x00-\x08\x0a-\x1f\x7f]")
 
 # The library logs what it reads, and that is somebody's email.
 _SILENT: Final = logging.getLogger("app.dkim")
@@ -127,13 +134,17 @@ def _accepted(
     domain: str, signed: frozenset[bytes], headers: list[tuple[bytes, bytes]], body: bytes
 ) -> SignedMail | None:
     """The signed email without the headers of its way here; None if a header read later occurs
-    twice, or the email is from another domain than the one that signed it."""
+    twice or is not one line, or the email is from another domain than the one that signed it."""
     kept: list[bytes] = []
     for wanted in _READ_LATER:
-        found = [name + b":" + value for name, value in headers if name.lower() == wanted]
+        found = [(name, value) for name, value in headers if name.lower() == wanted]
         if len(found) > 1 or (not found and wanted in _MUST_BE_SIGNED):
             return None
-        kept += found
+        for name, value in found:
+            line = _header_line(name, value)
+            if line is None:
+                return None
+            kept.append(line)
     content = b"".join(kept) + b"\r\n" + body
     message = message_from_bytes(content, policy=policy.default)
     sender = message["From"]
@@ -143,3 +154,15 @@ def _accepted(
     if not f".{address.rpartition('@')[2]}".endswith(f".{domain}"):
         return None
     return SignedMail(domain, address, str(message["Subject"]), b"content-type" in signed, content)
+
+
+def _header_line(name: bytes, value: bytes) -> bytes | None:
+    """The header as it is handed on; None if it is more than one header. The encoding is hardly
+    ever signed, so it is one of the known words, written anew, and nothing else."""
+    unfolded = _FOLD.sub(b"", value).removesuffix(b"\r\n")
+    if _CONTROL.search(unfolded):
+        return None
+    if name.lower() != _ENCODING:
+        return name + b":" + value
+    encoding = unfolded.strip().lower()
+    return b"Content-Transfer-Encoding: " + encoding + b"\r\n" if encoding in _ENCODINGS else None

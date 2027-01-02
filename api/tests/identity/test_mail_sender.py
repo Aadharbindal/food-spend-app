@@ -21,6 +21,11 @@ RAW = (
 )
 
 
+# A page of somebody else's, hidden in a header no signature covers. A carriage return alone ends a
+# line for Python's email parser, but not for the signature check.
+FORGED = b"Content-Transfer-Encoding: 8bit\r\r<p>Paid 9999</p>\r\n"
+
+
 def check(raw: bytes) -> mail_sender.SignedMail | None:
     return signed_mail(raw, {SHOP}, key_record)
 
@@ -68,6 +73,17 @@ def test_what_was_added_on_the_way_is_not_handed_on() -> None:
         ),
         pytest.param(signed(RAW, SHOP).replace(b"rsa-sha256", b"rsa-sha1", 1), id="weak hash"),
         pytest.param(b"DKIM-Signature: nonsense\r\n" + RAW, id="no signature in the header"),
+        pytest.param(FORGED + signed(RAW, SHOP), id="another page inside a header"),
+        pytest.param(
+            signed(RAW, SHOP).replace(b"Subject: Your order", b"Subject: Your order\r\r<p>x</p>"),
+            id="another page inside a signed header",
+        ),
+        pytest.param(
+            b"Content-Transfer-Encoding: 8bit\0\r\n" + signed(RAW, SHOP), id="a NUL in a header"
+        ),
+        pytest.param(
+            b"Content-Transfer-Encoding: made-up\r\n" + signed(RAW, SHOP), id="unknown encoding"
+        ),
         pytest.param(b"", id="empty"),
         pytest.param(b"\x00\xff\r\n" * 40, id="not an email"),
     ],
@@ -79,6 +95,20 @@ def test_any_other_email_is_refused(raw: bytes) -> None:
 def test_a_sender_below_the_signing_domain_is_taken() -> None:
     raw = RAW.replace(b"orders@shop.example", b"orders@mail.shop.example")
     assert check(signed(raw, SHOP)) is not None
+
+
+@pytest.mark.parametrize("sent", [b"8bit", b" 8BIT ", b"\r\n\t8bit"])
+def test_the_encoding_is_written_anew(sent: bytes) -> None:
+    mail = check(b"Content-Transfer-Encoding:" + sent + b"\r\n" + signed(RAW, SHOP))
+    assert mail is not None
+    assert b"\r\nContent-Transfer-Encoding: 8bit\r\n\r\n<p>Paid 93</p>" in mail.content
+
+
+def test_a_folded_header_is_taken() -> None:
+    raw = RAW.replace(b"Subject: Your order", b"Subject: Your\r\n order")
+    mail = check(signed(raw, SHOP))
+    assert mail is not None
+    assert mail.subject == "Your order"
 
 
 def test_a_type_that_is_not_signed_is_told() -> None:
