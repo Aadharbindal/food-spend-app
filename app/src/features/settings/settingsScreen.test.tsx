@@ -610,11 +610,23 @@ describe('the guide', () => {
     await renderApp('/account');
     await press('How to get invoices');
     expect(screen).toHavePathname('/guide');
-    const second = /^Step 2\. Open an order and tap “Invoice”, next to the download icon/;
+    const second = /^Step 2\. Open an order and tap the download icon next to “Bill Summary”/;
     expect(button(second).props.accessibilityState.selected).toBe(false);
     await row(second);
     expect(button(second).props.accessibilityState.selected).toBe(true);
     await press('Choose invoices');
     expect(screen).toHavePathname('/upload');
+  });
+
+  it('says for Swiggy and Toing how to save the order email, and starts again at no step', async () => {
+    await renderApp('/guide');
+    await row(/^Step 2\. /);
+    await press('Swiggy and Toing');
+    expect(button('Swiggy and Toing').props.accessibilityState.selected).toBe(true);
+    const second = /^Step 2\. Print it and choose “Save as PDF”/;
+    expect(button(second).props.accessibilityState.selected).toBe(false);
+    expect(screen.queryByText(/Bill Summary/)).toBeNull();
+    await press('Zomato');
+    expect(button(/^Step 2\. Open an order/)).toBeOnTheScreen();
   });
 });

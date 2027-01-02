@@ -73,7 +73,8 @@ Swiggy and Toing come first. Zomato follows once an original of its email was se
 ## Open points
 
 1. An original Zomato order email: none exists in the owner's mailboxes. Zomato stays with PDFs.
-2. CloudMailin's answer about OpenAI and the contents of received emails.
+2. Answered on 2027-01-02: at present CloudMailin neither stores the contents of received emails nor
+   shares them with OpenAI. "At present": if its policy changes, the notice has to follow.
 3. The wording of the notice: approved by the owner on 2027-01-02 (v3).
 4. To be seen live: whether `envelope[to]` keeps the `+word`, and Google's confirmation email.
 
@@ -89,7 +90,8 @@ Read on 2027-01-02; the free account exists, without a card or a subscription.
   outright that nothing is.
 - Servers in the EU, the US or Asia Pacific. Choosing the region needs a domain of our own.
 - Its sub-processors: Amazon Web Services, Heroku, Crunchy Data, and OpenAI for "analysis and content
-  detection". It does not say whether that covers received emails. To be asked.
+  detection". Asked on 2027-01-02, it answered that this does not cover the contents of received
+  emails, which never reach a disk; the metadata may be shared to watch for abuse.
 - Until our server can receive, the address answers 404, so every email to it is refused.
 
 ## How the server takes an email in

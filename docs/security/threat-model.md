@@ -885,7 +885,7 @@ containers; "M4b" marks what is checked once the real project exists.
   - **No limit at the network's edge** (SP7): the instance cap, the per-user limits and the limit
     on refused tokens apply until then.
 
-### 2.16 Orders by email (built, switched off until CloudMailin answers about OpenAI)
+### 2.16 Orders by email (built, switched off until it is set up on the live service)
 
 Anybody can send an email to anybody, so nothing in one is believed before its signature is.
 
@@ -905,7 +905,8 @@ Anybody can send an email to anybody, so nothing in one is believed before its s
 before the notice is accepted again under the new address; the app shows nothing until then.
 
 The receiving service sees whole emails and could invent none that pass the signature check, but it
-could read them: that is the owner's decision of 2027-01-02, and notice v3 says it.
+could read them: that is the owner's decision of 2027-01-02, and notice v3 says it. It says that it
+neither stores the contents nor shares them with OpenAI at present (its answer of 2027-01-02).
 
 ## 3. Residual risks (summary)
 

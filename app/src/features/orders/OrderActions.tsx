@@ -32,7 +32,7 @@ export function OrderActions({ detail, asOf, done, onOpen }: OrderActionsProps) 
     <>
       {copies.length > 0 && (
         <View>
-          <SectionTitle>Other copies</SectionTitle>
+          <SectionTitle>Other files</SectionTitle>
           {copies.map((copy) => (
             <CopyRow
               key={copy.id}
@@ -84,17 +84,23 @@ export function OrderActions({ detail, asOf, done, onOpen }: OrderActionsProps) 
 
 type CopyRowProps = { copy: InvoiceState; asOf: Date; onDelete: () => void };
 
+/** A second copy of a bill, or a bill that the order's summary already covers. */
 function CopyRow({ copy, asOf, onDelete }: CopyRowProps) {
-  const uploaded = dateOf(copy.uploaded_at);
+  const name = billName(copy);
+  const added = dateOf(copy.uploaded_at);
   return (
     <View style={styles.copy}>
       <View accessible style={styles.text}>
-        <Text weight="medium">Uploaded {uploaded}</Text>
+        <Text weight="medium">{name}</Text>
         <Text variant="small" tone="muted" tabular>
-          {copyStatus(copy, asOf)}
+          {`Added ${added} · ${copyStatus(copy, asOf)}`}
         </Text>
       </View>
-      <IconButton icon={Trash2} label={`Delete the copy uploaded ${uploaded}`} onPress={onDelete} />
+      <IconButton
+        icon={Trash2}
+        label={`Delete the ${name.toLowerCase()} added ${added}`}
+        onPress={onDelete}
+      />
     </View>
   );
 }
