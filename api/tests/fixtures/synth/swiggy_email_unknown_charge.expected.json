@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "platform": "swiggy",
+  "brand": null,
+  "doc_kind": "order_summary",
+  "external_order_id": "800000000000004",
+  "ordered_at": "2026-12-31T09:05:00+05:30",
+  "ordered_at_precision": "minute",
+  "merchant": {
+    "name_raw": "Test Kitchen",
+    "gstin": null,
+    "fssai": null,
+    "city": null,
+    "state": null
+  },
+  "items": [
+    {
+      "line_no": 1,
+      "line_kind": "item",
+      "parent_line_no": null,
+      "raw_name": "Hyderabadi Chicken Dum Biryani Family Pack",
+      "variant_raw": "Large",
+      "is_veg": null,
+      "quantity": "2",
+      "quantity_unit": null,
+      "unit_price": 19000,
+      "line_total": 38000
+    }
+  ],
+  "charges": [
+    {
+      "kind": "other",
+      "label_raw": "Rain fee",
+      "amount": 1500,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    }
+  ],
+  "grand_total": 39500,
+  "currency": "INR",
+  "review_reasons": [
+    "unknown_charge_label"
+  ]
+}

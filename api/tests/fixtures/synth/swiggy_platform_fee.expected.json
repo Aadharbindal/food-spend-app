@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "platform": "swiggy",
+  "brand": null,
+  "doc_kind": "platform_fee_invoice",
+  "external_order_id": "800000000000003",
+  "ordered_at": "2026-11-05T00:00:00+05:30",
+  "ordered_at_precision": "date",
+  "merchant": null,
+  "items": [],
+  "charges": [
+    {
+      "kind": "platform",
+      "label_raw": "Platform fee",
+      "amount": 0,
+      "tax_component": null,
+      "tax_rate_bp": null,
+      "taxed_charge_kind": null,
+      "discount_funder": null
+    }
+  ],
+  "grand_total": 0,
+  "currency": "INR",
+  "review_reasons": []
+}

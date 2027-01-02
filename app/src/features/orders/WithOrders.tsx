@@ -61,7 +61,7 @@ function NoOrders({ query }: { query: OrdersQuery }) {
     <StateScreen
       art={<LaidTable />}
       title="Your plate is empty"
-      body="Add your first Zomato or Toing invoice and see every dish, fee and month."
+      body="Add your first Zomato, Swiggy or Toing invoice and see every dish, fee and month."
       refreshControl={usePullToRefresh(query.refetch)}
       footer={
         <>

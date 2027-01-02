@@ -9,7 +9,8 @@ written again from it:
 - from its PDF while it is held, which the API decrypts and parses in the sandbox outside any
   transaction (``app.api.invoice_deletion``).
 
-With no other invoice of the part, its lines go and the order keeps its other parts
+Deleting an invoice about the whole order (``covers_order``) does this for every part. With no
+other invoice of the part, its lines go and the order keeps its other parts
 (``remove_part``).
 
 The caller then applies the rebuild in one transaction (``rebuild_order``) after re-checking,
@@ -36,11 +37,13 @@ from app.db.order_children import (
     OrderPart,
     clear_corrected,
     clear_merchant,
+    covers_order,
     current_sources,
     delete_children,
     order_facts,
     order_fields,
     part_of,
+    parts_billed,
     source_rank,
     summarise_order,
     take_source_fields,
@@ -218,12 +221,13 @@ def rebuild_order(
     state: OrderState,
     source: NextSource,
 ) -> None:
-    """Makes ``source.source_id`` the source of its part of the order, in the caller's READ
-    COMMITTED transaction, which must hold the profile and order locks:
+    """Makes ``source.source_id`` the source of the parts of the order it bills, in the caller's
+    READ COMMITTED transaction, which must hold the profile and order locks:
 
-    - the part's old children go and the source's are written; for the main part the order takes
-      every field from it. ``corrected_at`` is cleared unless another part's lines, which the user
-      may have corrected, stay. The order is summarised again (``summarise_order``);
+    - the parts' old children go and the source's are written; for the main part the order takes
+      every field from it (from one about the whole order, which may print less of the merchant than
+      a bill, every field it prints). ``corrected_at`` is cleared unless another part's lines,
+      which the user may have corrected, stay. The order is summarised again (``summarise_order``);
     - the source's row takes its fresh parse's status, review reasons and confidence (never
       ``conflicting_invoice``: it is the order's source now);
     - each peer is checked against the new source as ingest would check it: it is flagged
@@ -238,14 +242,15 @@ def rebuild_order(
     fields = order_fields(user_id, invoice, facts, merchant_id)
     order_id = state.order_id
     part = part_of(invoice.doc_kind)
-    delete_children(conn, order_id, user_id, part)
+    delete_children(conn, order_id, user_id, parts_billed(invoice.doc_kind))
     if not current_sources(conn, user_id, order_id):
         clear_corrected(conn, order_id, user_id)
     write_children(
         conn, order_id=order_id, user_id=user_id, invoice_id=source.source_id, invoice=invoice
     )
     if part is OrderPart.MAIN:
-        take_source_fields(conn, fields | {"order_id": order_id}, keep_known_merchant=False)
+        keep = covers_order(invoice.doc_kind)
+        take_source_fields(conn, fields | {"order_id": order_id}, keep_known_merchant=keep)
     summarise_order(conn, order_id, user_id)
     _recheck_reviews(conn, user_id, order_id, source, peers)
 
@@ -254,7 +259,7 @@ def remove_part(conn: Conn, user_id: uuid.UUID, order_id: uuid.UUID, part: Order
     """Takes a part whose last usable invoice is being deleted out of the order, which keeps its
     other parts (it must have one), in the caller's transaction, under the order's lock. Without
     the food's bill the order has no restaurant; it keeps its date."""
-    delete_children(conn, order_id, user_id, part)
+    delete_children(conn, order_id, user_id, (part,))
     if part is OrderPart.MAIN:
         clear_merchant(conn, order_id, user_id)
     summarise_order(conn, order_id, user_id)

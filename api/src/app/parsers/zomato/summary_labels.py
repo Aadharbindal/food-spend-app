@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 
+from app.parsers.browser import BROWSER_PRODUCER
 from app.parsers.free_text import (
     CONTACT_LINE,
     EMAIL,
@@ -40,10 +41,7 @@ FINGERPRINT_ANCHORS = (
     TOTAL_LABEL,
 )
 
-# "Skia/PDF m128": the browser that made the PDF, with a version that changes every month.
-PRODUCER = "Skia/PDF"
-PRODUCER_WITH_VERSION = re.compile(rf"{re.escape(PRODUCER)} m\d+")
-KNOWN_PRODUCERS = frozenset({PRODUCER, "synthetic-generator"})
+KNOWN_PRODUCERS = frozenset({BROWSER_PRODUCER, "synthetic-generator"})
 
 # The customer's name and address, up to the restaurant's. The delivery partner's name is one
 # line of its own after that, which the allow-list does not have.

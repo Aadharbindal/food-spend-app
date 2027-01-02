@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import replace
 
+from app.parsers.browser import without_version
 from app.parsers.document import ExtractedDocument, Line, Page
 from app.parsers.field_lines import field_line
 from app.parsers.zomato import summary_labels as labels
@@ -27,11 +28,8 @@ _FIELD_PITCH_PT = 16.0
 
 
 def arrange(doc: ExtractedDocument) -> ExtractedDocument:
-    producer = doc.producer or ""
-    if labels.PRODUCER_WITH_VERSION.fullmatch(producer):
-        producer = labels.PRODUCER
     pages = [_arrange_page(page) for page in _without_terms(doc.pages)]
-    return replace(doc, pages=tuple(pages), producer=producer or None)
+    return replace(doc, pages=tuple(pages), producer=without_version(doc.producer))
 
 
 def _without_terms(pages: Sequence[Page]) -> Sequence[Page]:

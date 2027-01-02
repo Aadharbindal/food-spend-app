@@ -167,31 +167,39 @@ const BILL_NAMES: Names<NonNullable<InvoiceState['doc_kind']>> = {
 export const billName = ({ doc_kind }: Pick<InvoiceState, 'doc_kind'>): string =>
   (doc_kind === null ? undefined : BILL_NAMES[doc_kind]) ?? 'Bill';
 
+const isSummary = ({ doc_kind }: Pick<InvoiceState, 'doc_kind'>) => doc_kind === 'order_summary';
+
 /**
- * What is not in the total, as far as the bills that came by themselves tell; null when nothing
- * seems to be. Each of Zomato's PDFs is about the whole order, but one without the food needs the
- * order's summary.
+ * The PDF an order still needs for its real total; null when none is. Zomato's food invoice has
+ * the total, but not its fee pages. Swiggy's and Toing's bills leave coupons out, so only the
+ * email of the order does; it changes nothing once the user corrected the order.
  */
-export function missingBill({
-  platform,
-  completeness,
-}: Pick<OrderListRow, 'platform' | 'completeness'>): { title: string; body: string } | null {
-  if (completeness === 'fees_only') {
+export function missingBill(
+  {
+    platform,
+    completeness,
+    corrected_at,
+  }: Pick<OrderListRow, 'platform' | 'completeness' | 'corrected_at'>,
+  invoices: readonly Pick<InvoiceState, 'doc_kind'>[],
+): { title: string; body: string } | null {
+  const feesOnly = completeness === 'fees_only';
+  if (platform === 'zomato') {
+    if (!feesOnly) return null;
     return {
       title: 'The food bill is missing',
-      body:
-        platform === 'zomato'
-          ? 'This invoice has only the fees. Add the order summary PDF of this order to see the dishes and the full total.'
-          : 'Only fees are counted so far. Add the food bill of this order to see the dishes and the full total.',
+      body: 'This invoice has only the fees. Add the order summary PDF of this order to see the dishes and the full total.',
     };
   }
-  if (completeness === 'merchant_only' && platform !== 'zomato') {
-    return {
-      title: 'No delivery bill yet',
-      body: 'If this order came with a separate delivery bill, add it too. The total then goes up by itself.',
-    };
-  }
-  return null;
+  if (invoices.some(isSummary) || corrected_at !== null) return null;
+  return feesOnly
+    ? {
+        title: 'The food bill is missing',
+        body: 'Only fees are counted so far. Save the “order delivered” email of this order as a PDF and add it to see the dishes and what you paid.',
+      }
+    : {
+        title: 'Coupons are not counted yet',
+        body: 'These bills leave out coupons and offers. Save the “order delivered” email of this order as a PDF and add it: the total then becomes what you paid.',
+      };
 }
 
 /** How long the PDF can still be opened: `26 days left`. */

@@ -26,6 +26,7 @@ from tests.order_support import (
     OLD_PARSER_VERSION,
     TOING_BILLS,
     TOING_DELIVERY,
+    TOING_EMAIL,
     SeededOrder,
     charges_of,
     child_sums,
@@ -667,3 +668,29 @@ def test_reparse_never_turns_a_bill_into_another_part(
 
     assert (result.exit_code, result.summary["counts"]) == (0, {"no_fit": 1})
     assert order_snapshot(stack, order) == before
+
+
+@pytest.mark.parametrize("lost", [False, True])
+def test_reparse_never_adds_the_bills_to_their_email(
+    stack: Stack,
+    stack_settings: Settings,
+    store: InvoiceStore,
+    uploader: Uploader,
+    clock: FakeClock,
+    run_cli: RunCli,
+    *,
+    lost: bool,
+) -> None:
+    """``lost``: the email itself cannot be read again, so only the bills are."""
+    frozen_now(clock)
+    user = uploader()
+    order = seed_order(stack, stack_settings, store, user, (*TOING_BILLS, TOING_EMAIL))
+    email = order.invoice_ids[-1]
+    make_old(stack, *(order.invoice_ids[:-1] if lost else order.invoice_ids))
+    before = order_row(stack, order.order_id)
+
+    result = run_for(run_cli, order)
+
+    assert (result.exit_code, result.summary["counts"]) == (0, {"reparsed": 1})
+    assert order_row(stack, order.order_id) == before
+    assert children_sources(stack, order.order_id) == {str(email)}

@@ -46,6 +46,11 @@ TOING_FOOD = "toing_food"
 TOING_DELIVERY = "toing_delivery"
 TOING_FEE = "toing_quick_mode"
 TOING_BILLS = (TOING_FOOD, TOING_DELIVERY, TOING_FEE)
+TOING_EMAIL = "toing_email"  # of the same order: all of it, and what was paid
+# A food bill and the email of one plain Swiggy order, whose prices have the tax in them.
+SWIGGY_FOOD = "swiggy_food"
+SWIGGY_FEE = "swiggy_platform_fee"
+SWIGGY_EMAIL = "swiggy_email"
 
 
 @cache
@@ -262,7 +267,7 @@ def seed_order(
     upload a second after the previous one, all within the stale window), with each fixture's
     PDF sealed under the user's key at its invoice's path. Every invoice takes the order ID and
     merchant the `MERCHANT_ONLY` fixture prints (`seed_order_id`, `seed_merchant`), so they
-    never conflict; the `TOING_BILLS` keep their own, as they are bills of one order.
+    never conflict; Toing's and Swiggy's files keep their own, as they are about one order.
     The user's Storage blobs and merchants are cleaned up by the `uploader` fixture."""
     start = datetime.now(UTC) - timedelta(seconds=len(names) + 1)
     invoice_ids: list[uuid.UUID] = []
@@ -272,7 +277,7 @@ def seed_order(
         for position, name in enumerate(names):
             claimed_at = start + timedelta(seconds=position)
             invoice_id = invoice_row(stack, user, claimed_at=claimed_at)
-            if name in TOING_BILLS:  # they already print one order's ID
+            if name.startswith(("toing", "swiggy")):  # they already print one order's ID
                 outcome = fixture_outcome(name)
             else:
                 outcome = outcome_of(name, seed_merchant(), seed_order_id())

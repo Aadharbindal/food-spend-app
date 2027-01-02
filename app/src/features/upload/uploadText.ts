@@ -33,7 +33,7 @@ export const knownText = (files: number): string =>
 
 /** When the title does not say it already. */
 export const UNUSABLE_TEXT =
-  'There was no invoice PDF in what you shared. Share the PDF from Zomato or Toing, or use “Choose PDFs”.';
+  'There was no invoice PDF in what you shared. Share the PDF from Zomato, Swiggy or Toing, or use “Choose PDFs”.';
 
 const isSettled = ({ state }: QueueItem) => state === 'done' || state === 'failed';
 export const settledCount = (items: readonly QueueItem[]): number => items.filter(isSettled).length;

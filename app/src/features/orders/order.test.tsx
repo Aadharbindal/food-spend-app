@@ -253,6 +253,20 @@ describe('an order billed in several PDFs', () => {
     expect(screen.getByRole('button', { name: /^Food bill PDF/ })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: /^Delivery bill PDF/ })).toBeOnTheScreen();
     expect(screen.queryByText('Other copies')).toBeNull();
+  });
+
+  it('asks for the email that has the coupons', async () => {
+    reads.order.mockResolvedValue(billed());
+    await renderScreen(ORDER);
+    expect(header('Coupons are not counted yet')).toBeOnTheScreen();
+    await press('Add a bill');
+    expect(mockOpenUpload).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for nothing once that email is there', async () => {
+    reads.order.mockResolvedValue(orderDetail(toing, [invoice({ doc_kind: 'order_summary' })]));
+    await renderScreen(ORDER);
+    expect(screen.getByText('18 Dec 2026 · 9:12 PM · Toing · Jaipur')).toBeOnTheScreen();
     expect(screen.queryByText('Add a bill')).toBeNull();
   });
 

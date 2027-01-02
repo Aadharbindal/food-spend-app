@@ -1,7 +1,7 @@
-"""An order billed in several PDFs (`app.db.order_children.OrderPart`): the bills of one Toing
-order, ingested into the real database as the API role.
+"""An order billed in several PDFs (`app.db.order_children.OrderPart`): the bills and the email of
+one Toing order, ingested into the real database as the API role.
 
-The three fixtures print one order ID; orders belong to a user, so tests never share one.
+The fixtures print one order ID; orders belong to a user, so tests never share one.
 """
 
 from __future__ import annotations
@@ -13,11 +13,15 @@ from itertools import permutations
 from typing import Any
 
 import pytest
-from tests.db_harness import MakeUser, Stack, TestUser, give_consent
+from tests.db_harness import MakeUser, Stack, TestUser, admin_rows, give_consent
 from tests.order_support import (
     NOW,
+    SWIGGY_EMAIL,
+    SWIGGY_FEE,
+    SWIGGY_FOOD,
     TOING_BILLS,
     TOING_DELIVERY,
+    TOING_EMAIL,
     TOING_FEE,
     TOING_FOOD,
     charges_of,
@@ -71,10 +75,16 @@ def merchant(printed_merchant: Callable[..., Merchant]) -> Merchant:
 @pytest.fixture
 def add_bill(stack: Stack, api_conn: Conn, user: TestUser, merchant: Merchant) -> AddBill:
     """`add_bill(name, **changes)`: (order ID, invoice ID) after ingesting that bill, with any
-    invoice fields changed. The food bill prints this test's own merchant."""
+    invoice fields changed. The food bill prints this test's own merchant, the email its name."""
 
     def add(name: str, **changes: Any) -> tuple[uuid.UUID, uuid.UUID]:
-        printed_on_it = merchant if name == TOING_FOOD else None
+        of_name = Merchant(
+            name_raw=merchant.name_raw, gstin=None, fssai=None, city=None, state=None
+        )
+        merchants = dict.fromkeys((TOING_FOOD, SWIGGY_FOOD), merchant) | dict.fromkeys(
+            (TOING_EMAIL, SWIGGY_EMAIL), of_name
+        )
+        printed_on_it = merchants.get(name)
         outcome = outcome_of(name, printed_on_it, printed(name).external_order_id, **changes)
         invoice_id = invoice_row(stack, user)
         result = run_ingest(api_conn, user, invoice_id, outcome, random_user_key())
@@ -234,3 +244,80 @@ def test_the_kinds_of_bill_are_stored(stack: Stack, add_bill: AddBill) -> None:
         TOING_FEE: DocKind.PLATFORM_FEE_INVOICE,
     }
     assert "quick_mode" in {charge["kind"] for charge in charges_of(stack, order_id)}
+
+
+# --- The email, which is about the whole order ------------------------------------------------
+
+
+@pytest.mark.parametrize("names", list(permutations((*TOING_BILLS, TOING_EMAIL))), ids="-".join)
+def test_with_its_email_an_order_costs_what_was_paid(
+    stack: Stack, add_bill: AddBill, merchant: Merchant, names: tuple[str, ...]
+) -> None:
+    added = {name: add_bill(name) for name in names}
+
+    [order_id] = {order_id for order_id, _ in added.values()}
+    order = order_row(stack, order_id)
+    assert order["grand_total"] == printed(TOING_EMAIL).grand_total
+    assert order["grand_total"] != sum(bill_total(name) for name in TOING_BILLS)
+    assert order_totals(stack, order_id) == child_sums(stack, order_id)
+    assert children_sources(stack, order_id) == {str(added[TOING_EMAIL][1])}
+    assert (order["completeness"], order["brand"]) == ("complete", "toing")
+    assert datetime.fromisoformat(order["ordered_at"]) == printed(TOING_EMAIL).ordered_at
+    # What the email does not print of the restaurant comes from the food bill.
+    assert order["merchant_id"] is not None
+    assert (order["merchant_name_raw"], order["merchant_city"]) == (
+        merchant.name_raw,
+        merchant.city,
+    )
+    for _, invoice_id in added.values():
+        assert invoice_state(stack, invoice_id)["review_reasons"] == []
+
+
+def test_the_email_alone_is_a_complete_order(stack: Stack, add_bill: AddBill) -> None:
+    order_id, _ = add_bill(TOING_EMAIL)
+    order = order_row(stack, order_id)
+    assert order["completeness"] == "complete"
+    assert order["grand_total"] == printed(TOING_EMAIL).grand_total
+
+
+@pytest.mark.parametrize("names", list(permutations((SWIGGY_FOOD, SWIGGY_FEE, SWIGGY_EMAIL))))
+def test_prices_with_the_tax_in_them_agree_with_the_food_bill(
+    stack: Stack, add_bill: AddBill, names: tuple[str, ...]
+) -> None:
+    added = [add_bill(name) for name in names]
+    order = order_row(stack, added[0][0])
+    assert (order["grand_total"], order["brand"]) == (printed(SWIGGY_EMAIL).grand_total, None)
+    for _, invoice_id in added:
+        assert invoice_state(stack, invoice_id)["review_reasons"] == []
+
+
+@pytest.mark.parametrize("email_first", [True, False])
+def test_an_email_about_other_food_than_the_bill_is_flagged_and_still_counts(
+    stack: Stack, add_bill: AddBill, *, email_first: bool
+) -> None:
+    [dish] = [item.model_dump() for item in printed(TOING_FOOD).items]
+    other = {"items": [dish | {"unit_price": dish["unit_price"] * 2, "line_total": 48000}]}
+    add: list[Callable[[], tuple[uuid.UUID, uuid.UUID]]] = [
+        lambda: add_bill(TOING_FOOD, **other),
+        lambda: add_bill(TOING_EMAIL),
+    ]
+    order_id, _ = [step() for step in (reversed(add) if email_first else add)][-1]
+    assert order_row(stack, order_id)["grand_total"] == printed(TOING_EMAIL).grand_total
+    rows = admin_rows(
+        stack,
+        "select 'conflicting_invoice' = any(review_reasons::text[]) from public.invoices"
+        " where order_id = %s",
+        (order_id,),
+    )
+    assert (True,) in rows
+
+
+def test_the_email_of_a_corrected_order_changes_no_line(
+    stack: Stack, api_conn: Conn, user: TestUser, add_bill: AddBill
+) -> None:
+    order_id, _ = add_bill(TOING_FOOD)
+    changes = OrderChanges({"merchant_name_raw": "My Kitchen"})
+    correct_order(api_conn, user_id=user.id, order_id=order_id, changes=changes, now=NOW)
+    before = order_row(stack, order_id)
+    add_bill(TOING_EMAIL)
+    assert order_row(stack, order_id) == before

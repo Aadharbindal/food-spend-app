@@ -8,7 +8,8 @@ writes in one READ COMMITTED transaction under the profile and order locks:
 
 1. the order must be as it was when the parses were gathered (``OrderChanged`` otherwise);
 2. a corrected order (``corrected_at`` set) is never touched (``SKIPPED_CORRECTED``);
-3. for each part, the source is chosen by ingest's rule (``_choose_source``): a new parse takes
+3. for each part (only the main one, when its source is about the whole order: ``covers_order``),
+   the source is chosen by ingest's rule (``_choose_source``): a new parse takes
    over only when it ranks strictly better than the current source's stored rank (the first of
    equals, in the order's earlier ranking). Otherwise the current source stays: rebuilt from its
    own new parse if it was re-parsed, kept as it is (children and totals untouched) if it was
@@ -45,6 +46,7 @@ from app.db.order_children import (
     CurrentSource,
     OrderPart,
     SourceRank,
+    covers_order,
     current_sources,
     enum_value,
     part_of,
@@ -152,6 +154,10 @@ class Reparsed:
         return source_rank(self.invoice.doc_kind.value, review_status(self.invoice.review_reasons))
 
     @property
+    def covers_order(self) -> bool:
+        return covers_order(self.invoice.doc_kind)
+
+    @property
     def comparable(self) -> bool:
         """Whether the new parse is ``parsed``, so it is checked against the new source."""
         return review_status(self.invoice.review_reasons) == "parsed"
@@ -237,7 +243,11 @@ def apply_reparse(
     parses = list(parses)
     currents = current_sources(conn, user_id, order_id)
     plans: list[_PartPlan] = []
+    main = currents.get(OrderPart.MAIN)
+    whole_order = main is not None and covers_order(main.doc_kind)
     for part in OrderPart:
+        if whole_order and part is not OrderPart.MAIN:
+            continue  # its fees are among the main source's lines
         of_part = [reparsed for reparsed in parses if reparsed.part is part]
         if not of_part:
             continue
@@ -245,6 +255,7 @@ def apply_reparse(
         if isinstance(source, _Worse):
             return ReparseResult.SKIPPED_WORSE
         rebuilt = source if isinstance(source, Reparsed) else None
+        whole_order = rebuilt.covers_order if rebuilt is not None else whole_order
         peers = [p for p in of_part if p is not rebuilt and p.comparable]
         plans.append(_PartPlan(part, rebuilt, peers))
     if not _all_fit(state, plans, parses):

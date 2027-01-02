@@ -22,8 +22,9 @@ it: a child's source foreign key needs the invoice's ``order_id``, and the
 Parts: Swiggy Limited bills one order in up to three PDFs (the food, the delivery, its own fee).
 Each is its own part of the order (``app.db.order_children.OrderPart``) with its own source, so they
 can arrive in any order and add up, and a second copy of one never counts twice. Everything
-below is about the invoices of one part. An order whose food bill is missing has the date of its
-first fee bill and no merchant.
+below is about the invoices of one part. The email of such an order is about all of it: it takes
+the place of every part's lines, and a fee bill that comes later is attached and adds nothing. An
+order whose food bill is missing has the date of its first fee bill and no merchant.
 
 Source ranking (``source_rank``): the order's summary (``order_summary``), which alone has the total
 that was paid, over the food with its fees (``combined``), that over the food alone, and that over
@@ -68,6 +69,7 @@ from app.db.merchants import upsert_invoice_merchant
 from app.db.order_children import (
     OrderPart,
     SourceRank,
+    covers_order,
     current_sources,
     delete_children,
     enum_value,
@@ -76,6 +78,7 @@ from app.db.order_children import (
     order_facts,
     order_fields,
     part_of,
+    parts_billed,
     source_rank,
     summarise_order,
     take_source_fields,
@@ -128,6 +131,7 @@ class _Source:
 
     rank: SourceRank
     fields: SourceFields
+    covers_order: bool
 
 
 @dataclass(frozen=True)
@@ -140,6 +144,8 @@ class _FoundOrder:
     source: _Source | None = None
     corrected: bool = False
     has_part: bool = False
+    # The invoice is a fee bill, and the order's source is about the whole order.
+    covered: bool = False
 
 
 @dataclass(frozen=True)
@@ -155,11 +161,14 @@ class _Adoption:
 @dataclass(frozen=True)
 class _Placement:
     """Where the invoice goes: its order (if any) and its review reasons after the merge.
-    ``adopt`` is set when the invoice becomes the order's source; it is None otherwise."""
+    ``adopt`` is set when the invoice becomes the order's source; it is None otherwise. ``fill``
+    (``order_fields`` with the ``order_id``) is set when it only tells the merchant's details that
+    the order's source, which is about the whole order, may not print."""
 
     order_id: uuid.UUID | None
     review_reasons: list[ReviewReason]
     adopt: _Adoption | None = None
+    fill: dict[str, object] | None = None
 
 
 def ingest(
@@ -202,6 +211,8 @@ def ingest(
     adopt = placement.adopt
     if adopt is not None:
         _adopt_children(conn, adopt, user_id, invoice_id, invoice)
+    elif placement.fill is not None:
+        fill_merchant(conn, placement.fill)
     fault("children")
 
     if adopt is not None:
@@ -280,7 +291,10 @@ def _place(
     order_id, source = order.order_id, order.source
     if order.corrected and order.has_part:  # the user's corrections stand: attach only (7.11)
         return _Placement(order_id, reasons)
-    adopt = _Adoption(order_id, params | {"order_id": order_id}, order.corrected)
+    if order.covered:  # its fee is among the lines of the order's source already
+        return _Placement(order_id, reasons)
+    fields = params | {"order_id": order_id}
+    adopt = _Adoption(order_id, fields, order.corrected)
     if source is None:
         return _Placement(order_id, reasons, adopt)
     parsed_source = source.fields if source.rank[1] else None
@@ -288,7 +302,10 @@ def _place(
     if checked != reasons and invoice.doc_kind is not DocKind.ORDER_SUMMARY:
         return _Placement(order_id, checked)  # it disagrees with the source: it replaces nothing
     rank = source_rank(invoice.doc_kind.value, review_status(checked))
-    return _Placement(order_id, checked, adopt if rank > source.rank else None)
+    if rank > source.rank:
+        return _Placement(order_id, checked, adopt)
+    agrees = review_status(checked) == "parsed"
+    return _Placement(order_id, checked, fill=fields if agrees and source.covers_order else None)
 
 
 def _find_or_create_order(
@@ -306,11 +323,14 @@ def _find_or_create_order(
     part = part_of(doc_kind)
     kinds = [k for k in kinds_of(part) if k == doc_kind or k != DocKind.FEE_INVOICE]
     [(has_part,)] = conn.execute(_HAS_PART, ids | {"kinds": kinds})
-    current = current_sources(conn, user_id, order_id).get(part)
+    sources = current_sources(conn, user_id, order_id)
+    current, main = sources.get(part), sources.get(OrderPart.MAIN)
     if current is None:  # no invoice of this part, or only one with no items and no charges
-        return _FoundOrder(order_id, None, corrected, has_part)
+        covered = main is not None and covers_order(main.doc_kind)
+        return _FoundOrder(order_id, None, corrected, has_part, covered)
     fields = read_source_fields(conn, order_id, user_id, current)
-    return _FoundOrder(order_id, _Source(current.rank, fields), corrected, has_part)
+    source = _Source(current.rank, fields, covers_order(current.doc_kind))
+    return _FoundOrder(order_id, source, corrected, has_part)
 
 
 # Whether the claim is still fresh by the database's wall clock. ``clock_timestamp()``, not
@@ -394,15 +414,14 @@ def _adopt_children(
     invoice_id: uuid.UUID,
     invoice: ParsedInvoice,
 ) -> None:
-    """Makes the invoice the source of its part: its items and charges replace that part's old
+    """Makes the invoice the source of the parts it bills: its items and charges replace their old
     ones. The food's bill also gives the order its date and merchant, or, once the user corrected
     the order, only the merchant it did not know."""
-    part = part_of(invoice.doc_kind)
-    delete_children(conn, adopt.order_id, user_id, part)
+    delete_children(conn, adopt.order_id, user_id, parts_billed(invoice.doc_kind))
     write_children(
         conn, order_id=adopt.order_id, user_id=user_id, invoice_id=invoice_id, invoice=invoice
     )
-    if part is not OrderPart.MAIN:
+    if part_of(invoice.doc_kind) is not OrderPart.MAIN:
         return
     if adopt.corrected:
         fill_merchant(conn, adopt.fields)

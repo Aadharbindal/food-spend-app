@@ -5,6 +5,7 @@ A failed check never guesses a correction: it only adds a review reason.
 """
 
 from collections.abc import Mapping, Sequence
+from decimal import Decimal
 from typing import Final
 
 from app.parsers.models import LineKind, ParsedCharge, ParsedItem, ReviewReason
@@ -13,6 +14,7 @@ __all__ = [
     "UNCOUNTED_LINE_KINDS",
     "compute_confidence",
     "counted_item_total",
+    "price_fits",
     "validate_arithmetic",
 ]
 
@@ -35,14 +37,17 @@ def validate_arithmetic(
     items: Sequence[ParsedItem],
     charges: Sequence[ParsedCharge],
     grand_total: int,
+    *,
+    rounded_prices: bool = False,
 ) -> list[ReviewReason]:
     """Return ``[ARITHMETIC_MISMATCH]`` if the invoice does not add up, else ``[]``.
 
     Every item line, and items plus charges against the grand total, must add up exactly. A
     parser whose invoice legitimately rounds (per-row totals from unrounded tax) emits the
     residual as an explicit ``round_off`` charge instead of loosening this check.
+    ``rounded_prices``: the invoice rounds its unit prices to the paisa (``price_fits``).
     """
-    if _any_line_mismatch(items) or _total_mismatch(items, charges, grand_total):
+    if _any_line_mismatch(items, rounded_prices) or _total_mismatch(items, charges, grand_total):
         return [ReviewReason.ARITHMETIC_MISMATCH]
     return []
 
@@ -59,13 +64,18 @@ def counted_item_total(items: Sequence[ParsedItem]) -> int:
     return sum(item.line_total for item in items if item.line_kind not in UNCOUNTED_LINE_KINDS)
 
 
-def _any_line_mismatch(items: Sequence[ParsedItem]) -> bool:
-    return any(_line_mismatch(item) for item in items)
+def price_fits(quantity: Decimal, unit_price: int, line_total: int) -> bool:
+    """Whether the unit price, rounded to the paisa, can be that of the line: 4 x 20.95 may be
+    83.81. A single one is exact."""
+    return 2 * abs(quantity * unit_price - line_total) <= (quantity if quantity > 1 else 0)
 
 
-def _line_mismatch(item: ParsedItem) -> bool:
-    """A printed line must satisfy ``unit_price * quantity == line_total`` exactly."""
-    return item.quantity * item.unit_price != item.line_total
+def _any_line_mismatch(items: Sequence[ParsedItem], rounded_prices: bool) -> bool:
+    """A printed line must satisfy ``unit_price * quantity == line_total`` exactly, or as nearly
+    as ``price_fits`` allows when the invoice rounds its prices."""
+    if rounded_prices:
+        return not all(price_fits(i.quantity, i.unit_price, i.line_total) for i in items)
+    return any(item.quantity * item.unit_price != item.line_total for item in items)
 
 
 def _total_mismatch(

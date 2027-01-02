@@ -39,21 +39,33 @@ describe('taxName', () => {
 });
 
 describe('a value the server learned after this version of the app', () => {
-  it('knows its bills, and which one is not here yet', () => {
+  it('knows its bills', () => {
     expect(billName({ doc_kind: 'delivery_fee_invoice' })).toBe('Delivery bill');
     expect(billName({ doc_kind: 'order_summary' })).toBe('Order summary');
     expect(billName({ doc_kind: 'fee_invoice' })).toBe('Fee bill');
     expect(billName({ doc_kind: null })).toBe('Bill');
-    const titles = (platform: 'zomato' | 'swiggy') =>
-      (['complete', 'merchant_only', 'fees_only'] as const).map(
-        (completeness) => missingBill({ platform, completeness })?.title ?? null,
-      );
-    expect(titles('swiggy')).toEqual([null, 'No delivery bill yet', 'The food bill is missing']);
-    // Zomato's food invoice may just have no fee page. Without the food, its summary has it.
-    expect(titles('zomato')).toEqual([null, null, 'The food bill is missing']);
-    expect(missingBill({ platform: 'zomato', completeness: 'fees_only' })?.body).toContain(
-      'order summary',
-    );
+  });
+
+  it('asks for the PDF that has what was paid', () => {
+    const missing = (
+      platform: 'zomato' | 'swiggy',
+      completeness: 'complete' | 'merchant_only' | 'fees_only',
+      doc_kind: 'merchant_tax_invoice' | 'order_summary' = 'merchant_tax_invoice',
+      corrected_at: string | null = null,
+    ) => missingBill({ platform, completeness, corrected_at }, [{ doc_kind }]);
+    const coupons = 'Coupons are not counted yet';
+    expect(missing('swiggy', 'complete')?.title).toBe(coupons);
+    expect(missing('swiggy', 'merchant_only')?.title).toBe(coupons);
+    expect(missing('swiggy', 'fees_only')?.title).toBe('The food bill is missing');
+    expect(missing('swiggy', 'complete', 'order_summary')).toBeNull();
+    // Its lines are the user's own now, and the email would not replace them.
+    expect(
+      missing('swiggy', 'complete', 'merchant_tax_invoice', '2026-12-20T10:00:00Z'),
+    ).toBeNull();
+    // Zomato's food invoice has the total. Without the food, its summary does.
+    expect(missing('zomato', 'complete')).toBeNull();
+    expect(missing('zomato', 'merchant_only')).toBeNull();
+    expect(missing('zomato', 'fees_only')?.body).toContain('order summary');
   });
 
   it('gets a plain name', () => {

@@ -392,3 +392,15 @@ Same branch. Layout: `docs/parsers/zomato-layout.md`.
 - The reported summary with packaging prints it on three lines, which could not be read: with 0.3.0 its total was right, but the amount was called "Other amounts" and the order was flagged. The three lines are read as packaging now.
 - Checked on the four different summaries from the owner's phone: all are read without review.
 - **After the next deploy:** `fsa-jobs reparse` for the summaries uploaded before. One whose lines could not be read has no stored snapshot; the job reads its kept PDF instead.
+
+## 2026-12-30 - PR 42 is live, and 0.3.0 is with the testers
+- Deployed, and `fsa-jobs reparse` run: packaging and the known discounts of the summaries are read without review. APK 0.3.0 is in the testers' folder.
+- The API did not answer for about 40 minutes that morning although its program ran; "Restart service" on Render mended it. The cause is not known. Waking up after sleep was then seen to work.
+
+## 2027-01-02 - Swiggy orders, and the total that was paid (code)
+Spec: `docs/superpowers/specs/2027-01-02-swiggy-order-email-design.md`. Layout: `docs/parsers/swiggy-layout.md`. Branch `feat/swiggy-orders`.
+- Swiggy's and Toing's bills leave out coupons, so their sum is more than what was paid. The "order delivered" email, saved as a PDF, has it: it is read now (`swiggy-email-1.0.0`) and is the source of the whole order, whatever comes first. Deleting it brings the bills' lines back.
+- Plain Swiggy's food, delivery and platform-fee bills are read without review (`swiggy-invoice-1.1.0`).
+- The app names Swiggy, and asks for the email while an order has only bills.
+- Checked: one real Swiggy order (email and three bills, in every order of adding) and one real Toing email give the amount paid; the 96 real PDFs read before are unchanged.
+- **Not done:** not deployed, not seen on a phone; needs the API, the jobs and a new APK for the texts. Only one email of each app was seen. Toing orders added before keep the bills' sum until their email is added.

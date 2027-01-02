@@ -149,7 +149,7 @@ def summary_total(summary: SynthSummary) -> int:
 
 def expected_summary(summary: SynthSummary) -> ExpectedInvoice:
     """What a correct parse of ``build_zomato_summary(summary)`` looks like."""
-    charges = [_expected_line(line) for line in summary.lines]
+    charges = [expected_line(line) for line in summary.lines]
     if summary.rounding:
         charges.append(expected_charge(ChargeKind.ROUND_OFF, ROUND_OFF_LABEL, summary.rounding))
     merchant = summary.merchant
@@ -169,7 +169,7 @@ def expected_summary(summary: SynthSummary) -> ExpectedInvoice:
     )
 
 
-def _expected_line(line: SynthLine) -> ParsedCharge:
+def expected_line(line: SynthLine) -> ParsedCharge:
     extra = {"discount_funder": DiscountFunder.UNKNOWN} if line.kind is ChargeKind.DISCOUNT else {}
     return expected_charge(line.kind, line.label, line.amount, **extra)
 

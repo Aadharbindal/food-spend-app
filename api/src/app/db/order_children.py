@@ -13,7 +13,8 @@ of Zomato's files is about the whole order, so its orders have only the main par
 file is its source. Swiggy Limited bills each
 in a PDF of its own; each part then has its own source invoice, and ranking, conflicts and
 rebuilds work within a part. The order's date and merchant are the main part's; its totals add
-up all parts.
+up all parts. An invoice about the whole order (``covers_order``: Swiggy's email) is the source of
+all of it: then no other part has lines, or its fees would count twice.
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ __all__ = [
     "SourceRank",
     "clear_corrected",
     "clear_merchant",
+    "covers_order",
     "current_sources",
     "delete_children",
     "enum_value",
@@ -46,6 +48,7 @@ __all__ = [
     "order_facts",
     "order_fields",
     "part_of",
+    "parts_billed",
     "recompute_order_totals",
     "source_rank",
     "summarise_order",
@@ -89,6 +92,17 @@ _FEE_PARTS: Mapping[str, OrderPart] = {
 def part_of(doc_kind: str) -> OrderPart:
     """The part an invoice of this doc kind bills."""
     return _FEE_PARTS.get(doc_kind, OrderPart.MAIN)
+
+
+def covers_order(doc_kind: str) -> bool:
+    """Whether an invoice of this doc kind is about the whole order, every fee included."""
+    return doc_kind in _WHOLE_ORDER
+
+
+def parts_billed(doc_kind: str) -> tuple[OrderPart, ...]:
+    """The parts whose lines come from an invoice of this doc kind once it is a source; the main
+    one first."""
+    return tuple(OrderPart) if covers_order(doc_kind) else (part_of(doc_kind),)
 
 
 def kinds_of(part: OrderPart) -> list[str]:
@@ -174,7 +188,7 @@ def _completeness(doc_kinds: Collection[str]) -> Completeness:
     parts = {part_of(kind) for kind in doc_kinds}
     if OrderPart.MAIN not in parts or DocKind.FEE_INVOICE in doc_kinds:
         return Completeness.FEES_ONLY
-    if any(kind in doc_kinds for kind in _WHOLE_ORDER) or OrderPart.DELIVERY in parts:
+    if any(map(covers_order, doc_kinds)) or OrderPart.DELIVERY in parts:
         return Completeness.COMPLETE
     return Completeness.MERCHANT_ONLY
 
@@ -248,8 +262,9 @@ update public.orders set corrected_at = null where id = %(order_id)s and user_id
 
 
 def fill_merchant(conn: Conn, adopt: Mapping[str, object]) -> None:
-    """Sets only what the order does not know of its merchant: the food bill of an order the
-    user corrected while only its fee bills were here. What the user typed stays."""
+    """Sets only what the order does not know of its merchant: from the food bill of an order the
+    user corrected while only its fee bills were here (what the user typed stays), or of one whose
+    source, its email, prints less."""
     conn.execute(_FILL_MERCHANT, adopt)
 
 
@@ -327,9 +342,12 @@ def enum_value(member: StrEnum | None) -> str | None:
     return None if member is None else member.value
 
 
-def delete_children(conn: Conn, order_id: uuid.UUID, user_id: uuid.UUID, part: OrderPart) -> None:
-    """Deletes the items and charges of one part of the order, in the caller's transaction."""
-    params = {"order_id": order_id, "user_id": user_id, "kinds": kinds_of(part)}
+def delete_children(
+    conn: Conn, order_id: uuid.UUID, user_id: uuid.UUID, parts: Collection[OrderPart]
+) -> None:
+    """Deletes the items and charges of these parts of the order, in the caller's transaction."""
+    kinds = [kind for part in parts for kind in kinds_of(part)]
+    params = {"order_id": order_id, "user_id": user_id, "kinds": kinds}
     conn.execute(_DELETE_ITEMS, params)
     conn.execute(_DELETE_CHARGES, params)
 
@@ -343,8 +361,8 @@ def write_children(
     invoice: ParsedInvoice,
 ) -> None:
     """Inserts the invoice's items and charges as the order's children, naming the invoice as
-    their source, in the caller's transaction. The order must have no children of the invoice's
-    part left."""
+    their source, in the caller's transaction. The order must have no children of the parts it
+    bills (``parts_billed``) left."""
     owner = {"order_id": order_id, "user_id": user_id, "source_invoice_id": invoice_id}
     # Ids are made here so an add-on can name its parent's; parents are inserted first.
     item_ids = {item.line_no: uuid.uuid4() for item in invoice.items}

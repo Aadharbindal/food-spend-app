@@ -137,8 +137,8 @@ function UploadTitle({ nothingShared }: { nothingShared: boolean }) {
       {queue.items.length === 0 && !queue.adding && (
         <Text tone="muted">
           {nothingShared
-            ? 'Share the invoice PDF from Zomato or Toing, or choose PDFs here.'
-            : 'Choose the PDF invoices of your Zomato and Toing orders. One order can have more than one PDF: pick them all, and nothing is counted twice. Up to 5 MB each.'}
+            ? 'Share the invoice PDF from Zomato, Swiggy or Toing, or choose PDFs here.'
+            : 'Choose the PDF invoices of your Zomato, Swiggy and Toing orders. For Swiggy and Toing, also add the “order delivered” email saved as a PDF: only it has what you paid after coupons. Nothing is counted twice. Up to 5 MB each.'}
         </Text>
       )}
     </View>

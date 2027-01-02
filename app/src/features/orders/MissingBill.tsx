@@ -9,10 +9,10 @@ import { tokens } from '@/ui/tokens';
 import { missingBill } from './orderText';
 import type { OrderDetail } from './queries';
 
-/** Says which bill of an order billed in several PDFs is not here yet, and the way to add it. */
-export function MissingBill({ order }: { order: OrderDetail['order'] }) {
+/** Says which PDF an order still needs for its real total, and the way to add it. */
+export function MissingBill({ order, invoices }: Pick<OrderDetail, 'order' | 'invoices'>) {
   const openUpload = useOpenUpload();
-  const missing = missingBill(order);
+  const missing = missingBill(order, invoices);
   if (missing === null) return null;
   return (
     <GlassCard style={styles.card}>

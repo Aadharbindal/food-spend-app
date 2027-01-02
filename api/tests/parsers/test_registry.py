@@ -10,6 +10,7 @@ from app.parsers.registry import (
     current_parser_versions,
     default_registry,
 )
+from app.parsers.swiggy.email import PARSER_VERSION as SWIGGY_EMAIL_VERSION
 from app.parsers.swiggy.invoice import PARSER_VERSION as SWIGGY_VERSION
 from app.parsers.zomato.invoice import PARSER_VERSION as ZOMATO_VERSION
 from app.parsers.zomato.summary import PARSER_VERSION as SUMMARY_VERSION
@@ -84,4 +85,6 @@ def test_default_registry_is_a_fresh_registry() -> None:
 
 
 def test_current_parser_versions_are_the_built_in_parsers_versions() -> None:
-    assert current_parser_versions() == frozenset({ZOMATO_VERSION, SUMMARY_VERSION, SWIGGY_VERSION})
+    assert current_parser_versions() == frozenset(
+        {ZOMATO_VERSION, SUMMARY_VERSION, SWIGGY_VERSION, SWIGGY_EMAIL_VERSION}
+    )
