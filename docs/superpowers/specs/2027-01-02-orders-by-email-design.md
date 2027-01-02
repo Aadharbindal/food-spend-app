@@ -72,6 +72,28 @@ Swiggy and Toing come first. Zomato follows once an original of its email was se
 ## Open points
 
 1. An original Zomato order email (Gmail: "Show original", "Download original").
-2. CloudMailin's pages did not say how long it keeps emails, nor what its free address looks like. To
-   be seen in an account; its terms are the owner's to accept.
+2. Whether CloudMailin is acceptable, given what its policy says (below): the owner's decision.
 3. The wording of the notice needs the owner's word.
+
+## What CloudMailin says about itself
+
+Read on 2027-01-02; the free account exists, without a card or a subscription.
+
+- It posts the email unaltered (format "Raw": the fields `message` and `envelope[...]`), with an
+  `Authorization` header of our choice. A 4xx refuses the email for good, a 5xx for now. It does not
+  say how long it waits for an answer. That `envelope[to]` keeps the `+word` is still to be tested.
+- It keeps sender, recipient, subject, time, message ID, the sending server and our answer for 60
+  days. Of the contents of received emails its policy lists nothing that is kept, but it does not say
+  outright that nothing is.
+- Servers in the EU, the US or Asia Pacific. Choosing the region needs a domain of our own.
+- Its sub-processors: Amazon Web Services, Heroku, Crunchy Data, and OpenAI for "analysis and content
+  detection". It does not say whether that covers received emails. To be asked.
+- Until our server can receive, the address answers 404, so every email to it is refused.
+
+## How the server takes an email in
+
+- The email is one more kind of file of an order: the same claim, sandbox, sealing, ingest, 30 days
+  and deletes as a PDF. `invoices` gets a column that says which of the two it is, because an email
+  cannot be opened as a PDF. The attached bills go in as PDFs, one by one.
+- The order of the checks: the secret header, the size, the account's word, its consent, its limit for
+  the day, the signature. Only then is the email read, in the sandbox.
