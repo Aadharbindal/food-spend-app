@@ -423,4 +423,4 @@ Design (draft): `docs/superpowers/specs/2027-01-02-orders-by-email-design.md`. S
 - Server: `POST /v1/inbound-email` takes an order email from the receiving service (secret header, the account's secret word, consent, a daily limit, the delivery app's DKIM signature), then the email and its bills go the way of an upload. `GET/POST/DELETE /v1/inbound-address` for the app. Job `purge-confirm-links` (hourly). `invoices.file_kind` tells an email from a PDF.
 - App: "Orders by email" on Account (shown only where the server has it), the set-up page, the address kept encrypted on the phone.
 - The signatures of one real Swiggy and one real Toing email were checked against the DNS, and a changed copy of each was refused.
-- Not seen yet: the page on a phone, a real email through CloudMailin, whether it keeps the `+word`, and Gmail's confirmation email. Needs the owner: the notice v3 wording, and CloudMailin's answer about OpenAI.
+- Not seen yet: the page on a phone, a real email through CloudMailin, whether it keeps the `+word`, and Gmail's confirmation email. The owner approved the notice v3. Still needed: CloudMailin's answer about OpenAI.

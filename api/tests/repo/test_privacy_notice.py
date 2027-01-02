@@ -14,7 +14,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 NOTICE = REPO_ROOT / "docs" / "legal" / "privacy-notice.md"
-NOTICE_VERSION = "v2"
+NOTICE_VERSION = "v3"
 GRIEVANCE_EMAIL = "spendish.app01@gmail.com"
 ENV_TEMPLATES = [".env.example", ".env.jobs.example"]
 # Every retention threshold of the global constraints (spec 6 and foundation 7.7).
@@ -30,7 +30,14 @@ RETENTION_THRESHOLDS = [
 ]
 # The foundation 7.7 retention rows that are easy to forget: data kept on the phone, the API's
 # access logs, and the sign-in records the Auth provider keeps.
-RETENTION_ITEMS = ["On your phone", "API access logs", "Sign-in records"]
+RETENTION_ITEMS = [
+    "On your phone",
+    "API access logs",
+    "Sign-in records",
+    "An order email",
+    "Your Spendish address",
+    "The link Gmail sends",
+]
 # What the app keeps in files on the phone, and for how long (`uploadQueue.ts`,
 # `shareIntake.ts`, `pdfCache.ts` and `dataExport.ts` in app/src).
 PHONE_FILES = [
@@ -44,6 +51,9 @@ PHONE_FILES = [
     "10 minutes or more after sharing the file",
     "whether the app lock is on",
     "The reminder itself stops when you sign out",
+    "the saving goal you set",
+    "the weeks in which you said you ordered nothing",
+    "your Spendish address for order emails",
     "The spreadsheet and the picture are deleted in the same way",
 ]
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
@@ -93,6 +103,12 @@ def test_notice_lists_every_retention_item(item: str) -> None:
 def test_notice_says_which_files_stay_on_the_phone(words: str) -> None:
     [row] = [line for line in _notice_text().splitlines() if line.startswith("| On your phone")]
     assert words in row
+
+
+def test_notice_names_who_receives_the_order_emails() -> None:
+    [row] = [line for line in _notice_text().splitlines() if line.startswith("| CloudMailin")]
+    for words in ("OpenAI", "60 days", "**outside India**"):
+        assert words in row
 
 
 def test_the_notice_names_the_spendish_address_and_no_other() -> None:

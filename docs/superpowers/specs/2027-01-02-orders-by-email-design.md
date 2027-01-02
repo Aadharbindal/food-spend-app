@@ -74,7 +74,7 @@ Swiggy and Toing come first. Zomato follows once an original of its email was se
 
 1. An original Zomato order email: none exists in the owner's mailboxes. Zomato stays with PDFs.
 2. CloudMailin's answer about OpenAI and the contents of received emails.
-3. The wording of the notice (`docs/legal/privacy-notice-v3-changes.md`) needs the owner's word.
+3. The wording of the notice: approved by the owner on 2027-01-02 (v3).
 4. To be seen live: whether `envelope[to]` keeps the `+word`, and Google's confirmation email.
 
 ## What CloudMailin says about itself

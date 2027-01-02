@@ -1,11 +1,11 @@
 # What changes in the privacy notice (v2 to v3)
 
-Status: **draft, not in force.** The owner has to approve the wording. Until then
-`privacy-notice.md` stays at v2, and orders by email stay switched off on the server
-(`INBOUND_EMAIL` unset). Everybody is asked for consent again when v3 goes live.
+Status: approved by the owner on 2027-01-02 and in `privacy-notice.md`. It is in force once it is
+deployed; everybody is asked for consent again then.
 
 Still open: whether CloudMailin lets OpenAI look at received emails, and whether it keeps any of
-their contents. Their answer goes into the row in section 5 below.
+their contents. Orders by email stay switched off (`INBOUND_EMAIL` unset) until it answers. If the
+answer changes the row in section 5 below, the notice changes again, with the owner's word.
 
 ## Section 1, first sentence
 
